@@ -562,8 +562,12 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 if isfield(b.document_class, 'superclasses') && ~isempty(b.document_class.superclasses)
                     sc = b.document_class.superclasses;
                     if isstruct(sc); sc = num2cell(sc); end
-                    names = [names, reshape(cellfun(@(x) char(x.class_name), sc, ...
-                        'UniformOutput', false), 1, [])]; %#ok<AGROW>
+                    % a carried v1 document's superclasses have no class_name
+                    for q = 1:numel(sc)
+                        if isstruct(sc{q}) && isfield(sc{q}, 'class_name')
+                            names{end+1} = char(sc{q}.class_name); %#ok<AGROW>
+                        end
+                    end
                 end
                 by = {};
                 if any(strcmp(names, 'interaction'))
