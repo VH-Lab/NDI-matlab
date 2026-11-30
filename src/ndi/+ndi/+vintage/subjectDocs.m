@@ -39,6 +39,20 @@ if isempty(docs)
 end
 docs = docs(:)';
 
+% PARTS OF AN ORGANISM ARE NOT v1 SUBJECTS. Decided by Jess Haley,
+% 2026-11-30 [v1 subjects leave out every organism part] (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md), refining [v1 reads walk
+% part_of to the organism] (NDI-matlab #1308): getsubjects leaves out every
+% entity that is not an organism and is `part_of` an organism, directly or
+% through other parts (ndi.vintage.organismOf), whether or not it has an
+% anatomical kind: the region parts a migration made and the Dabrowska
+% map's slices (no kind assertion) alike. v1 had neither (Dab run
+% 45846030908: 166 BNST parts read as subjects with no v1 counterpart). An
+% organism stays, whatever it is part_of; an entity whose walk reaches no
+% organism, or more than one, stays ([part_of walk with several or no
+% organisms]: unchanged). v2 reads (ndi.entity.search) still see the parts.
+docs = withoutOrganismParts(ndi_session_obj, docs);
+
 untyped = false;
 for i = 1:numel(docs)
     if ~hasType(ndi.v2.props(docs{i}))
@@ -59,6 +73,30 @@ docs = docs(~ismember(ids, apparatus));
 end
 
 % -----------------------------------------------------------------------------
+function docs = withoutOrganismParts(S, docs)
+%WITHOUTORGANISMPARTS DOCS less the entities that are not organisms and whose
+%   `part_of` walk (ndi.vintage.organismOf) answers an organism other than
+%   themselves. Walked only for the entities in DOCS that are not organisms;
+%   one with no `part_of` costs one search per 200 ids.
+cand = false(1, numel(docs));
+for i = 1:numel(docs)
+    p = ndi.v2.props(docs{i});
+    cand(i) = isfield(p, 'document_class') ...
+        && strcmp(char(p.document_class.class_name), 'entity') ...
+        && ~strcmp(char(ndi.migrate.internal.etaShape.entityType(p)), 'organism');
+end
+if ~any(cand)
+    return;
+end
+ids = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
+organism = ndi.vintage.organismOf(S, ids(cand));
+drop = false(1, numel(docs));
+for i = find(cand)
+    drop(i) = isKey(organism, ids{i}) && ~strcmp(organism(ids{i}), ids{i});
+end
+docs = docs(~drop);
+end
+
 function tf = hasType(p)
 %HASTYPE Does the subject (or entity) document P carry a non-empty type?
 t = ndi.v2.blockOf(p, 'subject', 'type', []);

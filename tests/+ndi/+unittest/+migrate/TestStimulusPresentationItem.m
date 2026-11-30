@@ -821,13 +821,20 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEmpty(report.reason);
         end
 
-        function testTheStimulatorRouteManipulationRetiresObserves(testCase)
-            % [observes retires in the second pass] (Jess Haley, 2026-11-17):
-            % the manipulation this function writes names the stimulator as
-            % instrument and its animal as entity, so the stimulator's
-            % pass-1 `observes` relation (DID-matlab element.m lineageRelation)
-            % retires on it; a cohort manipulation of the same stimulator
-            % would keep it (ndi.unittest.migrate.TestObservesRetirement)
+        function testTheStimulatorRouteManipulationNamesTheSubject(testCase)
+            % [no observes relation in v2] (Jess Haley, 2026-11-26, did-schema
+            % did_v2_standing_wiring_plan.md): the manipulation this function
+            % writes names the stimulator as instrument and its animal as
+            % entity, so the stimulator's v1 subject is named by it, with
+            % nothing carried, and a pass-1 `observes` relation (DID-matlab
+            % element.m lineageRelation, before that decision) is removed. A
+            % stimulator whose v1 subject is another animal, which no
+            % presentation names, has that animal carried in the migration
+            % report ([stimulator subject carried as needing information],
+            % Jess Haley, 2026-11-19). INVERTED 2026-11-27 from
+            % testTheStimulatorRouteManipulationRetiresObserves, which fed
+            % the `observes` relation as the subject
+            % (ndi.unittest.migrate.TestObservesRetirement)
             pres = presentationBody('pres_stim', [1 2], ...
                 { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
             stimId = stimulatorIdOf(pres);
@@ -840,16 +847,26 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             rel = ndi.migrate.internal.etaShape.relation(stimId, 'animal_stim', ...
                 struct('node', '', 'name', 'observes'), 'Id', 'observes_1', ...
                 'SessionId', pres.base.session_id);
-            [ids, rep] = ndi.migrate.internal.observesRetirement({m, rel});
+            % the stimulator as migrated: an entity, its v1 id kept
+            el = ndi.migrate.internal.etaShape.entity('device', struct('name', 'stim'), ...
+                'Id', stimId, 'SessionId', pres.base.session_id);
+            [ids, rep, carries] = ndi.migrate.internal.observesRetirement({m, rel, el}, ...
+                'ElementSubjects', containers.Map({stimId}, {'animal_stim'}));
             testCase.verifyEqual(ids, {'observes_1'});
             testCase.verifyEqual(rep.presentation_manipulations, 1);
-            testCase.verifyEqual(rep.observes_retired, 1);
-            other = ndi.migrate.internal.etaShape.relation(stimId, 'animal_other', ...
-                struct('node', '', 'name', 'observes'), 'Id', 'observes_2', ...
-                'SessionId', pres.base.session_id);
-            [ids, rep] = ndi.migrate.internal.observesRetirement({m, other});
-            testCase.verifyEmpty(ids, 'an `observes` of another animal was retired');
-            testCase.verifyEqual(rep.kept_other_entity, 1);
+            testCase.verifyEqual(rep.named_by_presentation, 1);
+            testCase.verifyEqual(rep.observes_removed, 1);
+            testCase.verifyEmpty(carries, 'the presentation names the animal: nothing to carry');
+            [ids, rep, carries] = ndi.migrate.internal.observesRetirement({m, el}, ...
+                'ElementSubjects', containers.Map({stimId}, {'animal_other'}));
+            testCase.verifyEmpty(ids);
+            testCase.verifyEqual(rep.named_by_presentation, 0, ...
+                'another animal was read from the presentation');
+            testCase.verifyEqual(rep.carried, 1);
+            testCase.verifyEqual(rep.carried_other_entity, 1);
+            testCase.assertNumElements(carries, 1);
+            testCase.verifyEqual(carries.element_id, stimId);
+            testCase.verifyEqual(carries.subject_id, 'animal_other');
         end
 
         function testTheEpochRouteIsStillPreferredWhenItFindsAnElement(testCase)
@@ -998,16 +1015,140 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             end
         end
 
+        function testSoundImageAndMovieKindsFoldAsOneMethodEach(testCase)
+            % Decided by Jess Haley, 2026-11-30 [stimulus kinds extend to any
+            % recipe] (@wavsound) and [image and movie stimuli as one method]
+            % (@imageseq, @flashimageseqstim, @imagebufferstim, @quicktimestim,
+            % @combinemoviestim), did-schema did_v2_go_forward_class_audit.md:
+            % each becomes one `method`, its settings as entries and its file
+            % names as `text` entries; the presentation's notes says the
+            % images are in the files. No corpus holds these kinds (B 53,144,
+            % Soph 15,550, 20211116 235 stimuli, 0 unrecognised), so the
+            % parameter sets are the NewStim writers' defaults through JSON.
+            kinds = {'wavsound', 'imageseq', 'flashimageseqstim', ...
+                'imagebufferstim', 'quicktimestim', 'combinemoviestim'};
+            stims = cellfun(@newStimDefault, kinds, 'UniformOutput', false);
+            pres = presentationBody('pres_files', [1 2 3 4 5 6 1], stims);
+            [m, methods, report] = emit(testCase, pres);
+            testCase.verifyEmpty(report.reason);
+            testCase.verifyTrue(isItemManipulation(m));
+            for k = 1:numel(kinds)
+                testCase.verifyEqual(report.stimulus_kinds.(kinds{k}), 1, kinds{k});
+            end
+            testCase.verifyEqual([report.stimulus_kinds.unrecognised, ...
+                report.stimulus_kinds.ambiguous], [0 0], ...
+                'a quicktimestim holds a wavsound''s fields and is not ambiguous');
+            testCase.verifyEqual(numel(methods), 6);
+            terms = cellfun(@(d) d.method.term.name, methods, 'UniformOutput', false);
+            testCase.verifyEqual(terms, {'sound stimulus', 'image sequence', ...
+                'flashed image sequence', 'buffered image sequence', 'movie', ...
+                'combined movie'});
+            % the file names are text entries
+            testCase.verifyEqual(methodParam(methods{1}, 'sound file name'), 'tone.wav');
+            testCase.verifyEqual(methodParam(methods{2}, 'image directory name'), 'images/seq');
+            testCase.verifyEqual(methodParam(methods{3}, 'image directory name'), 'images/flash');
+            testCase.verifyEqual(methodParam(methods{4}, 'image directory name'), ...
+                '/Users/vhlab/Documents/depackaged');
+            testCase.verifyEqual(methodParam(methods{4}, 'image file name prefix'), 'frame');
+            testCase.verifyEqual(methodParam(methods{5}, 'movie file name'), 'clip.mov');
+            testCase.verifyNotEmpty(paramEntry(methods{1}, 'sound file name').text);
+            % settings as entries, with their units
+            testCase.verifyEqual(flat(methodParam(methods{3}, 'image onset times')), [0 0.0167]);
+            testCase.verifyEqual(paramEntry(methods{4}, 'image duration').unit.node, ...
+                'om:millisecond-Time');
+            testCase.verifyEqual(methodParam(methods{4}, 'Random Seed'), 1);
+            testCase.verifyNotEmpty(paramEntry(methods{6}, 'script'), ...
+                'combinemoviestim: its script is an entry, whatever v1 holds');
+            % the note, once, naming the five image and movie kinds present
+            testCase.verifyTrue(report.image_file_note);
+            testCase.verifySubstring(m.statement.notes, ['the images themselves ' ...
+                'are in those files, not in the v1 record']);
+            testCase.verifySubstring(m.statement.notes, ['imageseq, ' ...
+                'flashimageseqstim, imagebufferstim, quicktimestim, combinemoviestim']);
+            testCase.verifyFalse(report.rcgrating_without_enumeration);
+            for k = 1:numel(methods)
+                testCase.verifyFalse(isfield(methods{k}.method, 'notes'));
+                verifyNoRepeatedVariable(testCase, methods{k});
+            end
+            cache = did2.schema.cache.shared();
+            restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+            for k = 1:numel(methods)
+                testCase.verifyWarningFree(@() cache.validateDocument(methods{k}), ...
+                    sprintf('the %s method does not validate', terms{k}));
+            end
+            % CONTROL: a sound alone carries no image note
+            [m2, ~, report2] = emit(testCase, presentationBody('pres_wav', 1, stims(1)));
+            testCase.verifyEmpty(report2.reason);
+            testCase.verifyFalse(report2.image_file_note);
+            testCase.verifyTrue(~isfield(m2.statement, 'notes') || isempty(m2.statement.notes));
+        end
+
+        function testRcgratingIsOneMethodWithItsListsAndTheBaseGrating(testCase)
+            % Decided by Jess Haley, 2026-11-30 [rcgrating follows Hartley
+            % without enumeration]: one method, the base grating's settings
+            % and the three lists as entries; the presentation's notes says
+            % the flashes are not listed in v1.
+            pres = presentationBody('pres_rcg', [1 1], {newStimDefault('rcgratingstim')});
+            [m, methods, report] = emit(testCase, pres);
+            testCase.verifyEmpty(report.reason);
+            testCase.verifyEqual(report.stimulus_kinds.rcgratingstim, 1);
+            testCase.verifyEqual(numel(methods), 1);
+            d = methods{1};
+            testCase.verifyEqual(d.method.term.name, 'reverse-correlation grating');
+            testCase.verifyEqual(flat(methodParam(d, 'orientations')), 0:22.5:180-22.5);
+            testCase.verifyEqual(flat(methodParam(d, 'spatial frequencies')), ...
+                [0.025 0.05 0.1 0.2 0.4 0.8]);
+            testCase.verifyEqual(flat(methodParam(d, 'spatial phases')), 0:pi/4:2*pi-pi/4, ...
+                'AbsTol', 1e-12);
+            testCase.verifyEqual(methodParam(d, 'flash duration'), 0.1);
+            testCase.verifyEqual(methodParam(d, 'base grating spatial frequency'), 0.1);
+            testCase.verifyEqual(methodParam(d, 'base grating image type'), 2);
+            testCase.verifyEmpty(paramEntry(d, 'baseps'), ...
+                'the base grating is read into entries, not kept whole');
+            verifyNoRepeatedVariable(testCase, d);
+            testCase.verifyTrue(report.rcgrating_without_enumeration);
+            testCase.verifySubstring(m.statement.notes, ...
+                'are not listed in the v1 record (NewStim rcgratingstim)');
+            cache = did2.schema.cache.shared();
+            restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+            testCase.verifyWarningFree(@() cache.validateDocument(d), ...
+                'the rcgratingstim method does not validate');
+        end
+
         function testANewStimClassWithNoRecipeIsStillRefused(testCase)
-            % NewStim @wavsound (WSparams {filename, background, dispprefs}):
-            % a sound, outside [non-grating stimuli as methods] ("a visual
-            % stimulus"), so it stays carry-084.
-            sound = struct('parameters', struct('filename', 'tone.wav', ...
-                'background', [0 0 0], 'dispprefs', {{}}));
-            pres = presentationBody('pres_wav', 1, {sound});
+            % INVERTED 2026-11-30: this test refused @wavsound; [stimulus
+            % kinds extend to any recipe] gave it one. CONTROLS that stay
+            % carry-084: NewStim @blank, which "cannot be used for display"
+            % and holds a foreign stimulus's parameters ([blank stimulus stays
+            % carried], Jess Haley, 2026-11-30), and the composites @multistim
+            % ({rect, dispprefs, stimparameters}) and @compose_ca ({rect,
+            % dispprefs}), for which nothing is built here.
+            foreign = struct('parameters', struct('stimid', 3, ...
+                'condition', 'foreign', 'dispprefs', {{}}));
+            multi = struct('parameters', struct('rect', [0 0 800 600], ...
+                'dispprefs', {{}}, 'stimparameters', ...
+                {{newStimDefault('wavsound').parameters, ...
+                  newStimDefault('quicktimestim').parameters}}));
+            compose = struct('parameters', struct('rect', [0 0 500 500], ...
+                'dispprefs', {{}}));
+            cases = {foreign, multi, compose};
+            for k = 1:numel(cases)
+                pres = presentationBody(sprintf('pres_norecipe_%d', k), 1, cases(k));
+                pres.stimulus_presentation.stimuli = ...
+                    {jsondecode(jsonencode(cases{k}))};
+                [m, methods, report] = emit(testCase, pres);
+                testCase.verifyEmpty(m);
+                testCase.verifyEmpty(methods);
+                testCase.verifyEqual(report.stimulus_kinds.unrecognised, 1);
+                testCase.verifySubstring(report.reason, '[carry-084]');
+            end
+            % and one such stimulus refuses a presentation whose other
+            % stimulus has a recipe
+            pres = presentationBody('pres_mixed_norecipe', [1 2], ...
+                {newStimDefault('wavsound'), multi});
             [m, ~, report] = emit(testCase, pres);
             testCase.verifyEmpty(m);
-            testCase.verifyEqual(report.stimulus_kinds.unrecognised, 1);
+            testCase.verifyEqual(report.stimulus_kinds.wavsound, 1);
             testCase.verifySubstring(report.reason, '[carry-084]');
         end
 
@@ -1119,6 +1260,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'run_environment_written'; 'run_environment_unplaced'; ...
                 'flashed_bars'; 'uniform_fields_kept'; ...
                 'shape_movie_note'; 'hartley_without_enumeration'; ...
+                'image_file_note'; 'rcgrating_without_enumeration'; ...
                 'hartley_own_parameters'; ...
                 'notes_not_written_standalone'; 'entity_id'; 'unplaced_fields'; 'reason'};
             pres = presentationBody('pres_1', 1, { gratingStim(0, 0.04, 0.5) });
@@ -1415,9 +1557,55 @@ switch className
             'howlong', 5, 'backdrop', [0 0 0], 'background', [0 0 0], ...
             'foreground', [255 255 255], 'contrast', 1, 'remove', [0 0], ...
             'offsetxy', [0 0], 'offsettheta', 0, 'smooth', 2);
+    case 'wavsound'             % @wavsound/wavsound.m (filename a test name)
+        p = struct('filename', 'tone.wav', 'background', [128 128 128]);
+    case 'imageseq'             % @imageseq/setparameters.m (dirname a test name)
+        p = struct('rect', [0 0 200 200], 'BG', [128 128 128], ...
+            'dirname', 'images/seq', 'fps', 1, 'number_of_images', 5);
+    case 'flashimageseqstim'    % @flashimageseqstim/flashimageseqstim.m
+        p = struct('repeat', 5, 'repeat_interval', 0.2 - 2*0.0167, ...
+            'dirname', 'images/flash', 'BG', [0 0 0], 'onsets', [0 0.0167], ...
+            'durations', [0.0167 0.0167], 'rect', [0 0 800 600], 'intensity', 1);
+    case 'imagebufferstim'      % @imagebufferstim/imagebufferstim.m
+        p = struct('chromhigh', 255*[1 1 1], 'chromlow', [0 0 0], ...
+            'rect', [0 0 1024 768], 'contrast', 1, 'background', 0.5, ...
+            'loops', 0, 'imgnumber', 20, 'pause', 500, 'blankpause', 1860, ...
+            'buffer', 10, 'seed', 1, 'prefix', 'frame', ...
+            'dir', '/Users/vhlab/Documents/depackaged');
+    case 'quicktimestim'        % @quicktimestim/quicktimestim.m (filename a test name)
+        p = struct('filename', 'clip.mov', 'rect', [400 300 401 301], ...
+            'background', [128 128 128]);
+    case 'combinemoviestim'     % @combinemoviestim: {script, dispprefs}.
+        % `script` is a stimscript OBJECT in NewStim; what NDI's JSON store
+        % holds for it is not known (no corpus has one), so a struct stands
+        % in and the test asks only that it is an entry
+        p = struct('script', struct('stimscript', 'periodicscript'));
+    case 'rcgratingstim'        % @rcgratingstim/setparameters.m default_p;
+        % `baseps` is a periodicstim OBJECT in NewStim; a struct of its
+        % parameters stands in (what v1 holds for it is not known)
+        base = gratingStim(0, 0.1, 4);
+        p = struct('baseps', base.parameters, 'reps', 1, 'order', 1, ...
+            'pausebetweenreps', 1, 'dur', 0.1, ...
+            'orientations', 0:22.5:180-22.5, ...
+            'spatialfrequencies', [0.025 0.05 0.1 0.2 0.4 0.8], ...
+            'spatialphases', 0:pi/4:2*pi-pi/4, 'randState', (1:35)' / 36);
 end
 p.dispprefs = {};
 s = struct('parameters', jsondecode(jsonencode(p)));
+end
+
+function v = flat(x)
+% a numeric value as a 1 x n row, whatever shape the document stores
+v = double(x(:))';
+end
+
+function verifyNoRepeatedVariable(testCase, doc)
+% a method's parameters may not repeat a variable
+p = doc.method.parameters;
+if isstruct(p); p = num2cell(p); end
+names = cellfun(@(e) char(e.variable.name), p, 'UniformOutput', false);
+testCase.verifyEqual(numel(unique(names)), numel(names), ...
+    sprintf('%s: a variable repeats', doc.method.term.name));
 end
 
 function t = centreSurroundVariables()

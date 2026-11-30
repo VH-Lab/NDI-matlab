@@ -88,8 +88,10 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %                   (the lightsheet decision, Jess 2026-10-14, option A). The
 %                   epoch anchor the plan prefers needs the clocktype that
 %                   lives in presentation_time.bin; when the file is read, its
-%                   clocktype is reported (REPORT.timing_clocktype) but the
-%                   anchor is still "during the session".
+%                   clocktype is reported (REPORT.timing_clocktype), and
+%                   ndi.migrate.local anchors the presentation on it when no
+%                   clock document gives the stimulator's clock (Jess Haley,
+%                   2026-11-26, "Build it that way").
 %
 %   THE STIMULUS KINDS. Decided by Jess Haley, 2026-10-21 [non-grating
 %   stimuli as methods] (V_eta_method_plan.md): a visual stimulus that is not
@@ -102,7 +104,12 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %   periodicstim uniform field (imageType 0, flashed bars) or other imageType,
 %   a stochasticgridstim (dense noise), a blinkingstim (sparse noise), a
 %   shapemoviestim (shape movie), a centersurroundstim (centre-surround
-%   spot), a glidergridstim (glider noise) or a polygonstim (polygon). It is
+%   spot), a glidergridstim (glider noise), a polygonstim (polygon), a
+%   wavsound (sound stimulus; [stimulus kinds extend to any recipe]), an
+%   imageseq, flashimageseqstim, imagebufferstim, quicktimestim or
+%   combinemoviestim (image and movie stimuli; [image and movie stimuli as
+%   one method]) or an rcgratingstim ([rcgrating follows Hartley without
+%   enumeration]; the last three decisions Jess Haley, 2026-11-30). It is
 %   REFUSED and left as v1 when any
 %   stimulus is a hartleystim generator with no hartley_calc enumeration
 %   supplied (that path is SEQUENCE below), matches more than one class, or
@@ -261,10 +268,14 @@ arguments
     options.PresentationTimeFile = ''
     options.PresentationTimeFileStatus = ''
     % [generic stage is lossless] (Jess Haley, 2026-10-25): true (the default,
-    % the generic stage) refuses a presentation with any field the
-    % decomposition does not write; false runs the recipes regardless -- the
-    % NewStim recipe as a per-software workbook default ([NewStim recipes are
-    % a default], 2026-10-25), and the tests of the recipes themselves.
+    % the generic stage) carries as v1 a presentation with any field the
+    % decomposition does not write; false writes the decomposition even so
+    % (the tests of the recipes themselves use it). Neither value turns the
+    % recipes on or off: [NewStim recipes are a default] (Jess Haley,
+    % 2026-10-25), confirmed 2026-11-26 (audit batch 2 (c)), means the
+    % NewStim recipes apply automatically to every recognised NewStim kind
+    % (stimulusRecipe), with no per-dataset step; a kind with no recipe is
+    % carried (carry-084).
     options.LeaveUnplaced (1,1) logical = true
 end
 
@@ -505,9 +516,10 @@ end
 
 % Every kind stimulusRecipe describes folds ([non-grating stimuli as
 % methods], Jess Haley 2026-10-21); the rest is refused by class.
-foldable = {'grating', 'blank', 'periodicstim_bars', 'periodicstim_other', ...
+foldable = [{'grating', 'blank', 'periodicstim_bars', 'periodicstim_other', ...
     'stochasticgridstim', 'blinkingstim', 'shapemoviestim', 'hartleystim', ...
-    'centersurroundstim', 'glidergridstim', 'polygonstim'};
+    'centersurroundstim', 'glidergridstim', 'polygonstim', 'wavsound'}, ...
+    imageAndMovieKinds(), {'rcgratingstim'}];
 refusedKinds = {};
 for i = 1:numel(stimulusKinds)
     if ~any(strcmp(stimulusKinds{i}, {'grating', 'blank'}))
@@ -570,6 +582,26 @@ if any(strcmp(stimulusKinds, 'hartleystim'))
         'not listed in the source (no hartley_calc enumeration); each Hartley ' ...
         'stimulus is recorded by its settings.'];
     report.hartley_without_enumeration = true;
+end
+fileKinds = intersect(imageAndMovieKinds(), stimulusKinds, 'stable');
+if ~isempty(fileKinds)
+    % Decided by Jess Haley, 2026-11-30 [image and movie stimuli as one
+    % method]: "the presentation's `notes` says the images are in the files,
+    % not in the v1 record, as [shape movie note] does"
+    notes{end+1} = ['The images and movies of this presentation are recorded ' ...
+        'by their settings and file names only (NewStim ' strjoin(fileKinds, ', ') ...
+        '); the images themselves are in those files, not in the v1 record.'];
+    report.image_file_note = true;
+end
+if any(strcmp(stimulusKinds, 'rcgratingstim'))
+    % Decided by Jess Haley, 2026-11-30 [rcgrating follows Hartley without
+    % enumeration]: "the presentation's `notes` says the individual flashes
+    % are not listed in v1, as [Hartley without enumeration] does"
+    notes{end+1} = ['The individual gratings flashed by this presentation''s ' ...
+        'reverse-correlation grating stimuli are not listed in the v1 record ' ...
+        '(NewStim rcgratingstim); each is recorded by its base grating and its ' ...
+        'lists of orientations, spatial frequencies and phases.'];
+    report.rcgrating_without_enumeration = true;
 end
 notesText = strjoin(notes, ' ');
 if ~isempty(notesText) && report.standalone
@@ -651,6 +683,13 @@ catch ME
     return;
 end
 report.timing_file_entries = numel(pt);
+% the clock(s) the file states, read as soon as the file is read: the
+% second pass anchors the presentation on it when no clock document gives
+% the stimulator's clock (Jess Haley, 2026-11-26, "Build it that way")
+if ~isempty(pt) && isfield(pt, 'clocktype')
+    ct = unique(arrayfun(@(e) char(e.clocktype), pt(:)', 'UniformOutput', false));
+    report.timing_clocktype = strjoin(ct, ', ');
+end
 if numel(pt) ~= nTrials
     report.timing_file = sprintf('%d entr(ies) for %d trial(s)', numel(pt), nTrials);
     return;
@@ -668,8 +707,6 @@ if nTrials == 0 || ~all(isfinite(on))
     return;
 end
 report.timing_file = 'read';
-ct = unique(arrayfun(@(e) char(e.clocktype), pt(:)', 'UniformOutput', false));
-report.timing_clocktype = strjoin(ct, ', ');
 onsets = on;
 if all(isfinite(off))
     offsets = off;
@@ -1384,7 +1421,9 @@ end
 classes = struct( ...
     'name', {'periodicstim', 'stochasticgridstim', 'blinkingstim', ...
              'shapemoviestim', 'hartleystim', 'centersurroundstim', ...
-             'glidergridstim', 'polygonstim'}, ...
+             'glidergridstim', 'polygonstim', 'wavsound', 'imageseq', ...
+             'flashimageseqstim', 'imagebufferstim', 'quicktimestim', ...
+             'combinemoviestim', 'rcgratingstim'}, ...
     'required', { ...
         {'imageType', 'animType', 'flickerType', 'angle', 'chromhigh', ...
          'chromlow', 'sFrequency', 'sPhaseShift', 'distance', 'tFrequency', ...
@@ -1404,16 +1443,43 @@ classes = struct( ...
          'pixSize', 'N', 'randState', 'dispprefs'}, ...              % verifyglidergridstim.m
         {'rect', 'shape', 'units', 'distance', 'offsetxy', 'offsettheta', ...
          'howlong', 'backdrop', 'background', 'foreground', 'contrast', ...
-         'remove', 'orientation', 'points', 'smooth', 'dispprefs'}});  % polygonstim verifylightbarstim.m
+         'remove', 'orientation', 'points', 'smooth', 'dispprefs'}, ... % polygonstim verifylightbarstim.m
+        {'filename', 'background', 'dispprefs'}, ...                 % @wavsound/wavsound.m
+        {'rect', 'BG', 'dirname', 'fps', 'number_of_images', ...
+         'dispprefs'}, ...                                           % @imageseq/imageseq.m
+        {'repeat', 'repeat_interval', 'BG', 'dirname', 'onsets', ...
+         'durations', 'rect', 'intensity', 'dispprefs'}, ...         % @flashimageseqstim help
+        {'chromhigh', 'chromlow', 'rect', 'contrast', 'background', ...
+         'imgnumber', 'buffer', 'pause', 'blankpause', 'seed', ...
+         'dispprefs'}, ...                                           % verifyimagebufferstim.m
+        {'filename', 'rect', 'background', 'dispprefs'}, ...         % @quicktimestim/quicktimestim.m
+        {'script', 'dispprefs'}, ...                                 % @combinemoviestim/combinemoviestim.m
+        {'baseps', 'reps', 'order', 'pausebetweenreps', 'dur', ...
+         'orientations', 'spatialfrequencies', 'spatialphases', ...
+         'randState', 'dispprefs'}});                                % @rcgratingstim/setparameters.m
 matched = {};
+required = {};
 for c = 1:numel(classes)
     if all(isfield(params, classes(c).required))
         matched{end+1} = classes(c).name; %#ok<AGROW>
+        required{end+1} = classes(c).required; %#ok<AGROW>
     end
 end
 if isempty(matched)
     return;
 end
+% A quicktimestim's set holds a wavsound's (filename, background, dispprefs)
+% and adds rect: a class whose required fields are all another matched
+% class's, and fewer, is not what the set names.
+narrower = false(1, numel(matched));
+for c = 1:numel(matched)
+    for d = 1:numel(matched)
+        narrower(c) = narrower(c) || (c ~= d ...
+            && all(ismember(required{c}, required{d})) ...
+            && numel(required{d}) > numel(required{c}));
+    end
+end
+matched = matched(~narrower);
 if numel(matched) > 1
     kind = 'ambiguous';
     return;
@@ -1451,6 +1517,13 @@ switch kind
         label = 'glidergridstim (glider-correlated noise)';
     case 'polygonstim'
         label = 'polygonstim (a rectangle or polygon)';
+    case 'wavsound'
+        label = 'wavsound (a sound)';
+    case {'imageseq', 'flashimageseqstim', 'imagebufferstim', 'quicktimestim', ...
+            'combinemoviestim'}
+        label = [kind ' (images or a movie from files)'];
+    case 'rcgratingstim'
+        label = 'rcgratingstim (flashed gratings; the flashes are not listed in v1)';
     case 'ambiguous'
         label = 'a parameter set matching more than one NewStim class';
     otherwise
@@ -1462,7 +1535,15 @@ function k = newStimKindCounts()
 k = struct('grating', 0, 'blank', 0, 'periodicstim_bars', 0, ...
     'periodicstim_other', 0, 'stochasticgridstim', 0, 'blinkingstim', 0, ...
     'shapemoviestim', 0, 'hartleystim', 0, 'centersurroundstim', 0, ...
-    'glidergridstim', 0, 'polygonstim', 0, 'ambiguous', 0, 'unrecognised', 0);
+    'glidergridstim', 0, 'polygonstim', 0, 'wavsound', 0, 'imageseq', 0, ...
+    'flashimageseqstim', 0, 'imagebufferstim', 0, 'quicktimestim', 0, ...
+    'combinemoviestim', 0, 'rcgratingstim', 0, 'ambiguous', 0, 'unrecognised', 0);
+end
+
+function k = imageAndMovieKinds()
+% [image and movie stimuli as one method] (Jess Haley, 2026-11-30)
+k = {'imageseq', 'flashimageseqstim', 'imagebufferstim', 'quicktimestim', ...
+    'combinemoviestim'};
 end
 
 % ===================== report =============================================
@@ -1515,6 +1596,8 @@ r = struct( ...
     'uniform_fields_kept', 0, ...
     'shape_movie_note',    false, ...
     'hartley_without_enumeration', false, ...
+    'image_file_note',     false, ...
+    'rcgrating_without_enumeration', false, ...
     'hartley_own_parameters', 0, ...
     'notes_not_written_standalone', false, ...
     'entity_id',           '', ...

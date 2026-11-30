@@ -80,6 +80,7 @@ classdef probe < ndi.element & ndi.documentservice
             if ~iscell(D), D = {D}; end % make sure it has cell form
 
             d_et = {};
+            subjectids = []; % the probe's subject, read once when a row needs it
 
             for d=1:numel(D)
                 d_et{d} = epochtable(D{d});
@@ -89,7 +90,8 @@ classdef probe < ndi.element & ndi.documentservice
                     underlying_epochs = vlt.data.emptystruct('underlying','epoch_id','epoch_session_id', 'epochprobemap','epoch_clock');
                     underlying_epochs(1).underlying = D{d};
                     match_probe_and_device = [];
-                    H = find(ndi_probe_obj.epochprobemapmatch(d_et{d}(n).epochprobemap));
+                    [M, subjectids] = ndi_probe_obj.epochprobemapmatch(d_et{d}(n).epochprobemap, subjectids);
+                    H = find(M);
                     for h=1:numel(H)
                         daqst = ndi.daq.daqsystemstring(d_et{d}(n).epochprobemap(H(h)).devicestring);
                         if strcmpi(D{d}.name,daqst.devicename)
@@ -202,11 +204,13 @@ classdef probe < ndi.element & ndi.documentservice
             devepoch = {};
             channeltype = {};
             channellist = [];
+            subjectids = []; % the probe's subject, read once when a row needs it
 
             for i = 1:numel(et)
                 for j=1:numel(et(i).underlying_epochs)
                     for k=1:numel(et(i).underlying_epochs(j).epochprobemap)
-                        if ndi_probe_obj.epochprobemapmatch(et(i).underlying_epochs(j).epochprobemap(k))
+                        [M, subjectids] = ndi_probe_obj.epochprobemapmatch(et(i).underlying_epochs(j).epochprobemap(k), subjectids);
+                        if M
                             devstr = ndi.daq.daqsystemstring(et(i).underlying_epochs(j).epochprobemap(k).devicestring);
                             [devname_here, channeltype_here, channellist_here] = devstr.ndi_daqsystemstring2channel();
                             dev{end+1} = et(i).underlying_epochs.underlying; % underlying device
@@ -221,7 +225,7 @@ classdef probe < ndi.element & ndi.documentservice
 
         end % getchanneldevinfo(ndi_probe_obj, epoch)
 
-        function b = epochprobemapmatch(ndi_probe_obj, epochprobemap)
+        function [b, subjectids] = epochprobemapmatch(ndi_probe_obj, epochprobemap, subjectids)
             % EPOCHPROBEMAPMATCH - does an epochprobemap record match our probe?
             %
             % B = EPOCHPROBEMAPMATCH(NDI_PROBE_OBJ, EPOCHPROBEMAP)
@@ -229,10 +233,121 @@ classdef probe < ndi.element & ndi.documentservice
             % Returns 1 if the ndi.epoch.epochprobemap object EPOCHPROBEMAP is a match for
             % the NDI_PROBE_OBJ probe and 0 otherwise.
             %
+            % A row matches when its name, reference and type are the probe's and,
+            % when both are known, its subjectstring names the probe's subject: the
+            % subject document's ID or its local identifier, the two forms a
+            % subjectstring takes (ndi.subject.does_subjectstring_match_session_document,
+            % which ndi.session/getprobes uses to give each probe its subject_id).
+            % A row with an empty subjectstring, or a probe with no subject_id or
+            % whose subject document is not found, matches on name, reference and
+            % type alone, as before. Without the subject, two subjects' probes with
+            % the same name, reference and type claimed each other's epochs
+            % (VH-Lab/NDI-matlab#1322; the v1 side is VH-Lab/NDI-matlab#1012).
+            %
+            % [B, SUBJECTIDS] = EPOCHPROBEMAPMATCH(NDI_PROBE_OBJ, EPOCHPROBEMAP, SUBJECTIDS)
+            %
+            % SUBJECTIDS is the probe's subject as a cell array {SUBJECT_ID, LOCAL_IDENTIFIER},
+            % or [] when not yet read. It is read (from the session cache, else one
+            % search) only when a row needs it, and returned, so a caller matching many
+            % rows passes it back and reads it once.
+            %
+            if nargin<3
+                subjectids = [];
+            end
             b = strcmp(ndi_probe_obj.name,{epochprobemap.name}) & ...
                 ([epochprobemap.reference]==ndi_probe_obj.reference) &  ...
                 strcmp(lower(ndi_probe_obj.type),lower({epochprobemap.type}));  % we have a match
+            if ~any(b) || isempty(ndi_probe_obj.subject_id)
+                return;
+            end
+            probe_subject_id = char(ndi_probe_obj.subject_id);
+            for i = find(b(:)')
+                s = '';
+                row = epochprobemap(i);
+                if (isobject(row) && isprop(row,'subjectstring')) || (isstruct(row) && isfield(row,'subjectstring'))
+                    s = row.subjectstring;
+                end
+                if isstring(s) && isscalar(s)
+                    s = char(s);
+                end
+                if ~ischar(s) || isempty(s) || strcmp(s, probe_subject_id)
+                    continue; % no subject on the row, or the probe's subject by ID
+                end
+                if isempty(subjectids)
+                    subjectids = ndi_probe_obj.subjectmatchstrings();
+                end
+                if numel(subjectids)<2
+                    continue; % the probe's subject document is not found: subject unknown
+                end
+                if ~any(strcmp(s, subjectids))
+                    b(i) = false; % both subjects known, and they differ
+                end
+            end
         end % epochprobemapmatch()
+
+        function s = subjectmatchstrings(ndi_probe_obj)
+            % SUBJECTMATCHSTRINGS - the strings a probe-map row's subjectstring may name the probe's subject by
+            %
+            % S = SUBJECTMATCHSTRINGS(NDI_PROBE_OBJ)
+            %
+            % S is {SUBJECT_ID, LOCAL_IDENTIFIER}: the probe's subject_id and the
+            % local identifier of that subject document (either vintage:
+            % ndi.v2.blockOf, as ndi.session/getprobes reads it). S is {SUBJECT_ID}
+            % when the document or its local identifier is not found, and {''} when
+            % the probe has no subject_id. The answer is kept in the session cache,
+            % so each subject is searched for once per session.
+            %
+            sid = char(ndi_probe_obj.subject_id);
+            s = {sid};
+            if isempty(sid)
+                return;
+            end
+            cache = [];
+            S = ndi_probe_obj.session;
+            if isa(S,'handle') && isprop(S,'cache') && isa(S.cache,'ndi.cache')
+                cache = S.cache;
+            end
+            key = ['probe subject | ' sid];
+            ctype = 'subject-local-identifier';
+            if ~isempty(cache)
+                entry = cache.lookup(key, ctype);
+                if ~isempty(entry)
+                    s = entry(1).data;
+                    return;
+                end
+            end
+            d = S.database_search(ndi.query('base.id','exact_string',sid,''));
+            if numel(d)~=1
+                return;
+            end
+            li = ndi.v2.blockOf(ndi.v2.props(d{1}),'subject','local_identifier','');
+            if isstring(li)
+                li = char(li);
+            end
+            if ~ischar(li) || isempty(li)
+                return;
+            end
+            s = {sid, li};
+            if ~isempty(cache)
+                cache.add(key, ctype, s, 1);
+            end
+        end % subjectmatchstrings()
+
+        function [cache,key] = getcache(ndi_probe_obj)
+            % GETCACHE - return the NDI_CACHE and key for ndi.probe
+            %
+            % [CACHE,KEY] = GETCACHE(NDI_PROBE_OBJ)
+            %
+            % As ndi.element/GETCACHE, with the probe's subject_id appended to the
+            % KEY when it has one: two subjects' probes with the same name,
+            % reference and type have different epoch tables
+            % (ndi.probe/EPOCHPROBEMAPMATCH), so they must not share a cached one.
+            %
+            [cache,key] = getcache@ndi.element(ndi_probe_obj);
+            if ~isempty(key) && ~isempty(ndi_probe_obj.subject_id)
+                key = [key ' | ' char(ndi_probe_obj.subject_id)];
+            end
+        end % getcache()
 
         function b = eq(ndi_probe_obj1, ndi_probe_obj2)
             % EQ - are 2 ndi.probe objects equal?
@@ -305,6 +420,7 @@ classdef probe < ndi.element & ndi.documentservice
 
             D = mySession.daqsystem_load('name','(.*)');
             if ~iscell(D), D = {D}; end
+            subjectids = cell(1, numProbes); % each probe's subject, read once when a row needs it
 
             for d=1:numel(D)
                 d_et = epochtable(D{d});
@@ -319,6 +435,9 @@ classdef probe < ndi.element & ndi.documentservice
                             if ~strcmpi(D{d}.name,daqst.devicename), continue; end
                             for k=1:numel(probe_indices)
                                 p = probe_indices(k);
+                                % the subject too (ndi.probe/epochprobemapmatch)
+                                [M, subjectids{p}] = probeCellArray{p}.epochprobemapmatch(epm_entry, subjectids{p});
+                                if ~M, continue; end
                                 if ~matches_for_epoch.isKey(p), matches_for_epoch(p) = []; end
                                 matches_for_epoch(p) = [matches_for_epoch(p) h];
                             end

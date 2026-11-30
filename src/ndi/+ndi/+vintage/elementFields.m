@@ -70,15 +70,36 @@ function f = elementFields(subjectDoc, ndi_session_obj, pieces)
 %                          multi-unit). With the assertion, read as before
 %                          (its `element type` assertion)
 %     underlying_element_id -> a `directed_relation` `derived_from`
-%     subject_id (the specimen) -> a `directed_relation` `observes`,
-%                          OR -- and this is the case that was missing --
-%                          the `subject_id` of the typed observation that
-%                          names this element as its `instrument_id`,
-%                          OR, for a stimulator whose `observes` NDI's
-%                          second pass retired ([observes retires in the
-%                          second pass], Jess Haley, 2026-11-17), the
-%                          entity of its stimulus presentation
-%                          manipulations (value kind `item`).
+%     subject_id (the specimen) -> the `entity_id` of the first
+%                          RECORDING observation that names this element
+%                          as its `instrument_id` ([probe subject read from
+%                          recordings only], Jess Haley, 2026-11-30: not a
+%                          unit's spike times;
+%                          ndi.migrate.internal.recordingObservation),
+%                          OR the v1 subject NDI's second pass carried in
+%                          the migration report for an element no statement
+%                          gives it back for ([stimulator subject carried
+%                          as needing information], [one-field carry in
+%                          the migration report], [recording probe subject
+%                          carried the same way], Jess Haley, 2026-11-19;
+%                          ndi.vintage.carriedSubjects),
+%                          OR the `entity_id` of the first manipulation
+%                          made with it (a stimulus presentation, value
+%                          kind `item`; a bath, value kind `formulation`;
+%                          a per-epoch Stimulator manipulation;
+%                          ndi.vintage.subjectNamingManipulations).
+%                          Decided by Jess Haley, 2026-11-26 [no observes
+%                          relation in v2] (did-schema
+%                          did_v2_standing_wiring_plan.md): v2 has no
+%                          `observes` relation; "the animal is the
+%                          `entity_id` of the observations and
+%                          manipulations made with the element, or, where
+%                          none names it, is carried as the element's
+%                          subject". An `observes` relation is not read.
+%                          Whichever gives it, the subject is walked up
+%                          `part_of` to the first organism ([v1 reads walk
+%                          part_of to the organism], Jess Haley,
+%                          2026-11-30; ndi.vintage.organismOf).
 %     direct           -> NOT STORED ANYWHERE. Recovered from which
 %                          lineage the migrator emitted.
 %
@@ -220,40 +241,55 @@ else
     f.underlying_element_id = parentOf(pieces.derivedDocs);
 end
 
-% THREE PLACES, IN THIS ORDER, and the second is the one that was missing.
-% The typed observation is asked about FIRST because it is the STRONGER
-% signal: jRecordingObservation only runs on a direct element, so its
-% existence settles `direct` outright, whereas an `observes` relation is
-% what survives when no observation was assembled. THIRD, a stimulator's
-% stimulus presentations: Decided by Jess Haley, 2026-11-17 [observes
-% retires in the second pass] (did-schema did_v2_go_forward_class_audit.md):
-% NDI's second pass retires a stimulator's `observes` relation where a
-% presentation manipulation (value kind `item`) names the stimulator as its
-% instrument and the same animal as its entity, and only where every one of
-% its presentations names that animal (ndi.migrate.internal.observesRetirement),
-% so the first presentation's entity is the v1 element's subject. Asked only
-% when the first two find nothing, so an element that still has its
-% `observes` relation reads exactly as before.
+% THREE PLACES, IN THIS ORDER. The typed observation is asked about FIRST
+% because it is the STRONGER signal: an observation made with an element
+% settles `direct` outright. SECOND, the subject the migration carried:
+% Decided by Jess Haley, 2026-11-19 [stimulator subject carried as needing
+% information], [one-field carry in the migration report], [recording probe
+% subject carried the same way] (did-schema did_v2_standing_wiring_plan.md;
+% carry register row carry-172): where the statements made with the element
+% do not give its v1 subject back, NDI's second pass holds the subject in
+% the migration report's carried fields (ndi.vintage.carriedSubjects). It
+% is asked before the manipulations because it is written exactly when they
+% name another entity (a cohort, another animal) or several
+% (ndi.migrate.internal.observesRetirement). THIRD, the manipulations made
+% with the element (stimulus presentations, baths, per-epoch Stimulator
+% manipulations, ndi.vintage.subjectNamingManipulations): Decided by Jess
+% Haley, 2026-11-26 [no observes relation in v2] (did-schema
+% did_v2_standing_wiring_plan.md): "the animal is the `entity_id` of the
+% observations and manipulations made with the element, or, where none
+% names it, is carried as the element's subject". No subject is carried
+% only where every manipulation made with it names that one animal, so the
+% first one's entity is the v1 element's subject. Until that decision an
+% `observes` relation was read second; v2 has none, and it is not read.
 if isempty(pieces)
     [specimen, viaObservation] = specimenViaInstrument(ndi_session_obj, docId);
-    if isempty(specimen)
-        specimen = relationTarget(ndi_session_obj, docId, 'observes');
+    if isempty(specimen) && ~viaObservation && ~isempty(ndi_session_obj)
+        specimen = ndi.vintage.carriedSubjects(ndi_session_obj, docId);
     end
     if isempty(specimen) && ~viaObservation && ~isempty(ndi_session_obj)
-        specimen = specimenViaPresentation(ndi_session_obj, docId);
+        specimen = specimenViaManipulation(ndi_session_obj, docId);
     end
 else
     if isfield(pieces, 'observationSpecimen')
-        % read as edges (ndi.vintage.prefetchElementFields)
+        % read as edges, recording observations only
+        % (ndi.vintage.prefetchElementFields)
         specimen = pieces.observationSpecimen.entity;
         viaObservation = pieces.observationSpecimen.found;
     else
-        [specimen, viaObservation] = specimenOf(pieces.observationDocs);
-    end
-    if isempty(specimen)
-        specimen = parentOf(pieces.observesDocs);
+        [specimen, viaObservation] = specimenOf(recordingsOnly(pieces.observationDocs));
     end
     if isempty(specimen) && ~viaObservation
+        if isfield(pieces, 'carriedSpecimen')
+            % read once for all the elements (ndi.vintage.prefetchElementFields)
+            specimen = pieces.carriedSpecimen.entity;
+        elseif ~isempty(ndi_session_obj)
+            specimen = ndi.vintage.carriedSubjects(ndi_session_obj, docId);
+        end
+    end
+    if isempty(specimen) && ~viaObservation
+        % the manipulations made with the element (the `presentation*`
+        % pieces: ndi.vintage.subjectNamingManipulations)
         if isfield(pieces, 'presentationSpecimen')
             % read as edges (ndi.vintage.prefetchElementFields)
             specimen = pieces.presentationSpecimen.entity;
@@ -261,6 +297,16 @@ else
             specimen = specimenOf(pieces.presentationDocs);
         end
     end
+end
+% [v1 reads walk part_of to the organism] (Decided by Jess Haley,
+% 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+% statement's subject may be a region part of the animal (Dab's located
+% statements) or of its slice; a v1 element's subject was the animal, so the
+% read walks `part_of` upward to the first organism (ndi.vintage.organismOf;
+% an organism, or a subject with no `part_of`, is returned unchanged).
+if ~isempty(specimen) && ~isempty(ndi_session_obj)
+    org = ndi.vintage.organismOf(ndi_session_obj, {specimen});
+    specimen = org(specimen);
 end
 f.subject_id = specimen;
 
@@ -297,6 +343,17 @@ target = docs{1}.dependency_value('parent_id', 'ErrorIfNotFound', 0);
 if isempty(target)
     target = docs{1}.dependency_value('parent', 'ErrorIfNotFound', 0);
 end
+end
+
+function docs = recordingsOnly(docs)
+% the recording observations among DOCS ([probe subject read from recordings
+% only]; ndi.migrate.internal.recordingObservation), in their order
+if isempty(docs)
+    docs = {};
+    return;
+end
+keep = cellfun(@(d) ndi.migrate.internal.recordingObservation.is(ndi.v2.props(d)), docs);
+docs = docs(keep);
 end
 
 function [specimen, found] = specimenOf(docs)
@@ -402,11 +459,22 @@ function [specimen, found] = specimenViaInstrument(ndi_session_obj, elementId)
 %   name: the modality is chosen per element type by jRecordingModality, and
 %   enumerating those here would put a second copy of that table in a second
 %   repository.
+%   RECORDING OBSERVATIONS ONLY. Decided by Jess Haley, 2026-11-30 [probe
+%   subject read from recordings only] (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md): only a recording
+%   observation made with the element counts, the set
+%   ndi.migrate.internal.recordingAttribution re-attributes under [recording
+%   attribution only for recordings] (ndi.migrate.internal.recordingObservation).
+%   A sorted unit's spike-time observation names the probe as its instrument
+%   and is about the unit: read as the probe's subject, 20211116's
+%   never-ingested n-trode read its unit (end-to-end run 45846030741), and
+%   its carried v1 subject was never asked. Neither the subject nor FOUND
+%   comes from such an observation.
 specimen = '';
 found = false;
-q = ndi.v2.isaQuery('observation') & ...
+q = ndi.migrate.internal.recordingObservation.query() & ...
     ndi.query('', 'depends_on', 'instrument_id', elementId);
-docs = ndi_session_obj.database_search(q);
+docs = recordingsOnly(ndi_session_obj.database_search(q));
 if isempty(docs)
     return;
 end
@@ -415,18 +483,21 @@ specimen = ndi.v2.edgeIds(ndi.v2.props(docs{1}), 'entity_id');
 if isempty(specimen), specimen = ''; else, specimen = specimen{1}; end
 end
 
-function specimen = specimenViaPresentation(ndi_session_obj, elementId)
-%SPECIMENVIAPRESENTATION The animal a stimulator's stimulus presentations name.
+function specimen = specimenViaManipulation(ndi_session_obj, elementId)
+%SPECIMENVIAMANIPULATION The animal the manipulations made with an element name.
 %   A converted stimulus presentation is a `manipulation` with value kind
 %   `item`: instrument_id the stimulator (v1 `stimulus_element_id`),
-%   entity_id the animal (ndi.migrate.internal.stimulusPresentationToItem).
-%   Where NDI's second pass retired the stimulator's `observes` relation
-%   ([observes retires in the second pass]), every presentation by it names
-%   the same animal, so the first one's entity is the subject. Other
-%   manipulations by the stimulator (a bath's, a per-epoch Stimulator
-%   manipulation) are not asked. '' when none.
+%   entity_id the animal (ndi.migrate.internal.stimulusPresentationToItem);
+%   a bath is a `manipulation` with value kind `formulation`, instrument_id
+%   the stimulator, entity_id the stimulator's subject
+%   (ndi.migrate.internal.stimulusBathToBath); a per-epoch Stimulator
+%   manipulation (value kind `term`, DID-matlab resolveEpochProbemap) names
+%   the row's subject. NDI's second pass carries the element's v1 subject
+%   unless every manipulation made with it names that one animal
+%   ([no observes relation in v2]; ndi.migrate.internal.observesRetirement),
+%   so the first one's entity is the subject. '' when none.
 specimen = '';
-q = ndi.v2.statementQuery('manipulation', 'item') & ...
+q = ndi.vintage.subjectNamingManipulations() & ...
     ndi.query('', 'depends_on', 'instrument_id', elementId);
 docs = ndi_session_obj.database_search(q);
 if isempty(docs)
