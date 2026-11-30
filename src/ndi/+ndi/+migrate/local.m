@@ -141,6 +141,16 @@ function result = local(path, options)
 %                      softwareDedupAfterPassOne / softwareDedup (the two
 %                      software merges) and dimensionTerms (the census of
 %                      dimensions written whose term has no node).
+%       probeTypes   - the linked devices whose v1 type has no row in
+%                      probetype2object.json, which getelements leaves
+%                      out with a warning, counted after the write over
+%                      the sessions the epoch-table index opens
+%                      (ndi.vintage.probeTypeCensus; Jess Haley,
+%                      2026-11-30, [devices with no probetype row are
+%                      counted]): sessions_examined, elements_examined,
+%                      devices_examined first, then devices_no_probetype
+%                      and `types` (type, count). NaN counts: not
+%                      measured (nothing was written).
 %
 %   SoftwareDedupAfterPassOne (V_eta; default true): merge the duplicate
 %   software / operating-system / interpreter entities right after pass 1
@@ -1871,6 +1881,29 @@ function result = local(path, options)
             '%d epoch(s), %d element(s), %g row(s)\n'], epochIndexReport.sessions, epochIndexReport.systems, ...
             epochIndexReport.epochs, epochIndexReport.elements, epochIndexReport.rows);
     end
+    % [devices with no probetype row are counted] (Jess Haley, 2026-11-30,
+    % did-schema docs/plans/did_v2_go_forward_class_audit.md): a linked
+    % device whose v1 type has no row in probetype2object.json is left out
+    % of getelements with a warning at read time; the migration report says
+    % how many and which types, devices examined first. Counted where the
+    % index reads the elements (ndi.vintage.epochIndexBuild); not measured
+    % (NaN) when nothing was written.
+    probeTypeReport = struct('sessions_examined', NaN, 'elements_examined', NaN, ...
+        'devices_examined', NaN, 'left_out', NaN, 'devices_no_probetype', NaN, ...
+        'types', struct('type', {}, 'count', {}));
+    if isfield(epochIndexReport, 'probeTypes')
+        probeTypeReport = epochIndexReport.probeTypes;
+    end
+    if isnan(probeTypeReport.devices_examined)
+        fprintf(['[migrate step]   devices with no probetype2object.json row: not ' ...
+            'measured (nothing was written)\n']);
+    else
+        fprintf(['[migrate step]   devices with no probetype2object.json row: of %d ' ...
+            'session(s), %d element(s), %d device(s) examined: %d (types: %s)\n'], ...
+            probeTypeReport.sessions_examined, probeTypeReport.elements_examined, ...
+            probeTypeReport.devices_examined, probeTypeReport.devices_no_probetype, ...
+            ndi.vintage.probeTypeCensus('text', probeTypeReport.types));
+    end
     migrateStepMark('epoch-table index', tStart, tStep, convertResult);
 
     result = struct();
@@ -1878,6 +1911,7 @@ function result = local(path, options)
     result.source = srcInfo;
     result.destination = dstPath;
     result.epochIndex = epochIndexReport;
+    result.probeTypes = probeTypeReport;
     result.alreadyMigrated = alreadyMigrated;
     result.dryRun = options.DryRun;
     result.wroteDestination = wroteDst;
