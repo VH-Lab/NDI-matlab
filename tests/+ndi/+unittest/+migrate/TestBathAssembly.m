@@ -509,11 +509,20 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(sub{2}.name, 'calcium chloride dihydrate');
             % an NCIm-only chemical keeps its NCIm node
             testCase.verifyEqual(sub{3}.node, 'NCIm:C0069860');
-            % control: a chemical in neither table, not registered, is written
-            % as v1 gave it (the assembler builds structs, so no term check
-            % runs here and nothing carries it)
+            % INVERTED 2026-11-30 ([NDI's bath converter carries an unmapped
+            % chemical], Jess Haley): a chemical in neither table and not
+            % registered (CHEBI:1 "TTX"; did-schema main's registry, 28e19dbf,
+            % holds no CHEBI:1) is carried: ndi.migrate.local carries the bath
+            % citing carry-180 before this assembler runs, on
+            % bathUnmappedChemicals, which names it and no other row here (the
+            % registered CHEBI:86158 and the table rows are written). The
+            % assembler itself, given the bath, still writes the term the
+            % table gives.
+            if did2.schema.termIndex().present
+                testCase.verifyEqual(ndi.migrate.internal.bathUnmappedChemicals(v1), ...
+                    {'TTX (CHEBI:1)'});
+            end
             testCase.verifyEqual(sub{4}.node, 'CHEBI:1');
-            testCase.verifyEqual(sub{4}.name, 'TTX');
             testCase.verifyEqual(sub{5}.node, 'CHEBI:32588');
             % the same tables, called, not copied: every chemical is what
             % DID-matlab's helper writes for its v1 term
@@ -558,6 +567,38 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             back = did2.convert.bathTermCorrections('v1unit', ph.source_unit.node, ph.source_unit.name);
             testCase.verifyEqual(char(back.node), 'OM:Acidity');
             testCase.verifyEqual(char(back.name), 'pH');
+        end
+
+        function testAChemicalInNoTableAndNotRegisteredIsUnmapped(testCase)
+            % [NDI's bath converter carries an unmapped chemical] (Jess Haley,
+            % 2026-11-30): bathUnmappedChemicals names the chemicals
+            % ndi.migrate.local carries a bath for (carry-180). Fixtures
+            % checked against did-schema main's term registry (28e19dbf):
+            % CHEBI:86158 "calcium chloride dihydrate" and NCIm:C0069860 are
+            % registered; CHEBI:9506 is not; the vasotocin antagonist's node
+            % `NCIm:` names nothing. NCIm:C0037494 is a ChEBI-mapped row.
+            testCase.assumeTrue(did2.schema.termIndex().present, ...
+                'needs a schema with a term registry (DID_SCHEMA_PATH)');
+            hdr = sprintf('ontologyName,name,value,ontologyUnit,unitName\n');
+            b = stimulusBathDoc('stim_1', 't00001');
+            % the control: every chemical mapped or registered, none named
+            b.stimulus_bath.mixture_table = [hdr ...
+                sprintf('NCIm:C0037494,"sodium chloride",0.1225,OM:MolarVolumeUnit,Molar\n') ...
+                sprintf('CHEBI:86158,"calcium chloride dihydrate",0.002,OM:MolarVolumeUnit,Molar\n') ...
+                sprintf('NCIm:C0069860,"[Thr4, Gly7]-oxytocin",1e-06,OM:MolarVolumeUnit,Molar\n') ...
+                sprintf('NCIm:C4048290,"pH",7.4,OM:Acidity,pH\n') ...
+                sprintf('NCIm:C0439186,"osmolarity",290,,mOsm/L\n')];
+            [rows, measured] = ndi.migrate.internal.bathUnmappedChemicals(b);
+            testCase.verifyTrue(measured);
+            testCase.verifyEmpty(rows);
+            % an unregistered chemical and one with an empty node are named
+            b.stimulus_bath.mixture_table = [b.stimulus_bath.mixture_table ...
+                sprintf('CHEBI:9506,"tetrodotoxin",1,,uM\n') ...
+                sprintf('NCIm:,"vasotocin antagonist",1,,uM\n')];
+            testCase.verifyEqual(ndi.migrate.internal.bathUnmappedChemicals(b), ...
+                {'tetrodotoxin (CHEBI:9506)', 'vasotocin antagonist (NCIm:)'});
+            % no mixture table: nothing to name
+            testCase.verifyEmpty(ndi.migrate.internal.bathUnmappedChemicals(struct()));
         end
 
         function testDidV2IsTheOnlyTarget(testCase)

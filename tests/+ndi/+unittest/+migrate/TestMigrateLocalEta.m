@@ -391,6 +391,76 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ['a bath formulation was written. ' resultDiag(result)]);
         end
 
+        function testABathWithAnUnmappedChemicalIsCarriedAsV1(testCase)
+            % [NDI's bath converter carries an unmapped chemical] (Jess Haley,
+            % 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+            % VH-Lab/DID-matlab#486): a bath with a chemical in neither of
+            % did2.convert.bathTermCorrections' tables and not a registered
+            % term is carried whole as v1, citing carry-180, with a note
+            % naming the chemical. The fixture of testStimulusBathResolvesToDose
+            % with its stimulator's element_epoch (so the clock check passes)
+            % and, besides its registered sodium chloride (the control: alone,
+            % that bath converts, testStimulusBathResolvesToDose), tetrodotoxin
+            % CHEBI:9506, which did-schema main's term registry (28e19dbf)
+            % does not hold.
+            testCase.assumeTrue(did2.schema.termIndex().present, ...
+                'needs a schema with a term registry (DID_SCHEMA_PATH)');
+            stimId  = 'aabb1122ccdd3344_5500000000000002';
+            subjId  = 'aabb1122ccdd3344_5500000000000001';
+            sessId  = 'aabb1122ccdd3344_5500000000000005';
+            epochId = 'epoch_t00001';
+            bath = makeStimulusBath(stimId, epochId);
+            bath.stimulus_bath.mixture_table = sprintf([ ...
+                'ontologyName,name,value,ontologyUnit,unitName\n' ...
+                'CHEBI:26710,sodium chloride,125,,mM\n' ...
+                'CHEBI:9506,tetrodotoxin,1,,uM\n']);
+            [unmapped, measured] = ndi.migrate.internal.bathUnmappedChemicals(bath);
+            assertTrue(testCase, measured, 'premise: the term registry is read');
+            assertEqual(testCase, unmapped, {'tetrodotoxin (CHEBI:9506)'}, ...
+                'premise: only tetrodotoxin is unmapped and unregistered');
+            bodies = { ...
+                jsonencode(makeSessionDoc(sessId)), ...
+                jsonencode(makeSubject(subjId)), ...
+                jsonencode(makeStimulatorElement(stimId, subjId)), ...
+                jsonencode(makeElementEpoch(stimId, epochId, 'dev_local_time')), ...
+                jsonencode(bath)};
+            result = runMigrate(testCase, bodies);
+            assertNoDeferral(testCase, result);
+            r = result.secondPass.deferred;
+            verifyEqual(testCase, r.deferred_seen, 1, ['the denominator. ' resultDiag(result)]);
+            verifyEqual(testCase, r.baths_carried_unmapped_chemical, 1);
+            verifyEqual(testCase, r.baths_carried_no_clock, 0);
+            verifyEqual(testCase, r.baths_carried_unread_unit, 0);
+            verifyEqual(testCase, r.baths_chemicals_not_measured, 0);
+            verifyEqual(testCase, {r.carry_rows.id}, {bath.base.id});
+            verifyEqual(testCase, {r.carry_rows.row}, {'carry-180'});
+            d = findById(result.destination, bath.base.id);
+            verifyNotEmpty(testCase, d, resultDiag(result));
+            if ~isempty(d)
+                verifyEqual(testCase, d.document_class.class_name, 'stimulus_bath');
+                verifyEqual(testCase, char(d.document_class.schema_version), 'did_v1');
+            end
+            verifyFalse(testCase, isfield(result.summary.by_class, 'formulation'), ...
+                ['a bath formulation was written. ' resultDiag(result)]);
+            % the note, in the run's migration report
+            carried = struct('document_id', {}, 'reason', {});
+            for k = 1:numel(result.migrationReport)
+                if isfield(result.migrationReport(k), 'carried_as_v1')
+                    c = result.migrationReport(k).carried_as_v1;
+                    for j = 1:numel(c)
+                        carried(end+1) = struct('document_id', char(c(j).document_id), ...
+                            'reason', char(c(j).reason)); %#ok<AGROW>
+                    end
+                end
+            end
+            hit = carried(strcmp({carried.document_id}, bath.base.id));
+            assertNumElements(testCase, hit, 1, 'the bath is in the report''s carried_as_v1');
+            verifyTrue(testCase, startsWith(hit.reason, '[carry-180] needs_mapping:'), hit.reason);
+            verifyTrue(testCase, contains(hit.reason, 'tetrodotoxin (CHEBI:9506)'), hit.reason);
+            verifyFalse(testCase, contains(hit.reason, 'sodium chloride'), ...
+                'the registered chemical is not named');
+        end
+
         function testStimulusBathResolvesToDose(testCase)
             % did-schema #88 (VH-Lab/did-schema#88): the bath is a `manipulation`
             % whose value kind is `formulation`, about the specimen by
@@ -480,8 +550,13 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             % bath-solution term, EMPTY:0000409, not the first mixture row
             verifyEqual(testCase, dose.statement.variable.node, 'EMPTY:0000409');
             verifyEqual(testCase, dose.statement.variable.name, 'bath solution');
-            % muscimol now lives where the value is: the formulation's one
-            % ingredient, a `chemical` document whose substance is muscimol
+            % the chemical now lives where the value is: the formulation's one
+            % ingredient, a `chemical` document. CHANGED 2026-11-30: the
+            % fixture's chemical is sodium chloride, CHEBI:26710 (registered in
+            % did-schema main's term registry, 28e19dbf), not muscimol
+            % chebi:6904 (not registered there), which [NDI's bath converter
+            % carries an unmapped chemical] (Jess Haley, 2026-11-30) carries;
+            % that case is testABathWithAnUnmappedChemicalIsCarriedAsV1
             if isempty(formulation); return; end
             ingredientId = depValue(formulation, 'ingredient_id');
             verifyNotEmpty(testCase, ingredientId, ...
@@ -491,8 +566,8 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ['the ingredient is not in the destination. ' resultDiag(result)]);
             if isempty(chem); return; end
             verifyEqual(testCase, chem.document_class.class_name, 'chemical');
-            verifyEqual(testCase, chem.chemical.value.substance.name, 'muscimol');
-            verifyEqual(testCase, chem.chemical.value.substance.node, 'chebi:6904');
+            verifyEqual(testCase, chem.chemical.value.substance.name, 'sodium chloride');
+            verifyEqual(testCase, chem.chemical.value.substance.node, 'CHEBI:26710');
         end
 
         function testEpochAnchorFoldsToRelativeReferenceWithItsIdPreserved(testCase)
@@ -1316,7 +1391,7 @@ body.base = struct('id', 'aabb1122ccdd3344_5500000000000004', ...
 body.epochid = struct('epochid', epochId);
 body.stimulus_bath = struct( ...
     'location', struct('ontologyNode', 'uberon:0001017', 'name', 'CNS'), ...
-    'mixture_table', 'chebi:6904,muscimol,5,,mM');
+    'mixture_table', 'CHEBI:26710,sodium chloride,125,,mM');
 end
 
 % ===================== v1 body builders (presentation) ====================
