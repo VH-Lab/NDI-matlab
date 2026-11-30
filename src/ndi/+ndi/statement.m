@@ -471,7 +471,16 @@ classdef statement
             %               the inline method, or the shared `method` document
             %               the statement names by `method_id` (did-schema #88)
             % A name is matched ignoring case, a node by its CURIE key
-            % (ndi.v2.termQuery). When nothing matches, the variable and
+            % (ndi.v2.termQuery). The variable and the method are first
+            % resolved through DID-schema's term registry
+            % (ndi.v2.resolveTerm; [entity search resolves a term through
+            % the registry], Jess Haley, 2026-11-30; NDI-matlab#1332): a
+            % registered node, an `equivalent` node, a registered name or a
+            % `synonyms` entry is searched as given AND as the registered
+            % node AND each of its equivalents (and the row's name and
+            % synonyms), so a statement still holding
+            % an old node is found; an unregistered one is searched as
+            % given. When nothing matches, the variable and
             % method are widened by the registered terms that go by them, a
             % label or a synonym (ndi.v2.synonymNodes; tenet T19): 'meter'
             % finds metre.
@@ -500,7 +509,10 @@ classdef statement
             % filters found), containers (containers matching the
             % description; NaN when none was given), kept, dropped,
             % undecided (statements with a stay or time that could not be
-            % compared).
+            % compared), terms (what the variable and method were matched
+            % as: ndi.v2.resolveTerm's struct array, e.g. a report
+            % '"NCIm:CL1445492" matched as CHEBI:757169 carbogen (its
+            % equivalent); ...').
             arguments
                 container
                 options.Subject = []
@@ -524,16 +536,18 @@ classdef statement
                 if isa(sid, 'ndi.entity'), sid = sid.document_id; end   % any entity (2026-10-08)
                 q = q & ndi.v2.entityQuery(char(sid));
             end
-            docs = byTerms(container, q, {options.Variable}, {options.Method});
+            [vars, Rv] = resolved(options.Variable, 'variable');
+            [meths, Rm] = resolved(options.Method, 'method');
+            docs = byTerms(container, q, vars, meths);
             if isempty(docs) && ~(isempty(options.Variable) && isempty(options.Method))
-                v = widened(options.Variable);
-                m = widened(options.Method);
-                if numel(v) + numel(m) > ~isempty(options.Variable) + ~isempty(options.Method)
+                v = unique([vars, widened(options.Variable)], 'stable');
+                m = unique([meths, widened(options.Method)], 'stable');
+                if numel(v) + numel(m) > numel(vars) + numel(meths)
                     docs = byTerms(container, q, v, m);
                 end
             end
             info = struct('read', numel(docs), 'containers', NaN, 'kept', numel(docs), ...
-                'dropped', 0, 'undecided', 0);
+                'dropped', 0, 'undecided', 0, 'terms', {[Rv, Rm]});
             desc = options.ContainerAssertion;
             if isempty(desc), desc = options.NotContainerAssertion; end
             if ~isempty(desc)
@@ -585,6 +599,19 @@ docs = container.database_search(q);
 if ~isempty(byMethod)
     docs = docs(cellfun(@(d) byMethod(ndi.v2.props(d)), docs));
 end
+end
+
+function [c, R] = resolved(name, field)
+% NAME resolved through the term registry (ndi.v2.resolveTerm): a cell of the
+% patterns to search ({} for ''), and what NAME was matched as
+arguments
+    name (1,:) char
+    field (1,:) char
+end
+[c, R] = ndi.v2.resolveTerm({});
+if isempty(name), return; end
+[c, R] = ndi.v2.resolveTerm({name}, [], 'Field', field);
+c = reshape(c, 1, []);
 end
 
 function c = widened(name)
