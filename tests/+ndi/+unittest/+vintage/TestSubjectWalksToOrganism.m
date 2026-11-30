@@ -7,7 +7,9 @@ classdef TestSubjectWalksToOrganism < matlab.unittest.TestCase
 %   the subject documents behind getsubjects, the epoch probe map's subject
 %   string) walk `part_of` upward from a statement's subject to the first
 %   entity of type organism and answer with it; getsubjects leaves out
-%   region parts (v1 had none). v2 reads still see the region part. Dab run
+%   region parts (v1 had none), and, by [v1 subjects leave out every
+%   organism part] (Jess Haley, 2026-11-30), every non-organism entity
+%   part_of an organism, kind or no kind (a slice). v2 reads still see the region part. Dab run
 %   45846030908 had 400 element and probe subjects, 1,579 probe-map subject
 %   strings and 166 extra subjects differing from v1.
 %
@@ -94,13 +96,47 @@ classdef TestSubjectWalksToOrganism < matlab.unittest.TestCase
         function testGetsubjectsLeavesOutRegionParts(testCase)
             % the region parts (a tissue with an anatomical-structure kind
             % and a part_of) are left out; the animal stays. The control: a
-            % tissue with a kind and no part_of, and one with a part_of and
-            % no kind, are subjects as before.
+            % tissue with a kind and no part_of is a subject as before.
+            % INVERTED 2026-11-30 for [v1 subjects leave out every organism
+            % part] (Jess Haley, 2026-11-30, did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md), which refines
+            % [v1 reads walk part_of to the organism]: #1308's control "a
+            % tissue with only the part_of is kept" (t_part_only, and the
+            % slice slice_1, both part_of rat_1 with no kind) asserted the
+            % old rule; both are now left out, being parts of an organism.
             S = session({tissue('t_kind_only'), kindOf('k_kind_only', 't_kind_only'), ...
                 tissue('t_part_only'), partOf('po_part_only', 't_part_only', 'rat_1')});
             docs = ndi.vintage.subjectDocs(S);
             ids = sort(cellfun(@(d) char(d.id()), docs, 'UniformOutput', false));
-            testCase.verifyEqual(ids, sort({'rat_1', 'slice_1', 't_kind_only', 't_part_only'}));
+            testCase.verifyEqual(ids, sort({'rat_1', 't_kind_only'}));
+        end
+
+        function testGetsubjectsLeavesOutASliceWithNoKind(testCase)
+            % [v1 subjects leave out every organism part] (Jess Haley,
+            % 2026-11-30): the Dabrowska map's slice has no kind assertion
+            % and is part_of the animal; it is left out, and so is the
+            % region part of the slice (part_of the animal through the
+            % slice). The controls: an organism with no part_of is kept; an
+            % entity part_of nothing is kept; an organism part_of another
+            % organism is kept (only non-organisms are left out); a tissue
+            % part_of a culture (no organism above it) is kept
+            % ([part_of walk with several or no organisms]: unchanged).
+            S = ndi.unittest.vintage.evaluatingSession({organism('rat_9'), ...
+                tissue('slice_9'), partOf('po_slice_9', 'slice_9', 'rat_9'), ...
+                tissue('slice_9_bnst'), partOf('po_slice_9_bnst', 'slice_9_bnst', 'slice_9'), ...
+                organism('rat_alone'), tissue('t_alone'), ...
+                organism('dam_1'), organism('pup_1'), partOf('po_pup', 'pup_1', 'dam_1'), ...
+                entityOf('culture', 'dish_1'), tissue('t_dish'), ...
+                partOf('po_dish', 't_dish', 'dish_1')});
+            docs = ndi.vintage.subjectDocs(S);
+            ids = sort(cellfun(@(d) char(d.id()), docs, 'UniformOutput', false));
+            testCase.verifyFalse(any(ismember({'slice_9', 'slice_9_bnst'}, ids)), ...
+                'a slice (no kind, part_of an organism) is still a v1 subject');
+            testCase.verifyEqual(ids, sort({'rat_9', 'rat_alone', 't_alone', ...
+                'dam_1', 'pup_1', 'dish_1', 't_dish'}));
+            % v2 reads still see the slice
+            e = S.database_search(ndi.query('base.id', 'exact_string', 'slice_9', ''));
+            testCase.verifyNumElements(e, 1);
         end
     end
 end
