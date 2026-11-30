@@ -109,7 +109,14 @@ function [plan, report] = recordingAttribution(structs, options)
 %   isRecordingObservation (voltage, current, time, acceleration, temperature,
 %   intensity). TestRecordingAttribution pins the list below against those two
 %   files. A unit's spike-time observation (value kind `time`, variable
-%   GO:0001508) is not a recording either. The definition is
+%   GO:0001508) is not a recording either -- the variable together with its
+%   SUBJECT, a sorted unit (cell or Group) in this batch: [spike times share
+%   one variable, the subject decides] (Jess Haley, 2026-11-30), under which a
+%   probe's own spike-time recording (the v1 probe-map `spikes` row) takes
+%   GO:0001508 too, about the animal, and IS a recording. The observations
+%   with the spike-time variable are counted by subject
+%   (spike_variable_observations, spike_variable_unit_subject,
+%   spike_variable_other_subject). The definition is
 %   ndi.migrate.internal.recordingObservation, which ndi.vintage.elementFields
 %   reads too ([probe subject read from recordings only], Jess Haley,
 %   2026-11-30). Any other observation with no instrument is NOT a recording: a
@@ -156,6 +163,12 @@ report = struct( ...
     'refused_self_reference',   0, ...
     'refused_ambiguous_probe',  0, ...
     'ambiguous_probes',         {{}}, ...
+    ... % [spike times share one variable, the subject decides] (Jess Haley,
+    ... % 2026-11-30): every observation of value kind time with variable
+    ... % GO:0001508, with or without an instrument, by its subject
+    'spike_variable_observations',  0, ...
+    'spike_variable_unit_subject',  0, ...   % a sorted unit's train
+    'spike_variable_other_subject', 0, ...   % a recording (the animal, ...)
     'changed',                  false);
 
 if isempty(structs)
@@ -180,12 +193,26 @@ candidates    = {};
 % ndi.migrate.internal.v1ElementSubjects).
 elementSubjectOf = options.ElementSubjects;
 
+% the sorted units of the batch: what tells a unit's spike train from a
+% recording with the same variable ([spike times share one variable, the
+% subject decides])
+R = ndi.migrate.internal.recordingObservation;
+units = R.unitIds(structs);
+
 for k = 1:numel(structs)
     body = structs{k};
     if ~isObservation(body)
         continue;
     end
     report.observations = report.observations + 1;
+    if R.hasSpikeTimesVariable(body)
+        report.spike_variable_observations = report.spike_variable_observations + 1;
+        if R.isSpikeTimes(body, units)
+            report.spike_variable_unit_subject = report.spike_variable_unit_subject + 1;
+        else
+            report.spike_variable_other_subject = report.spike_variable_other_subject + 1;
+        end
+    end
     instrumentId = depValue(body, 'instrument_id');
     subjectId    = ndi.migrate.internal.etaShape.aboutId(body);
     if ~isempty(instrumentId)
@@ -205,14 +232,14 @@ for k = 1:numel(structs)
         continue;
     end
     report.without_instrument = report.without_instrument + 1;
-    if ~ndi.migrate.internal.recordingObservation.is(body)
+    if ~R.is(body, units)
         % not a recording (a probe's location, a term, a text, a unit's
         % spike times, ...): what it is about is not this pass's to change.
         % The one definition the readers use too
         % (ndi.migrate.internal.recordingObservation; [probe subject read
         % from recordings only], Jess Haley, 2026-11-30).
         kind = ndi.migrate.internal.etaShape.valueKind(body);
-        if ndi.migrate.internal.recordingObservation.isSpikeTimes(body)
+        if R.isSpikeTimes(body, units)
             kind = 'spike_times';
         end
         report.skipped_not_a_recording = report.skipped_not_a_recording + 1;

@@ -184,23 +184,74 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
             % 2026-11-30): one definition of a recording observation for
             % this step and the readers (ndi.migrate.internal.recordingObservation).
             % A sorted unit's spike train is of value kind `time`, a
-            % recording kind, but its variable GO:0001508 "action potential"
-            % makes it the unit's, not a recording: with no instrument it is
-            % skipped (by_kind spike_times). The control: a `time`
-            % observation with another variable is still a candidate.
-            st = testCase.as88(testCase.candidate('probe-1', 'st-1'));
+            % recording kind, with variable GO:0001508 "action potential".
+            % INVERTED 2026-11-30 by [spike times share one variable, the
+            % subject decides] (Jess Haley, same document): it asserted the
+            % VARIABLE alone made the observation the unit's (its spike
+            % train was about the probe). Now its SUBJECT does: about a
+            % sorted unit (a `cell` in the batch) it is skipped (by_kind
+            % spike_times); the same variable about the probe (no unit) is a
+            % probe's spike-time recording, a candidate. The control: a
+            % `time` observation with another variable is still a candidate.
+            st = testCase.as88(testCase.candidate('unit-1', 'st-1'));
             st.document_class.superclasses(4).class_name = 'time';
             st.statement.variable = struct('node', 'GO:0001508', 'name', 'action potential');
+            pst = testCase.as88(testCase.candidate('probe-1', 'st-2'));
+            pst.document_class.superclasses(4).class_name = 'time';
+            pst.statement.variable = struct('node', 'GO:0001508', 'name', 'action potential');
             ev = testCase.as88(testCase.candidate('probe-1', 'ev-1'));
             ev.document_class.superclasses(4).class_name = 'time';
-            [plan, report] = ndi.migrate.internal.recordingAttribution({st, ev}, ...
+            [plan, report] = ndi.migrate.internal.recordingAttribution( ...
+                {unitEntity('unit-1', 'CL:0000000', 'cell'), st, pst, ev}, ...
                 'ElementSubjects', subjectsOf('probe-1', 'mouse-7'));
-            testCase.verifyEqual(report.without_instrument, 2);
-            testCase.verifyEqual(report.candidates, 1);
+            testCase.verifyEqual(report.without_instrument, 3);
+            testCase.verifyEqual(report.candidates, 2);
             testCase.verifyEqual(report.skipped_not_a_recording, 1);
             testCase.verifyEqual(report.skipped_not_a_recording_by_kind, ...
                 struct('spike_times', 1));
-            testCase.verifyEqual({plan.source_id}, {'ev-1'});
+            testCase.verifyEqual(sort({plan.source_id}), {'ev-1', 'st-2'});
+            testCase.verifyEqual(report.spike_variable_observations, 2);
+            testCase.verifyEqual(report.spike_variable_unit_subject, 1);
+            testCase.verifyEqual(report.spike_variable_other_subject, 1);
+        end
+
+        function aMultiUnitsSpikeTimesAreNotARecording(testCase)
+            % a sorted multi-unit is a Group ([sorter labels map]): its
+            % train is skipped as a cell's is
+            st = testCase.as88(testCase.candidate('mu-1', 'st-1'));
+            st.document_class.superclasses(4).class_name = 'time';
+            st.statement.variable = struct('node', 'GO:0001508', 'name', 'action potential');
+            [plan, report] = ndi.migrate.internal.recordingAttribution( ...
+                {unitEntity('mu-1', 'NCIT:C43359', 'Group'), st}, ...
+                'ElementSubjects', subjectsOf('probe-1', 'mouse-7'));
+            testCase.verifyEqual(report.candidates, 0);
+            testCase.verifyEqual(report.skipped_not_a_recording_by_kind, ...
+                struct('spike_times', 1));
+            testCase.verifyEmpty(plan);
+        end
+
+        function aProbesSpikeTimeRecordingIsADonor(testCase)
+            % [spike times share one variable, the subject decides]: the v1
+            % probe-map `spikes` row's observation (GO:0001508, value kind
+            % time, about the animal, the probe as instrument; DID-matlab
+            % resolveEpochProbemap) still counts as a recording for
+            % attribution: the probe's pyraview takes the animal from it.
+            % The control: with no donor the pyraview is refused.
+            d = testCase.as88(testCase.donor('probe-1', 'mouse-7'));
+            d.document_class.superclasses(4).class_name = 'time';
+            d.statement.variable = struct('node', 'GO:0001508', 'name', 'action potential');
+            c = testCase.as88(testCase.candidate('probe-1', 'pv-1'));
+            [plan, report] = ndi.migrate.internal.recordingAttribution({d, c});
+            testCase.verifyEqual(report.donors, 1);
+            testCase.verifyEqual(report.candidates, 1);
+            testCase.verifyEqual(report.attributed, 1);
+            testCase.verifyEqual(report.spike_variable_observations, 1);
+            testCase.verifyEqual(report.spike_variable_other_subject, 1);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(plan.specimen_id, 'mouse-7');
+            [~, report] = ndi.migrate.internal.recordingAttribution({c});
+            testCase.verifyEqual(report.refused_no_donor, 1);
+            testCase.verifyEqual(report.attributed, 0);
         end
 
         function theRecordingKindsAreDIDMatlabs(testCase)
@@ -454,6 +505,17 @@ for k = 1:numel(body.depends_on)
         return;
     end
 end
+end
+
+function e = unitEntity(id, node, name)
+% a sorted unit as DID-matlab's +migrators_j/element.m writes it: an
+% `entity` of type cell (a single unit) or Group (a multi-unit)
+e = struct();
+e.document_class = struct('class_name', 'entity', 'class_version', '1.0.0');
+e.depends_on = struct('name', 'session_id', 'value', 's1');
+e.base = struct('id', id, 'session_id', 's1');
+e.entity = struct('type', struct('node', node, 'name', name), ...
+    'local_identifier', [id ' | 1']);
 end
 
 function m = subjectsOf(elementId, subjectId)
