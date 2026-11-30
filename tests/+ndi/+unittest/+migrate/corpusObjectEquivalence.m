@@ -878,6 +878,7 @@ end
 % only when its subject IS an instance_of a strain entity after migration.
 strainFamily = v1StrainFamily(v1Structs);
 withStrain = subjectsWithStrain(v2Structs);
+partOf = partOfParents(v2Structs);
 for k = 1:numel(v1Structs)
     b = v1Structs{k};
     subj = intersect(depValues(b, 'subject_id'), v1Subjects);
@@ -901,6 +902,22 @@ for k = 1:numel(v1Structs)
             held = held | ismember(subj, depValues(v2Structs{r}, ''));
         end
     end
+    if ~all(held) && isKey(refsTo, id)
+        % [v1 reads walk part_of to the organism] (Decided by Jess Haley,
+        % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+        % a statement made with the element may be about a region part of
+        % the animal (Dab's located statements); the v1 read walks `part_of`
+        % up to the first organism (ndi.vintage.organismOf), so the fact
+        % holds when that organism is the v1 subject. A statement's other
+        % edges (its session, its epoch anchor) are not walked: only its
+        % `entity_id`.
+        for r = refsTo(id)
+            ent = depValues(v2Structs{r}, 'entity_id');
+            for e = 1:numel(ent)
+                held = held | ismember(subj, organismAbove(ent{e}, partOf, v2ById));
+            end
+        end
+    end
     if ~all(held) && isKey(carried, id)
         byCarry = strcmp(subj, carried(id));
         if all(held | byCarry)
@@ -914,6 +931,42 @@ for k = 1:numel(v1Structs)
         C = tally(C, 'differ', sprintf('%s: nothing ties it to its subject', cn), ...
             sprintf('%s %s: v1 subject %s; migrated %s edges %s', cn, id, ...
             strjoin(subj, ','), className(after), strjoin(depValues(after, ''), ',')));
+    end
+end
+end
+
+function M = partOfParents(v2Structs)
+% child id -> the parents of its `part_of` relations, after migration
+S = ndi.migrate.internal.etaShape;
+M = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(v2Structs)
+    b = v2Structs{k};
+    if ~strcmp(S.className(b), 'directed_relation') || ~strcmp(S.relationName(b), 'part_of')
+        continue;
+    end
+    [ch, pa] = S.relationEnds(b);
+    if isempty(ch) || isempty(pa); continue; end
+    if isKey(M, ch); M(ch) = [M(ch), {pa}]; else; M(ch) = {pa}; end
+end
+end
+
+function orgs = organismAbove(id, partOf, v2ById)
+% the first organisms reached walking `part_of` up from ID (ID itself when it
+% is one); {} when none, or ID has no `part_of`
+S = ndi.migrate.internal.etaShape;
+orgs = {};
+seen = {};
+todo = {id};
+while ~isempty(todo)
+    x = todo{1}; todo(1) = [];
+    if any(strcmp(seen, x)); continue; end
+    seen{end+1} = x; %#ok<AGROW>
+    if isKey(v2ById, x) && S.isEntity(v2ById(x), {'organism'})
+        orgs{end+1} = x; %#ok<AGROW>
+        continue;
+    end
+    if isKey(partOf, x)
+        todo = [todo, partOf(x)]; %#ok<AGROW>
     end
 end
 end
