@@ -109,13 +109,16 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
             % Jess Haley, 2026-11-26 ("Yes": limit recordingAttribution to
             % recording observations; a probe's location observation stays
             % about the probe). A probe_location term observation has no
-            % instrument, and the probe has both an `observes` relation and
-            % a recording-observation donor naming its specimen: it is still
-            % NOT re-attributed, and it is counted as skipped, by value kind.
+            % instrument, and the probe has both a v1 subject (adapted
+            % 2026-11-30 from its `observes` relation, for [no observes
+            % relation in v2]) and a recording-observation donor naming its
+            % specimen: it is still NOT re-attributed, and it is counted as
+            % skipped, by value kind.
             loc = testCase.probeLocation('probe-1');
-            structs = {loc, observes('probe-1', 'mouse-7'), ...
+            structs = {loc, ...
                        testCase.as88(testCase.donor('probe-1', 'mouse-7'))};
-            [plan, report] = ndi.migrate.internal.recordingAttribution(structs);
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs, ...
+                'ElementSubjects', subjectsOf('probe-1', 'mouse-7'));
             testCase.verifyEmpty(plan);
             testCase.verifyFalse(report.changed);
             testCase.verifyEqual(report.observations, 2);
@@ -134,18 +137,19 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
         function aRecordingBesideAProbeLocationIsStillAttributed(testCase)
             % PRED's case with a probe location beside it: the pyraview
             % recording (value kind voltage) about the probe is attributed to
-            % the specimen through the element's `observes`; the probe's
+            % the specimen through the element's v1 subject (was its
+            % `observes`, before [no observes relation in v2]); the probe's
             % location is not, and stays about the probe.
             structs = {testCase.as88(testCase.candidate('probe-1', 'pyr-1')), ...
-                       testCase.probeLocation('probe-1', 'loc-1'), ...
-                       observes('probe-1', 'mouse-7')};
-            [plan, report] = ndi.migrate.internal.recordingAttribution(structs);
+                       testCase.probeLocation('probe-1', 'loc-1')};
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs, ...
+                'ElementSubjects', subjectsOf('probe-1', 'mouse-7'));
             testCase.verifyEqual(report.observations, 2);
             testCase.verifyEqual(report.without_instrument, 2);
             testCase.verifyEqual(report.candidates, 1);
             testCase.verifyEqual(report.skipped_not_a_recording, 1);
             testCase.verifyEqual(report.attributed, 1);
-            testCase.verifyEqual(report.attributed_via_observes, 1);
+            testCase.verifyEqual(report.attributed_via_element_subject, 1);
             testCase.verifyEqual(numel(plan), 1);
             testCase.verifyEqual(plan(1).source_id, 'pyr-1');
             testCase.verifyEqual(dep(plan(1).body, 'entity_id'), 'mouse-7');
@@ -157,13 +161,14 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
             % a kind outside the list (term, text, mass) is skipped
             kinds = {'voltage', 'current', 'time', 'acceleration', ...
                      'temperature', 'intensity', 'term', 'text', 'mass'};
-            structs = {observes('probe-1', 'mouse-7')};
+            structs = {};
             for k = 1:numel(kinds)
                 b = testCase.as88(testCase.candidate('probe-1', ['c-' kinds{k}]));
                 b.document_class.superclasses(4).class_name = kinds{k};
                 structs{end+1} = b; %#ok<AGROW>
             end
-            [plan, report] = ndi.migrate.internal.recordingAttribution(structs);
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs, ...
+                'ElementSubjects', subjectsOf('probe-1', 'mouse-7'));
             testCase.verifyEqual(report.without_instrument, 9);
             testCase.verifyEqual(report.candidates, 6);
             testCase.verifyEqual(report.attributed, 6);
@@ -196,46 +201,50 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
             end
         end
 
-        function withoutEpochFilesTheElementsObservesIsTheDonor(testCase)
+        function withoutEpochFilesTheElementsV1SubjectIsTheDonor(testCase)
             % Decided by Jess Haley, 2026-10-21 [preview attribution without
             % epoch files]: no per-epoch recording observation exists (PRED
-            % carries no epoch files), so the element's kept `observes`
-            % relation (the probe observes the organism) gives the specimen.
-            structs = {testCase.as88(testCase.candidate('probe-1')), ...
-                       observes('probe-1', 'mouse-7')};
-            [plan, report] = ndi.migrate.internal.recordingAttribution(structs);
-            testCase.verifyEqual(report.observes_relations, 1);
+            % carries no epoch files), so the element gives the specimen.
+            % INVERTED 2026-11-27 for [no observes relation in v2] (Jess
+            % Haley, 2026-11-26, did-schema did_v2_standing_wiring_plan.md):
+            % the element's v1 `subject_id` is read directly, not its
+            % `observes` relation (v2 has none). The control: an `observes`
+            % relation alone gives no specimen.
+            structs = {testCase.as88(testCase.candidate('probe-1'))};
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs, ...
+                'ElementSubjects', subjectsOf('probe-1', 'mouse-7'));
+            testCase.verifyEqual(report.element_subjects, 1);
             testCase.verifyEqual(report.attributed, 1);
-            testCase.verifyEqual(report.attributed_via_observes, 1);
+            testCase.verifyEqual(report.attributed_via_element_subject, 1);
             testCase.verifyEqual(report.refused_no_donor, 0);
+            testCase.verifyTrue(plan(1).via_element_subject);
             testCase.verifyEqual(dep(plan(1).body, 'entity_id'), 'mouse-7');
             testCase.verifyEqual(dep(plan(1).body, 'instrument_id'), 'probe-1');
+            % the control: the relation is not read
+            [plan, report] = ndi.migrate.internal.recordingAttribution( ...
+                [structs, {observes('probe-1', 'mouse-7')}]);
+            testCase.verifyEmpty(plan, 'an `observes` relation was read as the donor');
+            testCase.verifyEqual(report.refused_no_donor, 1);
         end
 
-        function aRecordingObservationDonorWinsOverObserves(testCase)
+        function aRecordingObservationDonorWinsOverTheV1Subject(testCase)
             % the per-epoch observation, when there is one, decides
             structs = {testCase.as88(testCase.donor('probe-1', 'mouse-7')), ...
-                       testCase.as88(testCase.candidate('probe-1')), ...
-                       observes('probe-1', 'mouse-9')};
-            [plan, report] = ndi.migrate.internal.recordingAttribution(structs);
+                       testCase.as88(testCase.candidate('probe-1'))};
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs, ...
+                'ElementSubjects', subjectsOf('probe-1', 'mouse-9'));
             testCase.verifyEqual(report.attributed, 1);
-            testCase.verifyEqual(report.attributed_via_observes, 0);
+            testCase.verifyEqual(report.attributed_via_element_subject, 0);
             testCase.verifyEqual(dep(plan(1).body, 'entity_id'), 'mouse-7');
         end
 
-        function aProbeObservingTwoSpecimensIsRefused(testCase)
-            structs = {testCase.as88(testCase.candidate('probe-1')), ...
-                       observes('probe-1', 'mouse-7'), observes('probe-1', 'mouse-9')};
-            [plan, report] = ndi.migrate.internal.recordingAttribution(structs);
-            testCase.verifyEmpty(plan);
-            testCase.verifyEqual(report.refused_ambiguous_observes, 1);
-            testCase.verifyEqual(report.attributed, 0);
-        end
-
-        function aProbeWithNoDonorAndNoObservesIsStillRefused(testCase)
-            structs = {testCase.as88(testCase.candidate('probe-1')), ...
-                       observes('probe-2', 'mouse-7')};
-            [plan, report] = ndi.migrate.internal.recordingAttribution(structs);
+        function aProbeWithNoDonorAndNoV1SubjectIsStillRefused(testCase)
+            % (a v1 id with two subjects is not in the map:
+            % ndi.migrate.internal.v1ElementSubjects; it was
+            % aProbeObservingTwoSpecimensIsRefused, refused_ambiguous_observes)
+            structs = {testCase.as88(testCase.candidate('probe-1'))};
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs, ...
+                'ElementSubjects', subjectsOf('probe-2', 'mouse-7'));
             testCase.verifyEmpty(plan);
             testCase.verifyEqual(report.refused_no_donor, 1);
         end
@@ -423,8 +432,14 @@ for k = 1:numel(body.depends_on)
 end
 end
 
+function m = subjectsOf(elementId, subjectId)
+% the v1 element subjects (ndi.migrate.internal.v1ElementSubjects' map)
+m = containers.Map({elementId}, {subjectId});
+end
+
 function r = observes(childId, parentId)
-% the element's kept v1 `observes` relation, did-schema #88 shape
+% a pass-1 `observes` relation as DID-matlab wrote it before [no observes
+% relation in v2], did-schema #88 shape
 r = struct();
 r.document_class = struct('class_name', 'directed_relation', 'class_version', '1.0.0', ...
     'superclasses', struct('class_name', {'relation', 'base'}, 'class_version', '1.0.0'));

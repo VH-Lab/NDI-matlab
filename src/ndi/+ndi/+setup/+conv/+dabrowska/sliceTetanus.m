@@ -537,23 +537,15 @@ for k = 1:n
             report.region_part_statements_left_not_tied_to_a_slice = ...
                 report.region_part_statements_left_not_tied_to_a_slice + 1;
         end
-    elseif strcmp(c, 'directed_relation')
-        [child, parent] = S.relationEnds(s);
-        if isKey(elementSlices, child) && strcmp(parent, elSubj(child)) ...
-                && strcmp(relationName(s), 'observes')
-            report.element_relations_examined = report.element_relations_examined + 1;
-            sl = elementSlices(child);
-            if isscalar(sl)
-                parentEdge = 'parent_id';
-                if isempty(depValue(s, 'parent_id')); parentEdge = 'parent'; end
-                structs{k} = setDep(s, parentEdge, sliceId(sl{1}));
-                replacedPos(end+1) = k; %#ok<AGROW>
-                report.element_relations_matched = report.element_relations_matched + 1;
-            else
-                report.element_relations_ambiguous = report.element_relations_ambiguous + 1;
-            end
-        end
     end
+    % An element's `observes` relation to its animal was re-parented to the
+    % slice here (element_relations_*). Decided by Jess Haley, 2026-11-26 [no
+    % observes relation in v2] (did-schema did_v2_standing_wiring_plan.md):
+    % v2 has no `observes` relation, so there is none to move; an element's
+    % subject is the entity of the statements made with it (moved above) or
+    % the subject the migration carried ([Dab stimulators with deferred
+    % baths read the animal], did_v2_go_forward_class_audit.md). It found
+    % none since VH-Lab/NDI-matlab#1279 (examined 0, matched 0, ambiguous 0).
 end
 
 % ======================= the animals' region parts, after the move ======
@@ -907,8 +899,6 @@ r = struct( ...
     'epoch_statements_unmatched', 0, ...
     'unanchored_statements_examined', 0, 'unanchored_statements_matched', 0, ...
     'unanchored_statements_ambiguous', 0, ...
-    'element_relations_examined', 0, 'element_relations_matched', 0, ...
-    'element_relations_ambiguous', 0, ...
     'reattributed_by_class', struct(), ...
     'region_parts_of_an_organism', 0, 'region_parts_moved_under_slices', 0, ...
     'region_parts_split_over_slices', 0, ...
