@@ -441,6 +441,28 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 'the destination census read zero documents');
         end
 
+        function testVariableTermsInTheFinalOutput(testCase)
+            % REPORT ONLY: it asserts nothing and cannot fail the run. The
+            % per-slot variable-term census DID-matlab prints for its corpus
+            % runs (did2.unittest.helpers.printVariableTerms, DID-matlab #548),
+            % over THIS run's final documents, after ndi.migrate.local and its
+            % second passes: the slots only NDI writes
+            % (data_body.conditions[].variable,
+            % data_body.compression.parameters[].variable,
+            % migration.method.parameters[].variable) read 0 entries on the DID
+            % side ([unmeasured variable slots measured in NDI's runs], Jess
+            % Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md).
+            % Denominator first; a slot with 0 entries prints NOT MEASURED.
+            try
+                dst = destinationBodies(testCase.Result.destination);
+            catch err
+                fprintf('\n--- VARIABLE TERMS IN FINAL DOCUMENTS (20211116): NOT MEASURED (reading the destination failed: %s) ---\n', ...
+                    err.message);
+                return;
+            end
+            ndi.unittest.migrate.printVariableCensus('20211116 (NDI, after ndi.migrate.local)', dst);
+        end
+
         function testTheMigratedSessionOpensAndReadsBackThroughNDI(testCase)
             % The headline, same shape as PRED's. If this errors, nothing
             % below it is meaningful.
