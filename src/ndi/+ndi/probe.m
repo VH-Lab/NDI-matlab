@@ -7,11 +7,13 @@ classdef probe < ndi.element & ndi.documentservice
     % Typically, a probe is associated with an ndi.daq.system that performs data acquisition or
     % even control of a stimulator.
     %
-    % A probe is uniquely identified by 3 fields and an session:
+    % A probe is uniquely identified by 4 fields and an session:
     %    session- the session where the probe is used
     %    name      - the name of the probe
     %    reference - the reference number of the probe
     %    type      - the type of probe (see type ndi.fun.probetype2objectinit)
+    %    subject   - the subject of the probe (probes with the same name, reference,
+    %                and type but different subjects are different probes)
     %
     % Examples:
     %    A multichannel extracellular electrode might be named 'extra', have a reference of 1, and
@@ -81,6 +83,8 @@ classdef probe < ndi.element & ndi.documentservice
 
             d_et = {};
 
+            subjectStrings = ndi_probe_obj.subjectmatchstrings(); % look up the subject once
+
             for d=1:numel(D)
                 d_et{d} = epochtable(D{d});
 
@@ -89,7 +93,7 @@ classdef probe < ndi.element & ndi.documentservice
                     underlying_epochs = vlt.data.emptystruct('underlying','epoch_id','epoch_session_id', 'epochprobemap','epoch_clock');
                     underlying_epochs(1).underlying = D{d};
                     match_probe_and_device = [];
-                    H = find(ndi_probe_obj.epochprobemapmatch(d_et{d}(n).epochprobemap));
+                    H = find(ndi_probe_obj.epochprobemapmatch(d_et{d}(n).epochprobemap, subjectStrings));
                     for h=1:numel(H)
                         daqst = ndi.daq.daqsystemstring(d_et{d}(n).epochprobemap(H(h)).devicestring);
                         if strcmpi(D{d}.name,daqst.devicename)
@@ -203,10 +207,12 @@ classdef probe < ndi.element & ndi.documentservice
             channeltype = {};
             channellist = [];
 
+            subjectStrings = ndi_probe_obj.subjectmatchstrings(); % look up the subject once
+
             for i = 1:numel(et)
                 for j=1:numel(et(i).underlying_epochs)
                     for k=1:numel(et(i).underlying_epochs(j).epochprobemap)
-                        if ndi_probe_obj.epochprobemapmatch(et(i).underlying_epochs(j).epochprobemap(k))
+                        if ndi_probe_obj.epochprobemapmatch(et(i).underlying_epochs(j).epochprobemap(k), subjectStrings)
                             devstr = ndi.daq.daqsystemstring(et(i).underlying_epochs(j).epochprobemap(k).devicestring);
                             [devname_here, channeltype_here, channellist_here] = devstr.ndi_daqsystemstring2channel();
                             dev{end+1} = et(i).underlying_epochs.underlying; % underlying device
@@ -221,18 +227,77 @@ classdef probe < ndi.element & ndi.documentservice
 
         end % getchanneldevinfo(ndi_probe_obj, epoch)
 
-        function b = epochprobemapmatch(ndi_probe_obj, epochprobemap)
+        function b = epochprobemapmatch(ndi_probe_obj, epochprobemap, subjectStrings)
             % EPOCHPROBEMAPMATCH - does an epochprobemap record match our probe?
             %
             % B = EPOCHPROBEMAPMATCH(NDI_PROBE_OBJ, EPOCHPROBEMAP)
             %
             % Returns 1 if the ndi.epoch.epochprobemap object EPOCHPROBEMAP is a match for
-            % the NDI_PROBE_OBJ probe and 0 otherwise.
+            % the NDI_PROBE_OBJ probe and 0 otherwise. If EPOCHPROBEMAP is an array,
+            % B is a logical row vector with one entry per element.
             %
+            % A record matches if its name, reference, and type (case-insensitive) match
+            % the probe and its subject matches the probe's subject. The record's
+            % subjectstring may be either the subject's local identifier or the ID of the
+            % subject document (see ndi.subject.does_subjectstring_match_session_document).
+            % If the probe has no subject, the subject is not checked.
+            %
+            % B = EPOCHPROBEMAPMATCH(NDI_PROBE_OBJ, EPOCHPROBEMAP, SUBJECTSTRINGS)
+            %
+            % Uses SUBJECTSTRINGS, the output of SUBJECTMATCHSTRINGS(NDI_PROBE_OBJ), instead
+            % of looking up the probe's subject in the database. Callers that test many
+            % records should compute it once and pass it in.
+            %
+            % See also: ndi.probe/subjectmatchstrings
+            %
+            arguments
+                ndi_probe_obj (1,1) ndi.probe
+                epochprobemap
+                subjectStrings cell = ndi_probe_obj.subjectmatchstrings()
+            end
             b = strcmp(ndi_probe_obj.name,{epochprobemap.name}) & ...
                 ([epochprobemap.reference]==ndi_probe_obj.reference) &  ...
                 strcmp(lower(ndi_probe_obj.type),lower({epochprobemap.type}));  % we have a match
+            if ~isempty(subjectStrings) && any(b)
+                b = b & ndi.probe.subjectstringmatch(epochprobemap, subjectStrings);
+            end
         end % epochprobemapmatch()
+
+        function subjectStrings = subjectmatchstrings(ndi_probe_obj)
+            % SUBJECTMATCHSTRINGS - strings that identify this probe's subject in an epochprobemap
+            %
+            % SUBJECTSTRINGS = SUBJECTMATCHSTRINGS(NDI_PROBE_OBJ)
+            %
+            % Returns a cell array of the strings that an ndi.epoch.epochprobemap record's
+            % subjectstring may hold to refer to the subject of NDI_PROBE_OBJ: the subject
+            % document ID (NDI_PROBE_OBJ.subject_id) and, if the subject document is found
+            % in the session, its local identifier.
+            %
+            % If the probe has no subject_id, SUBJECTSTRINGS is empty ({}), which means
+            % the subject should not be checked when matching epochprobemap records.
+            %
+            % See also: ndi.probe/epochprobemapmatch
+            %
+            subjectStrings = {};
+            subjectId = ndi_probe_obj.subject_id;
+            if isempty(subjectId)
+                return;
+            end
+            subjectStrings = {char(subjectId)};
+            if ~isempty(ndi_probe_obj.session)
+                subjectDoc = ndi_probe_obj.session.database_search( ...
+                    ndi.query('base.id','exact_string',subjectId,''));
+                for i=1:numel(subjectDoc)
+                    if isfield(subjectDoc{i}.document_properties,'subject') && ...
+                            isfield(subjectDoc{i}.document_properties.subject,'local_identifier')
+                        localId = subjectDoc{i}.document_properties.subject.local_identifier;
+                        if ~isempty(localId)
+                            subjectStrings{end+1} = char(localId); %#ok<AGROW>
+                        end
+                    end
+                end
+            end
+        end % subjectmatchstrings()
 
         function b = eq(ndi_probe_obj1, ndi_probe_obj2)
             % EQ - are 2 ndi.probe objects equal?
@@ -249,6 +314,37 @@ classdef probe < ndi.element & ndi.documentservice
     end % methods
 
     methods (Static)
+        function b = subjectstringmatch(epochprobemap, subjectStrings)
+            % SUBJECTSTRINGMATCH - do epochprobemap records refer to a given subject?
+            %
+            % B = ndi.probe.subjectstringmatch(EPOCHPROBEMAP, SUBJECTSTRINGS)
+            %
+            % Returns a logical row vector with one entry per element of the
+            % ndi.epoch.epochprobemap array EPOCHPROBEMAP. An entry is true if the
+            % record's subjectstring exactly matches one of the strings in the cell
+            % array SUBJECTSTRINGS (see ndi.probe/subjectmatchstrings).
+            %
+            % If SUBJECTSTRINGS is empty, every entry is true (the subject is not checked).
+            %
+            arguments
+                epochprobemap
+                subjectStrings cell
+            end
+            n = numel(epochprobemap);
+            if isempty(subjectStrings)
+                b = true(1,n);
+                return;
+            end
+            b = false(1,n);
+            for i=1:n
+                if isprop(epochprobemap(i),'subjectstring') || isfield(epochprobemap(i),'subjectstring')
+                    s = epochprobemap(i).subjectstring;
+                    if isstring(s), s = char(s); end
+                    b(i) = ischar(s) && any(strcmp(s,subjectStrings));
+                end
+            end
+        end % subjectstringmatch()
+
         function et = buildmultipleepochtables(probeCellArray)
             % BUILDMULTIPLEEPOCHTABLES - build epoch tables for multiple ndi.probe objects
             %
@@ -303,6 +399,14 @@ classdef probe < ndi.element & ndi.documentservice
                 end
             end
 
+            % Probes that share a name, reference, and type but have different subjects
+            % share a map key, so each epochprobemap entry's subject must also be checked.
+            probeSubjectStrings = cell(1, numProbes);
+            for i=1:numel(needs_build_idx)
+                p = needs_build_idx(i);
+                probeSubjectStrings{p} = probeCellArray{p}.subjectmatchstrings();
+            end
+
             D = mySession.daqsystem_load('name','(.*)');
             if ~iscell(D), D = {D}; end
 
@@ -319,6 +423,9 @@ classdef probe < ndi.element & ndi.documentservice
                             if ~strcmpi(D{d}.name,daqst.devicename), continue; end
                             for k=1:numel(probe_indices)
                                 p = probe_indices(k);
+                                if ~ndi.probe.subjectstringmatch(epm_entry, probeSubjectStrings{p})
+                                    continue;
+                                end
                                 if ~matches_for_epoch.isKey(p), matches_for_epoch(p) = []; end
                                 matches_for_epoch(p) = [matches_for_epoch(p) h];
                             end
