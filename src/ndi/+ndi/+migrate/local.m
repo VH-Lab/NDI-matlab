@@ -2670,6 +2670,11 @@ function [convertResult, report] = resolveRecordingAttribution(convertResult, op
         'skipped, not a recording %d (by value kind: %s)\n'], ...
         report.without_instrument, strjoin(report.recording_value_kinds, ', '), ...
         report.candidates, report.skipped_not_a_recording, kindText);
+    % only a recording donates a subject ([attribution donors are
+    % recordings], Jess Haley, 2026-11-30): the observations with an
+    % instrument that are not recordings, not read
+    fprintf('  with an instrument, not a recording (no donor) %d (by value kind: %s)\n', ...
+        report.donors_not_a_recording, byKindText(report.donors_not_a_recording_by_kind));
     if isempty(plan)
         return;
     end
@@ -4711,4 +4716,17 @@ function assertUniqueIds(docs)
         ['%d id(s) are carried by more than one migrated document (of %d); ' ...
          'nothing was written. First %d (id xN: classes):\n%s'], ...
         numel(dup), numel(docs), numel(lines), strjoin(lines, newline));
+end
+
+function text = byKindText(byKind)
+%BYKINDTEXT 'kind n, kind n' for a by-value-kind count struct, 'none' when empty.
+names = fieldnames(byKind);
+parts = cell(1, numel(names));
+for q = 1:numel(names)
+    parts{q} = sprintf('%s %d', names{q}, byKind.(names{q}));
+end
+text = strjoin(parts, ', ');
+if isempty(text)
+    text = 'none';
+end
 end

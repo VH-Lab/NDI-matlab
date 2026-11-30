@@ -39,14 +39,19 @@ if isempty(docs)
 end
 docs = docs(:)';
 
-% REGION PARTS ARE NOT v1 SUBJECTS. Decided by Jess Haley, 2026-11-30 [v1
-% reads walk part_of to the organism] (did-schema
-% docs/plans/did_v2_go_forward_class_audit.md): getsubjects leaves out the
-% region parts a migration made (v1 had none; Dab's 166 BNST parts read as
-% subjects with no v1 counterpart, Dab run 45846030908), and the readers
-% answer with the organism they are part of (ndi.vintage.organismOf). v2
-% reads (ndi.entity.search) still see them.
-docs = withoutRegionParts(ndi_session_obj, docs);
+% PARTS OF AN ORGANISM ARE NOT v1 SUBJECTS. Decided by Jess Haley,
+% 2026-11-30 [v1 subjects leave out every organism part] (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md), refining [v1 reads walk
+% part_of to the organism] (NDI-matlab #1308): getsubjects leaves out every
+% entity that is not an organism and is `part_of` an organism, directly or
+% through other parts (ndi.vintage.organismOf), whether or not it has an
+% anatomical kind: the region parts a migration made and the Dabrowska
+% map's slices (no kind assertion) alike. v1 had neither (Dab run
+% 45846030908: 166 BNST parts read as subjects with no v1 counterpart). An
+% organism stays, whatever it is part_of; an entity whose walk reaches no
+% organism, or more than one, stays ([part_of walk with several or no
+% organisms]: unchanged). v2 reads (ndi.entity.search) still see the parts.
+docs = withoutOrganismParts(ndi_session_obj, docs);
 
 untyped = false;
 for i = 1:numel(docs)
@@ -68,50 +73,28 @@ docs = docs(~ismember(ids, apparatus));
 end
 
 % -----------------------------------------------------------------------------
-function docs = withoutRegionParts(S, docs)
-%WITHOUTREGIONPARTS DOCS less the region parts: a `tissue` entity that is the
-%   entity of an `anatomical structure` term assertion (its kind,
-%   UBERON:0000061; ndi.migrate.internal.regionPartBodies) and the child of a
-%   `part_of` relation. Searched only when DOCS holds a tissue entity.
-isTissue = false(1, numel(docs));
+function docs = withoutOrganismParts(S, docs)
+%WITHOUTORGANISMPARTS DOCS less the entities that are not organisms and whose
+%   `part_of` walk (ndi.vintage.organismOf) answers an organism other than
+%   themselves. Walked only for the entities in DOCS that are not organisms;
+%   one with no `part_of` costs one search per 200 ids.
+cand = false(1, numel(docs));
 for i = 1:numel(docs)
     p = ndi.v2.props(docs{i});
-    isTissue(i) = isfield(p, 'document_class') ...
+    cand(i) = isfield(p, 'document_class') ...
         && strcmp(char(p.document_class.class_name), 'entity') ...
-        && strcmp(ndi.migrate.internal.etaShape.entityType(p), 'tissue');
+        && ~strcmp(char(ndi.migrate.internal.etaShape.entityType(p)), 'organism');
 end
-if ~any(isTissue)
-    return;
-end
-tissueIds = cellfun(@(d) char(d.id()), docs(isTissue), 'UniformOutput', false);
-v = ndi.migrate.internal.etaShape.anatomicalStructureVariable();
-isPart = false(1, numel(tissueIds));
-for c = 1:200:numel(tissueIds)
-    part = tissueIds(c:min(c + 199, numel(tissueIds)));
-    kinds = S.database_search(ndi.v2.statementQuery('assertion', 'term') & ...
-        (ndi.query('statement.variable.node', 'exact_string', v.node, '') | ...
-         ndi.query('statement.variable.name', 'exact_string', v.name, '')) & ...
-        ndi.vintage.edgeIn('entity_id', part));
-    withKind = {};
-    for k = 1:numel(kinds)
-        withKind = [withKind, ndi.vintage.edgeTargets(kinds{k}, 'entity_id')]; %#ok<AGROW>
-    end
-    rels = S.database_search(ndi.query('', 'isa', 'directed_relation', '') & ...
-        ndi.v2.vocabQuery('directed_relation.relation', 'relation', 'part_of') & ...
-        (ndi.vintage.edgeIn('child_id', part) | ndi.vintage.edgeIn('child', part)));
-    children = {};
-    for k = 1:numel(rels)
-        children = [children, ndi.vintage.edgeTargets(rels{k}, 'child_id'), ...
-            ndi.vintage.edgeTargets(rels{k}, 'child')]; %#ok<AGROW>
-    end
-    isPart(c:c + numel(part) - 1) = ismember(part, withKind) & ismember(part, children);
-end
-drop = tissueIds(isPart);
-if isempty(drop)
+if ~any(cand)
     return;
 end
 ids = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
-docs = docs(~ismember(ids, drop));
+organism = ndi.vintage.organismOf(S, ids(cand));
+drop = false(1, numel(docs));
+for i = find(cand)
+    drop(i) = isKey(organism, ids{i}) && ~strcmp(organism(ids{i}), ids{i});
+end
+docs = docs(~drop);
 end
 
 function tf = hasType(p)
