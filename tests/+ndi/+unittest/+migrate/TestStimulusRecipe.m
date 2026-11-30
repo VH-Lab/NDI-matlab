@@ -323,7 +323,116 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             r = ndi.migrate.internal.stimulusRecipe(p, 'polygonstim');
             testCase.verifyEqual(entryOf(r, 'polygon points').value, [0 0; 10 0; 0 10]);
         end
+
+        function testSoundIsAMethodWithItsFileNameAsText(testCase)
+            % [stimulus kinds extend to any recipe] (Jess Haley, 2026-11-30)
+            p = viaJson(struct('filename', 'tone.wav', 'background', [128 128 128], ...
+                'dispprefs', {{'BGpretime', 1}}));
+            r = ndi.migrate.internal.stimulusRecipe(p, 'wavsound');
+            testCase.verifyEqual(r.term, 'sound stimulus');
+            e = entryOf(r, 'sound file name');
+            testCase.verifyEqual(e.form, 'text');
+            testCase.verifyEqual(e.value, 'tone.wav');
+            testCase.verifyEqual(entryOf(r, 'background colour').unit.node, 'NCIT:C75765');
+            testCase.verifyEqual(entryOf(r, 'background duration before stimulus').value, 1);
+            % 2 fields + 1 display preference + bit depth
+            testCase.verifyEqual(numel(r.parameters), 4);
+            verifyUniqueVariables(testCase, r);
+        end
+
+        function testImageAndMovieKindsTakeTheirUnitsAndFileNames(testCase)
+            % [image and movie stimuli as one method] (Jess Haley, 2026-11-30)
+            p = viaJson(struct('chromhigh', 255*[1 1 1], 'chromlow', [0 0 0], ...
+                'rect', [0 0 1024 768], 'contrast', 1, 'background', 0.5, ...
+                'loops', 0, 'imgnumber', 20, 'pause', 500, 'blankpause', 1860, ...
+                'buffer', 10, 'seed', 1, 'prefix', 'frame', ...
+                'dir', '/Users/vhlab/Documents/depackaged', 'dispprefs', {{}}));
+            r = ndi.migrate.internal.stimulusRecipe(p, 'imagebufferstim');
+            testCase.verifyEqual(r.term, 'buffered image sequence');
+            testCase.verifyEqual(entryOf(r, 'image duration').unit.node, 'om:millisecond-Time');
+            testCase.verifyEqual(entryOf(r, 'image duration').value, 500);
+            testCase.verifyEqual(entryOf(r, 'blank duration between images').value, 1860);
+            seed = entryOf(r, 'Random Seed');
+            testCase.verifyEqual(seed.variable.node, 'NCIT:C64220');
+            testCase.verifyEqual(seed.form, 'count');
+            testCase.verifyEqual(entryOf(r, 'image file name prefix').form, 'text');
+            testCase.verifyEqual(entryOf(r, 'image directory name').value, ...
+                '/Users/vhlab/Documents/depackaged');
+            % 13 fields + bit depth (dispprefs empty: no entry)
+            testCase.verifyEqual(numel(r.parameters), 14);
+            verifyUniqueVariables(testCase, r);
+            % a field the table does not name keeps its v1 name
+            p.distance = 57;
+            r = ndi.migrate.internal.stimulusRecipe(p, 'imagebufferstim');
+            testCase.verifyEqual(entryOf(r, 'distance').value, 57);
+
+            q = viaJson(struct('repeat', 5, 'repeat_interval', 0.2, 'BG', [0 0 0], ...
+                'dirname', 'images/flash', 'onsets', [0 0.0167], ...
+                'durations', [0.0167 0.0167], 'rect', [0 0 800 600], ...
+                'intensity', 1, 'dispprefs', {{}}));
+            r = ndi.migrate.internal.stimulusRecipe(q, 'flashimageseqstim');
+            testCase.verifyEqual(entryOf(r, 'image onset times').value, [0 0.0167]);
+            testCase.verifyEqual(entryOf(r, 'image onset times').unit.node, 'om:second-Time');
+            testCase.verifyEqual(entryOf(r, 'image directory name').form, 'text');
+            verifyUniqueVariables(testCase, r);
+
+            q = viaJson(struct('filename', 'clip.mov', 'rect', [400 300 401 301], ...
+                'background', [128 128 128], 'dispprefs', {{}}));
+            r = ndi.migrate.internal.stimulusRecipe(q, 'quicktimestim');
+            testCase.verifyEqual(r.term, 'movie');
+            testCase.verifyEqual(entryOf(r, 'movie file name').value, 'clip.mov');
+
+            q = viaJson(struct('rect', [0 0 200 200], 'BG', [128 128 128], ...
+                'dirname', 'images/seq', 'fps', 1, 'number_of_images', 5, ...
+                'dispprefs', {{}}));
+            r = ndi.migrate.internal.stimulusRecipe(q, 'imageseq');
+            testCase.verifyEqual(r.term, 'image sequence');
+            testCase.verifyEqual(entryOf(r, 'image count').form, 'count');
+            testCase.verifyEqual(entryOf(r, 'frame rate').unit.node, 'om:hertz');
+
+            q = viaJson(struct('script', struct('stimscript', 'periodicscript'), ...
+                'dispprefs', {{}}));
+            r = ndi.migrate.internal.stimulusRecipe(q, 'combinemoviestim');
+            testCase.verifyEqual(r.term, 'combined movie');
+            testCase.verifyEqual(entryOf(r, 'script').form, 'text', ...
+                'a struct value with no row is kept as its JSON text');
+        end
+
+        function testRcgratingCarriesTheListsAndThePrefixedBaseGrating(testCase)
+            % [rcgrating follows Hartley without enumeration] (Jess Haley,
+            % 2026-11-30): the base grating's settings and the three lists
+            p = viaJson(struct('baseps', bar(), 'reps', 2, 'order', 1, ...
+                'pausebetweenreps', 1, 'dur', 0.1, ...
+                'orientations', 0:22.5:180-22.5, ...
+                'spatialfrequencies', [0.025 0.05 0.1 0.2 0.4 0.8], ...
+                'spatialphases', 0:pi/4:2*pi-pi/4, 'randState', (1:35)' / 36, ...
+                'dispprefs', {{}}));
+            r = ndi.migrate.internal.stimulusRecipe(p, 'rcgratingstim');
+            testCase.verifyEqual(r.term, 'reverse-correlation grating');
+            testCase.verifyEqual(entryOf(r, 'orientations').value, 0:22.5:180-22.5);
+            testCase.verifyEqual(entryOf(r, 'orientations').form, 'matrix');
+            testCase.verifyEqual(entryOf(r, 'spatial phases').unit.node, 'om:radian');
+            testCase.verifyEqual(size(entryOf(r, 'Random Seed').value), [35 1]);
+            testCase.verifyEqual(entryOf(r, 'repetitions').value, 2);
+            testCase.verifyEqual(entryOf(r, 'flash duration').unit.node, 'om:second-Time');
+            % the base grating: periodicstim's rows, prefixed
+            testCase.verifyEqual(entryOf(r, 'base grating orientation').value, 180);
+            testCase.verifyEqual(entryOf(r, 'base grating spatial frequency').value, 1);
+            testCase.verifyEqual(entryOf(r, 'base grating line offset').value, -196);
+            testCase.verifyEqual(entryOf(r, 'base grating spatial phase').unit.node, 'om:degree');
+            testCase.verifyEmpty(entryOf(r, 'baseps'));
+            testCase.verifyEmpty(entryOf(r, 'orientation'), 'the base orientation is prefixed');
+            testCase.verifyNotEmpty(entryOf(r, 'bit depth'));
+            verifyUniqueVariables(testCase, r);
+            % 8 own fields + 23 base fields + 1 base display preference + bit depth
+            testCase.verifyEqual(numel(r.parameters), 8 + 23 + 1 + 1);
+        end
     end
+end
+
+function verifyUniqueVariables(testCase, r)
+v = variables(r);
+testCase.verifyEqual(numel(unique(v)), numel(v), 'a variable repeats');
 end
 
 % ===================== fixtures ===========================================
