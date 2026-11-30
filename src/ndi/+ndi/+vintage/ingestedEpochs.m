@@ -142,7 +142,8 @@ cache = struct('doc', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
     'relations', [], ...
     'wiringGroups', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
     'own', containers.Map('KeyType', 'char', 'ValueType', 'logical'), ...
-    'subjectString', containers.Map('KeyType', 'char', 'ValueType', 'char'));
+    'subjectString', containers.Map('KeyType', 'char', 'ValueType', 'char'), ...
+    'subjectChain', containers.Map('KeyType', 'char', 'ValueType', 'any'));
 % THE DERIVED INDEX (ndi.vintage.epochIndex; Jess Haley, 2026-11-09:
 % "Build the derived index"): each migrated manifest's entry (epoch id,
 % files, probe-map rows) as computed below, kept with the ids it was read
@@ -155,6 +156,15 @@ if useIndex
     mids = manifestIds(docs);
     indexed = ndi.vintage.epochIndex('get', ndi_session_obj, 'ndi.epochs.navigator', ...
         probemapClass, mids(~cellfun(@isempty, mids)));
+    % an entry written before [v1 reads walk part_of to the organism]
+    % (no `iv`, or another) is computed again
+    ik = indexed.keys;
+    for k = 1:numel(ik)
+        v = indexed(ik{k});
+        if ~isfield(v, 'iv') || ~isequal(double(v.iv), ENTRY_VERSION)
+            remove(indexed, ik{k});
+        end
+    end
     toCompute = docs(~ismember(mids, indexed.keys));
 end
 newKeys = {}; newValues = {}; newDeps = {};
@@ -238,7 +248,15 @@ function v = toIndex(epochId, pm, rows)
 % a manifest's index entry: its epoch id and the probe-map rows, as
 % probemapOf made them (the files are the manifest's own, read each time)
 v = struct('epoch_id', epochId, 'has_pm', ~isempty(pm), ...
-    'n', {rows.n}, 'r', rows.r, 't', {rows.t}, 'd', {rows.d}, 's', {rows.s});
+    'n', {rows.n}, 'r', rows.r, 't', {rows.t}, 'd', {rows.d}, 's', {rows.s}, ...
+    'iv', ENTRY_VERSION);
+end
+
+function v = ENTRY_VERSION()
+% the version of an `ndi.epochs.navigator` entry: 2 since a row's subject
+% string is its subject's organism ([v1 reads walk part_of to the organism],
+% Jess Haley, 2026-11-30); entries before had none
+v = 2;
 end
 
 function e = fromIndex(v, files, probemapClass)
@@ -273,6 +291,15 @@ if isfield(cache, 'stIdx') && isKey(cache.stIdx, epochDocId)
     ids = [ids, cellfun(@(d) char(d.id()), st, 'UniformOutput', false)];
     for f = {'ac', 'sys', 'el', 'entity', 'subject'}
         ids = [ids, cache.ed.(f{1})(idx)]; %#ok<AGROW>
+    end
+    % the entities and `part_of` relations a row's subject was walked through
+    % ([v1 reads walk part_of to the organism])
+    for f = {'entity', 'subject'}
+        for e = cache.ed.(f{1})(idx)
+            if ~isempty(e{1}) && isKey(cache.subjectChain, e{1})
+                ids = [ids, reshape(cache.subjectChain(e{1}), 1, [])]; %#ok<AGROW>
+            end
+        end
     end
     ids = [ids, cache.ed.anchors{idx}];
     for a = cache.ed.ac(idx)
@@ -417,6 +444,9 @@ for w = 1:numel(wirings)
     [devicestring, cache] = ndi.vintage.wiredDeviceString(S, [], sysId, elId, cache, ...
         ndi.vintage.edgeTargets(rel, 'time_reference_id'));
     wiringDeps = [wiringDeps, {el.subject_id}]; %#ok<AGROW>
+    if ~isempty(el.subject_id) && isKey(cache.subjectChain, el.subject_id)
+        wiringDeps = [wiringDeps, reshape(cache.subjectChain(el.subject_id), 1, [])]; %#ok<AGROW>
+    end
     key = strjoin({el.name, num2str(el.reference), el.type, devicestring, subjectString}, char(0));
     if any(strcmp(seen, key))
         continue;
@@ -564,7 +594,14 @@ end
 end
 
 function [s, cache] = subjectStringOf(S, sId, cache)
-% the local identifier of the statement's subject (cached per id)
+% the local identifier of the statement's subject's organism (cached per id).
+% Decided by Jess Haley, 2026-11-30 [v1 reads walk part_of to the organism]
+% (did-schema docs/plans/did_v2_go_forward_class_audit.md): a v1 probe map
+% row named the animal; a migrated statement may be about a region part of
+% it (Dab's located statements: 1,579 probe maps read the part's identifier,
+% Dab run 45846030908), so the subject is walked up `part_of` to the first
+% organism (ndi.vintage.organismOf; unchanged when it is one, or has no
+% `part_of`).
 s = '';
 if isempty(sId)
     return;
@@ -573,7 +610,9 @@ if isKey(cache.subjectString, sId)
     s = cache.subjectString(sId);
     return;
 end
-[sDoc, cache] = docById(S, sId, cache);
+[org, chain] = ndi.vintage.organismOf(S, {sId});
+cache.subjectChain(sId) = chain(sId);
+[sDoc, cache] = docById(S, org(sId), cache);
 if ~isempty(sDoc)
     s = localIdentifier(sDoc.document_properties);
 end
@@ -898,6 +937,21 @@ if ~isempty(probeSubjects)
     cache = remember(cache, ndi.vintage.docsById(S, probeSubjects, 'LightPaths', ...
         {'entity.local_identifier', 'entity.name', 'entity.type.node', 'entity.type.name'}, ...
         'RawBlocks', {'base', 'entity'}));
+end
+% [v1 reads walk part_of to the organism]: the statements' and the wired
+% probes' subjects walked up `part_of` for all of them at once (kept in the
+% call's cache, ndi.vintage.organismOf), and the organisms reached read light
+subjectIds = [ed.entity, ed.subject, probeSubjects];
+subjectIds = unique(subjectIds(~cellfun(@isempty, subjectIds)), 'stable');
+if ~isempty(subjectIds)
+    org = ndi.vintage.organismOf(S, subjectIds);
+    orgIds = unique(org.values, 'stable');
+    orgIds = orgIds(~isKey(cache.doc, orgIds));
+    if ~isempty(orgIds)
+        cache = remember(cache, ndi.vintage.docsById(S, orgIds, 'LightPaths', ...
+            {'entity.local_identifier', 'entity.name', 'entity.type.node', 'entity.type.name'}, ...
+            'RawBlocks', {'base', 'entity'}));
+    end
 end
 sysIds = {};   % the systems an acquisition_channels document names
 for i = 1:numel(ids)
