@@ -26,6 +26,13 @@ classdef TestSearchResolvesTerms < matlab.unittest.TestCase
 %   fixture spelling), so only the equivalent can find it; W3 dioxygen; W4
 %   'room air'.
 %
+%   [search reports the carried v1 it did not search] (Jess Haley,
+%   2026-11-30): a search reads only v2 documents and its INFO says how many
+%   documents carried whole as v1 (stamped did_v1) it did not read, by class.
+%   The tests add v1 sorting_parameters and projectvar documents through
+%   database_add, which stores a v1 document stamped did_v1
+%   (TestV1WriteIntoV2Session).
+%
 %   A resolved term is searched as the whole row: the pattern given, the
 %   registered node, each equivalent, the registered name and each synonym.
 %
@@ -235,6 +242,59 @@ classdef TestSearchResolvesTerms < matlab.unittest.TestCase
             testCase.verifyNumElements(docs, 3);
             testCase.verifyEqual({info.terms.field}, {'variable', 'value'});
             testCase.verifyEqual(info.terms(2).as, 'equivalent');
+        end
+    end
+
+    methods (Test)
+        function testASearchReportsTheCarriedV1ItDidNotSearch(testCase)
+            [S, id] = testCase.session();
+            nV2 = numel(S.database_search(ndi.query('document_class.schema_version', ...
+                'exact_string', did2.schema.v2Stamp(), '')));
+            testCase.assertGreaterThan(nV2, 0, 'the denominator: the session holds v2 documents');
+            sid = S.id();
+            v1 = { ...
+                ndi.document('sorting_parameters', 'base.name', 'a', 'base.session_id', sid), ...
+                ndi.document('sorting_parameters', 'base.name', 'b', 'base.session_id', sid), ...
+                ndi.document('projectvar', 'base.name', 'c', 'base.session_id', sid)};
+            for k = 1:numel(v1)
+                S.database_add(v1{k});
+            end
+            % the premise: they are stored stamped did_v1
+            carried = S.database_search(ndi.query('document_class.schema_version', ...
+                'exact_string', 'did_v1', ''));
+            testCase.assertNumElements(carried, 3);
+
+            [s, info] = ndi.entity.search(S, {'perfusing gas', 'carbogen'}, 'synonyms', false);
+            testCase.verifyEqual(sort(idsOf(s)), sort({id.w1, id.w2, id.w5}), ...
+                'the v1 documents change nothing the search finds');
+            testCase.verifyEqual(info.searched, nV2);
+            testCase.verifyEqual(info.not_searched_total, 3);
+            testCase.verifyEqual({info.not_searched.class}, {'sorting_parameters', 'projectvar'});
+            testCase.verifyEqual([info.not_searched.count], [2 1]);
+            testCase.verifySubstring(info.coverage, sprintf('searched %d v2 documents', nV2));
+            testCase.verifySubstring(info.coverage, ...
+                'not searched: 2 carried v1 sorting_parameters, 1 carried v1 projectvar');
+            testCase.verifyEqual(info.report{1}, info.coverage, 'the coverage line comes first');
+
+            % ndi.statement.search reports the same
+            [~, sinfo] = ndi.statement.search(S, 'Variable', 'perfusing gas');
+            testCase.verifyEqual(sinfo.searched, nV2);
+            testCase.verifyEqual(sinfo.not_searched_total, 3);
+            testCase.verifyEqual(sinfo.coverage, info.coverage);
+        end
+
+        function testASessionWithNoCarriedV1ReportsZero(testCase)
+            % control: none carried, so 0 -- said, not omitted
+            [S, ~] = testCase.session();
+            [~, info] = ndi.entity.search(S, {'perfusing gas', 'carbogen'}, 'synonyms', false);
+            testCase.verifyGreaterThan(info.searched, 0);
+            testCase.verifyEqual(info.not_searched_total, 0);
+            testCase.verifyEmpty(info.not_searched);
+            testCase.verifySubstring(info.coverage, ...
+                'not searched: 0 carried v1 documents (none in this session)');
+            [~, sinfo] = ndi.statement.search(S, 'Variable', 'perfusing gas');
+            testCase.verifyEqual(sinfo.not_searched_total, 0);
+            testCase.verifySubstring(sinfo.coverage, '0 carried v1 documents');
         end
     end
 

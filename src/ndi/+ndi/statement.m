@@ -512,7 +512,14 @@ classdef statement
             % compared), terms (what the variable and method were matched
             % as: ndi.v2.resolveTerm's struct array, e.g. a report
             % '"NCIm:CL1445492" matched as CHEBI:757169 carbogen (its
-            % equivalent); ...').
+            % equivalent); ...'). With INFO asked for, also what was not
+            % searched ([search reports the carried v1 it did not search],
+            % Jess Haley, 2026-11-30; ndi.v2.carriedV1Census, one query):
+            % searched (v2 documents; NaN not measured), not_searched
+            % (struct array: class, count of documents carried whole as v1),
+            % not_searched_total, coverage (the line, e.g. 'searched 12 v2
+            % documents; not searched: 0 carried v1 documents (none in this
+            % session)').
             arguments
                 container
                 options.Subject = []
@@ -548,6 +555,13 @@ classdef statement
             end
             info = struct('read', numel(docs), 'containers', NaN, 'kept', numel(docs), ...
                 'dropped', 0, 'undecided', 0, 'terms', {[Rv, Rm]});
+            if nargout > 1
+                C = ndi.v2.carriedV1Census(container);
+                info.searched = C.searched;
+                info.not_searched = C.not_searched;
+                info.not_searched_total = C.not_searched_total;
+                info.coverage = C.report;
+            end
             desc = options.ContainerAssertion;
             if isempty(desc), desc = options.NotContainerAssertion; end
             if ~isempty(desc)

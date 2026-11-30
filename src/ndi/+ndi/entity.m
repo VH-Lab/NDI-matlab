@@ -1112,7 +1112,19 @@ classdef entity
             %   "NCIm:CL1445492" matched as CHEBI:757169 carbogen (its
             %   equivalent); searched NCIm:CL1445492, CHEBI:757169, carbogen
             %   "room air" is not in the term registry: searched as given
-            % INFO.report is the reports as a cellstr.
+            % INFO.report is the reports as a cellstr, the coverage line first.
+            %
+            % WHAT WAS NOT SEARCHED ([search reports the carried v1 it did
+            % not search], Jess Haley, 2026-11-30): a search reads only v2
+            % documents; documents carried whole as v1 (stamped 'did_v1')
+            % are not read, and INFO says how many there are, by class
+            % (ndi.v2.carriedV1Census, one query per search):
+            %   INFO.searched            the v2 documents (NaN: not measured)
+            %   INFO.not_searched        struct array: class, count
+            %   INFO.not_searched_total  0 when there are none
+            %   INFO.coverage            e.g. 'searched 2,172 v2 documents;
+            %                            not searched: 1,605 carried v1
+            %                            stimulus_bath'
             %
             % A value is compared by its kind:
             % numbers and dates take '>', '>=', '<', '<=' ('>=0.02',
@@ -1187,8 +1199,11 @@ classdef entity
             end
             s = ndi.entity.searchSpec(container, spec);
             if nargout > 1
-                info = struct('terms', {ndi.entity.termReport(spec, '')});
-                info.report = reshape({info.terms.report}, 1, []);
+                C = ndi.v2.carriedV1Census(container);
+                info = struct('searched', C.searched, 'not_searched', C.not_searched, ...
+                    'not_searched_total', C.not_searched_total, 'coverage', C.report, ...
+                    'terms', {ndi.entity.termReport(spec, '')});
+                info.report = [{C.report}, reshape({info.terms.report}, 1, [])];
             end
         end % search()
 
