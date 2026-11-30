@@ -3,10 +3,19 @@ classdef TestElementRecognisedByLinks < matlab.unittest.TestCase
 %
 %   Decided by Jess Haley, 2026-11-10 [element recognised by its links]
 %   (did-schema docs/plans/did_v2_go_forward_class_audit.md): an entity is
-%   an element when data can be read through it. A `device` with a
-%   recording observation or a wiring relation (`connected to`, RO:0002170)
-%   is a probe; a `cell` or `Group` with a `derived_from` relation onto such
-%   a probe is a sorted unit; a device with neither is not a probe.
+%   an element when data can be read through it. A `device` that any
+%   statement names as its `instrument_id` or a wiring relation (`connected
+%   to`, RO:0002170) names is a probe; a `cell` or `Group` with a
+%   `derived_from` relation onto such a probe is a sorted unit; a device
+%   named by neither is not a probe.
+%   Decided by Jess Haley, 2026-11-30 [any instrument is a link]: ANY
+%   statement naming the device as `instrument_id` links it -- a recording
+%   observation, any other observation, a manipulation or a calculation,
+%   whether or not its time is on an epoch. There is no epoch condition
+%   (it replaces the one of [instrument of an epoch interaction is a link],
+%   2026-11-26, and the separate recording-observation rule). Each test of
+%   it has a control in the same session: a device no statement and no
+%   wiring names is still not an element.
 %   [ensemble has members]: a Group with `member_of` relations into it is an
 %   ensemble (ndi.element.ensemble, type `ensemble`); one with none is one
 %   multi-unit (ndi.neuron, type `spikes`). [ndi element class not kept]:
@@ -41,6 +50,62 @@ classdef TestElementRecognisedByLinks < matlab.unittest.TestCase
         function testADeviceWithAWiringRelationIsAProbe(testCase)
             S = session({device('probe_wired'), relation('rel_w', 'probe_wired', 'sys_1', 'RO:0002170', 'connected to')});
             testCase.verifyEqual(ndi.vintage.elementLinkKind(device('probe_wired'), S), 'probe');
+        end
+
+        function testADeviceNamedByAManipulationOutsideAnyEpochIsAProbe(testCase)
+            % [any instrument is a link]: the syringe case, a session-level
+            % manipulation (here with no time reference: the link test never
+            % reads one, so it is on no epoch) whose
+            % instrument is the syringe. The control, idle_1, is a device
+            % no statement and no wiring names, in the same session.
+            S = session({device('syringe_1'), device('idle_1'), ...
+                statement('man_1', 'manipulation', 'mouse_1', 'syringe_1', '')});
+            testCase.verifyEqual(ndi.vintage.elementLinkKind(device('syringe_1'), S), 'probe');
+            testCase.verifyTrue(ndi.vintage.isEtaElement(ndi.document(device('syringe_1')), S));
+            testCase.verifyEqual(ndi.vintage.elementLinkKind(device('idle_1'), S), '', ...
+                'control: a device named by nothing is not an element');
+            testCase.verifyFalse(ndi.vintage.isEtaElement(ndi.document(device('idle_1')), S));
+            testCase.verifyEqual(ndi.vintage.elementSubjectIds(S, 'probe'), {'syringe_1'});
+            % and in a call's scope (the session-wide answer), with the
+            % manipulation as the evidence the derived index depends on
+            scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+            L = ndi.vintage.linkedElements(S);
+            testCase.verifyEqual(L.ids, {'syringe_1'});
+            testCase.verifyEqual(L.evidence('syringe_1'), {'man_1'});
+            testCase.verifyFalse(isKey(L.kind, 'idle_1'), ...
+                'control: a device named by nothing is not an element');
+        end
+
+        function testADeviceNamedByACalculationIsAProbe(testCase)
+            % [any instrument is a link]: a calculation naming the device as
+            % its instrument links it, its time on an absolute (not an
+            % epoch) time reference. Control: idle_1, named by nothing.
+            S = session({device('calc_dev'), device('idle_1'), ...
+                statement('calc_1', 'calculation', 'specimen_1', 'calc_dev', 'utc_ref_1')});
+            testCase.verifyEqual(ndi.vintage.elementLinkKind(device('calc_dev'), S), 'probe');
+            testCase.verifyEqual(ndi.vintage.elementLinkKind(device('idle_1'), S), '', ...
+                'control: a device named by nothing is not an element');
+            scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+            L = ndi.vintage.linkedElements(S);
+            testCase.verifyEqual(L.ids, {'calc_dev'});
+            testCase.verifyEqual(L.evidence('calc_dev'), {'calc_1'});
+        end
+
+        function testEveryStatementDirectionLinksAndOrderIsKept(testCase)
+            % [any instrument is a link]: one rule for all statements. A
+            % device named by an observation not on an epoch, a manipulation
+            % and a calculation keeps all three as its evidence, in the
+            % database's order; the control device is named by none.
+            S = session({device('multi_dev'), device('idle_1'), ...
+                statement('m_a', 'manipulation', 'mouse_1', 'multi_dev', ''), ...
+                observation('o_b', 'mouse_1', 'multi_dev'), ...
+                statement('c_c', 'calculation', 'mouse_1', 'multi_dev', 'utc_ref_1')});
+            scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+            L = ndi.vintage.linkedElements(S);
+            testCase.verifyEqual(L.ids, {'multi_dev'});
+            testCase.verifyEqual(L.evidence('multi_dev'), {'m_a', 'o_b', 'c_c'});
+            testCase.verifyFalse(isKey(L.kind, 'idle_1'), ...
+                'control: a device named by nothing is not an element');
         end
 
         function testAnImportedDeviceWithNoRecordingIsNotAProbe(testCase)
@@ -224,7 +289,12 @@ if any(ismember(vals, {'assertion', 'element type', 'Equipment Type'}))
     return;   % no other assertion is stored
 end
 relNodes = {'RO:0002170', 'RO:0001000', 'prov:wasDerivedFrom', 'RO:0002350'};
-if any(strcmp(vals, 'observation')) && any(strcmp(vals, 'instrument_id')) || ...
+if any(strcmp(vals, 'interaction')) && any(strcmp(vals, 'instrument_id'))
+    % any statement made with an instrument ([any instrument is a link]):
+    % every interaction direction, as `isa interaction` finds them
+    pick = cellfun(@(x) any(strcmp(x.document_class.class_name, ...
+        {'observation', 'manipulation', 'calculation'})), docs);
+elseif any(strcmp(vals, 'observation')) && any(strcmp(vals, 'instrument_id')) || ...
         (any(strcmp(vals, 'observation')) && ~any(strcmp(vals, 'directed_relation')))
     pick = cellfun(@(x) strcmp(x.document_class.class_name, 'observation'), docs);
 elseif any(strcmp(vals, 'directed_relation'))
@@ -315,6 +385,18 @@ if ~isempty(instrument)
     deps(end+1) = struct('name', 'instrument_id', 'value', instrument);
 end
 p = base(id, 'observation', deps);
+end
+
+function p = statement(id, className, specimen, instrument, timeRef)
+% an interaction of CLASSNAME ('manipulation', 'calculation') about
+% SPECIMEN made with INSTRUMENT; TIMEREF, when given, a time reference that
+% is not an epoch (the reader never follows it)
+deps = struct('name', 'entity_id', 'value', specimen);
+deps(end+1) = struct('name', 'instrument_id', 'value', instrument);
+if ~isempty(timeRef)
+    deps(end+1) = struct('name', 'time_reference_id', 'value', timeRef);
+end
+p = base(id, className, deps);
 end
 
 function p = classAssertion(entityId, cls)

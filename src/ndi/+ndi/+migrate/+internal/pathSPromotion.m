@@ -766,15 +766,17 @@ idx.elements = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 sideOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 % the links that make an entity an element (Decided by Jess Haley,
 % 2026-11-10 [element recognised by its links], did-schema
-% did_v2_go_forward_class_audit.md): a recording observation's instrument,
-% a wiring relation's child, and each derived_from child's parents
+% did_v2_go_forward_class_audit.md): the instrument of any statement (an
+% observation, manipulation or calculation, on an epoch or not: Decided by
+% Jess Haley, 2026-11-30 [any instrument is a link]), a wiring relation's
+% child, and each derived_from child's parents
 probeLinked = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 derivedFrom = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(structs)
     s = structs{k};
     id = baseField(s, 'id', '');
     if ~isempty(id); idx.byId(id) = s; end
-    if strcmp(S.direction(s), 'observation')
+    if any(strcmp(S.direction(s), {'observation', 'manipulation', 'calculation'}))
         ins = S.edge(s, 'instrument_id');
         if ~isempty(ins); probeLinked(ins) = true; end
     end
@@ -822,9 +824,9 @@ for k = 1:numel(structs)
         end
     end
 end
-% by the links: a device with a recording observation or a wiring relation
-% is a probe; a cell or Group derived_from such a probe is a sorted unit. A
-% device with neither is not an element. (The assertions above stay the
+% by the links: a device that a statement names as its instrument or a
+% wiring relation names is a probe; a cell or Group derived_from such a
+% probe is a sorted unit. A device named by neither is not an element. (The assertions above stay the
 % fallback where present.)
 isProbe = @(id) isKey(probeLinked, id) && isKey(idx.byId, id) && ...
     S.isEntity(idx.byId(id), {'device'}) && strcmp(S.className(idx.byId(id)), 'entity');

@@ -16,8 +16,9 @@ function [ids, label] = elementSubjectIds(ndi_session_obj, classFilter)
 %   BY THEIR LINKS, TOO (Decided by Jess Haley, 2026-11-10 [element
 %   recognised by its links], [ensemble has members]; did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md): the entities
-%   ndi.vintage.linkedElements finds -- a `device` with a recording
-%   observation or a wiring relation (a probe), a `cell` or `Group` with a
+%   ndi.vintage.linkedElements finds -- a `device` that any statement names
+%   as its instrument, on an epoch or not ([any instrument is a link], Jess
+%   Haley, 2026-11-30), or a wiring relation names (a probe), a `cell` or `Group` with a
 %   `derived_from` relation onto such a probe (a sorted unit; a Group with
 %   members is an ensemble) -- follow the assertion ones, in the order their
 %   links were found. The assertion is kept as a fallback where present, so
