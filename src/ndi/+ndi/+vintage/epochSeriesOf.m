@@ -36,8 +36,76 @@ obs = session.database_search(q);
 q2 = ndi.query('', 'depends_on', 'instrument_id', elementId) & ...
     ndi.query('', 'isa', 'calculation', '');
 obs = [obs(:); session.database_search(q2)];
-series = ndi.vintage.epochSeries(obs, @(id) propsById(session, id));
+% the epoch's tied per-rig extents are read a list at a time, and the rig
+% of an epoch whose tied extents name several is the one the series'
+% instrument is wired to (ndi.vintage.epochSeries, [tied rig time extent
+% has a reader])
+series = ndi.vintage.epochSeries(obs, @(id) propsById(session, id), ...
+    'DocsById', @(ids) propsMap(session, ids), ...
+    'WiredDevices', @(entry, devices) wiredDevices(session, entry, devices));
 bodyFor = @(o) bodyOf(session, o);
+end
+
+function m = propsMap(session, ids)
+% id -> properties struct, [] when absent (ndi.vintage.docsById)
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+d = ndi.vintage.docsById(session, ids);
+for k = d.keys
+    v = d(k{1});
+    if ~isempty(v); v = v.document_properties; end
+    m(k{1}) = v;
+end
+end
+
+function devices = wiredDevices(session, entry, candidates)
+%WIREDDEVICES The CANDIDATES (rig device ids) the series' instrument, or an
+%   element it was derived from, is wired to on the series' epoch: a
+%   `connected to` (RO:0002170) relation, child that element, parent the
+%   device or the acquisition_system naming it by `device_id`
+%   (ndi.vintage.rigSystems), timed by a time reference onto the epoch.
+%   The derived_from walk is DID-matlab epochMint's extentSystemOf's (up to
+%   16 hops), which tied the extent to its rig.
+devices = {};
+p = ndi.v2.props(entry.observation);
+ids = [ndi.vintage.edgeTargets(p, 'instrument_id'), ndi.vintage.edgeTargets(p, 'entity_id')];
+ids = unique(ids(~cellfun(@isempty, ids)), 'stable');
+frontier = ids;
+for hop = 1:16
+    if isempty(frontier); break; end
+    rels = session.database_search(elementRelationQuery('derived_from') & ...
+        ndi.vintage.edgeIn('child_id', frontier));
+    up = {};
+    for r = 1:numel(rels)
+        up = [up, ndi.vintage.edgeTargets(rels{r}, 'parent_id')]; %#ok<AGROW>
+    end
+    frontier = setdiff(unique(up(~cellfun(@isempty, up))), ids);
+    ids = [ids, frontier]; %#ok<AGROW>
+end
+if isempty(ids)
+    return;
+end
+systemOf = ndi.vintage.rigSystems(session, candidates);   % device -> system
+deviceOf = containers.Map(candidates, candidates);
+for k = systemOf.keys
+    deviceOf(systemOf(k{1})) = k{1};
+end
+rels = session.database_search(elementRelationQuery('connected_to') & ...
+    ndi.vintage.edgeIn('child_id', ids) & ndi.vintage.edgeIn('parent_id', deviceOf.keys()));
+for r = 1:numel(rels)
+    anchors = ndi.vintage.edgeTargets(rels{r}, 'time_reference_id');
+    onto = {};
+    a = propsMap(session, anchors);
+    for k = a.keys
+        if ~isempty(a(k{1}))
+            onto = [onto, ndi.vintage.edgeTargets(a(k{1}), 'referent_id')]; %#ok<AGROW>
+        end
+    end
+    if ~any(strcmp(onto, entry.epoch_doc_id)); continue; end
+    for q = ndi.vintage.edgeTargets(rels{r}, 'parent_id')
+        if isKey(deviceOf, q{1}); devices{end+1} = deviceOf(q{1}); end %#ok<AGROW>
+    end
+end
+devices = unique(devices);
 end
 
 function p = propsById(session, id)
