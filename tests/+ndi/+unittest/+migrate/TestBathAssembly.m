@@ -462,6 +462,104 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             end
         end
 
+        % ---- [NDI's bath converter uses the same tables] -----------------
+        % Jess Haley, 2026-11-30 (did-schema did_v2_go_forward_class_audit.md;
+        % VH-Lab/DID-matlab#486): NDI's bath converter writes a bath's terms
+        % through DID-matlab's did2.convert.bathTermCorrections, as
+        % did2.convert.resolveDeferredBaths does: [bath chemicals take ChEBI]
+        % and [bath units corrected, not synonyms].
+
+        function testABathTakesDidsChemicalAndUnitTables(testCase)
+            testCase.assumeTrue(~isempty(which('did2.convert.bathTermCorrections')), ...
+                'needs DID-matlab V2 (did2.convert.bathTermCorrections, DID-matlab #554)');
+            T = did2.convert.bathTermCorrections('tables');
+            testCase.assertTrue(any(strcmp({T.chemicals.v1_node}, 'NCIm:C0037494') ...
+                & strcmp({T.chemicals.node}, 'CHEBI:26710')), ...
+                'premise: the table maps sodium chloride to CHEBI:26710');
+            testCase.assertTrue(any(strcmp({T.ncim_only.node}, 'NCIm:C0069860')), ...
+                'premise: [Thr4, Gly7]-oxytocin is an NCIm-only row');
+            rows = { ...
+                'NCIm:C0037494', 'sodium chloride',            '0.1225', 'OM:MolarVolumeUnit', 'Molar'; ...
+                'CHEBI:86158',   'calcium chloride dihydrate', '0.002',  'OM:MolarVolumeUnit', 'Molar'; ...
+                'NCIm:C0069860', '[Thr4, Gly7]-oxytocin',      '1e-06',  'OM:MolarVolumeUnit', 'Molar'; ...
+                'CHEBI:1',       'TTX',                        '1',      '',                   'uM'; ...
+                'NCIm:C0032825', 'potassium chloride',         '3.5',    'OM:MolarVolumeUnit', 'mM'};
+            tbl = sprintf('ontologyName,name,value,ontologyUnit,unitName\n');
+            for k = 1:size(rows, 1)
+                tbl = [tbl, sprintf('%s,"%s",%s,%s,%s\n', rows{k, :})]; %#ok<AGROW>
+            end
+            tbl = [tbl, sprintf('NCIm:C4048290,"pH",7.4,OM:Acidity,pH\n')];
+            v1 = stimulusBathDoc('stim_1', 't00001');
+            v1.stimulus_bath.mixture_table = tbl;
+            [~, ~, extra] = ndi.migrate.internal.stimulusBathToBath(v1, ...
+                mockResolver('animal_1', 'dev_local_time'), 'did_v2');
+            classes = cellfun(@(b) b.document_class.class_name, extra, 'UniformOutput', false);
+            chems = extra(strcmp(classes, 'chemical'));
+            testCase.assertNumElements(chems, size(rows, 1), 'one chemical per ingredient row (the denominator)');
+            f = extra{strcmp(classes, 'formulation')};
+            ing = f.formulation.value.ingredients;
+            testCase.assertNumElements(ing, size(rows, 1));
+            sub = cellfun(@(c) c.chemical.value.substance, chems, 'UniformOutput', false);
+
+            % a v1 NCIm chemical with a ChEBI row: its ChEBI node
+            testCase.verifyEqual(sub{1}.node, 'CHEBI:26710');
+            testCase.verifyEqual(lower(sub{1}.name), 'sodium chloride');
+            % control: an already-ChEBI chemical is unchanged
+            testCase.verifyEqual(sub{2}.node, 'CHEBI:86158');
+            testCase.verifyEqual(sub{2}.name, 'calcium chloride dihydrate');
+            % an NCIm-only chemical keeps its NCIm node
+            testCase.verifyEqual(sub{3}.node, 'NCIm:C0069860');
+            % control: a chemical in neither table, not registered, is written
+            % as v1 gave it (the assembler builds structs, so no term check
+            % runs here and nothing carries it)
+            testCase.verifyEqual(sub{4}.node, 'CHEBI:1');
+            testCase.verifyEqual(sub{4}.name, 'TTX');
+            testCase.verifyEqual(sub{5}.node, 'CHEBI:32588');
+            % the same tables, called, not copied: every chemical is what
+            % DID-matlab's helper writes for its v1 term
+            for k = 1:size(rows, 1)
+                want = did2.convert.bathTermCorrections('chemical', rows{k, 1}, rows{k, 2});
+                testCase.verifyEqual(sub{k}.node, char(want.node), rows{k, 2});
+                testCase.verifyEqual(sub{k}.name, char(want.name), rows{k, 2});
+            end
+
+            % the unit: OM:MolarVolumeUnit "Molar" is om:molar "molar"; the
+            % canonical is still read from v1's unit name
+            u1 = ing(1).concentration.source_unit;
+            testCase.verifyEqual(u1.node, 'om:molar');
+            testCase.verifyEqual(u1.name, 'molar');
+            testCase.verifyEqual(ing(1).concentration.molar, 0.1225);
+            testCase.verifyEqual(ing(2).concentration.source_unit.node, 'om:molar');
+            % control: a unit with no node is left as written
+            testCase.verifyEqual(ing(4).concentration.source_unit.name, 'uM');
+            testCase.verifyEqual(ing(4).concentration.molar, 1e-6);
+            % control: OM:MolarVolumeUnit under another name ("mM") states
+            % another unit and is written as given
+            testCase.verifyEqual(ing(5).concentration.source_unit.node, 'OM:MolarVolumeUnit');
+            testCase.verifyEqual(ing(5).concentration.source_unit.name, 'mM');
+            testCase.verifyEqual(ing(5).concentration.molar, 0.0035);
+            % the pH row's unit: OM:Acidity "pH" is UO:0000196 "pH"
+            ph = f.formulation.value.ph;
+            testCase.verifyEqual(ph.ph, 7.4);
+            testCase.verifyEqual(ph.source_unit.node, 'UO:0000196');
+            testCase.verifyEqual(ph.source_unit.name, 'pH');
+
+            % the round trip (DID-matlab's did2.convert.roundtrip.stimulus_bath;
+            % NDI has none of its own for a bath) reverses what was written
+            back = did2.convert.bathTermCorrections('v1chemical', sub{1}.node, sub{1}.name);
+            testCase.verifyEqual(char(back.node), 'NCIm:C0037494');
+            testCase.verifyEqual(char(back.name), 'sodium chloride');
+            back = did2.convert.bathTermCorrections('v1chemical', sub{3}.node, sub{3}.name);
+            testCase.verifyEqual(char(back.node), 'NCIm:C0069860');
+            testCase.verifyEqual(char(back.name), '[Thr4, Gly7]-oxytocin');
+            back = did2.convert.bathTermCorrections('v1unit', u1.node, u1.name);
+            testCase.verifyEqual(char(back.node), 'OM:MolarVolumeUnit');
+            testCase.verifyEqual(char(back.name), 'Molar');
+            back = did2.convert.bathTermCorrections('v1unit', ph.source_unit.node, ph.source_unit.name);
+            testCase.verifyEqual(char(back.node), 'OM:Acidity');
+            testCase.verifyEqual(char(back.name), 'pH');
+        end
+
         function testDidV2IsTheOnlyTarget(testCase)
             % VH-Lab/NDI-matlab#1183 (did-schema OPEN_WORK #128): the V_zeta /
             % V_epsilon `bath` shapes are gone. An earlier schema-set name is
