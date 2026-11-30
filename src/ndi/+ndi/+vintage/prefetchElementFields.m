@@ -250,8 +250,12 @@ function v = ROW_VERSION()
 % subject is also read from the migration report's carried fields and from
 % bath manipulations ([one-field carry in the migration report], [bath
 % manipulation retires observes]); 4 since no `observes` relation is read and
-% every manipulation made with the element is ([no observes relation in v2])
-v = 4;
+% every manipulation made with the element is ([no observes relation in v2]);
+% 5 since a device is an element when any statement names it as its
+% instrument, on an epoch or not ([any instrument is a link], Jess Haley,
+% 2026-11-30), so the link documents a row depends on include the
+% manipulations and calculations made with it
+v = 5;
 end
 
 function v = fieldsToIndex(f)

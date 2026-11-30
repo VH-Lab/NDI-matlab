@@ -1,6 +1,6 @@
 function c = epochInstrumentCensus(bodies, label)
 %EPOCHINSTRUMENTCENSUS Interactions that name an instrument, on an epoch or
-%   not, in a migrated database, and the device entities they would make
+%   not, in a migrated database, and the device entities they make
 %   elements. Report-only: prints, denominators first, and returns C.
 %
 %   C = ndi.unittest.migrate.epochInstrumentCensus(BODIES, LABEL). BODIES is
@@ -9,11 +9,15 @@ function c = epochInstrumentCensus(bodies, label)
 %   `destination` ndi.migrate.local returns), read whole. LABEL names the
 %   corpus in the output.
 %
-%   Decided by Jess Haley, 2026-11-26 [instrument of an epoch interaction is
-%   a link] (did-schema docs/plans/did_v2_go_forward_class_audit.md): before
-%   it is built, the corpora are counted for interactions that name an
-%   `instrument_id` and are not on an epoch; a count other than 0 goes back
-%   to the team.
+%   Written for Decided by Jess Haley, 2026-11-26 [instrument of an epoch
+%   interaction is a link] (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md), which asked for the
+%   corpora to be counted for interactions that name an `instrument_id` and
+%   are not on an epoch. Its epoch condition is replaced by Decided by Jess
+%   Haley, 2026-11-30 [any instrument is a link]: ANY statement naming a
+%   device as `instrument_id` makes it an element, on an epoch or not. The
+%   on/not-on-an-epoch counts are still printed, as information; they no
+%   longer decide anything.
 %
 %   ON AN EPOCH: one of the interaction's `time_reference_id` documents is a
 %   `relative_time_reference` whose `referent_id` is an entity of type epoch
@@ -22,10 +26,11 @@ function c = epochInstrumentCensus(bodies, label)
 %
 %   LINKED BEFORE: a device entity an observation names as `instrument_id`,
 %   or the child of a `connected to` (RO:0002170) relation (the link test
-%   of ndi.vintage.linkedElements). LINKED AFTER: that, or an interaction on
-%   an epoch names it as `instrument_id`. A device an "ndi element class"
-%   assertion is about is counted on its own line (the assertion decides
-%   while written).
+%   before [any instrument is a link]). LINKED AFTER: a device entity ANY
+%   interaction names as `instrument_id`, on an epoch or not, or the child
+%   of such a relation (the link test of ndi.vintage.linkedElements now). A
+%   device an "ndi element class" assertion is about is counted on its own
+%   line (the assertion decides while written).
 
 label = char(label);
 if ischar(bodies) || (isstring(bodies) && isscalar(bodies))
@@ -48,7 +53,7 @@ classCount = containers.Map('KeyType', 'char', 'ValueType', 'any');   % class ->
 whyCount = containers.Map('KeyType', 'char', 'ValueType', 'double');
 examples = {};
 oldLink = containers.Map('KeyType', 'char', 'ValueType', 'logical');
-epochLink = containers.Map('KeyType', 'char', 'ValueType', 'any');
+anyLink = containers.Map('KeyType', 'char', 'ValueType', 'any');   % device -> classes naming it
 asserted = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 devices = {};
 names = containers.Map('KeyType', 'char', 'ValueType', 'char');
@@ -91,19 +96,21 @@ for k = 1:n
     if any(strcmp(cn, ndi.v2.vetaAliases('observation')))
         for i = 1:numel(inst); oldLink(inst{i}) = true; end
     end
+    % [any instrument is a link]: every interaction naming an instrument
+    % links it, on an epoch or not
+    for i = 1:numel(inst)
+        if isKey(anyLink, inst{i})
+            anyLink(inst{i}) = unique([anyLink(inst{i}), {cn}], 'stable');
+        else
+            anyLink(inst{i}) = {cn};
+        end
+    end
     [on, why] = onAnEpoch(p, bodies, byId);
     cc = classCount(cn);
     cc(1) = cc(1) + 1;
     if on
         c.on_epoch = c.on_epoch + 1;
         cc(2) = cc(2) + 1;
-        for i = 1:numel(inst)
-            if isKey(epochLink, inst{i})
-                epochLink(inst{i}) = unique([epochLink(inst{i}), {cn}], 'stable');
-            else
-                epochLink(inst{i}) = {cn};
-            end
-        end
     else
         c.not_on_epoch = c.not_on_epoch + 1;
         cc(3) = cc(3) + 1;
@@ -120,12 +127,12 @@ c.devices = numel(devices);
 for k = 1:numel(devices)
     id = devices{k};
     before = isKey(oldLink, id);
-    after = before || isKey(epochLink, id);
+    after = before || isKey(anyLink, id);
     c.devices_linked_before = c.devices_linked_before + before;
     c.devices_linked_after = c.devices_linked_after + after;
     c.devices_asserted = c.devices_asserted + isKey(asserted, id);
     if after && ~before
-        c.devices_gained{end+1} = sprintf('%s "%s" by %s', id, names(id), strjoin(epochLink(id), ','));
+        c.devices_gained{end+1} = sprintf('%s "%s" by %s', id, names(id), strjoin(anyLink(id), ','));
     end
     if ~after && ~isKey(asserted, id)
         c.devices_unlinked_after = c.devices_unlinked_after + 1;

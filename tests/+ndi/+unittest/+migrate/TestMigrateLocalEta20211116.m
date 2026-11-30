@@ -105,11 +105,14 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
 
     methods (Test)
         function testEpochInstrumentCensus(testCase)
-            % Decided by Jess Haley, 2026-11-26 [instrument of an epoch
-            % interaction is a link] (did-schema
-            % did_v2_go_forward_class_audit.md): before it is built, count
-            % the interactions that name an instrument_id and are not on an
-            % epoch, and the devices it would make elements. Report-only.
+            % Decided by Jess Haley, 2026-11-30 [any instrument is a link]
+            % (did-schema did_v2_go_forward_class_audit.md; it replaces the
+            % epoch condition of [instrument of an epoch interaction is a
+            % link], 2026-11-26): any statement naming a device as its
+            % instrument_id makes it an element, on an epoch or not. Counts
+            % the interactions that name an instrument_id (on an epoch or
+            % not, as information) and the devices the rule makes elements
+            % beyond the old observation-or-wiring test. Report-only.
             c = ndi.unittest.migrate.epochInstrumentCensus( ...
                 testCase.Result.destination, '20211116');
             verifyGreaterThan(testCase, c.documents_inspected, 0, ...
@@ -507,6 +510,58 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 verifyTrue(testCase, isa(els{k}, 'ndi.element'), sprintf( ...
                     'getelements returned a "%s"', class(els{k})));
             end
+        end
+
+        function testGetelementsListsEveryV1ElementWithTheStimulator(testCase)
+            % Decided by Jess Haley, 2026-11-30 [any instrument is a link]
+            % (did-schema did_v2_go_forward_class_audit.md): a device is an
+            % element when ANY statement names it as its instrument_id, on
+            % an epoch or not. 20211116's stimulator `vhvis_spike2` has no
+            % recording and no wiring; its stimulus presentations
+            % (manipulations) name it as their instrument, so it reads back
+            % as an element, as in v1. Before the rule it did not
+            % ([unlinked device is not an element]; v1 23, v2 22, NDI-matlab
+            % end-to-end run 45933935512, VH-Lab/NDI-matlab#1303).
+            %
+            % The expected count is read from the v1 SOURCE (its `element`
+            % documents), never from the migrated output.
+            v1Names = {};
+            for k = 1:numel(testCase.Bodies)
+                j = jsondecode(testCase.Bodies{k});
+                if isfield(j, 'document_class') && isfield(j.document_class, 'class_name') ...
+                        && strcmp(j.document_class.class_name, 'element') ...
+                        && isfield(j, 'element') && isfield(j.element, 'name')
+                    v1Names{end+1} = char(j.element.name); %#ok<AGROW>
+                end
+            end
+            fprintf('\n  ELEMENT COUNT: DENOMINATOR %d source body(ies); %d v1 element(s)\n', ...
+                numel(testCase.Bodies), numel(v1Names));
+            assertNotEmpty(testCase, v1Names, ...
+                'no v1 element in the SOURCE bodies: this test measured nothing');
+            assertTrue(testCase, any(strcmp(v1Names, 'vhvis_spike2')), ...
+                'the v1 source holds no vhvis_spike2 element; update this test');
+
+            migrated = destinationBodies(testCase.Result.destination);
+            sessionDoc = findSessionEntity(migrated);
+            assertNotEmpty(testCase, sessionDoc, ...
+                'no entity of type session in the migrated database');
+            vlt.file.str2text( ...
+                fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), ...
+                sessionDoc.base.id);
+            s = ndi.session.dir(testCase.SessionRoot);
+            els = s.getelements();
+            if isempty(els); els = {}; elseif ~iscell(els); els = {els}; end
+            names = cellfun(@(e) char(e.name), els, 'UniformOutput', false);
+            fprintf('  ELEMENT COUNT: getelements %d (v1 %d); vhvis_spike2 %d (v1 %d)\n', ...
+                numel(els), numel(v1Names), sum(strcmp(names, 'vhvis_spike2')), ...
+                sum(strcmp(v1Names, 'vhvis_spike2')));
+            verifyEqual(testCase, sum(strcmp(names, 'vhvis_spike2')), ...
+                sum(strcmp(v1Names, 'vhvis_spike2')), ...
+                ['vhvis_spike2 is not listed by getelements as often as in v1: its ' ...
+                 'stimulus presentations name it as instrument ([any instrument is a link])']);
+            verifyEqual(testCase, numel(els), numel(v1Names), sprintf( ...
+                'getelements returned %d element(s); the v1 source holds %d', ...
+                numel(els), numel(v1Names)));
         end
 
         function testTheAddedEpochTableIsReadableThroughTheObjectAPI(testCase)
