@@ -11,7 +11,9 @@ function tf = isEtaElement(doc, ndi_session_obj)
 %   docs/plans/did_v2_go_forward_class_audit.md): a `device` that any
 %   statement names as its `instrument_id` (an observation, manipulation or
 %   calculation, on an epoch or not: Decided by Jess Haley, 2026-11-30 [any
-%   instrument is a link]) or a wiring relation names is a probe, and a
+%   instrument is a link]), a wiring relation or a document carried whole
+%   as v1 ([a carried v1 document naming a device is a link], 2026-11-30)
+%   names is a probe, and a
 %   `cell` or `Group` with a `derived_from` relation onto such a probe is a
 %   sorted unit (ndi.vintage.elementLinkKind). A device that no statement
 %   and no wiring names is not a probe, and an entity that is not an element
