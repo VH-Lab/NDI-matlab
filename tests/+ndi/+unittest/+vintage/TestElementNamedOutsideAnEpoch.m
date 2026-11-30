@@ -68,6 +68,10 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                 % ---- the v1 session: ctx (one epoch), syringe_1 and idle_1 (none)
                 ndi.unittest.migrate.TestReadTimeseriesEquivalence.buildIntanSession(root);
                 S = ndi.session.dir(root);
+                % the probes' element documents: v1 writes ctx's when
+                % getprobes builds it from the probe map (without it the
+                % migration has no ctx element and no wiring at all)
+                assert(numel(S.getprobes()) == 1, 'expected the one probe ctx');
                 ndi.probe.timeseries.stimulator(S, 'syringe_1', 1, 'intraoral-cannula', P.SubjectString);
                 ndi.probe.timeseries.stimulator(S, 'idle_1', 1, 'stimulator', P.SubjectString);
                 S.cache.clear();

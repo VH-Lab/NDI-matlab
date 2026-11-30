@@ -562,7 +562,8 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 if isfield(b.document_class, 'superclasses') && ~isempty(b.document_class.superclasses)
                     sc = b.document_class.superclasses;
                     if isstruct(sc); sc = num2cell(sc); end
-                    names = [names, cellfun(@(x) char(x.class_name), sc, 'UniformOutput', false)]; %#ok<AGROW>
+                    names = [names, reshape(cellfun(@(x) char(x.class_name), sc, ...
+                        'UniformOutput', false), 1, [])]; %#ok<AGROW>
                 end
                 by = {};
                 if any(strcmp(names, 'interaction'))
