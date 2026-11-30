@@ -71,8 +71,11 @@ function f = elementFields(subjectDoc, ndi_session_obj, pieces)
 %                          (its `element type` assertion)
 %     underlying_element_id -> a `directed_relation` `derived_from`
 %     subject_id (the specimen) -> the `entity_id` of the first
-%                          observation that names this element as its
-%                          `instrument_id`,
+%                          RECORDING observation that names this element
+%                          as its `instrument_id` ([probe subject read from
+%                          recordings only], Jess Haley, 2026-11-30: not a
+%                          unit's spike times;
+%                          ndi.migrate.internal.recordingObservation),
 %                          OR the v1 subject NDI's second pass carried in
 %                          the migration report for an element no statement
 %                          gives it back for ([stimulator subject carried
@@ -93,6 +96,10 @@ function f = elementFields(subjectDoc, ndi_session_obj, pieces)
 %                          manipulations made with the element, or, where
 %                          none names it, is carried as the element's
 %                          subject". An `observes` relation is not read.
+%                          Whichever gives it, the subject is walked up
+%                          `part_of` to the first organism ([v1 reads walk
+%                          part_of to the organism], Jess Haley,
+%                          2026-11-30; ndi.vintage.organismOf).
 %     direct           -> NOT STORED ANYWHERE. Recovered from which
 %                          lineage the migrator emitted.
 %
@@ -265,11 +272,12 @@ if isempty(pieces)
     end
 else
     if isfield(pieces, 'observationSpecimen')
-        % read as edges (ndi.vintage.prefetchElementFields)
+        % read as edges, recording observations only
+        % (ndi.vintage.prefetchElementFields)
         specimen = pieces.observationSpecimen.entity;
         viaObservation = pieces.observationSpecimen.found;
     else
-        [specimen, viaObservation] = specimenOf(pieces.observationDocs);
+        [specimen, viaObservation] = specimenOf(recordingsOnly(pieces.observationDocs));
     end
     if isempty(specimen) && ~viaObservation
         if isfield(pieces, 'carriedSpecimen')
@@ -289,6 +297,16 @@ else
             specimen = specimenOf(pieces.presentationDocs);
         end
     end
+end
+% [v1 reads walk part_of to the organism] (Decided by Jess Haley,
+% 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+% statement's subject may be a region part of the animal (Dab's located
+% statements) or of its slice; a v1 element's subject was the animal, so the
+% read walks `part_of` upward to the first organism (ndi.vintage.organismOf;
+% an organism, or a subject with no `part_of`, is returned unchanged).
+if ~isempty(specimen) && ~isempty(ndi_session_obj)
+    org = ndi.vintage.organismOf(ndi_session_obj, {specimen});
+    specimen = org(specimen);
 end
 f.subject_id = specimen;
 
@@ -325,6 +343,17 @@ target = docs{1}.dependency_value('parent_id', 'ErrorIfNotFound', 0);
 if isempty(target)
     target = docs{1}.dependency_value('parent', 'ErrorIfNotFound', 0);
 end
+end
+
+function docs = recordingsOnly(docs)
+% the recording observations among DOCS ([probe subject read from recordings
+% only]; ndi.migrate.internal.recordingObservation), in their order
+if isempty(docs)
+    docs = {};
+    return;
+end
+keep = cellfun(@(d) ndi.migrate.internal.recordingObservation.is(ndi.v2.props(d)), docs);
+docs = docs(keep);
 end
 
 function [specimen, found] = specimenOf(docs)
@@ -430,11 +459,22 @@ function [specimen, found] = specimenViaInstrument(ndi_session_obj, elementId)
 %   name: the modality is chosen per element type by jRecordingModality, and
 %   enumerating those here would put a second copy of that table in a second
 %   repository.
+%   RECORDING OBSERVATIONS ONLY. Decided by Jess Haley, 2026-11-30 [probe
+%   subject read from recordings only] (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md): only a recording
+%   observation made with the element counts, the set
+%   ndi.migrate.internal.recordingAttribution re-attributes under [recording
+%   attribution only for recordings] (ndi.migrate.internal.recordingObservation).
+%   A sorted unit's spike-time observation names the probe as its instrument
+%   and is about the unit: read as the probe's subject, 20211116's
+%   never-ingested n-trode read its unit (end-to-end run 45846030741), and
+%   its carried v1 subject was never asked. Neither the subject nor FOUND
+%   comes from such an observation.
 specimen = '';
 found = false;
-q = ndi.v2.isaQuery('observation') & ...
+q = ndi.migrate.internal.recordingObservation.query() & ...
     ndi.query('', 'depends_on', 'instrument_id', elementId);
-docs = ndi_session_obj.database_search(q);
+docs = recordingsOnly(ndi_session_obj.database_search(q));
 if isempty(docs)
     return;
 end

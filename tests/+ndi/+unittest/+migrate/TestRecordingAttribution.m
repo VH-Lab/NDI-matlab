@@ -179,6 +179,30 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
                 sort(strcat('c-', kinds(1:6))));
         end
 
+        function aUnitsSpikeTimesAreNotARecording(testCase)
+            % [probe subject read from recordings only] (Jess Haley,
+            % 2026-11-30): one definition of a recording observation for
+            % this step and the readers (ndi.migrate.internal.recordingObservation).
+            % A sorted unit's spike train is of value kind `time`, a
+            % recording kind, but its variable GO:0001508 "action potential"
+            % makes it the unit's, not a recording: with no instrument it is
+            % skipped (by_kind spike_times). The control: a `time`
+            % observation with another variable is still a candidate.
+            st = testCase.as88(testCase.candidate('probe-1', 'st-1'));
+            st.document_class.superclasses(4).class_name = 'time';
+            st.statement.variable = struct('node', 'GO:0001508', 'name', 'action potential');
+            ev = testCase.as88(testCase.candidate('probe-1', 'ev-1'));
+            ev.document_class.superclasses(4).class_name = 'time';
+            [plan, report] = ndi.migrate.internal.recordingAttribution({st, ev}, ...
+                'ElementSubjects', subjectsOf('probe-1', 'mouse-7'));
+            testCase.verifyEqual(report.without_instrument, 2);
+            testCase.verifyEqual(report.candidates, 1);
+            testCase.verifyEqual(report.skipped_not_a_recording, 1);
+            testCase.verifyEqual(report.skipped_not_a_recording_by_kind, ...
+                struct('spike_times', 1));
+            testCase.verifyEqual({plan.source_id}, {'ev-1'});
+        end
+
         function theRecordingKindsAreDIDMatlabs(testCase)
             % the list is not this file's: it is the `kinds` DID-matlab's
             % isRecordingObservation reads in did2.convert.epochMint and

@@ -108,7 +108,11 @@ function [plan, report] = recordingAttribution(structs, options)
 %   localModality, listed as `kinds` in epochMint's and resolveEpochProbemap's
 %   isRecordingObservation (voltage, current, time, acceleration, temperature,
 %   intensity). TestRecordingAttribution pins the list below against those two
-%   files. Any other observation with no instrument is NOT a recording: a
+%   files. A unit's spike-time observation (value kind `time`, variable
+%   GO:0001508) is not a recording either. The definition is
+%   ndi.migrate.internal.recordingObservation, which ndi.vintage.elementFields
+%   reads too ([probe subject read from recordings only], Jess Haley,
+%   2026-11-30). Any other observation with no instrument is NOT a recording: a
 %   `probe_location` term observation (+migrators_j/probe_location.m: "The
 %   observation is a fact about the PROBE and stays one") is left about the
 %   probe, and counted in `skipped_not_a_recording`, by value kind. Before
@@ -201,10 +205,16 @@ for k = 1:numel(structs)
         continue;
     end
     report.without_instrument = report.without_instrument + 1;
-    kind = ndi.migrate.internal.etaShape.valueKind(body);
-    if ~any(strcmp(kind, report.recording_value_kinds))
-        % not a recording (a probe's location, a term, a text, ...): what it
-        % is about is not this pass's to change
+    if ~ndi.migrate.internal.recordingObservation.is(body)
+        % not a recording (a probe's location, a term, a text, a unit's
+        % spike times, ...): what it is about is not this pass's to change.
+        % The one definition the readers use too
+        % (ndi.migrate.internal.recordingObservation; [probe subject read
+        % from recordings only], Jess Haley, 2026-11-30).
+        kind = ndi.migrate.internal.etaShape.valueKind(body);
+        if ndi.migrate.internal.recordingObservation.isSpikeTimes(body)
+            kind = 'spike_times';
+        end
         report.skipped_not_a_recording = report.skipped_not_a_recording + 1;
         report.skipped_not_a_recording_by_kind = bumpKind( ...
             report.skipped_not_a_recording_by_kind, kind);
@@ -293,8 +303,9 @@ function kinds = recordingValueKinds()
 %RECORDINGVALUEKINDS The value kinds of a recording observation: DID-matlab's
 %   `kinds` in did2.convert.epochMint and did2.convert.resolveEpochProbemap
 %   (isRecordingObservation), the mixins jRecordingModality / localModality
-%   emit. Pinned against both files by TestRecordingAttribution.
-kinds = {'voltage', 'current', 'time', 'acceleration', 'temperature', 'intensity'};
+%   emit, held in ndi.migrate.internal.recordingObservation. Pinned against
+%   both files by TestRecordingAttribution.
+kinds = ndi.migrate.internal.recordingObservation.kinds();
 end
 
 function byKind = bumpKind(byKind, kind)
