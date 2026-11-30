@@ -1,4 +1,4 @@
-function series = epochSeries(observations, docById)
+function series = epochSeries(observations, docById, options)
 %EPOCHSERIES A derived element's per-epoch series, read from the migrated shape.
 %
 %   SERIES = ndi.vintage.epochSeries(OBSERVATIONS, DOCBYID)
@@ -16,6 +16,9 @@ function series = epochSeries(observations, docById)
 %       t0_t1        1-by-1 cell of [t0 t1], on that clock
 %       observation  the observation (as given in OBSERVATIONS)
 %       epoch_doc_id the epoch entity's id
+%       clock_problem '' or, when the epoch's tied per-rig extent could not
+%                    be read (below), why; the series then keeps its own
+%                    clock only
 %   in the shape ndi.element/loadaddedepochs builds its table from.
 %
 %   ---------------------------------------------------------------------
@@ -47,22 +50,65 @@ function series = epochSeries(observations, docById)
 %   'recording epoch' (Decided by Jess Haley, 2026-10-22, L3) -- so the
 %   rename of the type name does not silently empty every epoch table.
 %
+%   ---------------------------------------------------------------------
+%   THE EPOCH'S TIED PER-RIG EXTENT (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md [tied rig time extent has a
+%   reader], Jess Haley, 2026-11-30; Waltham-Data-Science/did-schema#350).
+%   The series' own anchor states ONE clock: resolveEpochProbemap anchors a
+%   train on its source's dev_local_time only, and leaves the source's
+%   other clocks to the epoch ("the epoch carries them as its own extents",
+%   resolveEpochProbemap epochLocalClock). DID-matlab's epochMint writes
+%   them: one relative_time_reference per (clock, rig) the EPOCH holds
+%   (its `time_reference_id` edges), and when the source is tied to its
+%   rig, the reference's `referent_id` is the rig's device entity ([a
+%   rig's clock belongs to its device], Jess Haley, 2026-11-19). So when
+%   the epoch holds such TIED extents, the series reads its rig's: every
+%   clock the rig's extents state, in their order (the v1 source's clock
+%   order), its own clock with its own anchor's times, the others with
+%   the extent's (start, start plus duration) -- the clocks and t0_t1 the
+%   v1 element_epoch stated. The rig is the one device the epoch's tied
+%   extents name; when they name several, the one WIREDDEVICES (below)
+%   returns.
+%
+%   NOT READ, AND SAID (clock_problem, warning
+%   NDI:vintage:epochSeries:tiedExtentNotRead), the series keeping its own
+%   clock: a held extent whose referent is not in the database and is not
+%   the epoch's session (a tied extent whose device is missing); several
+%   rigs and no one rig the series is wired to; the rig's extents not
+%   stating the series' own clock, or stating it with other times.
+%
+%   UNCHANGED: an epoch whose held extents are all onto its session (the
+%   UNTIED form, [untied epochs keep the session anchor], as every
+%   per-rig source of 20211116 is), or onto anything that is not a device
+%   entity, is read as before: the series' own clock only.
+%
+%   SERIES = ndi.vintage.epochSeries(..., 'DocsById', F) reads documents a
+%   list at a time: F(IDS) is a containers.Map, id -> properties struct or
+%   [] (absent). Default: DOCBYID, one id at a time.
+%   SERIES = ndi.vintage.epochSeries(..., 'WiredDevices', G) names the rig
+%   when the epoch's tied extents name several: G(ENTRY, DEVICEIDS) is the
+%   cellstr of DEVICEIDS the series' instrument is wired to on that epoch
+%   (ENTRY a SERIES entry). Default: none (several rigs: not read, said).
+%
 %   See also ndi.vintage.addedEpoch, ndi.vintage.epochSeriesBody,
-%            ndi.element/loadaddedepochs.
+%            ndi.element/loadaddedepochs, ndi.vintage.epochSeriesOf.
 
 arguments
     observations
     docById (1,1) function_handle
+    options.DocsById = []
+    options.WiredDevices = []
 end
 
 series = struct('epoch_id', {}, 'epoch_clock', {}, 't0_t1', {}, ...
-    'observation', {}, 'epoch_doc_id', {});
+    'observation', {}, 'epoch_doc_id', {}, 'clock_problem', {});
 if isempty(observations)
     return;
 end
 if ~iscell(observations)
     observations = {observations};
 end
+epochProps = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for i = 1:numel(observations)
     props = propsOf(observations{i});
     if isempty(props)
@@ -84,9 +130,172 @@ for i = 1:numel(observations)
             'epoch_clock', {{ndi.time.clocktype(clockName)}}, ...
             't0_t1', {{[t0 t1]}}, ...
             'observation', {observations{i}}, ...
-            'epoch_doc_id', referentId);
+            'epoch_doc_id', referentId, 'clock_problem', '');
+        epochProps(referentId) = ep;
         break;   % one anchor names the series' epoch
     end
+end
+if ~isempty(series)
+    fetch = options.DocsById;
+    if isempty(fetch)
+        fetch = @(ids) oneAtATime(docById, ids);
+    end
+    series = tiedRigExtents(series, epochProps, fetch, options.WiredDevices);
+end
+end
+
+% ---------------------------------------------------------------------
+
+function series = tiedRigExtents(series, epochProps, fetch, wiredDevices)
+% the epoch's tied per-rig extents, read into each series (see the header)
+epochIds = epochProps.keys();
+heldOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
+allHeld = {};
+for e = 1:numel(epochIds)
+    h = edgeValues(epochProps(epochIds{e}), 'time_reference_id');
+    heldOf(epochIds{e}) = h;
+    allHeld = [allHeld, h]; %#ok<AGROW>
+end
+allHeld = unique(allHeld(~cellfun(@isempty, allHeld)), 'stable');
+if isempty(allHeld)
+    return;   % no epoch holds an extent: every series reads as before
+end
+refs = fetch(allHeld);
+extentOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
+allReferents = {};
+for k = 1:numel(allHeld)
+    tr = valueIn(refs, allHeld{k});
+    [ok, clockName, t0, t1, referentId] = readRelative(tr);
+    if ok
+        extentOf(allHeld{k}) = struct('id', allHeld{k}, 'clock', char(clockName), ...
+            't0', t0, 't1', t1, 'referent', referentId);
+        allReferents{end+1} = referentId; %#ok<AGROW>
+    end
+end
+if isempty(allReferents)
+    return;
+end
+referents = fetch(unique(allReferents, 'stable'));
+
+% per epoch: its held extents onto a device, and those onto a referent
+% that is not in the database and is not its session
+tiedOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
+missingOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for e = 1:numel(epochIds)
+    sessionDoc = edgeValues(epochProps(epochIds{e}), 'session_id');
+    tied = struct('id', {}, 'clock', {}, 't0', {}, 't1', {}, 'referent', {});
+    missing = {};
+    h = heldOf(epochIds{e});
+    for k = 1:numel(h)
+        if ~isKey(extentOf, h{k}); continue; end
+        x = extentOf(h{k});
+        if any(strcmp(sessionDoc, x.referent))
+            continue;   % untied: onto the session, read as before
+        end
+        rd = valueIn(referents, x.referent);
+        if isempty(rd)
+            missing{end+1} = sprintf('%s (onto %s)', x.id, x.referent); %#ok<AGROW>
+        elseif strcmp(ndi.vintage.elementEntityType(rd), 'device')
+            tied(end+1) = x; %#ok<AGROW>
+        end
+    end
+    tiedOf(epochIds{e}) = tied;
+    missingOf(epochIds{e}) = missing;
+end
+
+for i = 1:numel(series)
+    eid = series(i).epoch_doc_id;
+    if ~isKey(tiedOf, eid); continue; end
+    tied = tiedOf(eid);
+    missing = missingOf(eid);
+    if isempty(tied) && isempty(missing)
+        continue;
+    end
+    why = '';
+    if ~isempty(missing)
+        why = sprintf(['it holds time reference(s) %s whose referent is not in the ' ...
+            'database and is not its session: a tied extent whose rig''s device is ' ...
+            'missing'], strjoin(missing, ', '));
+    end
+    devices = unique({tied.referent}, 'stable');
+    device = '';
+    if isempty(why) && isscalar(devices)
+        device = devices{1};
+    elseif isempty(why)
+        wired = {};
+        if isa(wiredDevices, 'function_handle')
+            wired = intersect(cellstr(wiredDevices(series(i), devices)), devices);
+        end
+        if isscalar(wired)
+            device = wired{1};
+        else
+            why = sprintf(['its tied extents name %d rigs'' devices (%s) and the series'' ' ...
+                'instrument is wired to %d of them on this epoch'], numel(devices), ...
+                strjoin(devices, ', '), numel(wired));
+        end
+    end
+    if isempty(why)
+        [clocks, t0t1, why] = rigClocks(tied(strcmp({tied.referent}, device)), ...
+            series(i).epoch_clock{1}.type, series(i).t0_t1{1}, device);
+    end
+    if ~isempty(why)
+        series(i).clock_problem = sprintf(['The migrated epoch %s''s tied per-rig extent ' ...
+            'is not read: %s. Its series reads its own clock only (did-schema [tied rig ' ...
+            'time extent has a reader]).'], series(i).epoch_id, why);
+        warning('NDI:vintage:epochSeries:tiedExtentNotRead', '%s', series(i).clock_problem);
+        continue;
+    end
+    series(i).epoch_clock = cellfun(@(c) ndi.time.clocktype(c), clocks, 'UniformOutput', false);
+    series(i).t0_t1 = t0t1;
+end
+end
+
+function [clocks, t0t1, why] = rigClocks(ext, ownClock, ownT, device)
+% the rig's extents in their order, the series' own clock with its own times
+clocks = {}; t0t1 = {}; why = '';
+at = find(strcmp({ext.clock}, ownClock));
+if isempty(at)
+    why = sprintf('the extents onto device %s state no %s, the series'' own clock', ...
+        device, ownClock);
+    return;
+end
+x = ext(at(1));
+if ~closeTo(x.t0, ownT(1)) || ~closeTo(x.t1, ownT(2))
+    why = sprintf(['the extent onto device %s states %s [%.17g %.17g] and the series'' own ' ...
+        'anchor [%.17g %.17g]'], device, ownClock, x.t0, x.t1, ownT(1), ownT(2));
+    return;
+end
+for k = 1:numel(ext)
+    if any(strcmp(clocks, ext(k).clock)); continue; end
+    clocks{end+1} = ext(k).clock; %#ok<AGROW>
+    if strcmp(ext(k).clock, ownClock)
+        t0t1{end+1} = ownT; %#ok<AGROW>
+    else
+        t0t1{end+1} = [ext(k).t0 ext(k).t1]; %#ok<AGROW>
+    end
+end
+end
+
+function tf = closeTo(a, b)
+% equal up to the rounding of t1 = t0 + (t1 - t0): epochMint stores a start
+% and a duration, the series' own anchor a start and an end
+tf = abs(a - b) <= 1e-9 * max(1, max(abs(a), abs(b)));
+end
+
+function m = oneAtATime(docById, ids)
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(ids)
+    m(ids{k}) = docById(ids{k});
+end
+end
+
+function v = valueIn(m, id)
+v = [];
+if isa(m, 'containers.Map') && isKey(m, id)
+    v = m(id);
+end
+if ~isempty(v) && ~isstruct(v)
+    v = ndi.v2.props(v);
 end
 end
 
