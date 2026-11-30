@@ -32,7 +32,9 @@ classdef TestDevicesWithNoProbeTypeRow < matlab.unittest.TestCase
             S = ndi.unittest.vintage.evaluatingSession([animal(), ...
                 linkedDevice('cannula_1', cannulaKind()), ...
                 linkedDevice('pump_1', typeAssertion('syringe-pump'))]);
-            lastwarn('');
+            % message and id both cleared; the warning is left on, so a
+            % census that raised it, shown or not, would be recorded here
+            lastwarn('', '');
             R = ndi.vintage.probeTypeCensus(S);
             [~, id] = lastwarn();
             testCase.verifyNotEqual(id, 'NDI:vintage:elementClassNotRebuilt', ...
@@ -70,6 +72,14 @@ classdef TestDevicesWithNoProbeTypeRow < matlab.unittest.TestCase
             testCase.verifyEqual(left, {'pump_1'});
             testCase.verifyEqual(report.devices_examined, 2);
             testCase.verifyEqual(report.devices_no_probetype, 1);
+            % 'Warn', false: the same answer, and the warning not raised
+            lastwarn('', '');
+            [kept2, left2, report2] = ndi.vintage.rebuildableElements(S, docs, 'Warn', false);
+            [~, id] = lastwarn();
+            testCase.verifyNotEqual(id, 'NDI:vintage:elementClassNotRebuilt');
+            testCase.verifyEqual(numel(kept2), numel(kept));
+            testCase.verifyEqual(left2, left);
+            testCase.verifyEqual(report2, report);
         end
 
         function testEachTypeCarriesItsCount(testCase)

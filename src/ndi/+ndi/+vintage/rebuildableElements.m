@@ -1,4 +1,4 @@
-function [docs, left, report] = rebuildableElements(S, docs)
+function [docs, left, report] = rebuildableElements(S, docs, options)
 %REBUILDABLEELEMENTS The v2 element entities whose class can be rebuilt.
 %
 %   [DOCS, LEFT] = ndi.vintage.rebuildableElements(SESSION, DOCS) keeps, of
@@ -22,6 +22,11 @@ function [docs, left, report] = rebuildableElements(S, docs)
 %                             ('' is a device with no type)
 %   Every field is present, 0 or empty, when nothing is left out.
 %
+%   [...] = ndi.vintage.rebuildableElements(SESSION, DOCS, 'Warn', false)
+%   does not raise the warning (ndi.vintage.probeTypeCensus, which reports
+%   the count instead). Turning the warning off would not do: MATLAB still
+%   records a disabled warning as the last warning (lastwarn).
+%
 %   Decided by Jess Haley, 2026-10-27 [ndi element class not kept]: "an
 %   element whose class cannot be rebuilt that way is brought to the team".
 %   Such an element (an entity with a recording or a wiring relation whose
@@ -37,6 +42,12 @@ function [docs, left, report] = rebuildableElements(S, docs)
 %
 %   See also ndi.vintage.elementClassOfKind, ndi.session/getprobes,
 %   ndi.vintage.probeTypeCensus.
+
+arguments
+    S
+    docs
+    options.Warn (1,1) logical = true
+end
 
 left = {};
 report = struct('elements_examined', numel(docs), 'devices_examined', 0, ...
@@ -67,7 +78,7 @@ for k = 1:numel(docs)
 end
 report.left_out = numel(left);
 docs = docs(keep);
-if ~isempty(left)
+if ~isempty(left) && options.Warn
     warning('NDI:vintage:elementClassNotRebuilt', ...
         ['%d element(s) recognised by their links have a class that cannot be ' ...
          'rebuilt from their entity type and device kind, and no "ndi element ' ...

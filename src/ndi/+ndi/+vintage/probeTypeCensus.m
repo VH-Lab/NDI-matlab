@@ -15,7 +15,8 @@ function out = probeTypeCensus(varargin)
 %       types                 struct array (type, count), the left-out
 %                             devices by type ('' is a device with no type)
 %   The read-time warning (NDI:vintage:elementClassNotRebuilt) is not
-%   raised here: the caller reports the count instead.
+%   raised here (rebuildableElements 'Warn', false): the caller reports the
+%   count instead.
 %
 %   R = ndi.vintage.probeTypeCensus('empty') is the same struct with every
 %   count 0 (sessions_examined 0), for a caller to add sessions into.
@@ -54,9 +55,10 @@ S = varargin{1};
 scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
 docs = ndi.vintage.elementSubjectDocs(S);
 ndi.vintage.prefetchElementFields(S, docs);
-w = warning('off', 'NDI:vintage:elementClassNotRebuilt');
-restoreWarning = onCleanup(@() warning(w)); %#ok<NASGU>
-[~, ~, r] = ndi.vintage.rebuildableElements(S, docs);
+% not raised at all ('Warn', false): a warning turned off is still
+% recorded as the last warning, so switching it off would not keep the
+% census silent (No Cloud run 46465689212)
+[~, ~, r] = ndi.vintage.rebuildableElements(S, docs, 'Warn', false);
 out = addReport(emptyReport(), r);
 out.sessions_examined = 1;
 end
