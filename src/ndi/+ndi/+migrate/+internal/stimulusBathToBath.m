@@ -42,6 +42,23 @@ function [bathBody, timeRefBody, extraBodies, anchorInfo] = stimulusBathToBath(v
 %   The mixture table is read with DID-side's parser (quoted names that hold
 %   commas; the header row is not a chemical) -- the pre-#88 reader split on
 %   every comma and read the header as a chemical named "ontologyName".
+%   Its terms pass through DID-matlab's own correction tables,
+%   did2.convert.bathTermCorrections ([NDI's bath converter uses the same
+%   tables], Jess Haley, 2026-11-30, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486),
+%   called, not copied, as did2.convert.resolveDeferredBaths calls them: a v1
+%   NCIm chemical with a ChEBI row is written under its ChEBI node and
+%   registered name, an NCIm-only chemical under its NCIm node and registered
+%   name ([bath chemicals take ChEBI]); `OM:MolarVolumeUnit` "Molar" is written
+%   as `om:molar` "molar" and `OM:Acidity` "pH" as `UO:0000196` "pH" ([bath
+%   units corrected, not synonyms]); any other term as
+%   did2.convert.registeredTerm gives it (unchanged when it is not
+%   registered). The canonical (`molar`, `osmolar`) is still computed from the
+%   unit name v1 wrote. NDI keeps no round trip of its own for a bath: the
+%   round trip is DID-matlab's did2.convert.roundtrip.stimulus_bath, which
+%   reverses the same tables ('v1chemical', 'v1unit'). This assembler builds
+%   its documents as structs, not through did2.build, so no term check runs on
+%   them here: an unregistered chemical is written as v1 gave it.
 %   The bath's LOCATION (Jess Haley, 2026-10-21, replacing D3's located-by-
 %   default): "Any statement about an anatomical region of a subject targets
 %   that region's part entity ... A statement about the whole subject (a
@@ -274,14 +291,20 @@ for i = 1:numel(mixture)
         continue;
     end
     a = mixture(i).amount;
+    % [bath units corrected, not synonyms] (Jess Haley, 2026-11-30), through
+    % DID-matlab's table ([NDI's bath converter uses the same tables], Jess
+    % Haley, 2026-11-30): the unit as written; the canonicals below still read
+    % the unit name v1 wrote
+    unitTerm = did2.convert.bathTermCorrections('unit', ...
+        a.source_unit.node, a.source_unit.name);
     if strcmpi(chem.name, 'pH') && isfinite(a.source_value)
         props.ph = struct('ph', a.source_value, did2.build.sourceNumericField(), a.source_value, ...
-            'source_unit', a.source_unit, 'approximate', false);
+            'source_unit', unitTerm, 'approximate', false);
         continue;
     end
     if any(strcmpi(chem.name, {'osm', 'osmolarity'})) && isfinite(a.source_value)
         props.osmolarity = struct(did2.build.sourceNumericField(), a.source_value, ...
-            'source_unit', a.source_unit, 'approximate', false);
+            'source_unit', unitTerm, 'approximate', false);
         if isempty(a.source_unit.node) && isempty(a.source_unit.name)
             % no unit stated: none written (as an ingredient's concentration)
             props.osmolarity = rmfield(props.osmolarity, 'source_unit');
@@ -309,7 +332,10 @@ for i = 1:numel(mixture)
     c.document_class = S.docClass('chemical');
     c.depends_on = S.noEdges();
     c.base = S.baseBlock('', datestamp);
-    c.chemical = struct('value', struct('substance', chem));
+    % [bath chemicals take ChEBI] (Jess Haley, 2026-11-30), through
+    % DID-matlab's table ([NDI's bath converter uses the same tables])
+    sub = did2.convert.bathTermCorrections('chemical', chem.node, chem.name);
+    c.chemical = struct('value', struct('substance', sub));
     c = S.classBlocks(c);
     c = ndi.migrate.internal.withSessionId(c, sessionId);
     extra{end+1} = c; %#ok<AGROW>
@@ -318,7 +344,7 @@ for i = 1:numel(mixture)
     if isfinite(a.source_value)
         conc = struct(did2.build.sourceNumericField(), a.source_value, 'approximate', false);
         if ~isempty(a.source_unit.node) || ~isempty(a.source_unit.name)
-            conc.source_unit = a.source_unit;
+            conc.source_unit = unitTerm;
         end
         % the canonical slot: a molar unit with a known SI prefix, the number
         % converted to molar ([bath concentration prefixes convert to molar],
