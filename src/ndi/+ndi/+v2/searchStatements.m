@@ -31,7 +31,14 @@ function [docs, info] = searchStatements(container, kind, filt)
 %
 %   Each is a pattern or a cell array of patterns (any of them). A pattern
 %   matches a term's name ignoring case or its node exactly, '*' being a
-%   wildcard and '\*' a literal star (ndi.v2.matchTerm). A VALUE is matched by
+%   wildcard and '\*' a literal star (ndi.v2.matchTerm). Each VARIABLE, METHOD
+%   and VALUE pattern is first resolved through DID-schema's term registry
+%   (ndi.v2.resolveTerm): a registered node, an `equivalent` node, a
+%   registered name or a `synonyms` entry is searched as the registered node
+%   AND each of its equivalents (and the row's name and synonyms), so a
+%   document still holding an old node is found ([entity search resolves a term through the registry], Jess Haley,
+%   2026-11-30; VH-Lab/NDI-matlab#1332). A pattern the registry does not hold
+%   is searched as given. A VALUE is matched by
 %   the kind of value the statement has:
 %
 %     a term ({name, node})   as above
@@ -53,6 +60,9 @@ function [docs, info] = searchStatements(container, kind, filt)
 %   DOCS is a cell array. INFO has fields:
 %     structural   the statements matching class, variable and method
 %     values       the text of each one's value (for "values here: ...")
+%     terms        what each variable, method and value pattern was matched
+%                  as: ndi.v2.resolveTerm's struct, with `field` ('variable',
+%                  'method' or 'value') first
 
 arguments
     container
@@ -60,6 +70,8 @@ arguments
     filt (1,1) struct
 end
 filt = normalise(filt);
+givenValue = filt.value;
+[filt, terms] = resolveTerms(filt);
 if ~isempty(filt.method) && strcmp(kind, 'assertion')
     error('ndi:v2:searchStatements:assertionMethod', 'An assertion has no method.');
 end
@@ -99,7 +111,7 @@ if filt.synonyms && isempty(structural)
         structural = keepStructural(cand, filt, byMethod);
     end
 end
-info = struct('structural', numel(structural), 'values', {{}}, 'beforeTime', 0);
+info = struct('structural', numel(structural), 'values', {{}}, 'beforeTime', 0, 'terms', {terms});
 docs = {};
 single = 0;
 forms = formulationsOf(container, structural, filt.formulation);
@@ -118,7 +130,9 @@ for i = 1:numel(structural)
     byValue{end+1} = structural{i}; %#ok<AGROW>
 end
 % a pattern no term matched by its name or node: the names its nodes go by
-synonymPats = filt.value(~matched & cellfun(@isTextPattern, filt.value));
+% (only a pattern as given: a node the registry added is not a name)
+synonymPats = filt.value(~matched & cellfun(@isTextPattern, filt.value) ...
+    & cellfun(@(x) any(cellfun(@(g) isequal(g, x), givenValue)), filt.value));
 if filt.synonyms && ~isempty(synonymPats)
     pool = structural;
     if narrowed     % the database kept only the direct matches: look at the rest
@@ -267,6 +281,20 @@ for f = {'variable', 'method'}
         filt.(f{1}) = [filt.(f{1}), extra];
         widened = true;
     end
+end
+end
+
+function [filt, terms] = resolveTerms(filt)
+% FILT with each variable, method and value pattern resolved through the term
+% registry (ndi.v2.resolveTerm); TERMS says what each was matched as
+arguments
+    filt (1,1) struct
+end
+[~, terms] = ndi.v2.resolveTerm({});
+for f = {'variable', 'method', 'value'}
+    if isempty(filt.(f{1})), continue; end
+    [filt.(f{1}), R] = ndi.v2.resolveTerm(filt.(f{1}), [], 'Field', f{1});
+    terms = [terms, R]; %#ok<AGROW>
 end
 end
 
