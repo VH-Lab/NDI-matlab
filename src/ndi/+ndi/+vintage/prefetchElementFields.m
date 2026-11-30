@@ -311,8 +311,12 @@ function v = ROW_VERSION()
 % every manipulation made with the element is ([no observes relation in v2]);
 % 5 since only recording observations give the subject ([probe subject read
 % from recordings only]) and the subject is walked up `part_of` to its
-% organism ([v1 reads walk part_of to the organism], Jess Haley, 2026-11-30)
-v = 5;
+% organism ([v1 reads walk part_of to the organism], Jess Haley, 2026-11-30);
+% 6 since a device is an element when any statement names it as its
+% instrument, on an epoch or not ([any instrument is a link], Jess Haley,
+% 2026-11-30), so the link documents a row depends on include the
+% manipulations and calculations made with it
+v = 6;
 end
 
 function v = fieldsToIndex(f)

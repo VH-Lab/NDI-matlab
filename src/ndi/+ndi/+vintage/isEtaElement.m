@@ -8,12 +8,15 @@ function tf = isEtaElement(doc, ndi_session_obj)
 %   device, cell or Group). An `entity` is an element when data can be read
 %   through it, by its links and not by a label (Decided by Jess Haley,
 %   2026-11-10 [element recognised by its links], did-schema
-%   docs/plans/did_v2_go_forward_class_audit.md): a `device` with a
-%   recording observation or a wiring relation is a probe, and a `cell` or
-%   `Group` with a `derived_from` relation onto such a probe is a sorted unit
-%   (ndi.vintage.elementLinkKind). A device with neither is not a probe, and
-%   an entity that is not an element (a session, an animal, an imported
-%   instrument with no recording) is never mistaken for one. The same rule
+%   docs/plans/did_v2_go_forward_class_audit.md): a `device` that any
+%   statement names as its `instrument_id` (an observation, manipulation or
+%   calculation, on an epoch or not: Decided by Jess Haley, 2026-11-30 [any
+%   instrument is a link]) or a wiring relation names is a probe, and a
+%   `cell` or `Group` with a `derived_from` relation onto such a probe is a
+%   sorted unit (ndi.vintage.elementLinkKind). A device that no statement
+%   and no wiring names is not a probe, and an entity that is not an element
+%   (a session, an animal, an imported instrument no statement was made
+%   with) is never mistaken for one. The same rule
 %   holds for migrated and new v2 data.
 %
 %   FALLBACK, WHERE PRESENT: an entity an `ndi element class` assertion is

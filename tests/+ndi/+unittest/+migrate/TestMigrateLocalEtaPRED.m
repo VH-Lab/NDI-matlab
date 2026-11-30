@@ -128,6 +128,21 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function testEpochInstrumentCensus(testCase)
+            % Decided by Jess Haley, 2026-11-30 [any instrument is a link]
+            % (did-schema did_v2_go_forward_class_audit.md; it replaces the
+            % epoch condition of [instrument of an epoch interaction is a
+            % link], 2026-11-26): any statement naming a device as its
+            % instrument_id makes it an element, on an epoch or not. Counts
+            % the interactions that name an instrument_id (on an epoch or
+            % not, as information) and the devices the rule makes elements
+            % beyond the old observation-or-wiring test. Report-only.
+            result = runPredMigrate(testCase);
+            c = ndi.unittest.migrate.epochInstrumentCensus(result.destination, 'PRED');
+            verifyGreaterThan(testCase, c.documents_inspected, 0, ...
+                'the census read no document from the migrated database');
+        end
+
 
         function testTheWholeCorpusMigratesWithNothingQuarantinedOrDangling(testCase)
             % THE HEADLINE GATE, AND ITS DENOMINATOR COMES FIRST. A pass over
@@ -609,13 +624,17 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             % "ndi element class" assertion is written for them ([ndi
             % element class not kept]); an entity is an element by its
             % links (ndi.vintage.linkedElements, Decided by Jess Haley,
-            % 2026-11-10 [element recognised by its links]): a device with
-            % a recording observation (`instrument_id`) or a `connected to`
-            % (RO:0002170) wiring relation. electrode16 has one; rayostim
-            % has no recording and no wiring (it has no epochs: the corpus
-            % zip has no epoch files, NDI-matlab #785), so it is NOT an
-            % element. Decided by Jess Haley, 2026-11-11 [unlinked device
-            % is not an element] (did-schema
+            % 2026-11-10 [element recognised by its links]): a device that
+            % any statement names as its `instrument_id` (an observation, a
+            % manipulation or a calculation, on an epoch or not: Decided by
+            % Jess Haley, 2026-11-30 [any instrument is a link]) or a
+            % `connected to` (RO:0002170) wiring relation names.
+            % electrode16 has a recording; rayostim is named by no statement
+            % and no wiring (it has no epochs: the corpus zip has no epoch
+            % files, NDI-matlab #785, and migrated PRED holds no stimulus
+            % presentation naming it), so it is NOT an element, under the
+            % 2026-11-30 rule as before. Decided by Jess Haley, 2026-11-11
+            % [unlinked device is not an element] (did-schema
             % docs/plans/did_v2_go_forward_class_audit.md): it keeps its
             % device entity (type, subject link) and only getelements stops
             % listing it -- a known difference from v1, where a probe with
@@ -623,8 +642,8 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             els = s.getelements();
             assertEqual(testCase, numel(els), 1, sprintf( ...
                 ['getelements returned %d; PRED holds 1 element by its links ' ...
-                 '(electrode16; rayostim has no recording and no wiring, ' ...
-                 '[unlinked device is not an element]). Zero is the ' ...
+                 '(electrode16; rayostim is named by no statement and no wiring, ' ...
+                 '[unlinked device is not an element], [any instrument is a link]). Zero is the ' ...
                  'pre-ndi.vintage symptom; two would mean rayostim is ' ...
                  'listed without a link; three would mean the lookup ' ...
                  'reached `isa subject` and swept in the animal.'], ...
@@ -659,8 +678,8 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             elIds = ndi.vintage.elementSubjectIds(s);
             assertEqual(testCase, numel(elIds), 1, ...
                 ['PRED holds 1 element by its links (electrode16; rayostim ' ...
-                 'is a device with no recording and no wiring, [unlinked ' ...
-                 'device is not an element])']);
+                 'is a device no statement and no wiring names, [unlinked ' ...
+                 'device is not an element], [any instrument is a link])']);
             verifyFalse(testCase, any(ismember(elIds, subIds)), ...
                 'an element (a device entity) came back from `isa subject`');
             gs = s.getsubjects();

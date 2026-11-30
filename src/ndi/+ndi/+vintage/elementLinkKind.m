@@ -7,13 +7,17 @@ function kind = elementLinkKind(doc, S)
 %   Jess Haley, 2026-11-10 [element recognised by its links] and [ensemble
 %   has members], did-schema docs/plans/did_v2_go_forward_class_audit.md):
 %
-%     'probe'     a `device` with a recording observation (an observation
-%                 naming it as `instrument_id`) or a wiring relation
-%                 (`connected to`, RO:0002170, of which it is the child)
+%     'probe'     a `device` that any statement names as its
+%                 `instrument_id` (an observation, a manipulation or a
+%                 calculation, on an epoch or not: Decided by Jess Haley,
+%                 2026-11-30 [any instrument is a link]) or a wiring
+%                 relation (`connected to`, RO:0002170, of which it is the
+%                 child)
 %     'unit'      a `cell` or `Group` that is the child of a `derived_from`
 %                 relation onto such a probe
 %     'ensemble'  such a `Group` with `member_of` relations into it
-%     ''          anything else, a device with neither link included
+%     ''          anything else, a device that no statement and no
+%                 wiring names included
 %
 %   Inside a call's scope (ndi.vintage.elementFieldsScope) the answer is the
 %   session-wide one, ndi.vintage.linkedElements, read once per call; that
@@ -87,8 +91,9 @@ end
 end
 
 function tf = isProbe(S, id)
-% a recording observation made with ID, or a wiring relation from it
-rows = edgeRows(S, ndi.v2.isaQuery('observation') & ...
+% a statement (any interaction, on an epoch or not; [any instrument is a
+% link]) made with ID as its instrument, or a wiring relation from it
+rows = edgeRows(S, ndi.v2.isaQuery('interaction') & ...
     ndi.query('', 'depends_on', 'instrument_id', id), {'instrument_id'});
 tf = ~isempty(rows);
 if tf
