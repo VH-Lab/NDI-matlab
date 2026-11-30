@@ -13,6 +13,15 @@ function report = epochIndexBuild(root)
 %   are computed only from the documents. REPORT says what was done,
 %   denominator first (sessions, systems, epochs, rows).
 %
+%   REPORT.probeTypes is the count of linked devices whose v1 type has no
+%   row in probetype2object.json, over the sessions opened here
+%   (ndi.vintage.probeTypeCensus: sessions, elements and devices examined
+%   first; Jess Haley, 2026-11-30, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md [devices with no probetype
+%   row are counted]). Where the index is kept it is read in the same
+%   call's scope as the elements' rows, so it reads nothing twice. Only the
+%   sessions this opens (those holding an acquisition system) are examined.
+%
 %   ndi.migrate.local and the v2 import call it as their last step (Jess
 %   Haley, 2026-11-09, [3 yes]), so the index ships in the database; a read
 %   that finds no current row computes and stores it (the lazy fallback).
@@ -20,7 +29,8 @@ function report = epochIndexBuild(root)
 %
 %   See also ndi.vintage.epochIndex.
 
-report = struct('sessions', 0, 'systems', 0, 'epochs', 0, 'elements', 0, 'rows', NaN, 'built', false);
+report = struct('sessions', 0, 'systems', 0, 'epochs', 0, 'elements', 0, 'rows', NaN, 'built', false, ...
+    'probeTypes', ndi.vintage.probeTypeCensus('empty'));
 ndiDir = fullfile(char(root), '.ndi');
 S0 = [];
 sids = {};
@@ -68,6 +78,9 @@ restore = onCleanup(snapshotFolder(ndiDir, sids)); %#ok<NASGU>
 for i = 1:numel(sids)
     S = ndi.session.dir('epoch index', char(root), sids{i});
     if ~ndi.vintage.epochIndex('available', S)
+        % no index is kept, but the devices are still counted
+        report.probeTypes = ndi.vintage.probeTypeCensus('add', report.probeTypes, ...
+            ndi.vintage.probeTypeCensus(S));
         continue;
     end
     devs = S.daqsystem_load('name', '(.*)');
@@ -100,8 +113,14 @@ for i = 1:numel(sids)
     % the migrated elements' rows (ndi.vintage.prefetchElementFields, as
     % getelements reads them; Jess Haley, 2026-11-09: "Add elements to the
     % derived index")
+    % one scope around both, so the census answers from what getelements
+    % read ([devices with no probetype row are counted])
+    scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
     els = S.getelements();
     report.elements = report.elements + numel(els);
+    report.probeTypes = ndi.vintage.probeTypeCensus('add', report.probeTypes, ...
+        ndi.vintage.probeTypeCensus(S));
+    clear scope
     S0 = S;
 end
 if ~isempty(S0)
