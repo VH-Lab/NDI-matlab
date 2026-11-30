@@ -89,5 +89,20 @@ classdef EpochProbeMapSubjectMatchTest < matlab.unittest.TestCase
             testCase.verifyTrue(ndi.probe.subjectstringmatch(epm, {}));
             testCase.verifyFalse(ndi.probe.subjectstringmatch(epm, {'wildtype1@test'}));
         end
+
+        function testEmptyRecordSubjectStillMatches(testCase)
+            % a record that names no subject keeps the old name/reference/type behaviour
+            epm = ndi.epoch.epochprobemap_daqsystem('cell1', 1, 'patch-Vm', 'dev:ai1', '');
+            testCase.verifyTrue(testCase.ProbeA.epochprobemapmatch(epm));
+            testCase.verifyTrue(testCase.ProbeB.epochprobemapmatch(epm));
+        end
+
+        function testCacheKeysDifferBySubject(testCase)
+            [~, keyA] = testCase.ProbeA.getcache();
+            [~, keyB] = testCase.ProbeB.getcache();
+            testCase.verifyNotEmpty(keyA);
+            testCase.verifyNotEqual(keyA, keyB, ...
+                'Probes with different subjects must not share a cached epoch table.');
+        end
     end
 end

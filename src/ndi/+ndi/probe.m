@@ -240,7 +240,9 @@ classdef probe < ndi.element & ndi.documentservice
             % the probe and its subject matches the probe's subject. The record's
             % subjectstring may be either the subject's local identifier or the ID of the
             % subject document (see ndi.subject.does_subjectstring_match_session_document).
-            % If the probe has no subject, the subject is not checked.
+            % The subject is not checked (the old behaviour is kept) when the probe has no
+            % subject_id, when the probe's subject document is not found in the session,
+            % or when the record's subjectstring is empty.
             %
             % B = EPOCHPROBEMAPMATCH(NDI_PROBE_OBJ, EPOCHPROBEMAP, SUBJECTSTRINGS)
             %
@@ -273,8 +275,9 @@ classdef probe < ndi.element & ndi.documentservice
             % document ID (NDI_PROBE_OBJ.subject_id) and, if the subject document is found
             % in the session, its local identifier.
             %
-            % If the probe has no subject_id, SUBJECTSTRINGS is empty ({}), which means
-            % the subject should not be checked when matching epochprobemap records.
+            % If the probe has no subject_id, or its subject document is not found in the
+            % session, SUBJECTSTRINGS is empty ({}), which means the subject should not be
+            % checked when matching epochprobemap records.
             %
             % See also: ndi.probe/epochprobemapmatch
             %
@@ -283,21 +286,43 @@ classdef probe < ndi.element & ndi.documentservice
             if isempty(subjectId)
                 return;
             end
+            if isempty(ndi_probe_obj.session)
+                return;
+            end
+            subjectDoc = ndi_probe_obj.session.database_search( ...
+                ndi.query('base.id','exact_string',subjectId,''));
+            if isempty(subjectDoc)
+                return; % subject not known; do not check it
+            end
             subjectStrings = {char(subjectId)};
-            if ~isempty(ndi_probe_obj.session)
-                subjectDoc = ndi_probe_obj.session.database_search( ...
-                    ndi.query('base.id','exact_string',subjectId,''));
-                for i=1:numel(subjectDoc)
-                    if isfield(subjectDoc{i}.document_properties,'subject') && ...
-                            isfield(subjectDoc{i}.document_properties.subject,'local_identifier')
-                        localId = subjectDoc{i}.document_properties.subject.local_identifier;
-                        if ~isempty(localId)
-                            subjectStrings{end+1} = char(localId); %#ok<AGROW>
-                        end
+            for i=1:numel(subjectDoc)
+                if isfield(subjectDoc{i}.document_properties,'subject') && ...
+                        isfield(subjectDoc{i}.document_properties.subject,'local_identifier')
+                    localId = subjectDoc{i}.document_properties.subject.local_identifier;
+                    if ~isempty(localId)
+                        subjectStrings{end+1} = char(localId); %#ok<AGROW>
                     end
                 end
             end
         end % subjectmatchstrings()
+
+        function [cache,key] = getcache(ndi_probe_obj)
+            % GETCACHE - return the NDI_CACHE and key for ndi.probe
+            %
+            % [CACHE,KEY] = GETCACHE(NDI_PROBE_OBJ)
+            %
+            % Returns the CACHE and KEY for the ndi.probe object. The KEY is the
+            % ndi.element key (ELEMENTSTRING plus TYPE) with the probe's subject_id
+            % appended, because probes with the same name, reference, and type but
+            % different subjects are different probes with different epoch tables.
+            %
+            % See also: ndi.element/getcache
+            %
+            [cache,key] = getcache@ndi.element(ndi_probe_obj);
+            if ~isempty(key) && ~isempty(ndi_probe_obj.subject_id)
+                key = [key ' | ' char(ndi_probe_obj.subject_id)];
+            end
+        end % getcache()
 
         function b = eq(ndi_probe_obj1, ndi_probe_obj2)
             % EQ - are 2 ndi.probe objects equal?
@@ -322,7 +347,8 @@ classdef probe < ndi.element & ndi.documentservice
             % Returns a logical row vector with one entry per element of the
             % ndi.epoch.epochprobemap array EPOCHPROBEMAP. An entry is true if the
             % record's subjectstring exactly matches one of the strings in the cell
-            % array SUBJECTSTRINGS (see ndi.probe/subjectmatchstrings).
+            % array SUBJECTSTRINGS (see ndi.probe/subjectmatchstrings), or if the
+            % record's subjectstring is empty (no subject given, so not checked).
             %
             % If SUBJECTSTRINGS is empty, every entry is true (the subject is not checked).
             %
@@ -340,7 +366,9 @@ classdef probe < ndi.element & ndi.documentservice
                 if isprop(epochprobemap(i),'subjectstring') || isfield(epochprobemap(i),'subjectstring')
                     s = epochprobemap(i).subjectstring;
                     if isstring(s), s = char(s); end
-                    b(i) = ischar(s) && any(strcmp(s,subjectStrings));
+                    b(i) = isempty(s) || (ischar(s) && any(strcmp(s,subjectStrings)));
+                else
+                    b(i) = true; % record carries no subject; do not check it
                 end
             end
         end % subjectstringmatch()
