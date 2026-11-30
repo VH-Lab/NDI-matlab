@@ -512,19 +512,26 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             end
         end
 
-        function testGetelementsListsEveryV1ElementWithTheStimulator(testCase)
+        function testEveryDeviceAStatementNamesIsAnElement(testCase)
             % Decided by Jess Haley, 2026-11-30 [any instrument is a link]
             % (did-schema did_v2_go_forward_class_audit.md): a device is an
             % element when ANY statement names it as its instrument_id, on
-            % an epoch or not. 20211116's stimulator `vhvis_spike2` has no
-            % recording and no wiring; its stimulus presentations
-            % (manipulations) name it as their instrument, so it reads back
-            % as an element, as in v1. Before the rule it did not
-            % ([unlinked device is not an element]; v1 23, v2 22, NDI-matlab
-            % end-to-end run 45933935512, VH-Lab/NDI-matlab#1303).
+            % an epoch or not, or a wiring relation names it; a device named
+            % by neither is not ([unlinked device is not an element]). This
+            % checks the rule on the migrated corpus, device by device,
+            % against what the migrated database holds, and prints the
+            % element count against v1's.
             %
-            % The expected count is read from the v1 SOURCE (its `element`
-            % documents), never from the migrated output.
+            % MEASURED, NOT ASSUMED. The stimulator `vhvis_spike2` was named
+            % by 11 stimulus presentations and 63 calculations when the
+            % presentations converted (census, end-to-end run 45846538192);
+            % since [presentation clock read from its time file] (Jess
+            % Haley, 2026-11-26) every 20211116 presentation is carried as
+            % v1 (carry-109: the corpus zip holds no clock record for them;
+            % testPresentationsWithNoClockAreCarriedAsV1), and a carried v1
+            % presentation names it by `stimulus_element_id`, not as an
+            % instrument. So whether it is an element here is read from the
+            % database, not written into this test.
             v1Names = {};
             for k = 1:numel(testCase.Bodies)
                 j = jsondecode(testCase.Bodies{k});
@@ -534,34 +541,78 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                     v1Names{end+1} = char(j.element.name); %#ok<AGROW>
                 end
             end
-            fprintf('\n  ELEMENT COUNT: DENOMINATOR %d source body(ies); %d v1 element(s)\n', ...
-                numel(testCase.Bodies), numel(v1Names));
-            assertNotEmpty(testCase, v1Names, ...
-                'no v1 element in the SOURCE bodies: this test measured nothing');
-            assertTrue(testCase, any(strcmp(v1Names, 'vhvis_spike2')), ...
-                'the v1 source holds no vhvis_spike2 element; update this test');
-
             migrated = destinationBodies(testCase.Result.destination);
+            % the device entities, and which a statement or wiring names
+            devices = {};
+            deviceName = containers.Map('KeyType', 'char', 'ValueType', 'char');
+            linked = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            for k = 1:numel(migrated)
+                b = migrated{k};
+                if ~isstruct(b) || ~isfield(b, 'document_class'); continue; end
+                cn = char(b.document_class.class_name);
+                if strcmp(cn, 'entity') && isfield(b, 'entity') && isfield(b.entity, 'type') ...
+                        && strcmp(char(ndi.v2.vocabHandle('entity_type', b.entity.type)), 'device')
+                    devices{end+1} = char(b.base.id); %#ok<AGROW>
+                    nm = '';
+                    if isfield(b.entity, 'name'); nm = char(b.entity.name); end
+                    deviceName(char(b.base.id)) = nm;
+                    continue;
+                end
+                names = {cn};
+                if isfield(b.document_class, 'superclasses') && ~isempty(b.document_class.superclasses)
+                    sc = b.document_class.superclasses;
+                    if isstruct(sc); sc = num2cell(sc); end
+                    names = [names, cellfun(@(x) char(x.class_name), sc, 'UniformOutput', false)]; %#ok<AGROW>
+                end
+                by = {};
+                if any(strcmp(names, 'interaction'))
+                    by = ndi.v2.edgeIds(b, 'instrument_id');
+                elseif strcmp(cn, 'directed_relation') && isfield(b, 'directed_relation') ...
+                        && strcmp(char(ndi.v2.vocabHandle('relation', b.directed_relation.relation)), 'connected_to')
+                    by = [ndi.v2.edgeIds(b, 'child_id'), ndi.v2.edgeIds(b, 'child')];
+                end
+                for i = 1:numel(by)
+                    if isKey(linked, by{i})
+                        linked(by{i}) = [linked(by{i}), {cn}];
+                    else
+                        linked(by{i}) = {cn};
+                    end
+                end
+            end
+            % the fixture has no unique_reference.txt (see
+            % testTheMigratedSessionOpensAndReadsBackThroughNDI)
             sessionDoc = findSessionEntity(migrated);
-            assertNotEmpty(testCase, sessionDoc, ...
-                'no entity of type session in the migrated database');
-            vlt.file.str2text( ...
-                fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), ...
+            assertNotEmpty(testCase, sessionDoc, 'no entity of type session in the migrated database');
+            vlt.file.str2text(fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), ...
                 sessionDoc.base.id);
+            vintage = ndi.vintage.elementSubjectIds(ndi.session.dir(testCase.SessionRoot));
+            fprintf(['\n  [any instrument is a link] 20211116: DENOMINATOR %d migrated ' ...
+                'document(s), %d device entit(ies); %d v1 element(s)\n'], numel(migrated), ...
+                numel(devices), numel(v1Names));
+            assertNotEmpty(testCase, devices, 'no device entity in the migrated corpus (nothing measured)');
+            for k = 1:numel(devices)
+                id = devices{k};
+                isLinked = isKey(linked, id);
+                isEl = any(strcmp(vintage, id));
+                by = '';
+                if isLinked; by = strjoin(unique(linked(id)), ','); end
+                fprintf('    device %s "%s": named by [%s]; element %d\n', id, ...
+                    deviceName(id), by, isEl);
+                verifyEqual(testCase, isEl, isLinked, sprintf( ...
+                    ['device %s "%s": element %d, but a statement or wiring names it %d ' ...
+                     '([any instrument is a link])'], id, deviceName(id), isEl, isLinked));
+            end
+            % the count against v1, reported (the difference is the devices
+            % named by nothing, [unlinked device is not an element])
             s = ndi.session.dir(testCase.SessionRoot);
             els = s.getelements();
             if isempty(els); els = {}; elseif ~iscell(els); els = {els}; end
+            prs = s.getprobes();
+            if isempty(prs); prs = {}; elseif ~iscell(prs); prs = {prs}; end
             names = cellfun(@(e) char(e.name), els, 'UniformOutput', false);
-            fprintf('  ELEMENT COUNT: getelements %d (v1 %d); vhvis_spike2 %d (v1 %d)\n', ...
-                numel(els), numel(v1Names), sum(strcmp(names, 'vhvis_spike2')), ...
-                sum(strcmp(v1Names, 'vhvis_spike2')));
-            verifyEqual(testCase, sum(strcmp(names, 'vhvis_spike2')), ...
-                sum(strcmp(v1Names, 'vhvis_spike2')), ...
-                ['vhvis_spike2 is not listed by getelements as often as in v1: its ' ...
-                 'stimulus presentations name it as instrument ([any instrument is a link])']);
-            verifyEqual(testCase, numel(els), numel(v1Names), sprintf( ...
-                'getelements returned %d element(s); the v1 source holds %d', ...
-                numel(els), numel(v1Names)));
+            fprintf(['  ELEMENT COUNT 20211116: getelements %d (v1 %d); getprobes %d; ' ...
+                'vhvis_spike2 listed %d (v1 %d)\n'], numel(els), numel(v1Names), numel(prs), ...
+                sum(strcmp(names, 'vhvis_spike2')), sum(strcmp(v1Names, 'vhvis_spike2')));
         end
 
         function testTheAddedEpochTableIsReadableThroughTheObjectAPI(testCase)

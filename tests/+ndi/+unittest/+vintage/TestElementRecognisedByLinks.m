@@ -54,7 +54,8 @@ classdef TestElementRecognisedByLinks < matlab.unittest.TestCase
 
         function testADeviceNamedByAManipulationOutsideAnyEpochIsAProbe(testCase)
             % [any instrument is a link]: the syringe case, a session-level
-            % manipulation (no time reference, so on no epoch) whose
+            % manipulation (here with no time reference: the link test never
+            % reads one, so it is on no epoch) whose
             % instrument is the syringe. The control, idle_1, is a device
             % no statement and no wiring names, in the same session.
             S = session({device('syringe_1'), device('idle_1'), ...
