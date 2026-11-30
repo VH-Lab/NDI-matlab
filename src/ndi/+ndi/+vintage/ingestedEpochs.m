@@ -872,7 +872,9 @@ for r = 1:numel(rels)
 end
 cache.systemOf = ndi.vintage.rigSystems(S, parentIds);
 cache.systemOfAsked = containers.Map('KeyType', 'char', 'ValueType', 'logical');
-for p = unique(parentIds(~cellfun(@isempty, parentIds)))
+% (a row: unique of an empty cell is 0x1, and a for loop over a 0x1 cell
+% runs once with an empty column; VH-Lab/NDI-matlab#1326)
+for p = reshape(unique(parentIds(~cellfun(@isempty, parentIds))), 1, [])
     cache.systemOfAsked(p{1}) = true;   % answered by the one search above
 end
 cache.relations = ndi.vintage.wiringIndex(rels, cache.systemOf);
@@ -884,7 +886,7 @@ for r = 1:numel(rels)
     for t = cache.relations.anchors{r}
         if isKey(epochsOfAnchor, t{1}), mine = [mine, epochsOfAnchor(t{1})]; end %#ok<AGROW>
     end
-    for e = unique(mine, 'stable')
+    for e = reshape(unique(mine, 'stable'), 1, [])   % a row even when MINE is empty (#1326)
         if isKey(cache.wiringOf, e{1})
             cache.wiringOf(e{1}) = [cache.wiringOf(e{1}), r];
         else
