@@ -46,6 +46,21 @@ function recipe = stimulusRecipe(parameters, kind)
 %                            manipulation ([Hartley settings on the inline
 %                            method], Jess Haley, 2026-10-30; see
 %                            stimulusPresentationToItem)
+%     'wavsound'             term 'sound stimulus'     (@wavsound WSparams)
+%     'imageseq'             term 'image sequence'     (@imageseq ISparams)
+%     'flashimageseqstim'    term 'flashed image sequence' (@flashimageseqstim)
+%     'imagebufferstim'      term 'buffered image sequence' (@imagebufferstim)
+%     'quicktimestim'        term 'movie'              (@quicktimestim QTSparams)
+%     'combinemoviestim'     term 'combined movie'     (@combinemoviestim CMp)
+%     'rcgratingstim'        term 'reverse-correlation grating' (@rcgratingstim
+%                            RCGp): its own settings and the three lists, and
+%                            the base grating's settings (`baseps`), each
+%                            variable prefixed 'base grating ' so no variable
+%                            repeats
+%   (the last seven: [stimulus kinds extend to any recipe], [image and movie
+%   stimuli as one method], [rcgrating follows Hartley without enumeration],
+%   Jess Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+%   every file name is a `text` entry)
 %   Any other KIND is an error: the caller refuses it before asking.
 %
 %   TERMS. No stimulus-kind term is in the term registry
@@ -206,6 +221,103 @@ switch kind
         term = 'Hartley stimulus';
         rows = [periodicRows(); {'reps', 'repetitions', '', 'count'; ...
                                  'randState', 'Random Seed', '', 'column'}];
+    case 'wavsound'
+        % Decided by Jess Haley, 2026-11-30 [stimulus kinds extend to any
+        % recipe]: NewStim @wavsound becomes a method, its settings as
+        % entries and the sound file's name a `text` entry (T12).
+        % @wavsound/wavsound.m: filename, background (the colour behind the
+        % sound's blank screen, clut_bg in loadstim), dispprefs.
+        term = 'sound stimulus';
+        rows = {'filename', 'sound file name', '', 'text'; ...
+                'background', 'background colour', AU, 'row'};
+    case 'imageseq'
+        % Decided by Jess Haley, 2026-11-30 [image and movie stimuli as one
+        % method]: settings as entries, file names as `text` entries.
+        % @imageseq/imageseq.m help and setparameters default_p.
+        term = 'image sequence';
+        rows = {'rect', 'stimulus rectangle', PIXEL, 'row'; ...
+                'BG', 'background colour', AU, 'row'; ...
+                'dirname', 'image directory name', '', 'text'; ...
+                'fps', 'frame rate', HERTZ, ''; ...
+                'number_of_images', 'image count', '', 'count'};
+    case 'flashimageseqstim'
+        % [image and movie stimuli as one method]; @flashimageseqstim help:
+        % onsets, durations and repeat_interval in seconds, intensity 0..1
+        % (a multiplier of the image)
+        term = 'flashed image sequence';
+        rows = {'repeat', 'repetitions', '', 'count'; ...
+                'repeat_interval', 'pause between repetitions', SECOND, ''; ...
+                'BG', 'background colour', AU, 'row'; ...
+                'dirname', 'image directory name', '', 'text'; ...
+                'onsets', 'image onset times', SECOND, 'row'; ...
+                'durations', 'image durations', SECOND, 'row'; ...
+                'rect', 'stimulus rectangle', PIXEL, 'row'; ...
+                'intensity', 'intensity', '', ''};
+    case 'imagebufferstim'
+        % [image and movie stimuli as one method]; @imagebufferstim help:
+        % angle in degrees, pause / blankpause in milliseconds, seed the
+        % random permutation's seed, dir / prefix the image files' directory
+        % and file-name stem; chromhigh / chromlow 0..255 RGB. A field the
+        % help gives no unit for (distance, fixedDur) keeps its v1 name.
+        term = 'buffered image sequence';
+        rows = {'chromhigh', 'high colour', AU, 'row'; ...
+                'chromlow', 'low colour', AU, 'row'; ...
+                'rect', 'stimulus rectangle', PIXEL, 'row'; ...
+                'angle', 'orientation', 'degree', ''; ...
+                'contrast', 'contrast', '', ''; ...
+                'background', 'background', '', ''; ...
+                'backdrop', 'backdrop', '', ''; ...
+                'loops', 'loop count', '', 'count'; ...
+                'nCycles', 'cycle count', '', 'count'; ...
+                'imgnumber', 'image count', '', 'count'; ...
+                'buffer', 'buffer size (images)', '', 'count'; ...
+                'pause', 'image duration', MILLISECOND, ''; ...
+                'blankpause', 'blank duration between images', MILLISECOND, ''; ...
+                'seed', SEED, '', 'count'; ...
+                'dir', 'image directory name', '', 'text'; ...
+                'prefix', 'image file name prefix', '', 'text'};
+    case 'quicktimestim'
+        % [image and movie stimuli as one method]; @quicktimestim help
+        term = 'movie';
+        rows = {'filename', 'movie file name', '', 'text'; ...
+                'rect', 'stimulus rectangle', PIXEL, 'row'; ...
+                'background', 'background colour', AU, 'row'};
+    case 'combinemoviestim'
+        % [image and movie stimuli as one method]; @combinemoviestim: CMp is
+        % {script, dispprefs}; `script` (the stimscript whose movies it
+        % combines) is written as whatever v1 holds, its v1 name the
+        % variable (EVERY v1 PARAMETER IS AN ENTRY).
+        term = 'combined movie';
+        rows = cell(0, 4);
+    case 'rcgratingstim'
+        % Decided by Jess Haley, 2026-11-30 [rcgrating follows Hartley
+        % without enumeration]: one method, the base grating's settings and
+        % the three lists as entries. @rcgratingstim help and setparameters
+        % default_p: dur and pausebetweenreps in seconds; orientations in
+        % degrees; spatialphases in radians (default 0:pi/4:2*pi-pi/4);
+        % order 0/1 (sequential / random).
+        term = 'reverse-correlation grating';
+        rows = {'reps', 'repetitions', '', 'count'; ...
+                'order', 'random order', '', 'count'; ...
+                'pausebetweenreps', 'pause between repetitions', SECOND, ''; ...
+                'dur', 'flash duration', SECOND, ''; ...
+                'orientations', 'orientations', 'degree', 'row'; ...
+                'spatialfrequencies', 'spatial frequencies', 'cycles per degree', 'row'; ...
+                'spatialphases', 'spatial phases', RADIAN, 'row'; ...
+                'randState', 'Random Seed', '', 'column'; ...
+                'test', 'test mode', '', 'count'};
+        base = [];
+        if isfield(parameters, 'baseps') && isstruct(parameters.baseps) ...
+                && isscalar(parameters.baseps)
+            base = parameters.baseps;
+            parameters = rmfield(parameters, 'baseps');
+        end
+        entries = recipeEntries(parameters, rows);
+        if ~isempty(base)
+            entries = [entries, baseGratingEntries(base, entries)];
+        end
+        recipe = struct('term', term, 'parameters', entries);
+        return;
     otherwise
         error('ndi:migrate:stimulusRecipe:kind', ...
             'stimulusRecipe: no recipe for stimulus kind ''%s''.', kind);
@@ -313,6 +425,29 @@ end
 if hasColour
     entries(end+1) = entry('bit depth', '', 'count', 8);
 end
+end
+
+% ===================== the base grating of an rcgratingstim ===============
+
+function entries = baseGratingEntries(base, outer)
+%BASEGRATINGENTRIES The base periodicstim's parameters (rcgratingstim
+%   `baseps`, when v1 holds them as a struct) through periodicstim's rows,
+%   each variable prefixed 'base grating ' so none repeats one of the
+%   rcgratingstim's own (a method's parameters may not repeat a variable).
+%   A term variable (Random Seed) becomes a label once prefixed. The bit
+%   depth is not prefixed, and is dropped when the outer entries state it.
+entries = recipeEntries(base, [periodicRows(); seedRow()]);
+outerNames = arrayfun(@(e) variableName(e.variable), outer, 'UniformOutput', false);
+keep = true(1, numel(entries));
+for k = 1:numel(entries)
+    name = variableName(entries(k).variable);
+    if strcmp(name, 'bit depth')
+        keep(k) = ~any(strcmp(outerNames, 'bit depth'));
+        continue;
+    end
+    entries(k).variable = ['base grating ' name];
+end
+entries = entries(keep);
 end
 
 % ===================== tables =============================================
@@ -424,6 +559,9 @@ t = struct('node', 'om:hertz', 'name', 'hertz');
 end
 function t = SECOND
 t = struct('node', 'om:second-Time', 'name', 'second');
+end
+function t = MILLISECOND
+t = struct('node', 'om:millisecond-Time', 'name', 'millisecond');
 end
 function t = PIXEL
 t = struct('node', 'om:pixel', 'name', 'pixel');
