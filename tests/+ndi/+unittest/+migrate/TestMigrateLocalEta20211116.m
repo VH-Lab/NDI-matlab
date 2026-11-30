@@ -532,6 +532,18 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             % presentation names it by `stimulus_element_id`, not as an
             % instrument. So whether it is an element here is read from the
             % database, not written into this test.
+            %
+            % Decided by Jess Haley, 2026-11-30 [a carried v1 document
+            % naming a device is a link]: a document carried whole as v1
+            % (stamped 'did_v1') that names a device, by any v1 edge, links
+            % it too, so migrated 20211116 reads v1's 23 elements. The
+            % carried presentations name `vhvis_spike2` by
+            % `stimulus_element_id` (11) and the carried
+            % stimulus_response_scalars by `stimulator_id` (273; carried
+            % by carryFinalDependents, carry-064, as dependents of the
+            % carried presentations). The devices named by nothing (the
+            % rigs' devices) stay non-elements: the per-device check below
+            % is the control.
             v1Names = {};
             for k = 1:numel(testCase.Bodies)
                 j = jsondecode(testCase.Bodies{k});
@@ -570,7 +582,13 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                     end
                 end
                 by = {};
-                if any(strcmp(names, 'interaction'))
+                if isfield(b.document_class, 'schema_version') && ...
+                        strcmp(char(b.document_class.schema_version), 'did_v1')
+                    % carried whole as v1: every v1 edge ([a carried v1
+                    % document naming a device is a link])
+                    by = carriedEdgeTargets(b);
+                    cn = [cn ' (carried v1)'];
+                elseif any(strcmp(names, 'interaction'))
                     by = ndi.v2.edgeIds(b, 'instrument_id');
                 elseif strcmp(cn, 'directed_relation') && isfield(b, 'directed_relation') ...
                         && strcmp(char(ndi.v2.vocabHandle('relation', b.directed_relation.relation)), 'connected_to')
@@ -604,8 +622,9 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 fprintf('    device %s "%s": named by [%s]; element %d\n', id, ...
                     deviceName(id), by, isEl);
                 verifyEqual(testCase, isEl, isLinked, sprintf( ...
-                    ['device %s "%s": element %d, but a statement or wiring names it %d ' ...
-                     '([any instrument is a link])'], id, deviceName(id), isEl, isLinked));
+                    ['device %s "%s": element %d, but a statement, wiring or carried v1 ' ...
+                     'document names it %d ([any instrument is a link], [a carried v1 ' ...
+                     'document naming a device is a link])'], id, deviceName(id), isEl, isLinked));
             end
             % the count against v1, reported (the difference is the devices
             % named by nothing, [unlinked device is not an element])
@@ -618,6 +637,15 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             fprintf(['  ELEMENT COUNT 20211116: getelements %d (v1 %d); getprobes %d; ' ...
                 'vhvis_spike2 listed %d (v1 %d)\n'], numel(els), numel(v1Names), numel(prs), ...
                 sum(strcmp(names, 'vhvis_spike2')), sum(strcmp(v1Names, 'vhvis_spike2')));
+            % [a carried v1 document naming a device is a link]: the carried
+            % presentations keep vhvis_spike2 an element, so the count is
+            % v1's (23)
+            verifyEqual(testCase, sum(strcmp(names, 'vhvis_spike2')), ...
+                sum(strcmp(v1Names, 'vhvis_spike2')), ...
+                ['vhvis_spike2, named by the carried v1 presentations, reads back as ' ...
+                 'an element as in v1 ([a carried v1 document naming a device is a link])']);
+            verifyEqual(testCase, numel(els), numel(v1Names), ...
+                'migrated 20211116 reads v1''s element count');
         end
 
         function testTheAddedEpochTableIsReadableThroughTheObjectAPI(testCase)
@@ -1073,6 +1101,32 @@ for k = 1:numel(bodies)
     mksqlite(dbid, ...
         'INSERT INTO docs (doc_id, doc_idx, json_code, timestamp) VALUES (?, ?, ?, ?)', ...
         docId, k, bodies{k}, 0);
+end
+end
+
+function t = carriedEdgeTargets(b)
+%CARRIEDEDGETARGETS Every id a carried v1 document's depends_on names, but
+%   its session's (a v1 edge reads `value`; did2 may store `document_id`).
+t = {};
+if ~isfield(b, 'depends_on') || isempty(b.depends_on)
+    return;
+end
+dep = b.depends_on;
+if isstruct(dep); dep = num2cell(dep); end
+for k = 1:numel(dep)
+    e = dep{k};
+    if ~isstruct(e) || ~isfield(e, 'name') || strcmp(char(e.name), 'session_id')
+        continue;
+    end
+    v = '';
+    if isfield(e, 'document_id') && ~isempty(e.document_id)
+        v = e.document_id;
+    elseif isfield(e, 'value') && ~isempty(e.value)
+        v = e.value;
+    end
+    if ischar(v) || (isstring(v) && isscalar(v))
+        t{end+1} = char(v); %#ok<AGROW>
+    end
 end
 end
 

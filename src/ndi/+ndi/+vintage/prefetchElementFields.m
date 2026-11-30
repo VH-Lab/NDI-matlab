@@ -315,8 +315,11 @@ function v = ROW_VERSION()
 % 6 since a device is an element when any statement names it as its
 % instrument, on an epoch or not ([any instrument is a link], Jess Haley,
 % 2026-11-30), so the link documents a row depends on include the
-% manipulations and calculations made with it
-v = 6;
+% manipulations and calculations made with it; 7 since a document carried
+% whole as v1 that names a device is a link too ([a carried v1 document
+% naming a device is a link], Jess Haley, 2026-11-30), so a stored row of a
+% device named only by one is rebuilt
+v = 7;
 end
 
 function v = fieldsToIndex(f)
