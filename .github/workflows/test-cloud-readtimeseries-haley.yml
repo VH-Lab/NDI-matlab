@@ -15,14 +15,16 @@ name: readtimeseries timed on NDI Cloud (Haley, v1 and migrated)
 # reads again, and compares samples and times. The report prints its
 # denominators first and is uploaded as the artifact `readtimeseries-report`.
 #
-# THE SECRET. Two repository secrets, set by a team member:
-#   NDI_CLOUD_HALEY_USERNAME   an NDI Cloud account that can read the dataset
-#   NDI_CLOUD_HALEY_PASSWORD   its password
-# They are handed to MATLAB as NDI_CLOUD_USERNAME / NDI_CLOUD_PASSWORD, the
-# variables ndi.cloud.authenticate reads (the pattern of test-cloud-api.yml).
-# They are not NDI_CLOUD_USERNAME / NDI_CLOUD_PASSWORD themselves because those
-# hold the cloud API tests' test account. With either secret missing the job
-# prints "NOT MEASURED: no NDI Cloud secret" and succeeds without installing
+# THE SECRET. The cloud tests' existing repository secrets
+# NDI_CLOUD_USERNAME / NDI_CLOUD_PASSWORD (the test account, as in
+# test-cloud-api.yml), handed to MATLAB under the same names, which
+# ndi.cloud.authenticate reads. The Haley dataset is published, and NDI Cloud
+# serves a published dataset to any account (api.ndi-cloud.com/v1 answered 200
+# for its dataset, documents, files and a signed URL on 2026-11-30); this job
+# only reads, and the test account does not own the dataset. Reusing the test
+# account rather than adding Haley-specific secrets: Jess Haley, 2026-11-30,
+# VH-Lab/NDI-matlab#1018. With either secret missing the job prints
+# "NOT MEASURED: no NDI Cloud secret" and succeeds without installing
 # anything: not measured is a third state, never a pass and never a failure.
 # With the secret, a pair whose samples or times differ, a read that raises,
 # or a setup that fails makes the job fail.
@@ -80,20 +82,20 @@ jobs:
       - name: Is the NDI Cloud secret set?
         id: secret
         env:
-          HALEY_USERNAME: ${{ secrets.NDI_CLOUD_HALEY_USERNAME }}
-          HALEY_PASSWORD: ${{ secrets.NDI_CLOUD_HALEY_PASSWORD }}
+          HALEY_USERNAME: ${{ secrets.NDI_CLOUD_USERNAME }}
+          HALEY_PASSWORD: ${{ secrets.NDI_CLOUD_PASSWORD }}
         run: |
           if [ -n "${HALEY_USERNAME}" ] && [ -n "${HALEY_PASSWORD}" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
-            echo "The NDI Cloud secret is set (NDI_CLOUD_HALEY_USERNAME, NDI_CLOUD_HALEY_PASSWORD); measuring."
+            echo "The NDI Cloud secret is set (NDI_CLOUD_USERNAME, NDI_CLOUD_PASSWORD); measuring."
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
             echo "NOT MEASURED: no NDI Cloud secret"
-            echo "(repository secrets NDI_CLOUD_HALEY_USERNAME and NDI_CLOUD_HALEY_PASSWORD are not both set)"
+            echo "(repository secrets NDI_CLOUD_USERNAME and NDI_CLOUD_PASSWORD are not both set)"
             {
               echo "### readtimeseries on NDI Cloud"
               echo ""
-              echo "NOT MEASURED: no NDI Cloud secret (NDI_CLOUD_HALEY_USERNAME / NDI_CLOUD_HALEY_PASSWORD)."
+              echo "NOT MEASURED: no NDI Cloud secret (NDI_CLOUD_USERNAME / NDI_CLOUD_PASSWORD)."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -220,8 +222,8 @@ jobs:
         if: steps.secret.outputs.present == 'true'
         env:
           # the variables ndi.cloud.authenticate reads; never echoed
-          NDI_CLOUD_USERNAME: ${{ secrets.NDI_CLOUD_HALEY_USERNAME }}
-          NDI_CLOUD_PASSWORD: ${{ secrets.NDI_CLOUD_HALEY_PASSWORD }}
+          NDI_CLOUD_USERNAME: ${{ secrets.NDI_CLOUD_USERNAME }}
+          NDI_CLOUD_PASSWORD: ${{ secrets.NDI_CLOUD_PASSWORD }}
           CLOUD_API_ENVIRONMENT: prod
           DATASET_ID: ${{ inputs.dataset_id }}
           MAX_ELEMENTS: ${{ inputs.max_elements }}
