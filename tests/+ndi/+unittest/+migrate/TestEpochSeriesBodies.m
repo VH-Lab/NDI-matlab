@@ -52,8 +52,9 @@ classdef TestEpochSeriesBodies < matlab.unittest.TestCase
             testCase.verifyEqual(char(b.files.file_info(1).locations.uid), 'u_train');
             testCase.verifyEqual(out{1}.value.data_type, 'float64');
             testCase.verifyEqual(sort(rep.changed_ids), sort({'body_1', 'ee_1'}));
-            % the pair validates against the real schema
-            res = did2.convert.v1_to_v2(out, 'Validate', true, 'TargetVersion', 'did_v2');
+            % the pair validates against the real schema (the unit beside it
+            % is the fixture's context, trainPair)
+            res = did2.convert.v1_to_v2(out(1:2), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
         end
 
@@ -72,6 +73,40 @@ classdef TestEpochSeriesBodies < matlab.unittest.TestCase
             [~, rep] = ndi.migrate.internal.epochSeriesBodies(structs, testCase.Dir);
             testCase.verifyEqual(rep.other_owner, 1);
             testCase.verifyEqual(rep.bodies_described, 0);
+        end
+
+        function testATrainAboutAnAnimalIsNotASpikeTrain(testCase)
+            % [spike times share one variable, the subject decides] (Jess
+            % Haley, 2026-11-30, did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md): the owner has
+            % the spike-time variable, but its subject is an animal, so it
+            % is a probe's own spike-time recording, not a unit's train:
+            % left as it is, counted. The control is
+            % testBytesHereBecomeASampledBodyWithTheirCount (the same owner
+            % about a cell).
+            spikes = [0.5; 1.25];
+            vlt.file.custom_file_formats.vhsb_write( ...
+                fullfile(testCase.Dir, 'files', 'u_animal'), spikes, ones(size(spikes)), ...
+                'use_filelock', 0);
+            structs = trainPair('u_animal', 'organism');
+            [out, rep] = ndi.migrate.internal.epochSeriesBodies(structs, testCase.Dir);
+            testCase.verifyEqual(rep.train_bodies_seen, 1);
+            testCase.verifyEqual(rep.other_owner, 1);
+            testCase.verifyEqual(rep.bodies_described, 0);
+            testCase.verifyEqual(out, structs, 'nothing changed');
+        end
+
+        function testAMultiUnitsTrainIsASpikeTrain(testCase)
+            % a sorted multi-unit is a Group ([sorter labels map]): its
+            % train is described as a cell's is
+            spikes = [0.5; 1.25; 2];
+            vlt.file.custom_file_formats.vhsb_write( ...
+                fullfile(testCase.Dir, 'files', 'u_multi'), spikes, ones(size(spikes)), ...
+                'use_filelock', 0);
+            structs = trainPair('u_multi', 'Group');
+            [out, rep] = ndi.migrate.internal.epochSeriesBodies(structs, testCase.Dir);
+            testCase.verifyEqual(rep.bodies_described, 1);
+            testCase.verifyEqual(out{2}.document_class.class_name, 'sampled_body');
         end
 
         function testTheGenericStageLeavesAJHBodyAsItIs(testCase)
@@ -119,7 +154,13 @@ body.files.file_info = struct('name', 'body_data_0', 'locations', struct( ...
     'parameters', '', 'location_type', 'file', 'ingest', 1));
 end
 
-function s = trainPair(uid)
+function s = trainPair(uid, subjectType)
+% the train observation, its .vhsb body, and the entity it is about: a
+% sorted unit (`cell` by default; [spike times share one variable, the
+% subject decides]: the subject is what makes it a unit's train)
+if nargin < 2
+    subjectType = 'cell';
+end
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 c = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));
 obs = did2.build.statement('observation', 'el_neuron', ...
@@ -132,5 +173,9 @@ body = did2.build.opaqueBody({'ee_1'}, struct('node', 'EDAM:format_2333', ...
 body.files.file_info = struct('name', 'body_data_0', 'locations', struct( ...
     'delete_original', 0, 'uid', uid, 'location', '/not/on/this/computer.vhsb', ...
     'parameters', '', 'location_type', 'file', 'ingest', 1));
-s = {obs, body};
+typeNodes = struct('cell', 'CL:0000000', 'Group', 'NCIT:C43359', 'organism', 'COB:0000022');
+unit = did2.build.document('entity', struct('type', struct('node', typeNodes.(subjectType), ...
+    'name', subjectType), 'local_identifier', 'n1 | 1'), 'Id', 'el_neuron', ...
+    'SessionId', 'sess_1', 'Validate', false);
+s = {obs, body, unit};
 end

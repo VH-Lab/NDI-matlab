@@ -74,7 +74,9 @@ function f = elementFields(subjectDoc, ndi_session_obj, pieces)
 %                          RECORDING observation that names this element
 %                          as its `instrument_id` ([probe subject read from
 %                          recordings only], Jess Haley, 2026-11-30: not a
-%                          unit's spike times;
+%                          unit's spike times, told apart from a probe's
+%                          spike-time recording by subject, [spike times
+%                          share one variable, the subject decides];
 %                          ndi.migrate.internal.recordingObservation),
 %                          OR the v1 subject NDI's second pass carried in
 %                          the migration report for an element no statement
@@ -277,7 +279,7 @@ else
         specimen = pieces.observationSpecimen.entity;
         viaObservation = pieces.observationSpecimen.found;
     else
-        [specimen, viaObservation] = specimenOf(recordingsOnly(pieces.observationDocs));
+        [specimen, viaObservation] = specimenOf(recordingsOnly(pieces.observationDocs, ndi_session_obj));
     end
     if isempty(specimen) && ~viaObservation
         if isfield(pieces, 'carriedSpecimen')
@@ -345,14 +347,28 @@ if isempty(target)
 end
 end
 
-function docs = recordingsOnly(docs)
+function docs = recordingsOnly(docs, S)
 % the recording observations among DOCS ([probe subject read from recordings
-% only]; ndi.migrate.internal.recordingObservation), in their order
+% only]; ndi.migrate.internal.recordingObservation), in their order. An
+% observation of the spike-time variable (GO:0001508) is a sorted unit's
+% train, not a recording, only when its subject is a sorted unit: [spike
+% times share one variable, the subject decides] (Jess Haley, 2026-11-30,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md). Those subjects
+% are read from session S, in one search.
 if isempty(docs)
     docs = {};
     return;
 end
-keep = cellfun(@(d) ndi.migrate.internal.recordingObservation.is(ndi.v2.props(d)), docs);
+R = ndi.migrate.internal.recordingObservation;
+props = cellfun(@(d) ndi.v2.props(d), docs, 'UniformOutput', false);
+spikeVariable = cellfun(@(p) R.hasSpikeTimesVariable(p), props);
+units = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+if any(spikeVariable) && ~isempty(S)
+    subjects = cellfun(@(p) char(ndi.migrate.internal.etaShape.aboutId(p)), ...
+        props(spikeVariable), 'UniformOutput', false);
+    units = R.unitIdsInSession(S, subjects);
+end
+keep = cellfun(@(p) R.is(p, units), props);
 docs = docs(keep);
 end
 
@@ -474,7 +490,7 @@ specimen = '';
 found = false;
 q = ndi.migrate.internal.recordingObservation.query() & ...
     ndi.query('', 'depends_on', 'instrument_id', elementId);
-docs = recordingsOnly(ndi_session_obj.database_search(q));
+docs = recordingsOnly(ndi_session_obj.database_search(q), ndi_session_obj);
 if isempty(docs)
     return;
 end
