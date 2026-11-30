@@ -8,9 +8,17 @@ function L = linkedElements(S)
 %   because data can be read through it, by its links and not by a label (Decided by Jess Haley, 2026-11-10 [element recognised by its
 %   links], did-schema docs/plans/did_v2_go_forward_class_audit.md):
 %
-%     probe     a `device` entity that a recording observation names as its
-%               `instrument_id`, or the child of a wiring relation (a
-%               directed_relation `connected to`, RO:0002170)
+%     probe     a `device` entity that any statement names as its
+%               `instrument_id` -- an interaction of any direction (a
+%               recording or other observation, a manipulation, a
+%               calculation), whether or not its time is on an epoch -- or
+%               the child of a wiring relation (a directed_relation
+%               `connected to`, RO:0002170). Decided by Jess Haley,
+%               2026-11-30 [any instrument is a link]: one rule for all
+%               statements, with no epoch condition (it replaces the epoch
+%               condition of [instrument of an epoch interaction is a
+%               link], 2026-11-26, and the separate recording-observation
+%               rule)
 %     unit      a `cell` or `Group` entity that is the child of a
 %               `derived_from` relation whose parent is such a probe
 %     ensemble  a unit of type `Group` that `member_of` relations point into
@@ -19,10 +27,12 @@ function L = linkedElements(S)
 %               type `ensemble`; one with none is one multi-unit, v1
 %               ndi.neuron, type `spikes`)
 %
-%   A device with neither link is not a probe: a device an import wrote with
-%   no recording (the Haley import's instruments before their recordings are
-%   written, a plate reader, ...) is not an element. The same rule holds for
-%   migrated and new v2 data.
+%   A device that no statement names as its instrument and no wiring
+%   relation names is not a probe: a device an import wrote with no
+%   statement made with it (the Haley import's instruments before their
+%   recordings are written, a plate reader, ...) is still a device, not an
+%   element ([unlinked device is not an element], 2026-11-11, for a device
+%   named by nothing). The same rule holds for migrated and new v2 data.
 %
 %   L is a struct:
 %     ids       cellstr, the elements: the probes in the order their links
@@ -35,7 +45,7 @@ function L = linkedElements(S)
 %   The searches read edges and text values only where the database can (no
 %   document decoded): the device, cell and Group entities, then, limited to
 %   the ones with no class assertion by their edges (one SQL IN each), the
-%   observations' instrument edges and each relation (`connected to`,
+%   interactions' instrument edges and each relation (`connected to`,
 %   `derived_from`, `member_of`). Inside a call's scope (ndi.vintage.elementFieldsScope) the answer
 %   is kept and every later question in the call is answered from it
 %   (Jess Haley, 2026-11-06: "Speed can't be slower than v1").
@@ -200,10 +210,13 @@ end
 end
 
 function m = probeLinks(S, devices)
-% device id -> the ids of its recording observations and wiring relations,
-% for the DEVICES that have any
+% device id -> the ids of the statements that name it as their instrument
+% and of its wiring relations, for the DEVICES that have any. Any
+% interaction (observation, manipulation, calculation; `instrument_id` is
+% declared on `interaction`), on an epoch or not: Decided by Jess Haley,
+% 2026-11-30 [any instrument is a link]
 m = containers.Map('KeyType', 'char', 'ValueType', 'any');
-obs = edgeRows(S, ndi.v2.isaQuery('observation') & ndi.vintage.edgeIn('instrument_id', devices), ...
+obs = edgeRows(S, ndi.v2.isaQuery('interaction') & ndi.vintage.edgeIn('instrument_id', devices), ...
     {'instrument_id'});
 wiring = edgeRows(S, elementRelationQuery('connected_to') & ...
     (ndi.vintage.edgeIn('child_id', devices) | ndi.vintage.edgeIn('child', devices)), ...
