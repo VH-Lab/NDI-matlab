@@ -165,12 +165,22 @@ classdef TestGenericDatasetEndToEnd < matlab.unittest.TestCase
         end
 
         function testGetsubjectsReturnsTheBiologicalSubjectsOnly(testCase)
+            % INVERTED 2026-11-30 ([v1 subjects leave out every organism part],
+            % Jess Haley, did-schema did_v2_go_forward_class_audit.md; "B" to
+            % NDI-matlab #1318's question): getsubjects is the v1-style read
+            % for every database, and v1 had no tissue subjects, so it returns
+            % the organism and leaves out the tissue that is part_of it; the v2
+            % path, ndi.entity.search over ndi.v2.subjectTypes, still returns
+            % both. Until then this test expected getsubjects to equal the
+            % entity search.
             got = testCase.Session.getsubjects();
             ids = sort(cellfun(@(d) char(d.id()), got, 'UniformOutput', false));
-            testCase.verifyEqual(ids, sort({testCase.Id.organism, testCase.Id.tissue}), ...
-                'the organism and the tissue; not the camera, strain, session or dataset');
+            testCase.verifyEqual(ids, {testCase.Id.organism}, ...
+                'getsubjects: the organism only; not the tissue (part_of it), camera, strain, session or dataset');
             bio = ndi.entity.search(testCase.Session, {'type', ndi.v2.subjectTypes()});
-            testCase.verifyEqual(sort(cellfun(@(e) e.document_id, bio, 'UniformOutput', false)), ids);
+            testCase.verifyEqual(sort(cellfun(@(e) e.document_id, bio, 'UniformOutput', false)), ...
+                sort({testCase.Id.organism, testCase.Id.tissue}), ...
+                'ndi.entity.search: the organism and the tissue');
         end
 
         function testObservationSeriesInABody(testCase)

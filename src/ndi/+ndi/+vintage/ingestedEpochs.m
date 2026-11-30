@@ -59,7 +59,8 @@ function E = ingestedEpochs(ndi_session_obj, docs, probemapClass, options)
 %                is the manifest's own system and whose child (the probe) is
 %                the instrument of none of the rows' statements, is a row
 %                too, after the statements' rows (NDI finds a probe's rows
-%                by name, reference and type, ndi.probe/epochprobemapmatch,
+%                by name, reference, type and, where both are known,
+%                subject, ndi.probe/epochprobemapmatch (VH-Lab/NDI-matlab#1322),
 %                so no row's position matters): name, reference and type
 %                from the element (ndi.vintage.elementFields), devicestring
 %                from the system and the relation (ndi.vintage.wiredDeviceString),

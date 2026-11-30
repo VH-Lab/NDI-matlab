@@ -254,6 +254,66 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
             testCase.verifyEqual(report.attributed, 0);
         end
 
+        function aSpikeTrainOnlyProbeGetsNoDonor(testCase)
+            % Decided by Jess Haley, 2026-11-30 [attribution donors are
+            % recordings] (did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md): a probe is paired
+            % with a subject only through recording observations
+            % (ndi.migrate.internal.recordingObservation). A unit's
+            % spike-train observation (value kind `time`, variable
+            % GO:0001508, about the unit) naming the probe as instrument is
+            % not a donor: the pyraview recording about the probe is refused
+            % (no donor), not re-attributed to the unit.
+            % The unit is in the batch, as a migrated batch always holds it
+            % (a `cell` entity, DID-matlab +migrators_j/element.m): under
+            % [spike times share one variable, the subject decides] (Jess
+            % Haley, 2026-11-30) the train is a unit's because its subject
+            % is a sorted unit, not by its variable alone.
+            st = spikeTrain(testCase, 'probe-1', 'unit-1');
+            structs = {st, testCase.as88(testCase.candidate('probe-1', 'pyr-1')), ...
+                       unitEntity('unit-1', 'CL:0000000', 'cell')};
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs);
+            testCase.verifyEmpty(plan, 'a unit''s spike train donated a subject');
+            testCase.verifyEqual(report.observations, 2);
+            testCase.verifyEqual(report.donors, 0);
+            testCase.verifyEqual(report.donors_not_a_recording, 1);
+            testCase.verifyEqual(report.donors_not_a_recording_by_kind, ...
+                struct('spike_times', 1));
+            testCase.verifyEqual(report.candidates, 1);
+            testCase.verifyEqual(report.refused_no_donor, 1);
+            testCase.verifyEqual(report.attributed, 0);
+            % with the element's v1 subject, that is the donor, not the unit
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs, ...
+                'ElementSubjects', subjectsOf('probe-1', 'mouse-7'));
+            testCase.verifyEqual(report.attributed_via_element_subject, 1);
+            testCase.verifyEqual(dep(plan(1).body, 'entity_id'), 'mouse-7');
+        end
+
+        function aRecordingDonatesBesideASpikeTrain(testCase)
+            % the control for aSpikeTrainOnlyProbeGetsNoDonor: a recording
+            % observation (voltage, about the animal, the probe its
+            % instrument) donates; the unit's spike train beside it makes the
+            % probe neither ambiguous nor the unit's (the unit is in the
+            % batch, as in aSpikeTrainOnlyProbeGetsNoDonor)
+            structs = {spikeTrain(testCase, 'probe-1', 'unit-1'), ...
+                       testCase.as88(testCase.donor('probe-1', 'mouse-7')), ...
+                       testCase.as88(testCase.candidate('probe-1', 'pyr-1')), ...
+                       unitEntity('unit-1', 'CL:0000000', 'cell')};
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs);
+            testCase.verifyEqual(report.donors, 1);
+            testCase.verifyEqual(report.donors_not_a_recording, 1);
+            testCase.verifyEqual(report.refused_ambiguous_probe, 0);
+            testCase.verifyEqual(report.attributed, 1);
+            testCase.verifyEqual(report.attributed_via_element_subject, 0);
+            testCase.verifyEqual(dep(plan(1).body, 'entity_id'), 'mouse-7');
+            testCase.verifyEqual(dep(plan(1).body, 'instrument_id'), 'probe-1');
+            % and the recording alone donates the same
+            [plan, report] = ndi.migrate.internal.recordingAttribution(structs(2:3));
+            testCase.verifyEqual(report.donors, 1);
+            testCase.verifyEqual(report.donors_not_a_recording, 0);
+            testCase.verifyEqual(dep(plan(1).body, 'entity_id'), 'mouse-7');
+        end
+
         function theRecordingKindsAreDIDMatlabs(testCase)
             % the list is not this file's: it is the `kinds` DID-matlab's
             % isRecordingObservation reads in did2.convert.epochMint and
@@ -354,6 +414,8 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
             testCase.verifyEqual(report.without_instrument, 0);
             testCase.verifyEqual(report.skipped_not_a_recording, 0);
             testCase.verifyEqual(report.skipped_not_a_recording_by_kind, struct());
+            testCase.verifyEqual(report.donors_not_a_recording, 0);
+            testCase.verifyEqual(report.donors_not_a_recording_by_kind, struct());
             testCase.verifyFalse(report.changed);
         end
 
@@ -516,6 +578,16 @@ e.depends_on = struct('name', 'session_id', 'value', 's1');
 e.base = struct('id', id, 'session_id', 's1');
 e.entity = struct('type', struct('node', node, 'name', name), ...
     'local_identifier', [id ' | 1']);
+end
+
+function b = spikeTrain(testCase, probeId, unitId)
+% a sorted unit's spike-train observation (did2.convert.isSpikeTimesObservation:
+% value kind `time`, variable GO:0001508), about the unit, the probe its
+% instrument, did-schema #88 shape
+b = testCase.as88(testCase.donor(probeId, unitId));
+b.document_class.superclasses(4).class_name = 'time';
+b.statement.variable = struct('node', 'GO:0001508', 'name', 'action potential');
+b.base.id = ['st-' unitId];
 end
 
 function m = subjectsOf(elementId, subjectId)

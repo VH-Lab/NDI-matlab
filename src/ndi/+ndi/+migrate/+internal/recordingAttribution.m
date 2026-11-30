@@ -127,6 +127,20 @@ function [plan, report] = recordingAttribution(structs, options)
 %   probe locations were rewritten to be about the animal (Dab run
 %   45745085379: "400 observation(s): 0 donor(s), 400 candidate(s)").
 %
+%   ---------------------------------------------------------------------
+%   ONLY RECORDINGS ARE DONORS
+%   ---------------------------------------------------------------------
+%   Decided by Jess Haley, 2026-11-30 [attribution donors are recordings]
+%   (did-schema docs/plans/did_v2_go_forward_class_audit.md): a probe is
+%   paired with a subject only through RECORDING observations, the same
+%   ndi.migrate.internal.recordingObservation definition the candidate filter
+%   and the readers use. An observation that names the probe as instrument
+%   but is not a recording -- a sorted unit's spike-train observation
+%   (`time`, GO:0001508), whose subject is the unit -- donates no subject:
+%   it is counted in `donors_not_a_recording`, by value kind, and is not
+%   read. Before this, a unit's spike train made the unit the probe's
+%   specimen, or (beside the animal's recording) made the probe ambiguous.
+%
 %   STATUS: WRITTEN 2026-08-13 IN A CONTAINER WITH NO MATLAB. NOT EXECUTED HERE.
 %
 %   See also NDI.MIGRATE.INTERNAL.EPOCHANCHORFOLD,
@@ -148,7 +162,9 @@ plan = struct('source_id', {}, 'body', {}, 'specimen_id', {}, ...
 report = struct( ...
     'documents_inspected',      numel(structs), ...
     'observations',             0, ...
-    'donors',                   0, ...   % carry an instrument edge
+    'donors',                   0, ...   % carry an instrument edge, recordings
+    'donors_not_a_recording',   0, ...   % carry an instrument edge, not recordings: not read
+    'donors_not_a_recording_by_kind', struct(), ...
     'without_instrument',       0, ...   % carry none: candidates + skipped
     'candidates',               0, ...   % carry none, of a recording kind
     'skipped_not_a_recording',  0, ...   % carry none, of another kind
@@ -216,6 +232,19 @@ for k = 1:numel(structs)
     instrumentId = depValue(body, 'instrument_id');
     subjectId    = ndi.migrate.internal.etaShape.aboutId(body);
     if ~isempty(instrumentId)
+        if ~R.is(body, units)
+            % [attribution donors are recordings] (Jess Haley, 2026-11-30):
+            % only a recording observation pairs the probe with a subject; a
+            % unit's spike train naming the probe as instrument does not (a
+            % unit's train: the spike-time variable AND a subject that is a
+            % sorted unit in this batch, [spike times share one variable,
+            % the subject decides]; a probe's spike-time recording about the
+            % animal is a recording, and donates)
+            report.donors_not_a_recording = report.donors_not_a_recording + 1;
+            report.donors_not_a_recording_by_kind = bumpKind( ...
+                report.donors_not_a_recording_by_kind, kindOf(body, units));
+            continue;
+        end
         report.donors = report.donors + 1;
         if isempty(subjectId)
             continue;   % a donor with no specimen states nothing; ignore it
@@ -238,13 +267,9 @@ for k = 1:numel(structs)
         % The one definition the readers use too
         % (ndi.migrate.internal.recordingObservation; [probe subject read
         % from recordings only], Jess Haley, 2026-11-30).
-        kind = ndi.migrate.internal.etaShape.valueKind(body);
-        if R.isSpikeTimes(body, units)
-            kind = 'spike_times';
-        end
         report.skipped_not_a_recording = report.skipped_not_a_recording + 1;
         report.skipped_not_a_recording_by_kind = bumpKind( ...
-            report.skipped_not_a_recording_by_kind, kind);
+            report.skipped_not_a_recording_by_kind, kindOf(body, units));
         continue;
     end
     report.candidates = report.candidates + 1;
@@ -333,6 +358,16 @@ function kinds = recordingValueKinds()
 %   emit, held in ndi.migrate.internal.recordingObservation. Pinned against
 %   both files by TestRecordingAttribution.
 kinds = ndi.migrate.internal.recordingObservation.kinds();
+end
+
+function kind = kindOf(body, units)
+% an observation's value kind for a by-kind count; a unit's spike times are
+% 'spike_times' (the spike-time variable about a sorted unit in UNITS,
+% [spike times share one variable, the subject decides])
+kind = ndi.migrate.internal.etaShape.valueKind(body);
+if ndi.migrate.internal.recordingObservation.isSpikeTimes(body, units)
+    kind = 'spike_times';
+end
 end
 
 function byKind = bumpKind(byKind, kind)
