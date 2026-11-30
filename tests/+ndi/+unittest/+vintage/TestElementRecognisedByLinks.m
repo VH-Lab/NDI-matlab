@@ -16,6 +16,13 @@ classdef TestElementRecognisedByLinks < matlab.unittest.TestCase
 %   2026-11-26, and the separate recording-observation rule). Each test of
 %   it has a control in the same session: a device no statement and no
 %   wiring names is still not an element.
+%   Decided by Jess Haley, 2026-11-30 [a carried v1 document naming a
+%   device is a link]: a document carried whole as v1 (stamped 'did_v1')
+%   that names a device, by any of its v1 edges, links it too (a carried
+%   v1 stimulus_presentation names its stimulator by `stimulus_element_id`,
+%   NDI-matlab origin/main +ndi/+app/+stimulus/decoder.m). Controls: a
+%   device named by nothing, and a device a v2 document names by an edge
+%   that is not an instrument (an observation ABOUT it), are not elements.
 %   [ensemble has members]: a Group with `member_of` relations into it is an
 %   ensemble (ndi.element.ensemble, type `ensemble`); one with none is one
 %   multi-unit (ndi.neuron, type `spikes`). [ndi element class not kept]:
@@ -106,6 +113,50 @@ classdef TestElementRecognisedByLinks < matlab.unittest.TestCase
             testCase.verifyEqual(L.evidence('multi_dev'), {'m_a', 'o_b', 'c_c'});
             testCase.verifyFalse(isKey(L.kind, 'idle_1'), ...
                 'control: a device named by nothing is not an element');
+        end
+
+        function testADeviceNamedByACarriedV1DocumentIsAProbe(testCase)
+            % [a carried v1 document naming a device is a link]: the
+            % 20211116 shape, a stimulus_presentation carried whole as v1
+            % naming its stimulator by `stimulus_element_id` (the v1
+            % writer's edge), and no statement or wiring naming it. Control:
+            % idle_1, named by nothing, in the same session.
+            S = session({device('stim_1'), device('idle_1'), ...
+                carriedV1('pres_1', 'stimulus_presentation', 'stimulus_element_id', 'stim_1')});
+            testCase.verifyEqual(ndi.vintage.elementLinkKind(device('stim_1'), S), 'probe');
+            testCase.verifyTrue(ndi.vintage.isEtaElement(ndi.document(device('stim_1')), S));
+            testCase.verifyEqual(ndi.vintage.elementLinkKind(device('idle_1'), S), '', ...
+                'control: a device named by nothing is not an element');
+            testCase.verifyFalse(ndi.vintage.isEtaElement(ndi.document(device('idle_1')), S));
+            testCase.verifyEqual(ndi.vintage.elementSubjectIds(S, 'probe'), {'stim_1'});
+            % in a call's scope, with the carried document as the evidence
+            % the derived index depends on
+            scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+            L = ndi.vintage.linkedElements(S);
+            testCase.verifyEqual(L.ids, {'stim_1'});
+            testCase.verifyEqual(L.evidence('stim_1'), {'pres_1'});
+            testCase.verifyFalse(isKey(L.kind, 'idle_1'), ...
+                'control: a device named by nothing is not an element');
+        end
+
+        function testAnyEdgeOfACarriedV1DocumentLinks(testCase)
+            % the rule reads every v1 edge, not one name: a carried v1
+            % stimulus_response_scalar names its stimulator by
+            % `stimulator_id` (20211116 carries 273 of them). Control: the
+            % same device-shaped edge on a v2 document that is not an
+            % instrument edge (an observation ABOUT the device, `entity_id`)
+            % does not link: only a carried v1 document links by any edge.
+            S = session({device('stim_2'), device('about_1'), ...
+                carriedV1('resp_1', 'stimulus_response_scalar', 'stimulator_id', 'stim_2'), ...
+                observation('obs_about', 'about_1', '')});
+            testCase.verifyEqual(ndi.vintage.elementLinkKind(device('stim_2'), S), 'probe');
+            testCase.verifyEqual(ndi.vintage.elementLinkKind(device('about_1'), S), '', ...
+                'control: a v2 observation about a device does not make it an element');
+            scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+            L = ndi.vintage.linkedElements(S);
+            testCase.verifyEqual(L.ids, {'stim_2'});
+            testCase.verifyFalse(isKey(L.kind, 'about_1'), ...
+                'control: a v2 observation about a device does not make it an element');
         end
 
         function testAnImportedDeviceWithNoRecordingIsNotAProbe(testCase)
@@ -272,6 +323,16 @@ docs = cellfun(@(x) x.document_properties, held, 'UniformOutput', false);
 ids = cellfun(@(x) x.base.id, docs, 'UniformOutput', false);
 named = vals(ismember(vals, ids));
 d = {};
+if any(strcmp(vals, 'did_v1'))
+    % the documents carried whole as v1 (ndi.vintage.carriedV1Query), by any
+    % edge to one of the named ids (ndi.vintage.edgeIn('*', ...))
+    pick = cellfun(@(x) strcmp(x.document_class.schema_version, 'did_v1'), docs);
+    if ~isempty(named)
+        pick = pick & cellfun(@(x) any(ismember({x.depends_on.value}, named)), docs);
+    end
+    d = held(pick);
+    return;
+end
 if any(strcmp(vals, 'ndi element class'))
     % the class assertions held (about the named entity, when one is named)
     pick = cellfun(@(x) strcmp(x.document_class.class_name, 'assertion'), docs);
@@ -397,6 +458,15 @@ if ~isempty(timeRef)
     deps(end+1) = struct('name', 'time_reference_id', 'value', timeRef);
 end
 p = base(id, className, deps);
+end
+
+function p = carriedV1(id, className, edgeName, target)
+% a document carried whole as v1: its v1 class and v1 edge, stamped
+% 'did_v1' as ndi.migrate.local stores it
+p = base(id, className, struct('name', edgeName, 'value', target));
+p.document_class.schema_version = 'did_v1';
+p.depends_on = p.depends_on(2:end);   % a v1 document has no session_id edge
+p.base.session_id = 'sess_1';
 end
 
 function p = classAssertion(entityId, cls)
