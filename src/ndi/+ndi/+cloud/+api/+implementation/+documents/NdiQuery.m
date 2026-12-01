@@ -53,19 +53,10 @@ classdef NdiQuery < ndi.cloud.api.call
             contentTypeField = matlab.net.http.HeaderField('Content-Type', 'application/json');
             headers = [acceptField authorizationField contentTypeField];
 
-            % Construct the body
-            bodyData = struct('scope', this.scope, 'searchstructure', this.searchstructure);
-
-            % Ensure searchstructure is treated as an array even if it's a single struct
-            if isstruct(bodyData.searchstructure)
-                if isscalar(bodyData.searchstructure)
-                     bodyData.searchstructure = {bodyData.searchstructure};
-                else
-                     % If it's a struct array, convert to cell array to ensure JSON array
-                     c = num2cell(bodyData.searchstructure);
-                     bodyData.searchstructure = c;
-                end
-            end
+            % Construct the body: the searchstructure, and each side of
+            % every 'or' at every depth, as JSON arrays (#1346).
+            bodyData = ndi.cloud.api.implementation.documents.NdiQuery.requestBody( ...
+                this.scope, this.searchstructure);
 
             request = matlab.net.http.RequestMessage(method, headers, bodyData);
 
@@ -105,6 +96,24 @@ classdef NdiQuery < ndi.cloud.api.call
                     answer = apiResponse.Body;
                 end
             end
+        end
+    end
+
+    methods (Static)
+        function bodyData = requestBody(scope, searchstructure)
+            %REQUESTBODY The body that EXECUTE posts to /ndiquery.
+            %
+            %   BODYDATA = ndi.cloud.api.implementation.documents.NdiQuery.requestBody(SCOPE, SEARCHSTRUCTURE)
+            %
+            %   Returns a struct with fields 'scope' and 'searchstructure'.
+            %   The searchstructure is a cell array of terms, so it encodes
+            %   as a JSON array even when it holds one term, and the PARAM1
+            %   and PARAM2 sides of every 'or' term, at every depth, are
+            %   encoded as JSON arrays too: NDI Cloud rejects an 'or' side
+            %   that is a single object with HTTP 400 "or requires param1 to
+            %   be an array" (#1346). See ndi.cloud.internal.cloudSearchstructure.
+            bodyData = struct('scope', scope);
+            bodyData.searchstructure = ndi.cloud.internal.cloudSearchstructure(searchstructure);
         end
     end
 
