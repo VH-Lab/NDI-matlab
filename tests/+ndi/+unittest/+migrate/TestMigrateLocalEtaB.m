@@ -230,7 +230,10 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
         end
 
         function testVariableTermsInTheFinalOutput(testCase)
-            % REPORT ONLY: it asserts nothing and cannot fail the run. The
+            % It verifies that the census LINES are printed (the totals line
+            % with its denominator, the per-slot header, a row per slot) and
+            % asserts NO count (did-schema #89 waits on the team reading
+            % them; ndi.unittest.migrate.verifyVariableCensusPrinted). The
             % per-slot variable-term census DID-matlab prints for its corpus
             % runs (did2.unittest.helpers.printVariableTerms, DID-matlab #548),
             % over THIS run's final documents, after ndi.migrate.local and its
@@ -241,14 +244,8 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             % side ([unmeasured variable slots measured in NDI's runs], Jess
             % Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md).
             % Denominator first; a slot with 0 entries prints NOT MEASURED.
-            try
-                dst = destinationBodies(testCase.Result.destination);
-            catch err
-                fprintf('\n--- VARIABLE TERMS IN FINAL DOCUMENTS (B): NOT MEASURED (reading the destination failed: %s) ---\n', ...
-                    err.message);
-                return;
-            end
-            ndi.unittest.migrate.printVariableCensus('B (NDI, after ndi.migrate.local)', dst);
+            dst = destinationBodies(testCase.Result.destination);
+            ndi.unittest.migrate.verifyVariableCensusPrinted(testCase, 'B (NDI, after ndi.migrate.local)', dst);
         end
 
         function testTheMigratedSessionOpensAndReadsBackThroughNDI(testCase)

@@ -49,6 +49,20 @@ classdef TestMigrateLocalEtaJHStrains < matlab.unittest.TestCase
                 'the census read no document from the migrated database');
         end
 
+        function testVariableTermsInTheFinalOutput(testCase)
+            % The per-slot variable-term census DID-matlab prints for its
+            % corpus runs (did2.unittest.helpers.printVariableTerms,
+            % DID-matlab #548), over THIS run's final documents, after
+            % ndi.migrate.local and its second passes, as Dab, B and 20211116
+            % print it ([unmeasured variable slots measured in NDI's runs],
+            % Jess Haley, 2026-11-30, did-schema
+            % did_v2_go_forward_class_audit.md; did-schema #89). It verifies
+            % that the census LINES are printed and asserts NO count.
+            dst = destinationBodies(testCase.Result.destination);
+            ndi.unittest.migrate.verifyVariableCensusPrinted(testCase, ...
+                'JH (NDI, after ndi.migrate.local)', dst);
+        end
+
         function testStrainsAfterTheSecondPass(testCase)
             % one strain entity per strain name per session, one instance_of
             % per subject, no openminds: id on a strain, and every v1
