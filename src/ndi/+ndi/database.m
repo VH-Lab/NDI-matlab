@@ -68,11 +68,25 @@ classdef database
             % -------------------------------------------------------------------------
             % 'Update'  (1)            | If document exists, update it. If 0, an error is
             %                          |   generated if a document with the same ID exists
+            % 'Validate' (1)           | If 1, documents are checked against their schemas
+            %                          |   before being added. Set to 0 to skip this (slow)
+            %                          |   step for documents already known to be valid,
+            %                          |   such as those downloaded from NDI Cloud. Backends
+            %                          |   that do not validate ignore this parameter.
+            % 'RestoreDeletedId' (0)   | If 1, a document whose ID was previously removed
+            %                          |   from the database is restored rather than
+            %                          |   refused. Use only when the document is the same
+            %                          |   document coming back (e.g., re-downloaded from
+            %                          |   the cloud; issue #1238). Implementations that
+            %                          |   never retire IDs ignore it.
             %
             % See also: vlt.data.namevaluepair
             Update = 1;
+            Validate = 1;
+            RestoreDeletedId = 0;
             vlt.data.assign(varargin{:});
-            add_parameters = vlt.data.var2struct('Update');
+            add_parameters = struct('Update', Update, 'Validate', Validate, ...
+                'RestoreDeletedId', RestoreDeletedId);
             % Stored as it is: a v1 document in its v1 template's shape. The
             % ndi.compat layer that reshaped probe_location and treatment
             % here is removed (Decided by Jess Haley, 2026-10-23 [compat

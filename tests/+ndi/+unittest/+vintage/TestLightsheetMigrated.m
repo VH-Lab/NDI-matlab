@@ -130,7 +130,7 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
             ids = cellfun(@(d) d.id(), docs, 'UniformOutput', false);
             testCase.verifyEqual(ids, {'pyr_ls_1'}, ...
                 'the pyramid keeps its id, and is found by its method');
-            rows = ndi.gui.app.LightsheetZarrManager.pyramidRows(testCase.Session);
+            rows = ndi.gui.app.LightsheetManager.pyramidRows(testCase.Session);
             testCase.verifyNumElements(rows, 1);
             testCase.verifyEqual(rows(1).subjectID, 'subj_ls_1');
             % [compression block and empty levels] (Jess Haley, 2026-10-26),
