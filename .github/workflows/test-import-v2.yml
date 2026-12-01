@@ -63,11 +63,11 @@ on:
       - 'src/ndi/+ndi/data_type.m'
       - 'tests/+ndi/+unittest/+vintage/**'
       - 'src/ndi/+ndi/+fun/+doc/+lightsheet/**'
-      - 'src/ndi/+ndi/+gui/+app/LightsheetZarrManager.m'
+      - 'src/ndi/+ndi/+gui/+app/LightsheetManager.m'
       - 'src/ndi/+ndi/+database/+fun/extract_docs_files.m'
       - 'src/ndi/+ndi/+database/+internal/list_binary_files.m'
       - 'tests/+ndi/+unittest/+fun/+doc/+lightsheet/**'
-      - 'tests/+ndi/+unittest/+gui/+app/TestLightsheetZarrManager.m'
+      - 'tests/+ndi/+unittest/+gui/+app/TestLightsheetManager.m'
       - 'src/ndi/+ndi/+database/+implementations/+database/didsqlite.m'
       - 'tests/+ndi/+unittest/+database/TestV1SubjectSearch.m'
       - 'src/ndi/+ndi/+cloud/+sync/+internal/reconstructSeriesIngestLocations.m'
@@ -128,11 +128,11 @@ on:
       - 'src/ndi/+ndi/data_type.m'
       - 'tests/+ndi/+unittest/+vintage/**'
       - 'src/ndi/+ndi/+fun/+doc/+lightsheet/**'
-      - 'src/ndi/+ndi/+gui/+app/LightsheetZarrManager.m'
+      - 'src/ndi/+ndi/+gui/+app/LightsheetManager.m'
       - 'src/ndi/+ndi/+database/+fun/extract_docs_files.m'
       - 'src/ndi/+ndi/+database/+internal/list_binary_files.m'
       - 'tests/+ndi/+unittest/+fun/+doc/+lightsheet/**'
-      - 'tests/+ndi/+unittest/+gui/+app/TestLightsheetZarrManager.m'
+      - 'tests/+ndi/+unittest/+gui/+app/TestLightsheetManager.m'
       - 'src/ndi/+ndi/+database/+implementations/+database/didsqlite.m'
       - 'tests/+ndi/+unittest/+database/TestV1SubjectSearch.m'
       - 'src/ndi/+ndi/+cloud/+sync/+internal/reconstructSeriesIngestLocations.m'
@@ -322,7 +322,7 @@ jobs:
                      TestSuite.fromClass(?ndi.unittest.fun.doc.lightsheet.TestChooseLevel), ...
                      TestSuite.fromClass(?ndi.unittest.fun.doc.lightsheet.TestMakePyramid), ...
                      TestSuite.fromClass(?ndi.unittest.fun.doc.lightsheet.TestFromSPIM), ...
-                     TestSuite.fromClass(?ndi.unittest.gui.app.TestLightsheetZarrManager), ...
+                     TestSuite.fromClass(?ndi.unittest.gui.app.TestLightsheetManager), ...
                      TestSuite.fromClass(?ndi.unittest.database.TestV1SubjectSearch), ...
                      TestSuite.fromClass(?ndi.unittest.ReconstructSeriesIngestLocationsTest)];
             results = run(suite);

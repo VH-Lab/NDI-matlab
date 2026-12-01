@@ -2,7 +2,7 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
 %TESTLIGHTSHEETVINTAGE The lightsheet readers' vintage layer, without a database.
 %
 %   NDI's lightsheet readers (ndi.fun.doc.lightsheet.levelTable / chooseLevel,
-%   makePyramid's chunk reads, ndi.gui.app.LightsheetZarrManager) read a
+%   makePyramid's chunk reads, ndi.gui.app.LightsheetManager) read a
 %   pyramid and its levels by v1 names. A MIGRATED pyramid is an intensity
 %   `observation` and its levels `sampled_body` documents, with every value
 %   moved: shape/voxel size into `dimensions` and `covariates`, the reduction into a condition, the
