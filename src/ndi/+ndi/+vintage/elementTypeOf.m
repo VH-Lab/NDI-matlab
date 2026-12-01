@@ -28,8 +28,11 @@ function [elementType, how, needsMode] = elementTypeOf(assertions, entityType, m
 %     3. else, when ENTITYTYPE is `cell` or `group` (read by node,
 %        ndi.v2.vocabHandle): 'spikes'. HOW = 'entity type'. A sorted unit
 %        is the one element that becomes a cell or a group with no "element
-%        type" assertion (an ensemble, also a group, keeps its assertion, so
-%        step 1 reads it). Decided by Jess Haley, did-schema
+%        type" assertion (an ensemble, also a group, kept its assertion
+%        until VH-Lab/DID-matlab#568, so step 1 reads it; since [fixture
+%        terms F17-F20] F20, Jess Haley, 2026-12-01, it has none, and
+%        ndi.vintage.elementFields reads it from its `member_of` relations
+%        or its links). Decided by Jess Haley, did-schema
 %        did_v2_go_forward_class_audit.md, [cell spellings are one meaning]
 %        and [cell spellings amended] (2026-10-27): the v1 types `spikes`,
 %        `neuron` and `cell` are "not kept as a statement or a note", each
