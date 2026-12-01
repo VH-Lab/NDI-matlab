@@ -42,6 +42,24 @@ classdef TestLightsheetKeys < matlab.unittest.TestCase
                 ndi.vintage.lightsheetKeys(d, c));
         end
 
+        function testTheChannelAxisByNode(testCase)
+            % [fixture terms F17-F20] F18 (Decided by Jess Haley, 2026-12-01,
+            % did-schema did_v2_go_forward_class_audit.md): the channel axis
+            % is NCIT:C44170 "Channel" (VH-Lab/DID-matlab#568, axisTerm);
+            % the bare name 'channel' (the other tests) is what came before.
+            % Under a label that says nothing, only the node says it is `c`.
+            for label = {'Channel', 'fluorophore'}
+                [d, c] = ndi.unittest.vintage.TestLightsheetKeys.axesWith( ...
+                    {struct('node', 'om:Time', 'name', 'time'), ...
+                     struct('node', 'NCIT:C44170', 'name', label{1}), ...
+                     struct('node', 'NCIT:C44479', 'name', 'Z-Coordinate'), ...
+                     struct('node', 'NCIT:C44478', 'name', 'Y-Coordinate'), ...
+                     struct('node', 'NCIT:C44477', 'name', 'X-Coordinate')});
+                ndi.unittest.vintage.TestLightsheetKeys.verifyKeys(testCase, ...
+                    ndi.vintage.lightsheetKeys(d, c));
+            end
+        end
+
         function testTheCovariateIsMatchedByNode(testCase)
             % the dimension and its covariate carry the same node under
             % different labels; a decoy covariate along the same axis comes

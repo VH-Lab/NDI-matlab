@@ -98,9 +98,10 @@ about = ndi.vintage.edgeIn('entity_id', ids) | ndi.vintage.edgeIn('subject_id', 
 
 % the class variable by node EMPTY:0000401 "software class", or by the old
 % name 'ndi element class' (ndi.vintage.elementClassQuery; Decided by Jess
-% Haley, 2026-11-19 [variable terms batch 1])
-classQuery = ndi.v2.statementQuery('assertion', 'term') & ...
-    ndi.vintage.elementClassQuery() & about;
+% Haley, 2026-11-19 [variable terms batch 1]), its value a term or, since
+% [fixture terms F17-F20] F19 (Jess Haley, 2026-12-01), text
+% (ndi.vintage.elementClassStatementQuery)
+classQuery = ndi.vintage.elementClassStatementQuery() & about;
 typeQuery = ndi.v2.statementQuery('assertion', 'term') & ...
     (ndi.v2.fieldQuery('statement.variable.name', 'exact_string', ...
         ndi.vintage.elementLabel('type')) | ...
@@ -109,8 +110,8 @@ typeQuery = ndi.v2.statementQuery('assertion', 'term') & ...
 % The assertions are read for four short texts and their entity edge: as
 % light documents built from the database's text and edge indexes where it
 % can (no document decoded), else the documents themselves, as before.
-classDocs = lightAssertions(S, classQuery);
-typeDocs = lightAssertions(S, typeQuery);
+classDocs = lightAssertions(S, classQuery, true);
+typeDocs = lightAssertions(S, typeQuery, false);
 children = ndi.vintage.edgeIn('child_id', ids) | ndi.vintage.edgeIn('child', ids);
 % the relations are read for their child and parent edges only
 relEdges = {'child_id', 'child', 'parent_id', 'parent'};
@@ -281,11 +282,7 @@ for k = 1:numel(ids)
     cls = byClass(ids{k});
     v = '';
     if ~isempty(cls)
-        p = cls{1}.document_properties;
-        if isfield(p, 'term') && isstruct(p.term) && isfield(p.term, 'value') ...
-                && isfield(p.term.value, 'name')
-            v = p.term.value.name;
-        end
+        v = ndi.vintage.elementClassValue(cls{1});   % a term's name or a text
     end
     ndi.vintage.elementFieldsScope('put', ['c|' sid '|' ids{k}], ...
         struct('count', numel(cls), 'value', v));
@@ -343,8 +340,11 @@ function v = ROW_VERSION()
 % manipulations and calculations made with it; 7 since a document carried
 % whole as v1 that names a device is a link too ([a carried v1 document
 % naming a device is a link], Jess Haley, 2026-11-30), so a stored row of a
-% device named only by one is rebuilt
-v = 7;
+% device named only by one is rebuilt; 8 since a class assertion's value may
+% be text and an ensemble's type is read from its members when it has no
+% `element type` assertion ([fixture terms F17-F20] F19 and F20, Jess Haley,
+% 2026-12-01), so a row stored without either is computed again
+v = 8;
 end
 
 function v = fieldsToIndex(f)
@@ -437,16 +437,23 @@ for k = 1:numel(uTarget)
 end
 end
 
-function docs = lightAssertions(S, q)
-% the term assertions Q matches, in the database's order: light ndi.documents
-% holding statement.variable.{node,name}, term.value.{node,name} and their
-% entity_id / subject_id edges (all elementFields, isEtaElement and
-% objectClass read of them), or the full documents where the database
-% cannot answer from its indexes
-% term.value is declared an array: its [*] paths give the FIRST element's
-% text, which is the term.value(1) elementTypeOf and classValueOf read
+function docs = lightAssertions(S, q, withText)
+% the term (and text) assertions Q matches, in the database's order: light
+% ndi.documents holding statement.variable.{node,name}, term.value.{node,name},
+% text.value.text where there is one, and their entity_id / subject_id edges
+% (all elementFields, isEtaElement and objectClass read of them), or the
+% full documents where the database cannot answer from its indexes
+% term.value and text.value are declared arrays: their [*] paths give the
+% FIRST element's text, which is the term.value(1) elementTypeOf and
+% classValueOf read, and the text.value(1) a class assertion holds since
+% [fixture terms F17-F20] F19 (ndi.vintage.elementClassValue)
+% (WITHTEXT: the class assertions only, so the type assertions' read asks
+% for no path it did not ask for before)
 paths = {'statement.variable.node', 'statement.variable.name', ...
     'term.value[*].node', 'term.value[*].name'};
+if withText
+    paths{end+1} = 'text.value[*].text';
+end
 vals = [];
 edges = [];
 if ismethod(S, 'database_search_values') && ismethod(S, 'database_search_edges')
@@ -483,6 +490,9 @@ for k = 1:numel(vals)
         'statement', struct('variable', struct('node', v{1}, 'name', v{2})), ...
         'term', struct('value', struct('node', v{3}, 'name', v{4})), ...
         'depends_on', dep);
+    if withText && ~isempty(v{5})
+        p.text = struct('value', struct('text', v{5}));
+    end
     docs{k} = ndi.document(p);
 end
 end

@@ -65,22 +65,51 @@ classdef spikeextractor < ndi.app & ndi.app.appdoc
             % (ndi.vintage.appParameters).
             %
             % The migration (DID-matlab +migrators_j/private/
-            % jSpikeExtractionSettings.m) names four settings by what they
-            % mean, and this reverses it:
-            %   'refractory period'             -> refractory_time
-            %   'waveform window start'         -> spike_start_time
-            %   'waveform window duration'      -> spike_end_time, as start +
-            %                                      duration (v1 stored the end)
-            %   'standard-deviation threshold'  -> threshold_method
-            %   / 'absolute voltage threshold'     'standard_deviation' /
-            %                                      'absolute', and
-            %                                      threshold_parameter
+            % jSpikeExtractionSettings.m) names settings by what they mean,
+            % and this reverses it. BOTH SHAPES are read: a database migrated
+            % before VH-Lab/DID-matlab#568 holds the first names, one
+            % migrated since the decided terms (Decided by Jess Haley,
+            % 2026-12-01, did-schema docs/plans/did_v2_go_forward_class_audit.md:
+            % [spike extractor settings terms], [fixture terms F2 and
+            % F13-F16] F2, [spike waveform window is start and end]):
+            %
+            %   before #568                     since #568
+            %   'refractory period'             'detection refractory period'
+            %                                         -> refractory_time
+            %   'waveform window start'         'analysis window start'
+            %                                         -> spike_start_time
+            %   'waveform window duration'      'analysis window end'
+            %     (spike_end_time is start +      -> spike_end_time, as
+            %      duration: v1 stored the end)      v1 stored it
+            %   'center range time' (v1 name)   'peak search window duration'
+            %                                         -> center_range_time
+            %   'read time' (v1 name)           'processing segment duration'
+            %                                         -> read_time
+            %   'threshold sign' (v1 name)      'threshold crossing direction'
+            %                                         -> threshold_sign
+            %   'standard-deviation threshold'  'standard-deviation threshold'
+            %                                         -> threshold_method
+            %                                            'standard_deviation'
+            %   'absolute voltage threshold'    'Threshold' (NCIT:C48228)
+            %                                         -> threshold_method
+            %                                            'absolute'
+            %   and threshold_parameter the threshold's number. A v1 name
+            %   (the first column's last three, 'overlap' / 'Overlap', the
+            %   'filter.*' settings) is matched by ndi.vintage.appParameters.
             %
             aliases = {'refractory period', 'refractory_time'; ...
+                'detection refractory period', 'refractory_time'; ...
                 'waveform window start', 'spike_start_time'; ...
+                'analysis window start', 'spike_start_time'; ...
+                'analysis window end', 'spike_end_time'; ...
                 'waveform window duration', 'waveform_window_duration'; ...
+                'peak search window duration', 'center_range_time'; ...
+                'processing segment duration', 'read_time'; ...
+                'threshold crossing direction', 'threshold_sign'; ...
                 'standard-deviation threshold', 'standard_deviation_threshold'; ...
-                'absolute voltage threshold', 'absolute_voltage_threshold'};
+                'absolute voltage threshold', 'absolute_voltage_threshold'; ...
+                'Threshold', 'absolute_voltage_threshold'; ...
+                'NCIT:C48228', 'absolute_voltage_threshold'};
             params = ndi.vintage.appParameters(extraction_doc, ...
                 'spike_extraction_parameters', ...
                 ndi.app.spikeextractor.extraction_parameter_fields(), ...

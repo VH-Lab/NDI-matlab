@@ -796,6 +796,14 @@ for k = 1:numel(structs)
     if strcmp(S.className(s), 'directed_relation') && strcmp(S.relationName(s), 'part_of')
         [ch, pa] = S.relationEnds(s);
         if ~isempty(ch) && ~isempty(pa); idx.parentOf(ch) = pa; end
+    elseif S.isStatement(s, 'assertion', 'text') && ndi.vintage.isElementClassVariable(S.variable(s))
+        % a kept element class written as TEXT ([fixture terms F17-F20] F19,
+        % Decided by Jess Haley, 2026-12-01; VH-Lab/DID-matlab#568): its
+        % entity is a v1 element, as with the term-valued class assertion below
+        a = S.aboutId(s);
+        if ~isempty(a)
+            idx.elements(a) = true;
+        end
     elseif S.isStatement(s, 'assertion', 'term')
         v = S.variable(s).name;
         isKind = S.isVariable(s, 'anatomical structure');
