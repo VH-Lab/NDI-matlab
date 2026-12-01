@@ -1,8 +1,8 @@
 classdef TestVariableCensusPrinted < matlab.unittest.TestCase
 %TESTVARIABLECENSUSPRINTED The corpus runs' check that the per-slot variable-term census was printed.
 %   ndi.unittest.migrate.variableCensusLinesMissing is what the corpus
-%   end-to-end classes (TestMigrateLocalEtaB, ...Dab, ...20211116,
-%   ...JHStrains) use, through verifyVariableCensusPrinted, to fail a run that
+%   end-to-end classes (TestMigrateLocalEtaB, ...Dab, ...20211116, ...PRED,
+%   ...Soph, ...JHStrains) use, through verifyVariableCensusPrinted, to fail a run that
 %   printed no census ([unmeasured variable slots measured in NDI's runs],
 %   Jess Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
 %   did-schema #89). These tests pin that it accepts every printed census,
