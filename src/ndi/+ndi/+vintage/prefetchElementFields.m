@@ -6,9 +6,11 @@ function n = prefetchElementFields(S, docs, useIndex)
 %   and documents that are not entities are skipped), what
 %   ndi.vintage.elementFields reads for one element with five searches --
 %   its type and class assertions, its `derived_from` relation, the first
-%   observation made with it, its `observes` relation, and (for an element no
-%   observation names) the subject the migration report carried for it and
-%   the first stimulus presentation or bath made with it -- with
+%   recording observation made with it ([probe subject read from recordings
+%   only], Jess Haley, 2026-11-30), and (for an element no observation names) the
+%   subject the migration report carried for it and the first manipulation
+%   made with it (no `observes` relation: [no observes relation in v2],
+%   Jess Haley, 2026-11-26) -- with
 %   ONE search per
 %   kind for all of them (the edge lists go through ndi.vintage.edgeIn, one
 %   SQL `IN`). Each element's fields are then built from its share of the
@@ -115,42 +117,85 @@ relEdges = {'child_id', 'child', 'parent_id', 'parent'};
 derivedDocs = edgesOrDocs(S, ndi.query('', 'isa', 'directed_relation', '') & ...
     ndi.v2.vocabQuery('directed_relation.relation', 'relation', 'derived_from') & children, ...
     relEdges);
-observesDocs = edgesOrDocs(S, ndi.query('', 'isa', 'directed_relation', '') & ...
-    ndi.v2.vocabQuery('directed_relation.relation', 'relation', 'observes') & children, ...
-    relEdges);
 % The observations are only asked which entity the FIRST one made with each
 % element is about: read as edges where the database can (no document
 % decoded; on Dab about 3,900 observations for 606 elements), else as
 % documents, as before.
-obsQuery = ndi.v2.isaQuery('observation') & ndi.vintage.edgeIn('instrument_id', ids);
+% RECORDING OBSERVATIONS ONLY (Decided by Jess Haley, 2026-11-30 [probe
+% subject read from recordings only], did-schema
+% docs/plans/did_v2_go_forward_class_audit.md;
+% ndi.migrate.internal.recordingObservation): the observations of a
+% recording value kind, less a sorted unit's spike times (a second edge
+% search; their documents are dropped from the first one's rows). An
+% observation of the spike-time variable (GO:0001508) is a unit's spike
+% times only when its subject is a sorted unit (cell or Group): [spike times
+% share one variable, the subject decides] (Jess Haley, 2026-11-30, same
+% document). A probe's own spike-time recording (the v1 probe-map `spikes`
+% row, about the animal) takes the same variable and stays a recording. The
+% subjects are read in one search (ndi.migrate.internal.recordingObservation
+% unitIdsInSession).
+R = ndi.migrate.internal.recordingObservation;
+obsQuery = R.query() & ndi.vintage.edgeIn('instrument_id', ids);
 obsEdges = [];
 if ismethod(S, 'database_search_edges')
     obsEdges = S.database_search_edges(obsQuery, {'instrument_id', 'entity_id'});
+    if isstruct(obsEdges) && ~isempty(obsEdges)
+        spikeEdges = S.database_search_edges(R.spikeVariableQuery() & ...
+            ndi.vintage.edgeIn('instrument_id', ids), {'instrument_id', 'entity_id'});
+        if isstruct(spikeEdges)
+            if ~isempty(spikeEdges)
+                % the rows are edges (doc_id, name, document_id): a document
+                % is a unit's train when an `entity_id` of it is a unit
+                isEnt = strcmp({spikeEdges.name}, 'entity_id');
+                subjects = {spikeEdges(isEnt).document_id};
+                units = R.unitIdsInSession(S, subjects);
+                isUnit = cellfun(@(x) ~isempty(x) && isKey(units, char(x)), subjects);
+                entDocs = {spikeEdges(isEnt).doc_id};
+                unitTrainDocs = unique(entDocs(isUnit));
+                if ~isempty(unitTrainDocs)
+                    obsEdges = obsEdges(~ismember({obsEdges.doc_id}, unitTrainDocs));
+                end
+            end
+        else
+            obsEdges = [];   % cannot tell the spike times apart as edges
+        end
+    end
 end
 observationDocs = {};
 if ~isstruct(obsEdges)
     observationDocs = S.database_search(obsQuery);
+    if isempty(observationDocs)
+        observationDocs = {};
+    else
+        props = cellfun(@(d) ndi.v2.props(d), observationDocs, 'UniformOutput', false);
+        spikeVariable = cellfun(@(p) R.hasSpikeTimesVariable(p), props);
+        units = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+        if any(spikeVariable)
+            units = R.unitIdsInSession(S, cellfun(@(p) ...
+                char(ndi.migrate.internal.etaShape.aboutId(p)), props(spikeVariable), ...
+                'UniformOutput', false));
+        end
+        observationDocs = observationDocs(cellfun(@(p) R.is(p, units), props));
+    end
 end
 
 byClass = groupBy(classDocs, {'entity_id', 'subject_id'}, ids);
 byType = groupBy(typeDocs, {'entity_id', 'subject_id'}, ids);
 byDerived = groupBy(derivedDocs, {'child_id', 'child'}, ids);
-byObserves = groupBy(observesDocs, {'child_id', 'child'}, ids);
 if isstruct(obsEdges)
     firstObs = firstObservationOf(obsEdges, ids);
 else
     byObservation = groupBy(observationDocs, {'instrument_id'}, ids);
 end
 
-% A stimulator whose `observes` relation NDI's second pass retired ([observes
-% retires in the second pass], Jess Haley, 2026-11-17; [bath manipulation
-% retires observes], 2026-11-19) is read from its stimulus presentations and
-% baths (manipulations of value kind `item` or `formulation` naming it as
-% instrument, ndi.vintage.subjectNamingManipulations): asked, in one search,
-% only for the elements no observation names, and used by elementFields only
-% when neither an observation, an `observes` relation nor a carried subject
-% gives the specimen. A presentation points at the element, so adding or
-% removing one drops the element's derived row.
+% An element no observation names is read from the manipulations made with
+% it (stimulus presentations, baths, per-epoch Stimulator manipulations,
+% ndi.vintage.subjectNamingManipulations; [no observes relation in v2],
+% Jess Haley, 2026-11-26): asked, in one search, only for the elements no
+% observation names, and used by elementFields only when neither an
+% observation nor a carried subject gives the specimen. A manipulation
+% points at the element, so adding or removing one drops the element's
+% derived row.
 if isstruct(obsEdges)
     noObservation = ids(cellfun(@(i) ~firstObs(i).found, ids));
 else
@@ -175,22 +220,48 @@ else
 end
 
 % The subject NDI's second pass carried in the migration report for an
-% element whose `observes` it retired because no statement names that
-% subject ([one-field carry in the migration report], Jess Haley,
-% 2026-11-19, did-schema did_v2_standing_wiring_plan.md): read once for the
-% session (ndi.vintage.carriedSubjects), used by elementFields only when
-% neither an observation nor an `observes` relation gives the specimen.
+% element whose statements do not give its v1 subject back ([one-field
+% carry in the migration report], Jess Haley, 2026-11-19; [no observes
+% relation in v2], 2026-11-26; did-schema did_v2_standing_wiring_plan.md):
+% read once for the session (ndi.vintage.carriedSubjects), used by
+% elementFields only when no observation gives the specimen.
 carried = containers.Map('KeyType', 'char', 'ValueType', 'char');
 carriedFrom = {};
 if ~isempty(noObservation)
     [~, ~, carried, carriedFrom] = ndi.vintage.carriedSubjects(S);
 end
 
+% [v1 reads walk part_of to the organism] (Decided by Jess Haley,
+% 2026-11-30): every subject elementFields may read for these elements is
+% walked up `part_of` to its organism here, in a few searches for all of
+% them (ndi.vintage.organismOf keeps the answers in the call's cache).
+candidates = cell(1, numel(ids));
+for k = 1:numel(ids)
+    c = {};
+    if isstruct(obsEdges)
+        x = firstObs(ids{k});
+        c{end+1} = x.entity; %#ok<AGROW>
+    else
+        c{end+1} = firstEntityOf(byObservation(ids{k})); %#ok<AGROW>
+    end
+    if isstruct(presEdges)
+        x = firstPres(ids{k});
+        c{end+1} = x.entity; %#ok<AGROW>
+    else
+        c{end+1} = firstEntityOf(byPresentation(ids{k})); %#ok<AGROW>
+    end
+    if isKey(carried, ids{k})
+        c{end+1} = carried(ids{k}); %#ok<AGROW>
+    end
+    candidates{k} = c(~cellfun(@isempty, c));
+end
+[~, chainOf] = ndi.vintage.organismOf(S, [{}, candidates{:}]);
+
 rowValues = cell(1, numel(ids));
 rowDeps = cell(1, numel(ids));
 for k = 1:numel(ids)
     pieces = struct('classDocs', {byClass(ids{k})}, 'typeDocs', {byType(ids{k})}, ...
-        'derivedDocs', {byDerived(ids{k})}, 'observesDocs', {byObserves(ids{k})});
+        'derivedDocs', {byDerived(ids{k})});
     if isstruct(obsEdges)
         pieces.observationSpecimen = firstObs(ids{k});   % struct(found, entity)
     else
@@ -221,13 +292,13 @@ for k = 1:numel(ids)
     if useIndex
         rowValues{k} = struct('f', fieldsToIndex(f), 'c', struct('count', numel(cls), 'value', char(v)), ...
             'lv', ROW_VERSION); %#ok<AGROW>
-        % read from: the element entity, and every document of the five
+        % read from: the element entity, and every document of the four
         % reads about it (each points at it, so adding or removing one
         % drops the row, [2 a]), and the documents that make it an element
         % by its links (its recording observations, wiring, derived_from
         % and member_of relations, and a unit's probe:
         % ndi.vintage.linkedElements), so a link added or removed drops it
-        read = [byClass(ids{k}), byType(ids{k}), byDerived(ids{k}), byObserves(ids{k})];
+        read = [byClass(ids{k}), byType(ids{k}), byDerived(ids{k})];
         linkDeps = {};
         if isKey(L.evidence, ids{k})
             linkDeps = reshape(L.evidence(ids{k}), 1, []);
@@ -238,8 +309,16 @@ for k = 1:numel(ids)
         if isKey(carried, ids{k})
             carriedDeps = reshape(carriedFrom, 1, []);
         end
+        % and the entities and `part_of` relations its subject was walked
+        % through ([v1 reads walk part_of to the organism])
+        walkDeps = {};
+        for c = candidates{k}
+            if isKey(chainOf, c{1})
+                walkDeps = [walkDeps, reshape(chainOf(c{1}), 1, [])]; %#ok<AGROW>
+            end
+        end
         rowDeps{k} = unique([{ids{k}}, cellfun(@(d) char(d.id()), read, 'UniformOutput', false), ...
-            linkDeps, carriedDeps], 'stable'); %#ok<AGROW>
+            linkDeps, carriedDeps, walkDeps], 'stable'); %#ok<AGROW>
     end
 end
 if useIndex && ~isempty(ids)
@@ -253,8 +332,19 @@ function v = ROW_VERSION()
 % are rebuilt from the links ([element recognised by its links]); 3 since the
 % subject is also read from the migration report's carried fields and from
 % bath manipulations ([one-field carry in the migration report], [bath
-% manipulation retires observes])
-v = 3;
+% manipulation retires observes]); 4 since no `observes` relation is read and
+% every manipulation made with the element is ([no observes relation in v2]);
+% 5 since only recording observations give the subject ([probe subject read
+% from recordings only]) and the subject is walked up `part_of` to its
+% organism ([v1 reads walk part_of to the organism], Jess Haley, 2026-11-30);
+% 6 since a device is an element when any statement names it as its
+% instrument, on an epoch or not ([any instrument is a link], Jess Haley,
+% 2026-11-30), so the link documents a row depends on include the
+% manipulations and calculations made with it; 7 since a document carried
+% whole as v1 that names a device is a link too ([a carried v1 document
+% naming a device is a link], Jess Haley, 2026-11-30), so a stored row of a
+% device named only by one is rebuilt
+v = 7;
 end
 
 function v = fieldsToIndex(f)
@@ -286,6 +376,18 @@ end
 f = struct('name', char(v.name), 'reference', r, 'type', char(v.type), 'direct', logical(v.direct), ...
     'ndi_element_class', char(v.ndi_element_class), ...
     'underlying_element_id', char(v.underlying_element_id), 'subject_id', char(v.subject_id));
+end
+
+function e = firstEntityOf(docs)
+% the first document's `entity_id`, '' when none (as elementFields' specimenOf)
+e = '';
+if isempty(docs)
+    return;
+end
+t = ndi.v2.edgeIds(ndi.v2.props(docs{1}), 'entity_id');
+if ~isempty(t)
+    e = char(t{1});
+end
 end
 
 function m = groupBy(found, edgeNames, ids)

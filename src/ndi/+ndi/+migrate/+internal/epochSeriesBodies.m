@@ -44,8 +44,12 @@ function [structs, report, added] = epochSeriesBodies(structs, ndiDir)
 %   ONLY SPIKE TRAINS. The .vhsb is a generic (timepoints, datapoints)
 %   series (F1 AMENDMENT 1: key on the element type); the only type with a
 %   decided shape is `spikes` (observation, value kind time, variable
-%   GO:0001508), recognised here by the owner's variable. Any other owner is
-%   left as it is, counted `other_owner`.
+%   GO:0001508), recognised here by the owner's variable AND its subject, a
+%   sorted unit ([spike times share one variable, the subject decides], Jess
+%   Haley, 2026-11-30: a probe's own spike-time recording, the v1 probe-map
+%   `spikes` row, takes GO:0001508 too, about the animal;
+%   ndi.migrate.internal.recordingObservation). Any other owner is left as it
+%   is, counted `other_owner`.
 %
 %   WHERE THE BYTES ARE, in the order ndi.migrate.internal.settleIngestedFiles
 %   uses: <NDIDIR>/files/<uid> (the store), then the recorded location when
@@ -77,6 +81,8 @@ for k = 1:numel(structs)
     if ~isempty(id); idxById(id) = k; end
 end
 storeDir = fullfile(ndiDir, 'files');
+% the sorted units: a train's owner is about one of them
+units = ndi.migrate.internal.recordingObservation.unitIds(structs);
 
 for k = 1:numel(structs)
     b = structs{k};
@@ -94,7 +100,7 @@ for k = 1:numel(structs)
     end
     oi = idxById(owners{1});
     o = structs{oi};
-    if ~isSpikeTrain(o)
+    if ~isSpikeTrain(o, units)
         report.other_owner = report.other_owner + 1;
         continue;
     end
@@ -151,8 +157,11 @@ end
 
 % ---------------------------------------------------------------------
 
-function tf = isSpikeTrain(o)
+function tf = isSpikeTrain(o, units)
+% the owner is a sorted unit's spike train: an observation with the
+% spike-time variable whose subject is a sorted unit
 tf = false;
+if ~ndi.migrate.internal.recordingObservation.isSpikeTimes(o, units); return; end
 if ~strcmp(className(o), 'observation'); return; end
 if ~isfield(o, 'statement') || ~isstruct(o.statement) || ~isfield(o.statement, 'variable')
     return;

@@ -1056,9 +1056,11 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % their classes, their constructors -- is answered from it
             % (Jess Haley, 2026-11-06: "Speed can't be slower than v1").
             scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
-            % the v2 probes: by their links (a device with a recording
-            % observation or a wiring relation; Decided by Jess Haley,
-            % 2026-11-10 [element recognised by its links]), and by an
+            % the v2 probes: by their links (a device that any statement
+            % names as its instrument, on an epoch or not, or a wiring
+            % relation names; Decided by Jess Haley, 2026-11-10 [element
+            % recognised by its links], 2026-11-30 [any instrument is a
+            % link]), and by an
             % `ndi element class` assertion where one is present
             etaProbes = ndi.vintage.elementSubjectDocs(ndi_session_obj, 'probe');
             ndi.vintage.prefetchElementFields(ndi_session_obj, etaProbes);

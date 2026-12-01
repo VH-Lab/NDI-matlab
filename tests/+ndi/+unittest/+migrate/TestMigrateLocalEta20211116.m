@@ -104,6 +104,21 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function testEpochInstrumentCensus(testCase)
+            % Decided by Jess Haley, 2026-11-30 [any instrument is a link]
+            % (did-schema did_v2_go_forward_class_audit.md; it replaces the
+            % epoch condition of [instrument of an epoch interaction is a
+            % link], 2026-11-26): any statement naming a device as its
+            % instrument_id makes it an element, on an epoch or not. Counts
+            % the interactions that name an instrument_id (on an epoch or
+            % not, as information) and the devices the rule makes elements
+            % beyond the old observation-or-wiring test. Report-only.
+            c = ndi.unittest.migrate.epochInstrumentCensus( ...
+                testCase.Result.destination, '20211116');
+            verifyGreaterThan(testCase, c.documents_inspected, 0, ...
+                'the census read no document from the migrated database');
+        end
+
 
         function testTheStimulusFoldReportsItsSeveralAnimalCount(testCase)
             % REPORT-ONLY (Jess Haley, 2026-10-21): every corpus states how
@@ -147,8 +162,10 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             r = ndi.unittest.migrate.verifyObservesRetirement(testCase, testCase.Result, '20211116');
             testCase.verifyEqual(r.presentation_manipulations, 0, ...
                 'a 20211116 presentation converted with no clock to anchor it on');
-            testCase.verifyEqual(r.retired_by_presentation, 0, ...
-                '20211116 retired an `observes` relation on a presentation it carried');
+            % [no observes relation in v2] (Jess Haley, 2026-11-26): no
+            % element's subject is read from a presentation it carried
+            testCase.verifyEqual(r.named_by_presentation, 0, ...
+                '20211116 read an element''s subject from a presentation it carried');
         end
 
         function testACarriedSubjectReadsBackAsV1(testCase)
@@ -161,11 +178,11 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             % migration report], carry register row carry-172), and NDI's
             % readers read it back (ndi.vintage.elementFields, getprobes).
             r = ndi.unittest.migrate.verifyObservesRetirement(testCase, testCase.Result, '20211116');
-            testCase.verifyGreaterThan(r.retired_carried, 0, ...
+            testCase.verifyGreaterThan(r.carried, 0, ...
                 '20211116 carried no subject (the decision records 1 n-trode with no recording observation)');
             n = ndi.unittest.migrate.verifyCarriedSubjects(testCase, testCase.Result, ...
                 testCase.Bodies, '20211116');
-            testCase.verifyEqual(n, r.retired_carried, 'not every carried element was checked');
+            testCase.verifyEqual(n, r.carried, 'not every carried element was checked');
         end
 
         function testControlRecordsFoldIntoACovariateOrAreCounted(testCase)
@@ -439,6 +456,28 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 'the destination census read zero documents');
         end
 
+        function testVariableTermsInTheFinalOutput(testCase)
+            % REPORT ONLY: it asserts nothing and cannot fail the run. The
+            % per-slot variable-term census DID-matlab prints for its corpus
+            % runs (did2.unittest.helpers.printVariableTerms, DID-matlab #548),
+            % over THIS run's final documents, after ndi.migrate.local and its
+            % second passes: the slots only NDI writes
+            % (data_body.conditions[].variable,
+            % data_body.compression.parameters[].variable,
+            % migration.method.parameters[].variable) read 0 entries on the DID
+            % side ([unmeasured variable slots measured in NDI's runs], Jess
+            % Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md).
+            % Denominator first; a slot with 0 entries prints NOT MEASURED.
+            try
+                dst = destinationBodies(testCase.Result.destination);
+            catch err
+                fprintf('\n--- VARIABLE TERMS IN FINAL DOCUMENTS (20211116): NOT MEASURED (reading the destination failed: %s) ---\n', ...
+                    err.message);
+                return;
+            end
+            ndi.unittest.migrate.printVariableCensus('20211116 (NDI, after ndi.migrate.local)', dst);
+        end
+
         function testTheMigratedSessionOpensAndReadsBackThroughNDI(testCase)
             % The headline, same shape as PRED's. If this errors, nothing
             % below it is meaningful.
@@ -522,6 +561,142 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 testCase.verifyEqual(c.v2.probes, c.v1.probes, ...
                     sprintf('session %s: getprobes count', T.sessions(i).id));
             end
+        end
+
+        function testEveryDeviceAStatementNamesIsAnElement(testCase)
+            % Decided by Jess Haley, 2026-11-30 [any instrument is a link]
+            % (did-schema did_v2_go_forward_class_audit.md): a device is an
+            % element when ANY statement names it as its instrument_id, on
+            % an epoch or not, or a wiring relation names it; a device named
+            % by neither is not ([unlinked device is not an element]). This
+            % checks the rule on the migrated corpus, device by device,
+            % against what the migrated database holds, and prints the
+            % element count against v1's.
+            %
+            % MEASURED, NOT ASSUMED. The stimulator `vhvis_spike2` was named
+            % by 11 stimulus presentations and 63 calculations when the
+            % presentations converted (census, end-to-end run 45846538192);
+            % since [presentation clock read from its time file] (Jess
+            % Haley, 2026-11-26) every 20211116 presentation is carried as
+            % v1 (carry-109: the corpus zip holds no clock record for them;
+            % testPresentationsWithNoClockAreCarriedAsV1), and a carried v1
+            % presentation names it by `stimulus_element_id`, not as an
+            % instrument. So whether it is an element here is read from the
+            % database, not written into this test.
+            %
+            % Decided by Jess Haley, 2026-11-30 [a carried v1 document
+            % naming a device is a link]: a document carried whole as v1
+            % (stamped 'did_v1') that names a device, by any v1 edge, links
+            % it too, so migrated 20211116 reads v1's 23 elements. The
+            % carried presentations name `vhvis_spike2` by
+            % `stimulus_element_id` (11) and the carried
+            % stimulus_response_scalars by `stimulator_id` (273; carried
+            % by carryFinalDependents, carry-064, as dependents of the
+            % carried presentations). The devices named by nothing (the
+            % rigs' devices) stay non-elements: the per-device check below
+            % is the control.
+            v1Names = {};
+            for k = 1:numel(testCase.Bodies)
+                j = jsondecode(testCase.Bodies{k});
+                if isfield(j, 'document_class') && isfield(j.document_class, 'class_name') ...
+                        && strcmp(j.document_class.class_name, 'element') ...
+                        && isfield(j, 'element') && isfield(j.element, 'name')
+                    v1Names{end+1} = char(j.element.name); %#ok<AGROW>
+                end
+            end
+            migrated = destinationBodies(testCase.Result.destination);
+            % the device entities, and which a statement or wiring names
+            devices = {};
+            deviceName = containers.Map('KeyType', 'char', 'ValueType', 'char');
+            linked = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            for k = 1:numel(migrated)
+                b = migrated{k};
+                if ~isstruct(b) || ~isfield(b, 'document_class'); continue; end
+                cn = char(b.document_class.class_name);
+                if strcmp(cn, 'entity') && isfield(b, 'entity') && isfield(b.entity, 'type') ...
+                        && strcmp(char(ndi.v2.vocabHandle('entity_type', b.entity.type)), 'device')
+                    devices{end+1} = char(b.base.id); %#ok<AGROW>
+                    nm = '';
+                    if isfield(b.entity, 'name'); nm = char(b.entity.name); end
+                    deviceName(char(b.base.id)) = nm;
+                    continue;
+                end
+                names = {cn};
+                if isfield(b.document_class, 'superclasses') && ~isempty(b.document_class.superclasses)
+                    sc = b.document_class.superclasses;
+                    if isstruct(sc); sc = num2cell(sc); end
+                    % a carried v1 document's superclasses have no class_name
+                    for q = 1:numel(sc)
+                        if isstruct(sc{q}) && isfield(sc{q}, 'class_name')
+                            names{end+1} = char(sc{q}.class_name); %#ok<AGROW>
+                        end
+                    end
+                end
+                by = {};
+                if isfield(b.document_class, 'schema_version') && ...
+                        strcmp(char(b.document_class.schema_version), 'did_v1')
+                    % carried whole as v1: every v1 edge ([a carried v1
+                    % document naming a device is a link])
+                    by = carriedEdgeTargets(b);
+                    cn = [cn ' (carried v1)'];
+                elseif any(strcmp(names, 'interaction'))
+                    by = ndi.v2.edgeIds(b, 'instrument_id');
+                elseif strcmp(cn, 'directed_relation') && isfield(b, 'directed_relation') ...
+                        && strcmp(char(ndi.v2.vocabHandle('relation', b.directed_relation.relation)), 'connected_to')
+                    by = [ndi.v2.edgeIds(b, 'child_id'), ndi.v2.edgeIds(b, 'child')];
+                end
+                for i = 1:numel(by)
+                    if isKey(linked, by{i})
+                        linked(by{i}) = [linked(by{i}), {cn}];
+                    else
+                        linked(by{i}) = {cn};
+                    end
+                end
+            end
+            % the fixture has no unique_reference.txt (see
+            % testTheMigratedSessionOpensAndReadsBackThroughNDI)
+            sessionDoc = findSessionEntity(migrated);
+            assertNotEmpty(testCase, sessionDoc, 'no entity of type session in the migrated database');
+            vlt.file.str2text(fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), ...
+                sessionDoc.base.id);
+            vintage = ndi.vintage.elementSubjectIds(ndi.session.dir(testCase.SessionRoot));
+            fprintf(['\n  [any instrument is a link] 20211116: DENOMINATOR %d migrated ' ...
+                'document(s), %d device entit(ies); %d v1 element(s)\n'], numel(migrated), ...
+                numel(devices), numel(v1Names));
+            assertNotEmpty(testCase, devices, 'no device entity in the migrated corpus (nothing measured)');
+            for k = 1:numel(devices)
+                id = devices{k};
+                isLinked = isKey(linked, id);
+                isEl = any(strcmp(vintage, id));
+                by = '';
+                if isLinked; by = strjoin(unique(linked(id)), ','); end
+                fprintf('    device %s "%s": named by [%s]; element %d\n', id, ...
+                    deviceName(id), by, isEl);
+                verifyEqual(testCase, isEl, isLinked, sprintf( ...
+                    ['device %s "%s": element %d, but a statement, wiring or carried v1 ' ...
+                     'document names it %d ([any instrument is a link], [a carried v1 ' ...
+                     'document naming a device is a link])'], id, deviceName(id), isEl, isLinked));
+            end
+            % the count against v1, reported (the difference is the devices
+            % named by nothing, [unlinked device is not an element])
+            s = ndi.session.dir(testCase.SessionRoot);
+            els = s.getelements();
+            if isempty(els); els = {}; elseif ~iscell(els); els = {els}; end
+            prs = s.getprobes();
+            if isempty(prs); prs = {}; elseif ~iscell(prs); prs = {prs}; end
+            names = cellfun(@(e) char(e.name), els, 'UniformOutput', false);
+            fprintf(['  ELEMENT COUNT 20211116: getelements %d (v1 %d); getprobes %d; ' ...
+                'vhvis_spike2 listed %d (v1 %d)\n'], numel(els), numel(v1Names), numel(prs), ...
+                sum(strcmp(names, 'vhvis_spike2')), sum(strcmp(v1Names, 'vhvis_spike2')));
+            % [a carried v1 document naming a device is a link]: the carried
+            % presentations keep vhvis_spike2 an element, so the count is
+            % v1's (23)
+            verifyEqual(testCase, sum(strcmp(names, 'vhvis_spike2')), ...
+                sum(strcmp(v1Names, 'vhvis_spike2')), ...
+                ['vhvis_spike2, named by the carried v1 presentations, reads back as ' ...
+                 'an element as in v1 ([a carried v1 document naming a device is a link])']);
+            verifyEqual(testCase, numel(els), numel(v1Names), ...
+                'migrated 20211116 reads v1''s element count');
         end
 
         function testTheAddedEpochTableIsReadableThroughTheObjectAPI(testCase)
@@ -977,6 +1152,32 @@ for k = 1:numel(bodies)
     mksqlite(dbid, ...
         'INSERT INTO docs (doc_id, doc_idx, json_code, timestamp) VALUES (?, ?, ?, ?)', ...
         docId, k, bodies{k}, 0);
+end
+end
+
+function t = carriedEdgeTargets(b)
+%CARRIEDEDGETARGETS Every id a carried v1 document's depends_on names, but
+%   its session's (a v1 edge reads `value`; did2 may store `document_id`).
+t = {};
+if ~isfield(b, 'depends_on') || isempty(b.depends_on)
+    return;
+end
+dep = b.depends_on;
+if isstruct(dep); dep = num2cell(dep); end
+for k = 1:numel(dep)
+    e = dep{k};
+    if ~isstruct(e) || ~isfield(e, 'name') || strcmp(char(e.name), 'session_id')
+        continue;
+    end
+    v = '';
+    if isfield(e, 'document_id') && ~isempty(e.document_id)
+        v = e.document_id;
+    elseif isfield(e, 'value') && ~isempty(e.value)
+        v = e.value;
+    end
+    if ischar(v) || (isstring(v) && isscalar(v))
+        t{end+1} = char(v); %#ok<AGROW>
+    end
 end
 end
 

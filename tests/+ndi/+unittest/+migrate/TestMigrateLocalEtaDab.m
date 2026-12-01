@@ -147,6 +147,18 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function testEpochInstrumentCensus(testCase)
+            % Decided by Jess Haley, 2026-11-26 [instrument of an epoch
+            % interaction is a link] (did-schema
+            % did_v2_go_forward_class_audit.md): before it is built, count
+            % the interactions that name an instrument_id and are not on an
+            % epoch, and the devices it would make elements. Report-only.
+            c = ndi.unittest.migrate.epochInstrumentCensus( ...
+                testCase.Result.destination, 'Dab');
+            verifyGreaterThan(testCase, c.documents_inspected, 0, ...
+                'the census read no document from the migrated database');
+        end
+
 
         function testTheWholeCorpusMigratesWithNothingQuarantinedOrDangling(testCase)
             % DENOMINATOR FIRST. A pass over zero documents quarantines zero
@@ -254,6 +266,28 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 'the destination census read zero documents');
         end
 
+        function testVariableTermsInTheFinalOutput(testCase)
+            % REPORT ONLY: it asserts nothing and cannot fail the run. The
+            % per-slot variable-term census DID-matlab prints for its corpus
+            % runs (did2.unittest.helpers.printVariableTerms, DID-matlab #548),
+            % over THIS run's final documents, after ndi.migrate.local and its
+            % second passes: the slots only NDI writes
+            % (data_body.conditions[].variable,
+            % data_body.compression.parameters[].variable,
+            % migration.method.parameters[].variable) read 0 entries on the DID
+            % side ([unmeasured variable slots measured in NDI's runs], Jess
+            % Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md).
+            % Denominator first; a slot with 0 entries prints NOT MEASURED.
+            try
+                dst = destinationBodies(testCase.Result.destination);
+            catch err
+                fprintf('\n--- VARIABLE TERMS IN FINAL DOCUMENTS (Dab): NOT MEASURED (reading the destination failed: %s) ---\n', ...
+                    err.message);
+                return;
+            end
+            ndi.unittest.migrate.printVariableCensus('Dab (NDI, after ndi.migrate.local)', dst);
+        end
+
         function testTheMigratedSessionOpensAndReadsBackThroughNDI(testCase)
             % THE HEADLINE. If this errors, nothing below it is meaningful. Dab
             % holds two sessions in ONE migrated database, so this opens ONE of
@@ -356,47 +390,46 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
         end
 
         function testObservesRetirementIsCounted(testCase)
-            % Decided by Jess Haley, 2026-11-17 [observes retires in the
-            % second pass] (did-schema did_v2_go_forward_class_audit.md): a
-            % stimulator's `observes` relation retires where a converted
-            % stimulus presentation names the same device and animal. The
-            % record of [stimulator link lives in the presentations] states
-            % that Dab holds no presentations, so none retires on one.
-            % Decided by Jess Haley, 2026-11-19 [bath manipulation retires
-            % observes] (same document): a bath manipulation naming the
-            % stimulator as instrument and its subject as entity retires it
-            % by the same rule; Dab writes bath manipulations
-            % (stimulusBathToBath), so Dab's bath stimulators retire on them.
-            % Before that decision this test stated that nothing retires
-            % without a presentation. The stimulators reading their subject
-            % back from the baths is testTheSameObjectsBeforeAndAfterMigration's.
-            %
-            % SINCE AUDIT BATCH 2 (b) (Jess Haley, 2026-11-26, building
-            % [one-reading quick answers] Q2): Dab writes NO bath manipulation.
-            % Of its 1,605 baths, 1,172 are carried for their units (carry-155,
-            % [Dab bath units are Dabrowska's]) and the other 433 because no
-            % clock record gives their stimulator's epoch (carry-157,
-            % testBathsWithNoClockRecordAreCarriedAsV1), so none retires an
-            % `observes` relation on a bath, and every stimulator's relation
-            % retires as carried (its subject read back from the carried
+            % Decided by Jess Haley, 2026-11-26 [no observes relation in v2]
+            % (did-schema did_v2_standing_wiring_plan.md): v2 has no
+            % `observes` relation; NDI's second pass reads each element's v1
+            % `subject_id` directly, and the animal is the `entity_id` of
+            % the observations and manipulations made with the element, or,
+            % where none names it, is carried as the element's subject
+            % ([one-field carry in the migration report], 2026-11-19).
+            % Dab holds no presentations, and since audit batch 2 (b) (Jess
+            % Haley, 2026-11-26, building [one-reading quick answers] Q2) no
+            % bath manipulation: of its 1,605 baths, 1,172 are carried for
+            % their units (carry-155, [Dab bath units are Dabrowska's]) and
+            % the other 433 because no clock record gives their
+            % stimulator's epoch (carry-157,
+            % testBathsWithNoClockRecordAreCarriedAsV1). So no Dab element's
+            % subject is read from a presentation or a bath, and every
+            % stimulator's subject is carried (read back from the carried
             % fields, checked below). The bath rule itself is
-            % TestObservesRetirement's. Until then this test asserted that Dab
-            % converts bath manipulations and retires on them.
+            % TestObservesRetirement's.
+            % INVERTED 2026-11-27 for [no observes relation in v2]: until
+            % then this test counted the `observes` relations retired on a
+            % presentation, on a bath, and with the subject carried
+            % (retired_by_presentation, retired_by_bath, retired_carried:
+            % 0, 0, 200 in Dab run 45916451788); it now counts the elements
+            % named by each statement and carried, and that no `observes`
+            % relation is left (verifyObservesRetirement).
             r = ndi.unittest.migrate.verifyObservesRetirement(testCase, testCase.Result, 'Dab');
-            testCase.verifyEqual(r.retired_by_presentation, 0, ...
-                'Dab retired an `observes` relation on a presentation it does not hold');
+            testCase.verifyEqual(r.named_by_presentation, 0, ...
+                'a Dab element''s subject was read from a presentation Dab does not hold');
             testCase.verifyEqual(r.bath_manipulations, 0, ...
                 'a Dab bath was converted: every one is carried (carry-155, carry-157)');
-            testCase.verifyEqual(r.retired_by_bath, 0, ...
-                'Dab retired an `observes` relation on a bath manipulation it does not hold');
-            testCase.verifyGreaterThan(r.retired_carried, 0, ...
-                'no Dab `observes` relation retired as carried (nothing measured)');
+            testCase.verifyEqual(r.named_by_bath, 0, ...
+                'a Dab element''s subject was read from a bath manipulation Dab does not hold');
+            testCase.verifyGreaterThan(r.carried, 0, ...
+                'no Dab element''s subject was carried (nothing measured)');
             % [one-field carry in the migration report]: an element whose
-            % `observes` retires because no statement names its v1 subject
-            % reads that subject back from the carried fields (0 included)
+            % statements do not give its v1 subject back reads that subject
+            % from the carried fields (0 included)
             n = ndi.unittest.migrate.verifyCarriedSubjects(testCase, testCase.Result, ...
                 testCase.Bodies, 'Dab');
-            testCase.verifyEqual(n, r.retired_carried, 'not every carried element was checked');
+            testCase.verifyEqual(n, r.carried, 'not every carried element was checked');
         end
 
         function testReadPhasesAreNoSlowerThanV1(testCase)
@@ -760,13 +793,43 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % before the map runs (run 44489261942: 147 retired by a bath,
             % 55 with the animal carried in the migration report), so the map
             % finds no element `observes` relation to move to a slice
-            % (examined, matched, ambiguous: 202, 201, 1 -> 0, 0, 0) and
+            % (examined, matched, ambiguous: 202, 201, 1 -> 0, 0, 0; those
+            % three counters were removed with the map's `observes` branch
+            % for [no observes relation in v2], Jess Haley, 2026-11-26) and
             % re-attributes 201 fewer documents (4190 -> 3989, the same in
             % reattributions_applied). The 147 still read their slice: the
             % map moved their baths (formulation_manipulation 433, as
             % before; 0 since the MOVED BY 433 note below). The 55 whose only baths are carried as v1 (the
             % OSM/saturation deferrals) read the animal, carried, until those
             % baths are imported. Every other field is unchanged.
+            %
+            % MOVED for [recording attribution only for recordings] and [Dab
+            % map re-parents region parts under slices] (Jess Haley,
+            % 2026-11-26, did-schema did_v2_go_forward_class_audit.md; this
+            % branch, VH-Lab/NDI-matlab#1308). The probe locations now stay
+            % observations about the probe, so the generic stage's 'located'
+            % step puts the 4737 located statements (3158 observations, 1579
+            % manipulations, Dab run 45764708268) on 166 BNST parts of the
+            % animals. The map matches each such statement as it matched the
+            % same statement about the animal (epoch statements examined,
+            % matched, unmatched and the by-class counts below are the step's,
+            % unchanged) and moves it onto its slice's BNST part, so the chain
+            % is animal -> slice -> region:
+            %   * the 400 probe locations are no longer statements about the
+            %     animal, so none is an unanchored statement to move
+            %     (unanchored examined, matched, ambiguous 400, 398, 2 -> 0,
+            %     0, 0; term_observation 398 -> 0; documents re-attributed
+            %     and re-attributions applied -398);
+            %   * one BNST part per slice: 201 slices hold a located
+            %     statement (203 slices, less the two whose patch probes are
+            %     carried as v1 with their 25 epochs: Vm_/I_230616_BNSTIII_a
+            %     and Vm_/I_230620_BNSTIII_a), each 3 documents (entity, kind
+            %     assertion, part_of; no laterality on Dab): documents minted
+            %     and minted folded +603;
+            %   * every one of the 166 animal parts moves (31 over several
+            %     slices: 27 over two, 4 over three, read from the v1 probe
+            %     maps), and its 3 documents go: documents removed and
+            %     removals applied +498.
             r = testCase.MapReport;
             assertNotEmpty(testCase, r, 'the Dabrowska map did not run');
             verifyGreaterThan(testCase, r.migrated_documents_read, 0, ...
@@ -777,23 +840,44 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 'stimulators_not_a_slice_bath', 0, 'stimulators_animal_mismatch', 0, ...
                 'slices', 203, 'new_animals', 1, 'epochs_on_a_nested_date', 11, ...
                 'new_animal_strain_assertions_copied', 1, ...
-                'epoch_statements_examined', 5209 - 1592 + 1579 - 433 + 13, 'epoch_statements_matched', 5183 - 1592 + 1579 - 433, ...
-                'epoch_statements_unmatched', 26 + 13, ...
-                'unanchored_statements_examined', 400, 'unanchored_statements_matched', 398, ...
-                'unanchored_statements_ambiguous', 2, ...
-                'element_relations_examined', 0, 'element_relations_matched', 0, ...
-                'element_relations_ambiguous', 0, ...
+                'epoch_statements_examined', 5209 - 1592 + 1579 - 433, 'epoch_statements_matched', 5183 - 1592 + 1579 - 433, ...
+                'epoch_statements_unmatched', 26, ...
+                'unanchored_statements_examined', 0, 'unanchored_statements_matched', 0, ...
+                'unanchored_statements_ambiguous', 0, ...
                 'approach_labels', 635, 'runs_examined', 56, ...
                 'tetanus_manipulations', 56, 'tetanus_on_new_animal', 1, ...
                 'tetanus_with_target_region', 55, 'tetanus_without_target_region', 1, ...
                 'tetanus_with_parameters', 9, 'tetanus_without_parameters', 47, ...
                 'labels_rebuilt', 635, 'labels_not_rebuilt', 0, 'approach_labels_removed', 635, ...
                 'treatment_manipulations_found', 0, ...
-                'documents_minted', 520, 'minted_folded', 520, 'minted_quarantined', 0, ...
-                'documents_reattributed', 5782 - 1592 - 201 + 1579 - 433, 'documents_removed', 635, ...
+                'documents_minted', 520 + 3 * 201, 'minted_folded', 520 + 3 * 201, ...
+                'minted_quarantined', 0, ...
+                'documents_reattributed', 5782 - 1592 - 201 + 1579 - 433 - 398, ...
+                'documents_removed', 635 + 3 * 166, ...
                 'removals_withheld_still_referenced', 0, ...
-                'reattributions_applied', 5782 - 1592 - 201 + 1579 - 433, 'removals_applied', 635, ...
-                'replacements_refused_have_files', 0);
+                'reattributions_applied', 5782 - 1592 - 201 + 1579 - 433 - 398, ...
+                'removals_applied', 635 + 3 * 166, ...
+                'replacements_refused_have_files', 0, ...
+                'region_parts_of_an_organism', 166, 'region_parts_moved_under_slices', 166, ...
+                'region_parts_split_over_slices', 31, ...
+                'region_parts_left_animal_has_no_slice', 0, ...
+                'region_parts_left_no_statement_on_a_slice', 0, ...
+                'region_parts_left_some_statements_stay', 0, ...
+                'region_parts_left_named_by_another_document', 0, ...
+                'slice_region_parts_minted', 201, ...
+                'region_part_statements', 4737, 'region_part_statements_moved', 4737, ...
+                'region_part_statements_left_animal_has_no_slice', 0, ...
+                'region_part_statements_left_unmatched', 0, ...
+                'region_part_statements_left_ambiguous', 0, ...
+                'region_part_statements_left_not_tied_to_a_slice', 0);
+            % the generic stage's own counts are the denominators of the move
+            loc = testCase.Result.secondPass.regionPartsLocated;
+            assertNotEmpty(testCase, loc, 'the generic stage reported no located step');
+            verifyEqual(testCase, r.region_parts_of_an_organism, loc.parts_minted, ...
+                'the map did not find every part the located step made');
+            verifyEqual(testCase, r.region_part_statements, ...
+                loc.observations_retargeted + loc.manipulations_retargeted, ...
+                'the map did not find every statement the located step moved');
             % MOVED BY 1 for DID-matlab #506 (2bdc9f81; [openMINDS minted ids are
             % an accepted loss], Jess Haley, 2026-11-19): the openMINDS subject
             % Strains now convert, so each subject is an `instance_of` its
@@ -833,7 +917,20 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % does not match grow by 13 (examined and unmatched +13; other
             % manipulations 1591 -> 1604 in the observes census; Dab run
             % 45843345435 on 800da5ac: 4776, 39).
-            byClass = struct('term_observation', 398, ...
+            % MOVED BY -13 for [no stimulator manipulation on a carried row]
+            % (Jess Haley, 2026-11-30, did-schema
+            % did_v2_go_forward_class_audit.md; built by DID-matlab #557,
+            % 43785a0c; VH-Lab/DID-matlab#486): the 25 bath rows of those two
+            % carried stimulators no longer write a manipulation, because
+            % their epochfiles_ingested is carried whole as v1, so the 13 the
+            % map examined and left unmatched are gone (other manipulations
+            % 1604 -> 1579, interactions 5237 -> 5212; Dab run 46501044661 on
+            % 50270309: 4763, 26).
+            % (MERGED 2026-11-30: with the probe locations no longer
+            % statements about the animal, term_observation 398 -> 0, as in
+            % the MOVED note for [recording attribution only for recordings]
+            % above; formulation_manipulation 0 per the MOVED BY 433 note.)
+            byClass = struct( ...
                 'voltage_manipulation', 1579, ...
                 'voltage_observation', 1579, ...
                 'current_observation', 1579);
@@ -853,6 +950,59 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             verifyEqual(testCase, r.database_documents_after, ...
                 r.database_documents_before + r.minted_folded - r.removals_applied, ...
                 'the mapped database does not hold before + minted - removed documents');
+
+            % THE CHAIN, read from the mapped database ([slice region chain]):
+            % every statement about a region part is about a part of a slice,
+            % and the slice is part_of an organism; no region part is left on
+            % an animal.
+            mapped = destinationBodies( ...
+                ndi.database.implementations.database.did2sqlite.FILEIN( ...
+                fullfile(testCase.MappedRoot, '.ndi')));
+            S = ndi.migrate.internal.etaShape;
+            byId = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            parentOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
+            isPart = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+            for k = 1:numel(mapped)
+                b = mapped{k};
+                byId(b.base.id) = b;
+                if strcmp(S.className(b), 'directed_relation') && strcmp(S.relationName(b), 'part_of')
+                    [ch, pa] = S.relationEnds(b);
+                    parentOf(ch) = pa;
+                elseif S.isStatement(b, 'assertion', 'term') && S.isVariable(b, 'anatomical structure')
+                    isPart(S.aboutId(b)) = true;
+                end
+            end
+            isSlice = @(id) isKey(byId, id) && isSliceBody(byId(id));
+            isOrganism = @(id) isKey(byId, id) && S.isEntity(byId(id), {'organism'});
+            onChain = 0; offChain = 0; parts = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+            for k = 1:numel(mapped)
+                b = mapped{k};
+                if ~any(strcmp(S.direction(b), {'observation', 'manipulation'})); continue; end
+                e = S.aboutId(b);
+                if ~isKey(isPart, e); continue; end
+                if isKey(parentOf, e) && isSlice(parentOf(e)) && isKey(parentOf, parentOf(e)) ...
+                        && isOrganism(parentOf(parentOf(e)))
+                    onChain = onChain + 1;
+                    parts(e) = true;
+                else
+                    offChain = offChain + 1;
+                end
+            end
+            leftOnAnimal = 0;
+            ps = isPart.keys;
+            for k = 1:numel(ps)
+                if isKey(parentOf, ps{k}) && isOrganism(parentOf(ps{k}))
+                    leftOnAnimal = leftOnAnimal + 1;
+                end
+            end
+            fprintf(['\n  SLICE REGION CHAIN (mapped Dab): %d document(s) read; statements about a ' ...
+                'region part: on animal -> slice -> region %d, elsewhere %d; parts on the chain %d; ' ...
+                'region parts left on an animal %d\n'], numel(mapped), onChain, offChain, ...
+                double(parts.Count), leftOnAnimal);
+            verifyGreaterThan(testCase, numel(mapped), 0, 'the mapped database read zero documents');
+            verifyEqual(testCase, [onChain offChain], [4737 0]);
+            verifyEqual(testCase, double(parts.Count), 201);
+            verifyEqual(testCase, leftOnAnimal, 0);
         end
 
         function testSlicesAndTetanusRunsRebuildEveryApproachLabel(testCase)
@@ -1256,6 +1406,12 @@ function s = resultDiag(result)
 s = sprintf('[migrated %d, quarantined %d, edges %d] %s', ...
     result.summary.total, numel(result.quarantine), ...
     result.references.edges_examined, quarantineDiag(result));
+end
+
+function tf = isSliceBody(b)
+% a Dabrowska slice the map minted: a tissue entity whose notes say so
+tf = ndi.migrate.internal.etaShape.isEntity(b, {'tissue'}) && isfield(b, 'entity') ...
+    && startsWith(ndi.v2.notesOf(b.entity), 'brain slice');
 end
 
 function rows = probemapRows(s)

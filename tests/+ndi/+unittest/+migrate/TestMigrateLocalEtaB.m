@@ -92,6 +92,18 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function testEpochInstrumentCensus(testCase)
+            % Decided by Jess Haley, 2026-11-26 [instrument of an epoch
+            % interaction is a link] (did-schema
+            % did_v2_go_forward_class_audit.md): before it is built, count
+            % the interactions that name an instrument_id and are not on an
+            % epoch, and the devices it would make elements. Report-only.
+            c = ndi.unittest.migrate.epochInstrumentCensus( ...
+                testCase.Result.destination, 'B');
+            verifyGreaterThan(testCase, c.documents_inspected, 0, ...
+                'the census read no document from the migrated database');
+        end
+
 
         function testTwoRunsOnTheSameInputMintTheSameIds(testCase)
             % [migration reliability practices] (b) (Jess Haley, 2026-10-26,
@@ -215,6 +227,28 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
                 'the source census did not read 12917 documents');
             verifyGreaterThan(testCase, numel(dst), 0, ...
                 'the destination census read zero documents');
+        end
+
+        function testVariableTermsInTheFinalOutput(testCase)
+            % REPORT ONLY: it asserts nothing and cannot fail the run. The
+            % per-slot variable-term census DID-matlab prints for its corpus
+            % runs (did2.unittest.helpers.printVariableTerms, DID-matlab #548),
+            % over THIS run's final documents, after ndi.migrate.local and its
+            % second passes: the slots only NDI writes
+            % (data_body.conditions[].variable,
+            % data_body.compression.parameters[].variable,
+            % migration.method.parameters[].variable) read 0 entries on the DID
+            % side ([unmeasured variable slots measured in NDI's runs], Jess
+            % Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md).
+            % Denominator first; a slot with 0 entries prints NOT MEASURED.
+            try
+                dst = destinationBodies(testCase.Result.destination);
+            catch err
+                fprintf('\n--- VARIABLE TERMS IN FINAL DOCUMENTS (B): NOT MEASURED (reading the destination failed: %s) ---\n', ...
+                    err.message);
+                return;
+            end
+            ndi.unittest.migrate.printVariableCensus('B (NDI, after ndi.migrate.local)', dst);
         end
 
         function testTheMigratedSessionOpensAndReadsBackThroughNDI(testCase)
@@ -341,8 +375,10 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             r = ndi.unittest.migrate.verifyObservesRetirement(testCase, testCase.Result, 'B');
             testCase.verifyEqual(r.presentation_manipulations, 0, ...
                 'a B presentation converted with no clock to anchor it on');
-            testCase.verifyEqual(r.retired_by_presentation, 0, ...
-                'B retired an `observes` relation on a presentation it carried');
+            % [no observes relation in v2] (Jess Haley, 2026-11-26): no
+            % element's subject is read from a presentation it carried
+            testCase.verifyEqual(r.named_by_presentation, 0, ...
+                'B read an element''s subject from a presentation it carried');
         end
 
         function testACarriedSubjectReadsBackAsV1(testCase)
@@ -350,14 +386,14 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             % as needing information], [one-field carry in the migration
             % report], [recording probe subject carried the same way]
             % (did-schema did_v2_standing_wiring_plan.md; carry register row
-            % carry-172): an element whose `observes` retires because no
-            % statement names its v1 subject reads that subject back from
-            % the migration report's carried fields. B's count is printed
+            % carry-172) and [no observes relation in v2] (2026-11-26): an
+            % element whose statements do not give its v1 subject back reads
+            % that subject from the migration report's carried fields. B's count is printed
             % (0 included); each one carried is read back.
             r = ndi.unittest.migrate.verifyObservesRetirement(testCase, testCase.Result, 'B');
             n = ndi.unittest.migrate.verifyCarriedSubjects(testCase, testCase.Result, ...
                 testCase.Bodies, 'B');
-            testCase.verifyEqual(n, r.retired_carried, 'not every carried element was checked');
+            testCase.verifyEqual(n, r.carried, 'not every carried element was checked');
         end
 
         function testReadPhasesAreNoSlowerThanV1(testCase)

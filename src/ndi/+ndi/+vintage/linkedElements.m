@@ -8,9 +8,23 @@ function L = linkedElements(S)
 %   because data can be read through it, by its links and not by a label (Decided by Jess Haley, 2026-11-10 [element recognised by its
 %   links], did-schema docs/plans/did_v2_go_forward_class_audit.md):
 %
-%     probe     a `device` entity that a recording observation names as its
-%               `instrument_id`, or the child of a wiring relation (a
-%               directed_relation `connected to`, RO:0002170)
+%     probe     a `device` entity that any statement names as its
+%               `instrument_id` -- an interaction of any direction (a
+%               recording or other observation, a manipulation, a
+%               calculation), whether or not its time is on an epoch -- or
+%               the child of a wiring relation (a directed_relation
+%               `connected to`, RO:0002170). Decided by Jess Haley,
+%               2026-11-30 [any instrument is a link]: one rule for all
+%               statements, with no epoch condition (it replaces the epoch
+%               condition of [instrument of an epoch interaction is a
+%               link], 2026-11-26, and the separate recording-observation
+%               rule); or a device that a document carried whole as v1
+%               (stamped 'did_v1') names by any of its v1 edges, as a
+%               carried v1 stimulus_presentation names its stimulator by
+%               `stimulus_element_id` (Decided by Jess Haley, 2026-11-30
+%               [a carried v1 document naming a device is a link]:
+%               carrying a document as v1 loses nothing, its device's
+%               element included)
 %     unit      a `cell` or `Group` entity that is the child of a
 %               `derived_from` relation whose parent is such a probe
 %     ensemble  a unit of type `Group` that `member_of` relations point into
@@ -19,10 +33,12 @@ function L = linkedElements(S)
 %               type `ensemble`; one with none is one multi-unit, v1
 %               ndi.neuron, type `spikes`)
 %
-%   A device with neither link is not a probe: a device an import wrote with
-%   no recording (the Haley import's instruments before their recordings are
-%   written, a plate reader, ...) is not an element. The same rule holds for
-%   migrated and new v2 data.
+%   A device that no statement names as its instrument, no wiring relation
+%   names and no carried v1 document names is not a probe: a device an import wrote with no
+%   statement made with it (the Haley import's instruments before their
+%   recordings are written, a plate reader, ...) is still a device, not an
+%   element ([unlinked device is not an element], 2026-11-11, for a device
+%   named by nothing). The same rule holds for migrated and new v2 data.
 %
 %   L is a struct:
 %     ids       cellstr, the elements: the probes in the order their links
@@ -35,8 +51,10 @@ function L = linkedElements(S)
 %   The searches read edges and text values only where the database can (no
 %   document decoded): the device, cell and Group entities, then, limited to
 %   the ones with no class assertion by their edges (one SQL IN each), the
-%   observations' instrument edges and each relation (`connected to`,
-%   `derived_from`, `member_of`). Inside a call's scope (ndi.vintage.elementFieldsScope) the answer
+%   interactions' instrument edges and each relation (`connected to`,
+%   `derived_from`, `member_of`), then, for the devices still unlinked
+%   only, the carried v1 documents naming them (so a corpus whose devices
+%   are all linked already reads no v1 document here). Inside a call's scope (ndi.vintage.elementFieldsScope) the answer
 %   is kept and every later question in the call is answered from it
 %   (Jess Haley, 2026-11-06: "Speed can't be slower than v1").
 %
@@ -200,16 +218,35 @@ end
 end
 
 function m = probeLinks(S, devices)
-% device id -> the ids of its recording observations and wiring relations,
-% for the DEVICES that have any
+% device id -> the ids of the statements that name it as their instrument
+% and of its wiring relations, for the DEVICES that have any; for a device
+% with neither, the carried v1 documents that name it. Any
+% interaction (observation, manipulation, calculation; `instrument_id` is
+% declared on `interaction`), on an epoch or not: Decided by Jess Haley,
+% 2026-11-30 [any instrument is a link]
 m = containers.Map('KeyType', 'char', 'ValueType', 'any');
-obs = edgeRows(S, ndi.v2.isaQuery('observation') & ndi.vintage.edgeIn('instrument_id', devices), ...
+obs = edgeRows(S, ndi.v2.isaQuery('interaction') & ndi.vintage.edgeIn('instrument_id', devices), ...
     {'instrument_id'});
 wiring = edgeRows(S, elementRelationQuery('connected_to') & ...
     (ndi.vintage.edgeIn('child_id', devices) | ndi.vintage.edgeIn('child', devices)), ...
     {'child_id', 'child'});
 m = groupDocs(m, obs);
 m = groupDocs(m, wiring);
+% a document carried whole as v1 that names the device, by any v1 edge
+% (Decided by Jess Haley, 2026-11-30 [a carried v1 document naming a device
+% is a link]; for 20211116, the carried stimulus_presentations name
+% `vhvis_spike2` by `stimulus_element_id`, and the carried
+% stimulus_response_scalars by `stimulator_id`). Asked only about the
+% devices no statement and no wiring names: the others are elements
+% already, and a corpus with many carried v1 documents (B: 1,242 carried
+% presentations) reads none of them here.
+unlinked = devices(~isKey(m, devices));
+if ~isempty(unlinked)
+    carried = edgeRows(S, ndi.vintage.carriedV1Query() & ...
+        ndi.vintage.edgeIn('*', unlinked), '*');
+    carried = carried(~strcmp({carried.name}, 'session_id'));
+    m = groupDocs(m, carried);
+end
 k = m.keys;
 gone = k(~ismember(k, devices));
 if ~isempty(gone)
