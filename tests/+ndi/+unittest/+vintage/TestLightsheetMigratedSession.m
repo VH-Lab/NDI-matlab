@@ -8,7 +8,7 @@ classdef TestLightsheetMigratedSession < matlab.unittest.TestCase
 %   store's unheld opaque_body, and three level sampled_bodies -- level 0
 %   (two chunks, recorded by location as body_data_0 and body_data_1), and
 %   one reduced level each of max and mean. Then asks the readers:
-%   levelTable, chooseLevel, LightsheetZarrManager's rows and deletion plan,
+%   levelTable, chooseLevel, LightsheetManager's rows and deletion plan,
 %   and whether a level's member 0 resolves to its bytes.
 %
 %   Filtered (never passed) when did2.build or a v2 schema with `study` is
@@ -123,7 +123,7 @@ classdef TestLightsheetMigratedSession < matlab.unittest.TestCase
         end
 
         function testTheManagerListsTheMigratedPyramid(testCase)
-            rows = ndi.gui.app.LightsheetZarrManager.pyramidRows(testCase.Session);
+            rows = ndi.gui.app.LightsheetManager.pyramidRows(testCase.Session);
             testCase.verifyNumElements(rows, 1);
             testCase.verifyEqual(rows(1).id, 'pyr_ls_1');
             testCase.verifyEqual(rows(1).label, 'brain 7 cleared', ...
@@ -136,14 +136,14 @@ classdef TestLightsheetMigratedSession < matlab.unittest.TestCase
         end
 
         function testTheDeletionPlanTakesTheLevelsAndTheStoreRecord(testCase)
-            plan = ndi.gui.app.LightsheetZarrManager.deletionPlan( ...
+            plan = ndi.gui.app.LightsheetManager.deletionPlan( ...
                 testCase.Session, 'pyr_ls_1');
             testCase.verifyEqual(plan.nLevels, 3);
             testCase.verifyEqual(plan.nStoreRecords, 1);
             ids = sort(cellfun(@(d) d.id(), plan.docsToRemove, 'UniformOutput', false));
             testCase.verifyEqual(ids(:).', sort({'lvl_0', 'lvl_max1', 'lvl_mean1', ...
                 'fref_store_1', 'pyr_ls_1'}));
-            msg = ndi.gui.app.LightsheetZarrManager.deletionMessage(plan, 'p');
+            msg = ndi.gui.app.LightsheetManager.deletionMessage(plan, 'p');
             testCase.verifySubstring(msg, '5 document');
             testCase.verifySubstring(msg, '1 store record');
         end
