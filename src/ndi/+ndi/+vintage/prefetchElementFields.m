@@ -126,18 +126,35 @@ derivedDocs = edgesOrDocs(S, ndi.query('', 'isa', 'directed_relation', '') & ...
 % docs/plans/did_v2_go_forward_class_audit.md;
 % ndi.migrate.internal.recordingObservation): the observations of a
 % recording value kind, less a sorted unit's spike times (a second edge
-% search; their documents are dropped from the first one's rows).
+% search; their documents are dropped from the first one's rows). An
+% observation of the spike-time variable (GO:0001508) is a unit's spike
+% times only when its subject is a sorted unit (cell or Group): [spike times
+% share one variable, the subject decides] (Jess Haley, 2026-11-30, same
+% document). A probe's own spike-time recording (the v1 probe-map `spikes`
+% row, about the animal) takes the same variable and stays a recording. The
+% subjects are read in one search (ndi.migrate.internal.recordingObservation
+% unitIdsInSession).
 R = ndi.migrate.internal.recordingObservation;
 obsQuery = R.query() & ndi.vintage.edgeIn('instrument_id', ids);
 obsEdges = [];
 if ismethod(S, 'database_search_edges')
     obsEdges = S.database_search_edges(obsQuery, {'instrument_id', 'entity_id'});
     if isstruct(obsEdges) && ~isempty(obsEdges)
-        spikeEdges = S.database_search_edges(R.spikeTimesQuery() & ...
-            ndi.vintage.edgeIn('instrument_id', ids), {'instrument_id'});
+        spikeEdges = S.database_search_edges(R.spikeVariableQuery() & ...
+            ndi.vintage.edgeIn('instrument_id', ids), {'instrument_id', 'entity_id'});
         if isstruct(spikeEdges)
             if ~isempty(spikeEdges)
-                obsEdges = obsEdges(~ismember({obsEdges.doc_id}, {spikeEdges.doc_id}));
+                % the rows are edges (doc_id, name, document_id): a document
+                % is a unit's train when an `entity_id` of it is a unit
+                isEnt = strcmp({spikeEdges.name}, 'entity_id');
+                subjects = {spikeEdges(isEnt).document_id};
+                units = R.unitIdsInSession(S, subjects);
+                isUnit = cellfun(@(x) ~isempty(x) && isKey(units, char(x)), subjects);
+                entDocs = {spikeEdges(isEnt).doc_id};
+                unitTrainDocs = unique(entDocs(isUnit));
+                if ~isempty(unitTrainDocs)
+                    obsEdges = obsEdges(~ismember({obsEdges.doc_id}, unitTrainDocs));
+                end
             end
         else
             obsEdges = [];   % cannot tell the spike times apart as edges
@@ -150,7 +167,15 @@ if ~isstruct(obsEdges)
     if isempty(observationDocs)
         observationDocs = {};
     else
-        observationDocs = observationDocs(cellfun(@(d) R.is(ndi.v2.props(d)), observationDocs));
+        props = cellfun(@(d) ndi.v2.props(d), observationDocs, 'UniformOutput', false);
+        spikeVariable = cellfun(@(p) R.hasSpikeTimesVariable(p), props);
+        units = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+        if any(spikeVariable)
+            units = R.unitIdsInSession(S, cellfun(@(p) ...
+                char(ndi.migrate.internal.etaShape.aboutId(p)), props(spikeVariable), ...
+                'UniformOutput', false));
+        end
+        observationDocs = observationDocs(cellfun(@(p) R.is(p, units), props));
     end
 end
 
@@ -315,8 +340,11 @@ function v = ROW_VERSION()
 % 6 since a device is an element when any statement names it as its
 % instrument, on an epoch or not ([any instrument is a link], Jess Haley,
 % 2026-11-30), so the link documents a row depends on include the
-% manipulations and calculations made with it
-v = 6;
+% manipulations and calculations made with it; 7 since a document carried
+% whole as v1 that names a device is a link too ([a carried v1 document
+% naming a device is a link], Jess Haley, 2026-11-30), so a stored row of a
+% device named only by one is rebuilt
+v = 7;
 end
 
 function v = fieldsToIndex(f)

@@ -141,6 +141,16 @@ function result = local(path, options)
 %                      softwareDedupAfterPassOne / softwareDedup (the two
 %                      software merges) and dimensionTerms (the census of
 %                      dimensions written whose term has no node).
+%       probeTypes   - the linked devices whose v1 type has no row in
+%                      probetype2object.json, which getelements leaves
+%                      out with a warning, counted after the write over
+%                      the sessions the epoch-table index opens
+%                      (ndi.vintage.probeTypeCensus; Jess Haley,
+%                      2026-11-30, [devices with no probetype row are
+%                      counted]): sessions_examined, elements_examined,
+%                      devices_examined first, then devices_no_probetype
+%                      and `types` (type, count). NaN counts: not
+%                      measured (nothing was written).
 %
 %   SoftwareDedupAfterPassOne (V_eta; default true): merge the duplicate
 %   software / operating-system / interpreter entities right after pass 1
@@ -1871,6 +1881,29 @@ function result = local(path, options)
             '%d epoch(s), %d element(s), %g row(s)\n'], epochIndexReport.sessions, epochIndexReport.systems, ...
             epochIndexReport.epochs, epochIndexReport.elements, epochIndexReport.rows);
     end
+    % [devices with no probetype row are counted] (Jess Haley, 2026-11-30,
+    % did-schema docs/plans/did_v2_go_forward_class_audit.md): a linked
+    % device whose v1 type has no row in probetype2object.json is left out
+    % of getelements with a warning at read time; the migration report says
+    % how many and which types, devices examined first. Counted where the
+    % index reads the elements (ndi.vintage.epochIndexBuild); not measured
+    % (NaN) when nothing was written.
+    probeTypeReport = struct('sessions_examined', NaN, 'elements_examined', NaN, ...
+        'devices_examined', NaN, 'left_out', NaN, 'devices_no_probetype', NaN, ...
+        'types', struct('type', {}, 'count', {}));
+    if isfield(epochIndexReport, 'probeTypes')
+        probeTypeReport = epochIndexReport.probeTypes;
+    end
+    if isnan(probeTypeReport.devices_examined)
+        fprintf(['[migrate step]   devices with no probetype2object.json row: not ' ...
+            'measured (nothing was written)\n']);
+    else
+        fprintf(['[migrate step]   devices with no probetype2object.json row: of %d ' ...
+            'session(s), %d element(s), %d device(s) examined: %d (types: %s)\n'], ...
+            probeTypeReport.sessions_examined, probeTypeReport.elements_examined, ...
+            probeTypeReport.devices_examined, probeTypeReport.devices_no_probetype, ...
+            ndi.vintage.probeTypeCensus('text', probeTypeReport.types));
+    end
     migrateStepMark('epoch-table index', tStart, tStep, convertResult);
 
     result = struct();
@@ -1878,6 +1911,7 @@ function result = local(path, options)
     result.source = srcInfo;
     result.destination = dstPath;
     result.epochIndex = epochIndexReport;
+    result.probeTypes = probeTypeReport;
     result.alreadyMigrated = alreadyMigrated;
     result.dryRun = options.DryRun;
     result.wroteDestination = wroteDst;
@@ -2077,12 +2111,27 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
 %   unit check above (a bath both checks carry is counted once, under
 %   carry-155, as DID-matlab orders them).
 %
+%   A BATH WITH A CHEMICAL NO TABLE MAPS AND THE REGISTRY DOES NOT HOLD IS
+%   CARRIED. Decided by Jess Haley, 2026-11-30 [NDI's bath converter carries
+%   an unmapped chemical] (did-schema did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#486): a bath with a chemical in neither of
+%   did2.convert.bathTermCorrections' tables (not a ChEBI-mapped NCIm node,
+%   not a registered NCIm-only node) and not already a registered term
+%   (did2.schema.termRegistered) is carried whole as v1, citing carry-180, as
+%   DID-matlab's resolveDeferredBaths carries it, with a note naming the
+%   chemical(s) (ndi.migrate.internal.bathUnmappedChemicals). It is checked
+%   after the unit and clock checks (a bath they carry is counted under their
+%   row). With no term registry in the schema nothing can be checked: the
+%   bath is counted baths_chemicals_not_measured and not carried.
+%
 %   REPORT, denominators first: deferred_seen (the deferrals this step
-%   read), baths_carried_unread_unit, baths_carried_no_clock, and carry_rows
-%   {id, row, dependency} (secondPassCarryRows reads them).
+%   read), baths_carried_unread_unit, baths_carried_no_clock,
+%   baths_carried_unmapped_chemical, baths_chemicals_not_measured, and
+%   carry_rows {id, row, dependency} (secondPassCarryRows reads them).
     bathAnchors = [];
     report = struct('deferred_seen', 0, 'baths_carried_unread_unit', 0, ...
-        'baths_carried_no_clock', 0, ...
+        'baths_carried_no_clock', 0, 'baths_carried_unmapped_chemical', 0, ...
+        'baths_chemicals_not_measured', 0, ...
         'carry_rows', struct('id', {}, 'row', {}, 'dependency', {}));
     q = convertResult.quarantine;
     if isempty(q)
@@ -2125,6 +2174,32 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
                     keep(k) = false;   % carried -> drop the original deferral
                     continue;
                 end
+                % [NDI's bath converter carries an unmapped chemical]: a
+                % chemical in neither table and not registered, carried
+                % carry-register: carry-180
+                [unmapped, measured] = ndi.migrate.internal.bathUnmappedChemicals(v1Body);
+                if ~measured
+                    report.baths_chemicals_not_measured = ...
+                        report.baths_chemicals_not_measured + 1;
+                end
+                if ~isempty(unmapped)
+                    if isfield(v1Body, 'document_class') && isstruct(v1Body.document_class)
+                        v1Body.document_class.schema_version = 'did_v1';
+                    end
+                    convertResult.migrated{end+1} = did2.document(v1Body);
+                    report.baths_carried_unmapped_chemical = ...
+                        report.baths_carried_unmapped_chemical + 1;
+                    report.carry_rows(end+1) = struct('id', char(v1Body.base.id), ...
+                        'row', 'carry-180', 'dependency', '');
+                    % (concatenated, not sprintf'd: the chemical names are data)
+                    did2.convert.migrationReport('carried', char(v1Body.base.id), ...
+                        'stimulus_bath', 'carry-180', ['[carry-180] needs_mapping: ' ...
+                        'mixture chemical(s) in neither of did2.convert.bathTermCorrections'' ' ...
+                        'tables and not in the term registry: ' strjoin(unmapped, '; ') ...
+                        ' ([NDI''s bath converter carries an unmapped chemical])']);
+                    keep(k) = false;   % carried -> drop the original deferral
+                    continue;
+                end
             end
             % the documents assembled for this deferral take ids derived from
             % it ([migration reliability practices] (b), Jess Haley,
@@ -2152,6 +2227,11 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
     fprintf(['[migrate step]   deferred baths carried as v1, no clock record for ' ...
         'the stimulator''s epoch (carry-157): %d of %d deferral(s) read\n'], ...
         report.baths_carried_no_clock, report.deferred_seen);
+    fprintf(['[migrate step]   deferred baths carried as v1, a chemical no table ' ...
+        'maps and the term registry does not hold (carry-180): %d of %d ' ...
+        'deferral(s) read; chemicals not measured (no term registry): %d\n'], ...
+        report.baths_carried_unmapped_chemical, report.deferred_seen, ...
+        report.baths_chemicals_not_measured);
     if isempty(assembled)
         convertResult.quarantine = q(keep);
         convertResult.summary = recountSummary(convertResult);
@@ -2675,6 +2755,12 @@ function [convertResult, report] = resolveRecordingAttribution(convertResult, op
     % instrument that are not recordings, not read
     fprintf('  with an instrument, not a recording (no donor) %d (by value kind: %s)\n', ...
         report.donors_not_a_recording, byKindText(report.donors_not_a_recording_by_kind));
+    % [spike times share one variable, the subject decides] (Jess Haley,
+    % 2026-11-30): the observations of the spike-time variable, by subject
+    fprintf(['  spike-time variable (value kind time, GO:0001508): %d observation(s): ' ...
+        'a sorted unit''s train %d, a recording (another subject) %d\n'], ...
+        report.spike_variable_observations, report.spike_variable_unit_subject, ...
+        report.spike_variable_other_subject);
     if isempty(plan)
         return;
     end

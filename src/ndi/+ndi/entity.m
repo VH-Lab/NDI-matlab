@@ -1030,13 +1030,15 @@ classdef entity
             e = reshape(e(~cellfun(@isempty, e)), 1, []);
         end
 
-        function s = search(container, conditions, options)
+        function [s, info] = search(container, conditions, options)
             % SEARCH - the entities in a session or dataset, by what is true of them
             %
             % S = ndi.entity.search(CONTAINER, CONDITIONS, ...) returns a cell
             % array of entities (ndi.entity objects): those for which every
             % condition holds. CONDITIONS is a cell of PROPERTY, VALUE pairs
             % (default {}: every entity); options follow as name, value.
+            % [S, INFO] = ... also says what each term was matched as (below);
+            % S is the same either way.
             %   ndi.entity.search(ds, {'kind', 'person', 'name', 'Jess*'})
             %   ndi.entity.search(ds, {'type', 'organism', ...
             %       'species', 'Caenorhabditis elegans', 'strain', {'N2', 'CB*'}})
@@ -1086,7 +1088,45 @@ classdef entity
             %
             % A pattern matches a term's name ignoring case or its node
             % exactly ('NCBITaxon:6239'); a cell array is any of them; '*' is
-            % a wildcard, '\*' a literal star. A value is compared by its kind:
+            % a wildcard, '\*' a literal star.
+            %
+            % A TERM IS RESOLVED THROUGH THE TERM REGISTRY FIRST ([entity
+            % search resolves a term through the registry], Jess Haley,
+            % 2026-11-30; VH-Lab/NDI-matlab#1332). Each 'type' pattern and
+            % each statement 'variable', 'method' and 'value' pattern (an
+            % asserted variable's value too, and those in a 'during' or a
+            % nested description) that is a registered node, an `equivalent`
+            % node, a registered name or a `synonyms` entry of DID-schema's
+            % term registry is searched as the pattern given AND the
+            % registered node AND each of its equivalents, and the row's
+            % name and synonyms (ndi.v2.resolveTerm). So CHEBI:757169, NCIm:CL1445492 and
+            % 'carbogen' find the same entities, including those whose
+            % documents still hold the old node. A pattern the registry does
+            % not hold, a wildcard and a comparison are searched as given.
+            % This is always on; the 'synonyms' option below is the
+            % ontology's names, a different thing. INFO.terms is a struct
+            % array, one element per term pattern: condition (e.g.
+            % 'assertion value'), and ndi.v2.resolveTerm's field, given,
+            % resolved, as ('node', 'equivalent', 'name', 'synonym', or ''),
+            % node, name, equivalent, synonyms, searched and report, e.g.
+            %   "NCIm:CL1445492" matched as CHEBI:757169 carbogen (its
+            %   equivalent); searched NCIm:CL1445492, CHEBI:757169, carbogen
+            %   "room air" is not in the term registry: searched as given
+            % INFO.report is the reports as a cellstr, the coverage line first.
+            %
+            % WHAT WAS NOT SEARCHED ([search reports the carried v1 it did
+            % not search], Jess Haley, 2026-11-30): a search reads only v2
+            % documents; documents carried whole as v1 (stamped 'did_v1')
+            % are not read, and INFO says how many there are, by class
+            % (ndi.v2.carriedV1Census, one query per search):
+            %   INFO.searched            the v2 documents (NaN: not measured)
+            %   INFO.not_searched        struct array: class, count
+            %   INFO.not_searched_total  0 when there are none
+            %   INFO.coverage            e.g. 'searched 2,172 v2 documents;
+            %                            not searched: 1,605 carried v1
+            %                            stimulus_bath'
+            %
+            % A value is compared by its kind:
             % numbers and dates take '>', '>=', '<', '<=' ('>=0.02',
             % '>2023-11-16'); see ndi.v2.searchStatements. All pairs must hold.
             %
@@ -1158,6 +1198,13 @@ classdef entity
                 spec.(f{1}) = options.(f{1});
             end
             s = ndi.entity.searchSpec(container, spec);
+            if nargout > 1
+                C = ndi.v2.carriedV1Census(container);
+                info = struct('searched', C.searched, 'not_searched', C.not_searched, ...
+                    'not_searched_total', C.not_searched_total, 'coverage', C.report, ...
+                    'terms', {ndi.entity.termReport(spec, '')});
+                info.report = [{C.report}, reshape({info.terms.report}, 1, [])];
+            end
         end % search()
 
     end
@@ -1200,6 +1247,11 @@ classdef entity
             s = reshape(s, 1, []);
             keep = cellfun(@(x) strcmp(kind, 'entity') || strcmp(x.kind, kind), s);
             own = spec.own;
+            for k = find(strcmp(own(:, 1), 'type'))'
+                % a type is a term: resolved through the term registry
+                % (ndi.v2.resolveTerm; NDI-matlab#1332)
+                own{k, 2} = ndi.v2.resolveTerm(own{k, 2});
+            end
             for k = 1:size(own, 1)
                 for i = find(keep)
                     x = s{i};
@@ -1214,6 +1266,36 @@ classdef entity
             end
             s = reshape(s(keep), 1, []);
         end % searchSpec()
+
+        function T = termReport(spec, where)
+            % TERMREPORT - what each term pattern of SPEC resolves to
+            % (ndi.v2.resolveTerm), with `condition` first: 'type', or the
+            % statement kind and filter ('assertion value'); WHERE prefixes
+            % a nested description's ('contained_in parent: type'). The
+            % search resolves the same patterns the same way.
+            arguments
+                spec (1,1) struct
+                where {mustBeText}
+            end
+            T = struct('condition', {}, 'field', {}, 'given', {}, 'resolved', {}, 'as', {}, ...
+                'node', {}, 'name', {}, 'equivalent', {}, 'synonyms', {}, 'searched', {}, 'report', {});
+            for k = find(strcmp(spec.own(:, 1), 'type'))'
+                T = [T, withCondition(spec.own{k, 2}, [where 'type'], 'type')]; %#ok<AGROW>
+            end
+            for k = 1:numel(spec.filters)
+                T = [T, filterTerms(spec.filters(k).kind, spec.filters(k).filt, where)]; %#ok<AGROW>
+            end
+            for k = 1:numel(spec.relations)
+                r = spec.relations(k);
+                if iscell(r.target) && ~isempty(r.target) && ...
+                        ~all(cellfun(@(x) isa(x, 'ndi.entity'), r.target))
+                    name = strjoin(cellstr(r.name), '/');
+                    if isempty(name), name = r.kind; end
+                    T = [T, ndi.entity.termReport(ndi.entity.parseSearch(r.target), ...
+                        sprintf('%s%s %s: ', where, name, r.side))]; %#ok<AGROW>
+                end
+            end
+        end
 
         function t = explainNested(c, indent)
             % EXPLAINNESTED - a description (a cell of search's pairs) in words
@@ -2845,4 +2927,46 @@ end
 warning('ndi:entity:sameAs:disagree', ['Records of one thing (same_as, V_eta tenet ' ...
     'T18) assert different values; every value is returned and none is chosen ' ...
     '(ndi.entity/disagreements):\n%s'], strjoin(lines, newline));
+end
+
+function T = filterTerms(kind, filt, where)
+% the term reports of one statement filter's variable, method and value (and
+% of the statements a 'during' names), conditions '<where><kind> <field>'
+arguments
+    kind {mustBeText}
+    filt (1,1) struct
+    where {mustBeText}
+end
+T = struct('condition', {}, 'field', {}, 'given', {}, 'resolved', {}, 'as', {}, ...
+    'node', {}, 'name', {}, 'equivalent', {}, 'synonyms', {}, 'searched', {}, 'report', {});
+for f = {'variable', 'method', 'value'}
+    if isfield(filt, f{1}) && ~isempty(filt.(f{1}))
+        T = [T, withCondition(filt.(f{1}), sprintf('%s%s %s', where, kind, f{1}), f{1})]; %#ok<AGROW>
+    end
+end
+if isfield(filt, 'during_statements')
+    for k = 1:numel(filt.during_statements)
+        d = filt.during_statements(k);
+        T = [T, filterTerms(d.kind, d.filt, sprintf('%s%s during: ', where, kind))]; %#ok<AGROW>
+    end
+end
+end
+
+function T = withCondition(patterns, condition, field)
+% ndi.v2.resolveTerm's report of PATTERNS, each with CONDITION first
+arguments
+    patterns
+    condition {mustBeText}
+    field {mustBeText}
+end
+[~, R] = ndi.v2.resolveTerm(patterns, [], 'Field', field);
+T = struct('condition', {}, 'field', {}, 'given', {}, 'resolved', {}, 'as', {}, ...
+    'node', {}, 'name', {}, 'equivalent', {}, 'synonyms', {}, 'searched', {}, 'report', {});
+for k = 1:numel(R)
+    r = R(k);
+    T(end+1) = struct('condition', char(condition), 'field', r.field, 'given', r.given, ...
+        'resolved', r.resolved, 'as', r.as, 'node', r.node, 'name', r.name, ...
+        'equivalent', {r.equivalent}, 'synonyms', {r.synonyms}, 'searched', {r.searched}, ...
+        'report', r.report); %#ok<AGROW>
+end
 end
