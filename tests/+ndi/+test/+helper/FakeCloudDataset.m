@@ -102,9 +102,16 @@ classdef FakeCloudDataset < handle
         end
 
         function out = findDocuments(obj, ~, q)
+            % NDI Cloud receives q.searchstructure as it is and evaluates
+            % 'isa' and 'depends_on' at any depth. did.query's
+            % to_searchstructure expands them only at the top level, not
+            % inside an 'or' operand, and fieldsearch knows neither. On
+            % the v2 line ndi.query('', 'isa', 'subject') is such an 'or'
+            % (ndi.query.subjectSearch), so expand every level here.
+            ss = expandSearch(q.searchstructure);
             out = {};
             for i = 1:numel(obj.docs)
-                if did.datastructures.fieldsearch(obj.docs{i}, q.to_searchstructure())
+                if did.datastructures.fieldsearch(obj.docs{i}, ss)
                     out{end+1} = obj.docs{i}; %#ok<AGROW>
                 end
             end
@@ -311,4 +318,39 @@ classdef FakeCloudDataset < handle
             end
         end
     end
+end
+
+function out = expandSearch(ss)
+% EXPANDSEARCH - SS with 'isa' and 'depends_on' expanded at every depth
+%
+%   did.query/to_searchstructure expands 'isa', '~isa', 'depends_on' and
+%   '~depends_on' into structures fieldsearch can evaluate, but only at the
+%   top level: an 'or' operand is copied as it is. This applies that
+%   expansion to each entry, recursing into 'or' operands.
+if isa(ss, 'did.query')
+    ss = ss.searchstructure;
+end
+out = did.datastructures.emptystruct('field', 'operation', 'param1', 'param2');
+for k = 1:numel(ss)
+    e = ss(k);
+    op = lower(char(e.operation));
+    switch op
+        case {'isa', '~isa', 'depends_on', '~depends_on'}
+            % {} so that a cell parameter is not split into a struct array
+            here = did.query(e.field, op, {e.param1}, {e.param2}).to_searchstructure();
+        case 'or'
+            here = did.datastructures.emptystruct('field', 'operation', 'param1', 'param2');
+            here(1).field = e.field;
+            here(1).operation = e.operation;
+            here(1).param1 = expandSearch(e.param1);
+            here(1).param2 = expandSearch(e.param2);
+        otherwise
+            here = did.datastructures.emptystruct('field', 'operation', 'param1', 'param2');
+            here(1).field = e.field;
+            here(1).operation = e.operation;
+            here(1).param1 = e.param1;
+            here(1).param2 = e.param2;
+    end
+    out = cat(1, out, here(:));
+end
 end
