@@ -336,6 +336,30 @@ classdef document < did.document
             sc = unique(sc); % alphabetize and remove any duplicates
         end % doc_superclass
 
+        function uid = id(ndi_document_obj)
+            % ID - return the document unique identifier of an ndi.document
+            %
+            % UID = ID(NDI_DOCUMENT_OBJ)
+            %
+            % Returns the document's id in either layout: its
+            % document_properties.base.id (every did_v1 document, and every
+            % v2 document while did-schema is nested), or, for a FLAT v2
+            % document (a top-level `id` and no `base` block; did-schema
+            % [flat document layout is the target], Jess Haley, 2026-11-30),
+            % its top-level `id`, read as did2.document.idOf reads it. A
+            % document with a `base` block reads exactly as did.document/id
+            % does.
+            %
+            % See also did2.document.idOf, ndi.v2.isFlatDocument.
+            %
+            p = ndi_document_obj.document_properties;
+            if ~isfield(p, 'base') && isfield(p, 'id')
+                uid = char(p.id);
+                return;
+            end
+            uid = p.base.id;
+        end % id()
+
         function uid = doc_unique_id(ndi_document_obj)
             % DOC_UNIQUE_ID - return the document unique identifier for an ndi.document
             %

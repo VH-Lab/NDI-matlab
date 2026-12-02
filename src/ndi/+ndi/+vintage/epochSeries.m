@@ -312,10 +312,13 @@ end
 
 function [ok, clockName, t0, t1, referentId] = readRelative(tr)
 ok = false; clockName = ''; t0 = []; t1 = []; referentId = '';
-if isempty(tr) || ~isstruct(tr) || ~isfield(tr, 'relative_time_reference')
+blk = [];
+if ~isempty(tr) && isstruct(tr)
+    blk = ndi.v2.blockStruct(tr, 'relative_time_reference');   % either layout
+end
+if isempty(blk)
     return;
 end
-blk = tr.relative_time_reference;
 if ~isstruct(blk) || ~isfield(blk, 'value') || ~isstruct(blk.value)
     return;
 end
@@ -363,10 +366,13 @@ end
 
 function id = epochLocalId(ep)
 id = '';
-if isempty(ep) || ~isstruct(ep) || ~isfield(ep, 'entity') || ~isstruct(ep.entity)
+e = [];
+if ~isempty(ep) && isstruct(ep)
+    e = ndi.v2.blockStruct(ep, 'entity');   % either layout
+end
+if ~isstruct(e)
     return;
 end
-e = ep.entity;
 if ~isfield(e, 'type') || ~isstruct(e.type)
     return;
 end

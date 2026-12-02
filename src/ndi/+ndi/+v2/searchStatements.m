@@ -78,7 +78,7 @@ end
 
 search = searchOf(container, filt.withDataset);
 q = ndi.v2.isaQuery(classOf(kind));
-q = andTerm(q, 'statement.variable', filt.variable);
+q = andTerm(q, {'statement', 'variable'}, filt.variable);
 [q, byMethod] = andMethod(q, search, filt.method);
 narrowed = false;
 if ~isempty(filt.value) && all(cellfun(@isPlainText, filt.value))
@@ -87,7 +87,7 @@ if ~isempty(filt.value) && all(cellfun(@isPlainText, filt.value))
     % again without it: "the variable is there, the value is not" (a
     % warning naming the values) is not "nothing has this variable"
     cand = bySubject(container, q & ...
-        (ndi.v2.termQuery('term.value', filt.value) | ndi.query('', '~isa', 'term', '')), filt.subject, filt.withDataset);
+        (ndi.v2.termQuery({'term', 'value'}, filt.value) | ndi.query('', '~isa', 'term', '')), filt.subject, filt.withDataset);
     narrowed = ~isempty(cand);
     if isempty(cand)
         cand = bySubject(container, q, filt.subject, filt.withDataset);
@@ -104,7 +104,7 @@ if filt.synonyms && isempty(structural)
     [filt, widened] = widenBySynonyms(filt);
     if widened
         q = ndi.v2.isaQuery(classOf(kind));
-        q = andTerm(q, 'statement.variable', filt.variable);
+        q = andTerm(q, {'statement', 'variable'}, filt.variable);
         [q, byMethod] = andMethod(q, search, filt.method);
         cand = bySubject(container, q, filt.subject, filt.withDataset);
         narrowed = false;
@@ -262,7 +262,7 @@ arguments
     d
 end
 p = ndi.v2.props(d);
-id = char(p.base.id);
+id = did2.document.idOf(p);
 end
 
 function [filt, widened] = widenBySynonyms(filt)
@@ -361,7 +361,7 @@ function q = andTerm(q, path, patterns)
 % recheck does the rest
 arguments
     q
-    path {mustBeText}
+    path    % {class, flat field path} (ndi.v2.termQuery)
     patterns
 end
 patterns = patterns(cellfun(@ischar, patterns));

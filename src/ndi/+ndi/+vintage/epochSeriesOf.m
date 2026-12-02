@@ -124,7 +124,7 @@ b = [];
 if isa(observation, 'ndi.document') || isa(observation, 'did.document')
     oid = observation.id();
 else
-    oid = char(observation.base.id);
+    oid = did2.document.idOf(observation);
 end
 q = ndi.query('', 'depends_on', 'owner_id', oid) & ...
     (ndi.query('', 'isa', 'sampled_body', '') | ndi.query('', 'isa', 'opaque_body', ''));

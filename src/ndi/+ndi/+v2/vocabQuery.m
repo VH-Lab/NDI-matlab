@@ -16,15 +16,34 @@ function q = vocabQuery(field, kind, handles, schemaPath)
 %   they carry (Jess Haley 2026-10-22 [vocabulary nodes] L1/L2: code matches
 %   by node; documents written before the nodes carry only a name).
 %
+%   FIELD may be {CLASSNAME, FIELDPATH}, the class and the field's flat path
+%   apart ({'entity', 'type'}, {'directed_relation', 'relation'}; Jess
+%   Haley, 2026-12-02 [queries rewritten to flat paths by hand]). On a nested
+%   schema that is exactly the query on [CLASSNAME '.' FIELDPATH]; on a flat
+%   schema (ndi.v2.isFlat) each part is ndi.v2.classFieldQuery(CLASSNAME,
+%   [FIELDPATH '.node'|'.name'], ...). A FIELD given as one dotted string is
+%   read as written on both layouts.
+%
 %   See also ndi.v2.vocabIs, ndi.v2.vocabNodes.
 
 arguments
-    field (1,:) char
+    field
     kind (1,:) char
     handles {mustBeText}
     schemaPath = getenv('DID_SCHEMA_PATH')
 end
 
+if iscell(field) && ndi.v2.isFlat()
+    cls = char(field{1});
+    rest = char(field{2});
+    mk = @(sub, v) ndi.v2.classFieldQuery(cls, [rest sub], 'exact_string', v, '');
+else
+    if iscell(field)
+        field = [char(field{1}) '.' char(field{2})];
+    end
+    field = char(field);
+    mk = @(sub, v) ndi.query([field sub], 'exact_string', v, '');
+end
 V = ndi.v2.vocabNodes(kind, schemaPath);
 handles = cellstr(handles);
 nodes = {};
@@ -53,10 +72,10 @@ nodes = unique(nodes, 'stable');
 names = unique(names, 'stable');
 q = [];
 for k = 1:numel(nodes)
-    q = orq(q, ndi.query([field '.node'], 'exact_string', nodes{k}, ''));
+    q = orq(q, mk('.node', nodes{k}));
 end
 for k = 1:numel(names)
-    q = orq(q, ndi.query([field '.name'], 'exact_string', names{k}, ''));
+    q = orq(q, mk('.name', names{k}));
 end
 end
 

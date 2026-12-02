@@ -12,11 +12,11 @@ function [ok, clk, t0, t1] = anchorClockExtent(p, handles)
 %   reading many anchors on few clocks looks each clock up once (7,945
 %   vocabHandle calls, 1.8 s, in NDI-matlab run 42351201699, profiled).
 ok = false; clk = ''; t0 = []; t1 = [];
-if ~isfield(p, 'relative_time_reference') || ~isstruct(p.relative_time_reference) ...
-        || ~isfield(p.relative_time_reference, 'value') || ~isstruct(p.relative_time_reference.value)
+blk = ndi.v2.blockStruct(p, 'relative_time_reference');   % either layout
+if ~isstruct(blk) || ~isfield(blk, 'value') || ~isstruct(blk.value)
     return;
 end
-v = p.relative_time_reference.value;
+v = blk.value;
 if ~isfield(v, 'clock') || isempty(v.clock) || ~isfield(v, 'start')
     return;
 end

@@ -39,7 +39,7 @@ docs = S.database_search(q);
 if ~iscell(docs); docs = num2cell(docs); end
 for d = 1:numel(docs)
     p = ndi.v2.props(docs{d});
-    id = char(p.base.id);
+    id = did2.document.idOf(p);
     if allNames
         names = allEdgeNames(p);
     end

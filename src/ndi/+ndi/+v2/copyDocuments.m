@@ -74,7 +74,7 @@ for a = 1:numel(fi)
             src = fullfile(fileDir, char(L.uid));
             if ~isfile(src)
                 missing{end+1} = sprintf('%s of document %s (%s)', char(fi(a).name), ...
-                    d.base.id, src); %#ok<AGROW>
+                    did2.document.idOf(d), src); %#ok<AGROW>
             end
             fi(a).locations(c).location = src;
             fi(a).locations(c).delete_original = 0;

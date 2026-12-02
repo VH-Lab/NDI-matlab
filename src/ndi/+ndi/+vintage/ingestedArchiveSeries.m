@@ -86,8 +86,9 @@ tc = NaN;
 if ~strcmp(kind, 'sampled_body') || isempty(regexp(fn, '^ti_group\d+_seg\.nbf_#$', 'once'))
     return;
 end
-if ~isfield(p.data_body, 'conditions'); return; end
-cs = asCell(p.data_body.conditions);
+db = ndi.v2.blockStruct(p, 'data_body');   % either layout
+if ~isstruct(db) || ~isfield(db, 'conditions'); return; end
+cs = asCell(db.conditions);
 for c = 1:numel(cs)
     x = cs{c};
     if ~isstruct(x) || ~isfield(x, 'variable') || ~isstruct(x.variable) ...
@@ -115,8 +116,9 @@ end
 
 function fn = bodyFilename(p)
 fn = '';
-if isfield(p, 'data_body') && isstruct(p.data_body) && isfield(p.data_body, 'filename')
-    fn = char(p.data_body.filename);
+v = ndi.v2.blockOf(p, 'data_body', 'filename', []);   % either layout
+if ~isempty(v)
+    fn = char(v);
 end
 end
 
@@ -134,10 +136,11 @@ end
 function [n, chunk] = timeExtent(p)
 % n and chunk of the body's time dimension (om:Time), [] when not stated
 n = []; chunk = [];
-if ~isfield(p, 'data') || ~isstruct(p.data) || ~isfield(p.data, 'dimensions')
+dataBlock = ndi.v2.blockStruct(p, 'data');   % either layout
+if ~isstruct(dataBlock) || ~isfield(dataBlock, 'dimensions')
     return;
 end
-dims = asCell(p.data.dimensions);
+dims = asCell(dataBlock.dimensions);
 for k = 1:numel(dims)
     dk = dims{k};
     if isTimeTerm(dk, 'term')

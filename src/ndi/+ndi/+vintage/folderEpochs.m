@@ -96,7 +96,7 @@ bodies = {};
 for c = 1:200:numel(un)
     part = un(c:min(c + 199, numel(un)));
     bodies = [bodies, reshape(S.database_search(ndi.query('', 'isa', 'opaque_body', '') & ...
-        ndi.v2.anyOf(cellfun(@(x) ndi.query('data_body.filename', 'exact_string', x, ''), ...
+        ndi.v2.anyOf(cellfun(@(x) ndi.v2.classFieldQuery('data_body', 'filename', 'exact_string', x, ''), ...
         part, 'UniformOutput', false))), 1, [])]; %#ok<AGROW>
 end
 if isempty(bodies)
@@ -216,11 +216,12 @@ function tf = isEpochEntity(p)
 % an `entity` of type epoch (EMPTY:0000383, "recording epoch"; written
 % 'epoch' by older migrations), as ndi.vintage.epochSeries reads it
 tf = false;
-if ~isfield(p, 'entity') || ~isstruct(p.entity) || ~isfield(p.entity, 'type') ...
-        || ~isstruct(p.entity.type) || ~isfield(p.entity, 'local_identifier')
+e = ndi.v2.blockStruct(p, 'entity');   % either layout
+if ~isstruct(e) || ~isfield(e, 'type') ...
+        || ~isstruct(e.type) || ~isfield(e, 'local_identifier')
     return;
 end
-t = p.entity.type;
+t = e.type;
 name = ''; node = '';
 if isfield(t, 'name'); name = char(t.name); end
 if isfield(t, 'node'); node = char(t.node); end

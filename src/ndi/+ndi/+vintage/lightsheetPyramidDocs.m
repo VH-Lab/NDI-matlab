@@ -42,7 +42,7 @@ docs = session.database_search(ndi.query('', 'isa', 'lightsheetZarrPyramid'));
 docs = reshape(docs, 1, []);
 
 obs = session.database_search(ndi.v2.isaQuery('observation') & ...
-    ndi.v2.fieldQuery('interaction.method.term.node', 'exact_string', M.node));
+    ndi.v2.fieldQuery({'interaction', 'method.term.node'}, 'exact_string', M.node));
 seen = cellfun(@(d) d.id(), docs, 'UniformOutput', false);
 for j = 1:numel(obs)
     id = obs{j}.id();

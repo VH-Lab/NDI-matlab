@@ -123,8 +123,7 @@ if isstruct(d); p = d; else; p = d.document_properties; end
 end
 
 function id = idOf(p)
-id = '';
-if isfield(p, 'base') && isfield(p.base, 'id'); id = char(p.base.id); end
+id = did2.document.idOf(p);   % either layout ('' when it has none)
 end
 
 function vals = edgeValues(p, name)

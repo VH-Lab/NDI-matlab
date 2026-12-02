@@ -45,7 +45,7 @@ end
 if ~isfield(p, 'base') || ~isfield(p.base, 'id')
     return;
 end
-id = char(p.base.id);
+id = did2.document.idOf(p);
 if ndi.vintage.elementFieldsScope('isopen')
     % the session-wide answer already checked each element's entity type
     L = ndi.vintage.linkedElements(S);

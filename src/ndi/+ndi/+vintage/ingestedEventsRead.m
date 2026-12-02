@@ -62,8 +62,9 @@ if endian == 'B'; x = swapbytes(x); end
 x = x(:);
 p = doc.document_properties;
 dims = {};
-if isfield(p, 'data') && isstruct(p.data) && isfield(p.data, 'dimensions')
-    dims = p.data.dimensions;
+dataBlock = ndi.v2.blockStruct(p, 'data');   % either layout
+if isstruct(dataBlock) && isfield(dataBlock, 'dimensions')
+    dims = dataBlock.dimensions;
     if isstruct(dims); dims = num2cell(dims); end
 end
 if numel(dims) == 2

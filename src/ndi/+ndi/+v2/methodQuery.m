@@ -46,16 +46,16 @@ end
 
 % the standalone method documents whose term matches
 mq = ndi.v2.isaQuery('method');
-t = ndi.v2.termQuery('method.term', patterns);
+t = ndi.v2.termQuery({'method', 'term'}, patterns);
 if ~isempty(t), mq = mq & t; end
 mdocs = search(mq);
 ids = {};
 for i = 1:numel(mdocs)
     p = ndi.v2.props(mdocs{i});
-    if ~isfield(p, 'method') || ~isstruct(p.method) || isempty(p.method), continue; end
-    b = p.method(1);
+    b = methodBlock(p);   % a method document's own fields, either layout
+    if isempty(b), continue; end
     if isfield(b, 'term') && ndi.v2.matchTerm(b.term, patterns)
-        ids{end+1} = char(p.base.id); %#ok<AGROW>
+        ids{end+1} = did2.document.idOf(p); %#ok<AGROW>
     end
 end
 ids = unique(ids);
@@ -64,7 +64,7 @@ info.matched = numel(ids);
 
 matches = @(p) inlineMatches(p, patterns) || any(ismember(ndi.v2.edgeIds(p, 'method_id'), ids));
 
-inline = ndi.v2.termQuery('interaction.method.term', patterns);
+inline = ndi.v2.termQuery({'interaction', 'method.term'}, patterns);
 if isempty(inline) || numel(ids) > 200
     return;     % the recheck does it all
 end
@@ -85,5 +85,19 @@ tf = false;
 b = ndi.v2.blockOf(p, 'interaction', 'method', []);
 if isstruct(b) && ~isempty(b) && isfield(b, 'term')
     tf = ndi.v2.matchTerm(b(1).term, patterns);
+end
+end
+
+function b = methodBlock(p)
+% the fields of a `method` document: its `method` block (nested), or the
+% document itself (flat, ndi.v2.isFlatDocument); [] when it has none
+arguments
+    p
+end
+b = [];
+if ndi.v2.isFlatDocument(p)
+    b = p;
+elseif isfield(p, 'method') && isstruct(p.method) && ~isempty(p.method)
+    b = p.method(1);
 end
 end

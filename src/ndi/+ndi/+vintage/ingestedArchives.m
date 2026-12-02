@@ -65,17 +65,19 @@ for c = 1:200:numel(epochIds)
             'UniformOutput', false), part));
     else
         q = ndi.query('', 'isa', 'entity', '') & ...
-            ndi.v2.anyOf(cellfun(@(i) ndi.query('entity.local_identifier', 'exact_string', i, ''), ...
+            ndi.v2.anyOf(cellfun(@(i) ndi.v2.classFieldQuery('entity', 'local_identifier', 'exact_string', i, ''), ...
                 part, 'UniformOutput', false)) & inSession;
-        found = ndi.vintage.valueDocs(S, q, {'entity.local_identifier'}, 'entity');
+        found = ndi.vintage.valueDocs(S, q, {'entity.local_identifier'}, 'entity');   % read flat on a flat schema (lightDocs)
     end
     if ~iscell(found)
         found = S.database_search(q);
     end
     for k = 1:numel(found)
         p = found{k}.document_properties;
-        if ~isfield(p, 'entity') || ~isfield(p.entity, 'local_identifier'), continue; end
-        lid = p.entity.local_identifier;
+        if ~ndi.v2.hasBlock(p, 'entity'), continue; end
+        b = ndi.v2.blockStruct(p, 'entity');   % either layout
+        if ~isfield(b, 'local_identifier'), continue; end
+        lid = b.local_identifier;
         if ~(ischar(lid) || (isstring(lid) && isscalar(lid))), continue; end
         lid = char(lid);
         if ~any(strcmp(part, lid)), continue; end
@@ -259,10 +261,8 @@ function lid = localId(d)
 % an entity's local identifier as char, '' when it has none
 lid = '';
 p = d.document_properties;
-if isfield(p, 'entity') && isstruct(p.entity) && isfield(p.entity, 'local_identifier')
-    v = p.entity.local_identifier;
-    if ischar(v) || (isstring(v) && isscalar(v)); lid = char(v); end
-end
+v = ndi.v2.blockOf(p, 'entity', 'local_identifier', []);   % either layout
+if ischar(v) || (isstring(v) && isscalar(v)); lid = char(v); end
 end
 
 function [M, D] = clocksOnly(S, bq, epochIds, entityIdsOf, anchors, anchorRows, statements, ...
@@ -283,7 +283,7 @@ if ~ismethod(S, 'database_search_values') || ~ismethod(S, 'database_search_edges
 end
 seriesOwners = {};
 if ~isempty(bq)
-    rows = S.database_search_values(bq, {'data_body.filename'});
+    rows = S.database_search_values(bq, {ndi.v2.layoutPath('data_body', 'filename')});
     if ~isstruct(rows); return; end
     edges = S.database_search_edges(bq, {'owner_id'});
     if ~isstruct(edges); return; end

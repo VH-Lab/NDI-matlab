@@ -149,7 +149,7 @@ inSession = ndi.query('base.session_id', 'exact_string', S.id(), '');
 
 % ---- the epoch -------------------------------------------------------
 epochs = S.database_search(ndi.query('', 'isa', 'entity', '') & ...
-    ndi.query('entity.local_identifier', 'exact_string', epochId, '') & inSession);
+    ndi.v2.classFieldQuery('entity', 'local_identifier', 'exact_string', epochId, '') & inSession);
 if isempty(epochs)
     error('NDI:daq:reader:ingestedNoEpoch', ...
         'No v2 epoch entity has local_identifier %s.', epochId);

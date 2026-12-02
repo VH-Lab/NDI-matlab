@@ -79,8 +79,8 @@ function tf = isWiring(d)
 % relation term's node is RO:0002170
 tf = false;
 p = d.document_properties;
-if ~isfield(p, 'directed_relation'); return; end
-dr = p.directed_relation;
+dr = ndi.v2.blockStruct(p, 'directed_relation');   % either layout
+if isempty(dr); return; end
 tf = isfield(dr, 'relation') && isstruct(dr.relation) && isfield(dr.relation, 'node') ...
     && strcmpi(char(dr.relation.node), 'RO:0002170');
 end

@@ -79,7 +79,7 @@ end
 frame = [];
 if ~isempty(session)
     stores = session.database_search(ndi.query('', 'isa', 'opaque_body', '') & ...
-        ndi.query('', 'depends_on', 'owner_id', props.base.id));
+        ndi.query('', 'depends_on', 'owner_id', did2.document.idOf(props)));
     for k = 1:numel(stores)
         sp = stores{k}.document_properties;
         d = blockValue(sp, 'notes');   % [one free-text field: notes]

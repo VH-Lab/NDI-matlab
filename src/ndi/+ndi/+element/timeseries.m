@@ -95,8 +95,8 @@ classdef timeseries < ndi.element & ndi.time.timeseries
                     pick = [];
                     for h = 1:numel(bodies)
                         bp = bodies{h}.document_properties;
-                        if isfield(bp, 'data_body') && isfield(bp.data_body, 'filename') ...
-                                && strcmp(char(bp.data_body.filename), 'epoch_binary_data.vhsb')
+                        if strcmp(char(ndi.v2.blockOf(bp, 'data_body', 'filename', '')), ...
+                                'epoch_binary_data.vhsb')   % either layout
                             pick = h; break;
                         end
                     end
@@ -119,9 +119,9 @@ classdef timeseries < ndi.element & ndi.time.timeseries
                 epochdoc = epochdoc{1};
 
                 bp = epochdoc.document_properties;
-                if strcmp(binaryName, 'body_data_0') && isfield(bp, 'sampled_body') ...
-                        && ~(isfield(bp, 'data_body') && isfield(bp.data_body, 'filename') ...
-                        && strcmp(char(bp.data_body.filename), 'epoch_binary_data.vhsb'))
+                if strcmp(binaryName, 'body_data_0') && ndi.v2.hasBlock(bp, 'sampled_body') ...
+                        && ~strcmp(char(ndi.v2.blockOf(bp, 'data_body', 'filename', '')), ...
+                        'epoch_binary_data.vhsb')   % either layout
                     % a body the second pass SPLIT out of the .vhsb (a JH
                     % position): its array, timed by its owner's `time`
                     % covariate

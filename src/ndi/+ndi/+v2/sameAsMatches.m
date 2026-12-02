@@ -124,7 +124,7 @@ for i = 1:numel(docs)
     p = ndi.v2.props(docs{i});
     t = typeOf(p);
     if isempty(t) || any(strcmp(t, {'session', 'epoch', 'dataset'})), continue; end
-    id = char(p.base.id);
+    id = did2.document.idOf(p);
     if isKey(at, id), continue; end
     [~, blk] = ndi.v2.kindOf(p);
     name = strtrim(char(ndi.v2.blockOf(p, blk, 'name', '')));
@@ -146,7 +146,7 @@ if isempty(E), return; end
 % what names a device or a product, stated as an assertion about it
 fieldOf = struct('serial_number', 'serial', 'manufacturer', 'manufacturer', ...
     'catalog_number', 'catalog', 'model_number', 'catalog');
-q = ndi.v2.isaQuery('assertion') & ndi.v2.termQuery('statement.variable', ...
+q = ndi.v2.isaQuery('assertion') & ndi.v2.termQuery({'statement', 'variable'}, ...
     {'serial number', 'manufacturer', 'catalog number', 'model number'});
 docs = source.database_search(q);
 for i = 1:numel(docs)
