@@ -19,8 +19,8 @@ function params = spikeFilterFields(params, before, after)
 %                                   Decided by Jess Haley, 2026-12-01,
 %                                   did-schema did_v2_go_forward_class_audit.md;
 %                                   DID-matlab +migrators_j/private/
-%                                   jSpikeFilterStep.m) do_filter 1 is one
-%                                   filter `method` before the settings:
+%                                   jSpikeFilterStep.m) the filter is one
+%                                   `method` before the settings:
 %                                   EMPTY:0000387 Chebyshev type I, filter
 %                                   band (EMPTY:0000389) wikidata:Q262754
 %                                   high-pass, passband low edge
@@ -28,15 +28,26 @@ function params = spikeFilterFields(params, before, after)
 %                                   filter order (EMPTY:0000394) =
 %                                   filter_order, passband ripple
 %                                   (EMPTY:0000395, decibels) =
-%                                   filter_ripple; it reads as do_filter 1,
-%                                   filter_type 'cheby1high'. do_filter 0
-%                                   is no filter step, and the other filter
-%                                   settings were the template's
-%                                   (cheby1high, 300, 4, 0.8: anything else
-%                                   is carried as v1, carry-186).
-%                                   filter_low is never written (the writer
-%                                   does not read it; only its template 0
-%                                   migrates), so it reads 0.
+%                                   filter_ripple; it reads as filter_type
+%                                   'cheby1high'.
+%
+%   WHAT v1 NDI RAN. Decided by Jess Haley, 2026-12-02 [the pipeline records
+%   what v1 NDI ran]: v1 NDI's makefilterstruct reads filter_type and
+%   ignores do_filter, so the pipeline has the filter step whenever
+%   filter_type names a filter, even with do_filter 0, and do_filter is kept
+%   as written. So:
+%     - a filter step reads as filter_type 'cheby1high' with its settings,
+%       and do_filter is the value written (a 'do filter' entry on the
+%       settings method, which ndi.vintage.appParameters already read, or
+%       on the filter step); with none written it reads 1, as the shape
+%       written before this decision stated it by the step alone;
+%     - no filter step means v1 NDI ran no filter: filter_type 'none';
+%       do_filter as written, else 0; filter_high, filter_order and
+%       filter_ripple, which no document holds then and makefilterstruct
+%       does not read for 'none', the template's (300, 4, 0.8).
+%   filter_low is never written (the writer does not read it; only its
+%   template 0 migrates), so it reads 0. ndi.app.spikeextractor then
+%   filters exactly as v1 NDI did: by filter_type.
 %
 %   A step this does not recognise (a filter step of another term, a filter
 %   band that is not high-pass, a step after the settings, more than one
@@ -55,13 +66,14 @@ if ~isempty(after) || numel(before) > 1
     return;
 end
 if isempty(before)
-    defaults = {'do_filter', 0; 'filter_type', 'cheby1high'; 'filter_low', 0; ...
-        'filter_high', 300; 'filter_order', 4; 'filter_ripple', 0.8};
-    if isfield(params, 'do_filter') && ~isequal(double(params.do_filter), 0)
-        % a 'filter.do filter' 1 written before #568 with a field missing:
-        % no template stands in for it
+    if isfield(params, 'filter_type')
+        % the 'filter.*' entries written before #568: read as stored
         return;
     end
+    % [the pipeline records what v1 NDI ran] (Jess Haley, 2026-12-02): no
+    % filter step, so v1 NDI filtered nothing
+    defaults = {'do_filter', 0; 'filter_type', 'none'; 'filter_low', 0; ...
+        'filter_high', 300; 'filter_order', 4; 'filter_ripple', 0.8};
     for k = 1:size(defaults, 1)
         if ~isfield(params, defaults{k, 1})
             params.(defaults{k, 1}) = defaults{k, 2};
@@ -79,6 +91,8 @@ m = m(1);
 if ~(strcmpi(node, 'EMPTY:0000387') || strcmpi(name, 'Chebyshev type I filter'))
     return;
 end
+% do_filter as written ([the pipeline records what v1 NDI ran]); with none
+% written, 1, as the step alone said it before that decision
 f = struct('do_filter', 1, 'filter_type', 'cheby1high', 'filter_low', 0);
 entries = fieldOr(m, 'parameters');
 if isstruct(entries); entries = num2cell(entries); end
@@ -100,6 +114,8 @@ for k = 1:numel(entries)
         f.filter_order = double(v);
     elseif strcmpi(vnode, 'EMPTY:0000395') || strcmpi(vname, 'passband ripple')
         f.filter_ripple = double(v);
+    elseif strcmp(spellingKey(vname), 'dofilter')
+        f.do_filter = double(v);   % do_filter written on the step
     end
 end
 for n = fieldnames(f)'
@@ -107,6 +123,13 @@ for n = fieldnames(f)'
         params.(n{1}) = f.(n{1});
     end
 end
+end
+
+function k = spellingKey(name)
+% as ndi.vintage.appParameters compares labels: no case, spaces, hyphens or
+% underscores; a nested label ('filter.do filter') by its last part
+parts = strsplit(char(name), '.');
+k = lower(regexprep(strtrim(parts{end}), '[\s_-]', ''));
 end
 
 function [node, name] = termParts(t)

@@ -121,10 +121,13 @@ classdef spikeextractor < ndi.app & ndi.app.appdoc
             % EXTRACTION_DOC may be the group or the settings method; the
             % settings are read from the settings method and the filter_*
             % fields from the filter step (ndi.vintage.spikeFilterFields).
-            % A migrated settings method in no pipeline and with no
-            % 'filter.*' entries was written for do_filter 0 (the migration
-            % carries any other filter setting as v1, carry-186): do_filter
-            % 0 and the template's other filter settings.
+            % [the pipeline records what v1 NDI ran] (Decided by Jess
+            % Haley, 2026-12-02): v1 NDI filtered by filter_type and ignored
+            % do_filter, so the filter step is there whenever v1 named a
+            % filter, and do_filter is kept as written. A migrated settings
+            % method in no pipeline and with no 'filter.*' entries ran no
+            % filter: filter_type 'none'. makefilterstruct then filters
+            % exactly as v1 NDI did.
             %
             settings_doc = extraction_doc;
             steps = {};
