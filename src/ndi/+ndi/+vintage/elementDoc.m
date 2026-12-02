@@ -364,8 +364,10 @@ function T = candidateTable(E, wantClass)
 % WANTCLASS, in order, and (where the text index answers) each one's name
 % and reference (KNOWN)
 % (the class variable by node EMPTY:0000401, or by the old name:
-% ndi.vintage.elementClassQuery, [variable terms batch 1])
-q = ndi.v2.statementQuery('assertion', 'term') & ndi.vintage.elementClassQuery();
+% ndi.vintage.elementClassQuery, [variable terms batch 1]); the class a
+% term's name or, since [fixture terms F17-F20] F19 (Jess Haley,
+% 2026-12-01), a text (ndi.vintage.elementClassStatementQuery)
+q = ndi.vintage.elementClassStatementQuery();
 % From the indexes where the database can (no document decoded): each class
 % assertion's term and entity edge, and each candidate entity's name and
 % local identifier; only an entity whose name and reference could match is
@@ -373,7 +375,7 @@ q = ndi.v2.statementQuery('assertion', 'term') & ndi.vintage.elementClassQuery()
 vals = [];
 edges = [];
 if ismethod(E, 'database_search_values') && ismethod(E, 'database_search_edges')
-    vals = E.database_search_values(q, {'term.value[*].name'});
+    vals = E.database_search_values(q, {'term.value[*].name', 'text.value[*].text'});
     if isstruct(vals) && isempty(vals)
         edges = vals;   % no assertion: no edge to read (the same search)
     elseif isstruct(vals)
@@ -384,7 +386,11 @@ ids = {};
 if isstruct(vals) && isstruct(edges)
     want = containers.Map('KeyType', 'char', 'ValueType', 'logical');
     for k = 1:numel(vals)
-        if strcmp(vals(k).values{1}, wantClass)
+        cls = vals(k).values{1};
+        if isempty(cls)
+            cls = vals(k).values{2};   % a text class assertion
+        end
+        if strcmp(cls, wantClass)
             want(vals(k).doc_id) = true;
         end
     end
@@ -411,7 +417,7 @@ if isstruct(vals) && isstruct(edges)
     end
 else
     assertions = E.database_search(q & ...
-        ndi.query('term.value.name', 'exact_string', wantClass, ''));
+        ndi.vintage.elementClassValueQuery('exact_string', wantClass));
     for i = 1:numel(assertions)
         sid = ndi.v2.edgeIds(ndi.v2.props(assertions{i}), 'entity_id');
         if isempty(sid), continue; end

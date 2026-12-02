@@ -168,8 +168,12 @@ arguments
 end
 persistent byNode byName
 if isempty(byNode)
-    byNode = containers.Map(lower({'NCIT:C44477', 'NCIT:C44478', 'NCIT:C44479', 'om:Time'}), ...
-        {'x', 'y', 'z', 't'});
+    % NCIT:C44170 "Channel": the `c` axis term DID-matlab's axisTerm writes
+    % since [fixture terms F17-F20] F18 (Jess Haley, 2026-12-01;
+    % VH-Lab/DID-matlab#568); before it the axis was written by name
+    % ('c' or 'channel'), which byName still reads
+    byNode = containers.Map(lower({'NCIT:C44477', 'NCIT:C44478', 'NCIT:C44479', 'om:Time', ...
+        'NCIT:C44170'}), {'x', 'y', 'z', 't', 'c'});
     byName = containers.Map({'x', 'y', 'z', 'x-coordinate', 'y-coordinate', ...
         'z-coordinate', 'time', 't', 'channel', 'c'}, ...
         {'x', 'y', 'z', 'x', 'y', 'z', 't', 't', 'c', 'c'});

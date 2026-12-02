@@ -65,28 +65,106 @@ classdef spikeextractor < ndi.app & ndi.app.appdoc
             % (ndi.vintage.appParameters).
             %
             % The migration (DID-matlab +migrators_j/private/
-            % jSpikeExtractionSettings.m) names four settings by what they
-            % mean, and this reverses it:
-            %   'refractory period'             -> refractory_time
-            %   'waveform window start'         -> spike_start_time
-            %   'waveform window duration'      -> spike_end_time, as start +
-            %                                      duration (v1 stored the end)
-            %   'standard-deviation threshold'  -> threshold_method
-            %   / 'absolute voltage threshold'     'standard_deviation' /
-            %                                      'absolute', and
-            %                                      threshold_parameter
+            % jSpikeExtractionSettings.m) names settings by what they mean,
+            % and this reverses it. BOTH SHAPES are read: a database migrated
+            % before VH-Lab/DID-matlab#568 holds the first names, one
+            % migrated since the decided terms (Decided by Jess Haley,
+            % 2026-12-01, did-schema docs/plans/did_v2_go_forward_class_audit.md:
+            % [spike extractor settings terms], [fixture terms F2 and
+            % F13-F16] F2, [spike waveform window is start and end]):
+            %
+            %   before #568                     since #568
+            %   'refractory period'             'detection refractory period'
+            %                                         -> refractory_time
+            %   'waveform window start'         'analysis window start'
+            %                                         -> spike_start_time
+            %   'waveform window duration'      'analysis window end'
+            %     (spike_end_time is start +      -> spike_end_time, as
+            %      duration: v1 stored the end)      v1 stored it
+            %   'center range time' (v1 name)   'peak search window duration'
+            %                                         -> center_range_time
+            %   'read time' (v1 name)           'processing segment duration'
+            %                                         -> read_time
+            %   'threshold sign' (v1 name)      'threshold crossing direction'
+            %                                         -> threshold_sign
+            %   'standard-deviation threshold'  'standard-deviation threshold'
+            %                                         -> threshold_method
+            %                                            'standard_deviation'
+            %   'absolute voltage threshold'    'Threshold' (NCIT:C48228)
+            %                                         -> threshold_method
+            %                                            'absolute'
+            %   and threshold_parameter the threshold's number. A v1 name
+            %   (the first column's last three, 'overlap' / 'Overlap', the
+            %   'filter.*' settings) is matched by ndi.vintage.appParameters.
             %
             aliases = {'refractory period', 'refractory_time'; ...
+                'detection refractory period', 'refractory_time'; ...
                 'waveform window start', 'spike_start_time'; ...
+                'analysis window start', 'spike_start_time'; ...
+                'analysis window end', 'spike_end_time'; ...
                 'waveform window duration', 'waveform_window_duration'; ...
+                'peak search window duration', 'center_range_time'; ...
+                'processing segment duration', 'read_time'; ...
+                'threshold crossing direction', 'threshold_sign'; ...
                 'standard-deviation threshold', 'standard_deviation_threshold'; ...
-                'absolute voltage threshold', 'absolute_voltage_threshold'};
-            params = ndi.vintage.appParameters(extraction_doc, ...
+                'absolute voltage threshold', 'absolute_voltage_threshold'; ...
+                'Threshold', 'absolute_voltage_threshold'; ...
+                'NCIT:C48228', 'absolute_voltage_threshold'};
+            %
+            % A PIPELINE (since VH-Lab/DID-matlab#568; [multi-step methods
+            % are pipelines], [spike extractor filter is a method], Decided
+            % by Jess Haley, 2026-12-01; [the pipeline carries the v1 id],
+            % Decided by Jess Haley, 2026-12-02): settings with a filter are
+            % an `entity` of type Group with the v1 id, the filter `method`
+            % (order 0) and the detection settings `method` (order 1, no
+            % term, the v1 name) `member of` it (ndi.vintage.methodPipeline).
+            % EXTRACTION_DOC may be the group or the settings method; the
+            % settings are read from the settings method and the filter_*
+            % fields from the filter step (ndi.vintage.spikeFilterFields).
+            % [a filter step's presence is the do_filter record] (Decided by
+            % Jess Haley, 2026-12-02): the filter step is there exactly when
+            % v1's do_filter and filter_type agreed on filtering (a preset
+            % where they contradict is carried whole as v1). A step reads as
+            % do_filter 1, cheby1high; a migrated settings method in no
+            % pipeline and with no 'filter.*' entries as do_filter 0,
+            % filter_type 'none'. makefilterstruct, which reads filter_type,
+            % then filters exactly when v1 NDI did.
+            %
+            settings_doc = extraction_doc;
+            steps = {};
+            at = [];
+            search = [];
+            if ~isempty(ndi_app_spikeextractor_obj.session) && ...
+                    ismethod(ndi_app_spikeextractor_obj.session, 'database_search')
+                search = @(q) ndi_app_spikeextractor_obj.session.database_search(q);
+            end
+            [group, steps, at] = ndi.vintage.methodPipeline(search, extraction_doc);
+            if ~isempty(group)
+                if isempty(at)
+                    error(['Pipeline ' group.id() ' has no single settings method (a member with no term).']);
+                end
+                settings_doc = steps{at};
+            end
+            params = ndi.vintage.appParameters(settings_doc, ...
                 'spike_extraction_parameters', ...
                 ndi.app.spikeextractor.extraction_parameter_fields(), ...
                 'Aliases', aliases);
             if isempty(params)
                 error(['Document ' extraction_doc.id() ' holds no spike extraction parameters.']);
+            end
+            if ~isfield(ndi.v2.props(settings_doc), 'spike_extraction_parameters') ...
+                    && ~isempty(search)
+                % a migrated `method`: the filter settings from the pipeline's
+                % filter step, or the no-filter template. With no session to
+                % search, a method's pipeline cannot be seen, so nothing is
+                % added for it
+                before = {};
+                after = {};
+                if ~isempty(group)
+                    before = steps(1:at-1);
+                    after = steps(at+1:end);
+                end
+                params = ndi.vintage.spikeFilterFields(params, before, after);
             end
             if isfield(params, 'waveform_window_duration')
                 if ~isfield(params, 'spike_end_time') && isfield(params, 'spike_start_time')
@@ -452,6 +530,24 @@ classdef spikeextractor < ndi.app & ndi.app.appdoc
                         extraction_parameters_name, 'spike_extraction_parameters', ...
                         @(d) ndi_app_spikeextractor_obj.extraction_parameters(d), ...
                         @(p) ndi_app_spikeextractor_obj.isvalid_appdoc_struct('extraction_parameters', p));
+                    % since VH-Lab/DID-matlab#568 a settings method that is a
+                    % step of a pipeline is found by its name, but the v1 id
+                    % (which spikewaves, spike_clusters and modifications
+                    % name) is the pipeline group's ([the pipeline carries
+                    % the v1 id], Decided by Jess Haley, 2026-12-02): return
+                    % the group, which extraction_parameters also reads
+                    search = @(q) ndi_app_spikeextractor_obj.session.database_search(q);
+                    ids = {};
+                    keep = true(1, numel(doc));
+                    for k = 1:numel(doc)
+                        group = ndi.vintage.methodPipeline(search, doc{k});
+                        if ~isempty(group)
+                            doc{k} = group;
+                        end
+                        keep(k) = ~ismember(doc{k}.id(), ids);
+                        ids{end+1} = doc{k}.id(); %#ok<AGROW>
+                    end
+                    doc = doc(keep);
 
                 case {'extraction_parameters_modification', 'spikewaves','spiketimes'}
                     ndi_timeseries_obj = varargin{1};

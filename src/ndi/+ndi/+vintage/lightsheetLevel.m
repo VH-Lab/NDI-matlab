@@ -37,9 +37,14 @@ function [p, vintage] = lightsheetLevel(levelDoc, pyramidDoc)
 %                         has parameters: them, as v1's JSON ('{"cname":
 %                         "zstd","clevel":5,...}', [compression block and
 %                         empty levels] (1), Jess Haley, 2026-10-26)
-%     reduction_function  the `summary statistic` condition: NCIT:C25564 ->
-%                         'max', NCIT:C53319 -> 'mean', else the term's name;
-%                         'none' for a body with no such condition
+%     reduction_function  the statistic condition: NCIT:C25564 -> 'max',
+%                         NCIT:C53319 -> 'mean', else the term's name; 'none'
+%                         for a body with no such condition. The condition's
+%                         variable is STATO:0000039 "statistic" (Decided by
+%                         Jess Haley, 2026-12-02; VH-Lab/DID-matlab#568), read
+%                         by its node, or by the name 'statistic'; a body
+%                         migrated before that names it 'summary statistic'
+%                         with no node, which is still read
 %     redundant           data_body.redundant (false on level 0)
 %     dtype               the PYRAMID's: its observation's
 %                         value.source_data_type (the v1 spelling, '<u2' or
@@ -146,7 +151,7 @@ elseif isstruct(conditions)
 end
 for i = 1:numel(list)
     c = list{i};
-    if ~isfield(c, 'variable') || ~strcmpi(termOf(c.variable, 'name'), 'summary statistic')
+    if ~isfield(c, 'variable') || ~isStatisticVariable(c.variable)
         continue;
     end
     t = [];
@@ -169,6 +174,13 @@ for i = 1:numel(list)
     end
     return;
 end
+end
+
+function tf = isStatisticVariable(v)
+% STATO:0000039 "statistic" by node (Jess Haley, 2026-12-02), or by name;
+% 'summary statistic', the name-only variable written before it, too
+tf = strcmpi(termOf(v, 'node'), 'STATO:0000039') ...
+    || any(strcmpi(termOf(v, 'name'), {'statistic', 'summary statistic'}));
 end
 
 function s = termOf(t, part)

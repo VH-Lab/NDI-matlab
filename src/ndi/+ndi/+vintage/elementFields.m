@@ -207,7 +207,7 @@ end
 if isempty(pieces)
     f.type = elementTypeValue(ndi_session_obj, docId, entityType);
     f.ndi_element_class = assertionValue(ndi_session_obj, docId, ...
-        ndi.vintage.elementClassQuery());
+        ndi.vintage.elementClassStatementQuery());
 else
     [f.type, ~, needsMode] = ndi.vintage.elementTypeOf(pieces.typeDocs, entityType);
     if needsMode && ~isempty(ndi_session_obj)
@@ -234,6 +234,22 @@ if isempty(f.ndi_element_class)
         end
     end
     f.ndi_element_class = ndi.vintage.elementClassOfKind(linkKind, f.type);
+elseif ~isempty(ndi_session_obj) && any(strcmp(f.type, {'', 'spikes'})) ...
+        && ~strcmp(f.ndi_element_class, ndi.vintage.elementClassOfKind('unit')) ...
+        && strcmp(ndi.vintage.elementEntityType(props), 'group') ...
+        && hasMembers(ndi_session_obj, docId)
+    % [fixture terms F17-F20] F20 (Decided by Jess Haley, 2026-12-01,
+    % did-schema docs/plans/did_v2_go_forward_class_audit.md): "no `element
+    % type` for an ensemble" (VH-Lab/DID-matlab#568). An ensemble whose class
+    % assertion is kept (a class that does not rebuild) therefore has no
+    % `element type` assertion since #568, and elementTypeOf reads its Group
+    % as one multi-unit ('spikes'). The `member_of` relations into it say it
+    % is an ensemble ([ensemble has members]), as DID-matlab's round trip
+    % (+roundtrip/element.m, hasMembers) reads it. An ensemble migrated
+    % before #568 keeps its `element type` assertion and reads 'ensemble'
+    % from it, as before. Asked only of a Group whose kept class is not the
+    % unit class, so a multi-unit is not searched again.
+    f.type = 'ensemble';
 end
 
 % --- the lineage relations ---------------------------------------------
@@ -323,16 +339,22 @@ end
 end
 
 function v = classValueOf(docs)
-% the first class assertion's term.value.name, as assertionValue reads it
+% the first class assertion's class name, as assertionValue reads it (a
+% term's name, or the text of a text assertion: ndi.vintage.elementClassValue)
 v = '';
 if isempty(docs)
     return;
 end
-p = docs{1}.document_properties;
-if isfield(p, 'term') && isstruct(p.term) && isfield(p.term, 'value') ...
-        && isfield(p.term.value, 'name')
-    v = p.term.value.name;
+v = ndi.vintage.elementClassValue(docs{1});
 end
+
+function tf = hasMembers(S, id)
+% a `member_of` relation whose parent is ID ([ensemble has members]), read
+% as edges where the database can (as ndi.vintage.elementLinkKind reads it)
+rows = edgeRows(S, elementRelationQuery('member_of') & ...
+    (ndi.query('', 'depends_on', 'parent_id', id) | ...
+     ndi.query('', 'depends_on', 'parent', id)), {'parent_id', 'parent'});
+tf = ~isempty(rows);
 end
 
 function target = parentOf(docs)
@@ -386,26 +408,23 @@ end
 
 % ===================== helpers =============================================
 
-function v = assertionValue(ndi_session_obj, docId, variableQuery)
+function v = assertionValue(ndi_session_obj, docId, statementQuery)
 %ASSERTIONVALUE The value of one kind assertion, or '' when absent.
 %   ABSENCE IS NOT AN ERROR HERE: the migrator writes each assertion only
 %   when the source field was non-empty, so a missing one means the v1
 %   element had nothing to say. Returning '' reproduces exactly what the
-%   v1 read would have produced from an empty field. VARIABLEQUERY picks
-%   the variable (ndi.vintage.elementClassQuery: the node EMPTY:0000401, or
-%   the old name 'ndi element class'; [variable terms batch 1]).
+%   v1 read would have produced from an empty field. STATEMENTQUERY picks
+%   the assertions (ndi.vintage.elementClassStatementQuery: the variable by
+%   the node EMPTY:0000401 or the old name 'ndi element class', [variable
+%   terms batch 1]; the value a term or, since [fixture terms F17-F20] F19,
+%   text), and ndi.vintage.elementClassValue reads either value.
 v = '';
-q = ndi.v2.statementQuery('assertion', 'term') & variableQuery & ...
-    ndi.v2.entityQuery(docId);
+q = statementQuery & ndi.v2.entityQuery(docId);
 docs = ndi_session_obj.database_search(q);
 if isempty(docs)
     return;
 end
-p = docs{1}.document_properties;
-if isfield(p, 'term') && isstruct(p.term) && isfield(p.term, 'value') ...
-        && isfield(p.term.value, 'name')
-    v = p.term.value.name;
-end
+v = ndi.vintage.elementClassValue(docs{1});
 end
 
 function v = elementTypeValue(ndi_session_obj, docId, entityType)

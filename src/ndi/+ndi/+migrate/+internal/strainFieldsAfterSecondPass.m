@@ -33,6 +33,19 @@ function report = strainFieldsAfterSecondPass(docs, v1Bodies)
 %   A Strain with no such entity is `not_mapped_no_entity`; one whose name
 %   names several is `not_mapped_ambiguous`. Neither is compared.
 %
+%   A STRAIN CARRIED WHOLE AS v1. Decided by Jess Haley, 2026-12-01 [Dab Cre
+%   subjects carried until the import] (did-schema
+%   did_v2_go_forward_class_audit.md; carry-182, VH-Lab/DID-matlab#568): an
+%   openMINDS Strain whose name-only strain term the term registry does not
+%   hold is carried whole as v1 until the dataset's import maps it, so no
+%   strain entity carries it. A v1 Strain whose own document is among DOCS
+%   stamped 'did_v1' in document_class.schema_version (the stamp
+%   ndi.migrate.internal.carryUnchangedAsV1 writes on every document the
+%   migration carries) and that no strain entity carries by id, instance_of
+%   or name is `carried_as_v1`, a part of the partition; it is not
+%   compared. It is found by its id among the carried documents, never by
+%   its name.
+%
 %   WHAT IS COMPARED, per mapped Strain:
 %     name                 fields.name                -> entity.name
 %     description          fields.description         -> entity.notes
@@ -58,8 +71,10 @@ function report = strainFieldsAfterSecondPass(docs, v1Bodies)
 %     v1_strains_inspected     v1 openMINDS Strain documents in V1BODIES
 %     documents_inspected      migrated documents read
 %     strain_entities_seen     strain entities among them
-%     mapped_by_id, mapped_by_instance_of, mapped_by_name, not_mapped_no_entity,
-%     not_mapped_ambiguous     the partition of v1_strains_inspected
+%     mapped_by_id, mapped_by_instance_of, mapped_by_name, carried_as_v1,
+%     not_mapped_no_entity, not_mapped_ambiguous
+%                              the partition of v1_strains_inspected
+%     carried_documents_seen   documents in DOCS stamped 'did_v1'
 %     state                    'measured' when at least one Strain was
 %                              compared, else 'not measured'
 %     name, description, species, genetic_strain_type, background_strain
@@ -91,6 +106,8 @@ report = struct( ...
     'mapped_by_id',          0, ...
     'mapped_by_instance_of', 0, ...
     'mapped_by_name',        0, ...
+    'carried_as_v1',         0, ...
+    'carried_documents_seen', 0, ...
     'not_mapped_no_entity',  0, ...
     'not_mapped_ambiguous',  0, ...
     'state',                 'not measured');
@@ -143,8 +160,15 @@ derivedFrom  = containers.Map('KeyType', 'char', 'ValueType', 'any');    % strai
 termsAbout   = containers.Map('KeyType', 'char', 'ValueType', 'any');    % strain id -> {variable, term}
 datasetIds   = {};
 strainIds    = {};
+carriedIds   = containers.Map('KeyType', 'char', 'ValueType', 'logical');   % did_v1-stamped ids
 for k = 1:nOut
     s = out{k};
+    if isCarriedV1(s)
+        % [Dab Cre subjects carried until the import] (carry-182): a document
+        % the migration carried whole, stamped 'did_v1'
+        cid = baseId(s);
+        if ~isempty(cid); carriedIds(cid) = true; end
+    end
     if S.isEntity(s)
         t = S.entityType(s);
         if strcmp(t, 'strain')
@@ -183,6 +207,7 @@ for k = 1:nOut
     end
 end
 report.strain_entities_seen = numel(strainIds);
+report.carried_documents_seen = double(carriedIds.Count);
 strainSession = cellfun(@(i) char(ndi.v2.sessionIdOf(entityById(i))), strainIds, ...
     'UniformOutput', false);
 strainName = cellfun(@(i) entityName(entityById(i)), strainIds, 'UniformOutput', false);
@@ -205,7 +230,13 @@ for k = strains
     nm = textField(fieldsOf(b), {'name'});
     scope = [{char(ndi.v2.sessionIdOf(b))}, datasetIds];
     hit = find(strcmp(strainName, nm) & ismember(strainSession, scope));
-    if isempty(nm) || isempty(hit)
+    if (isempty(nm) || isempty(hit)) && isKey(carriedIds, id)
+        % [Dab Cre subjects carried until the import] (Decided by Jess Haley,
+        % 2026-12-01; carry-182): no strain entity carries the Strain because
+        % its own document is carried whole as v1; found by its id among the
+        % carried documents, not by its name
+        report.carried_as_v1 = report.carried_as_v1 + 1;
+    elseif isempty(nm) || isempty(hit)
         report.not_mapped_no_entity = report.not_mapped_no_entity + 1;
         addDifference(id, 'strain entity', nm, '', ...
             'no strain entity carries this Strain (by id, instance_of or name in its session)');
@@ -392,6 +423,13 @@ for k = 1:numel(raw)
         out{end+1} = b; %#ok<AGROW>
     end
 end
+end
+
+function tf = isCarriedV1(s)
+% stamped 'did_v1' by ndi.migrate.internal.carryUnchangedAsV1
+tf = isfield(s, 'document_class') && isstruct(s.document_class) ...
+    && isfield(s.document_class, 'schema_version') ...
+    && strcmp(char(s.document_class.schema_version), 'did_v1');
 end
 
 function id = baseId(s)
