@@ -100,6 +100,24 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             testCase.verifyEqual(pMax.dtype, '', 'no pyramid given, no dtype');
         end
 
+        function testTheStatisticConditionIsReadByItsNode(testCase)
+            % the level condition's variable is STATO:0000039 "statistic"
+            % (Decided by Jess Haley, 2026-12-02; VH-Lab/DID-matlab#568); a
+            % level migrated before names it 'summary statistic' (the
+            % fixture's shape, read in the test above)
+            F = ndi.unittest.vintage.LightsheetFixtures;
+            s = F.level('lvl_max2', 'pyr_ls_1', 2, 'max', {});
+            s.data_body.conditions.variable = struct('node', 'STATO:0000039', 'name', 'statistic');
+            testCase.verifyEqual(ndi.vintage.lightsheetLevel(ndi.document(s)).reduction_function, ...
+                'max', 'by node and name');
+            s.data_body.conditions.variable = struct('node', 'STATO:0000039', 'name', '');
+            testCase.verifyEqual(ndi.vintage.lightsheetLevel(ndi.document(s)).reduction_function, ...
+                'max', 'by node alone');
+            s.data_body.conditions.variable = struct('node', 'NCIT:C25393', 'name', 'Description');
+            testCase.verifyEqual(ndi.vintage.lightsheetLevel(ndi.document(s)).reduction_function, ...
+                'none', 'another variable is not the statistic');
+        end
+
         function testALevelWithACompressionBlockReadsItsCodecAndParams(testCase)
             % [compression block and empty levels] (1) (Decided by Jess
             % Haley, 2026-10-26, did-schema V_eta_go_forward_class_audit.md;

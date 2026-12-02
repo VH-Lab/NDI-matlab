@@ -2,10 +2,12 @@ function ids = elementAssertionIds(ndi_session_obj, classFilter)
 %ELEMENTASSERTIONIDS The entities an "ndi element class" assertion is about.
 %
 %   IDS = ndi.vintage.elementAssertionIds(SESSION) is a cellstr of the ids
-%   (first-seen order, no repeats) of the entities a term assertion labelled
+%   (first-seen order, no repeats) of the entities an assertion labelled
 %   `ndi element class` (ndi.vintage.elementLabel('class')) is about;
 %   IDS = ndi.vintage.elementAssertionIds(SESSION, CLASSFILTER) only those
-%   whose value contains CLASSFILTER. The assertion's variable is found by
+%   whose value contains CLASSFILTER. The value is a term or, since
+%   [fixture terms F17-F20] F19 (Jess Haley, 2026-12-01), a text. The
+%   assertion's variable is found by
 %   its node EMPTY:0000401 "software class" first, or by the old name
 %   (ndi.vintage.elementClassQuery; Decided by Jess Haley, 2026-11-19
 %   [variable terms batch 1]). Read for their entity edge only where
@@ -51,10 +53,12 @@ end
 ids = {};
 % the class variable by node, EMPTY:0000401 "software class", or by its old
 % name 'ndi element class' (ndi.vintage.elementClassQuery; [variable terms
-% batch 1], Decided by Jess Haley, 2026-11-19)
-q = ndi.v2.statementQuery('assertion', 'term') & ndi.vintage.elementClassQuery();
+% batch 1], Decided by Jess Haley, 2026-11-19), its value a term or, since
+% [fixture terms F17-F20] F19 (Jess Haley, 2026-12-01), text
+% (ndi.vintage.elementClassStatementQuery, ndi.vintage.elementClassValueQuery)
+q = ndi.vintage.elementClassStatementQuery();
 if ~isempty(classFilter)
-    q = q & ndi.query('term.value.name', 'contains_string', classFilter, '');
+    q = q & ndi.vintage.elementClassValueQuery('contains_string', classFilter);
 end
 
 % read for their entity edge only (ndi.vintage.edgeDocs), else the documents
@@ -85,8 +89,9 @@ A = [];
 if ~ismethod(S, 'database_search_values') || ~ismethod(S, 'database_search_edges')
     return;
 end
-q = ndi.v2.statementQuery('assertion', 'term') & ndi.vintage.elementClassQuery();
-vals = S.database_search_values(q, {'term.value[*].name'});
+q = ndi.vintage.elementClassStatementQuery();
+% the class as a term's name or as a text ([fixture terms F17-F20] F19)
+vals = S.database_search_values(q, {'term.value[*].name', 'text.value[*].text'});
 if ~isstruct(vals)
     return;
 end
@@ -115,6 +120,9 @@ for k = 1:numel(vals)
     if isKey(firstE, d); e = firstE(d); end   % entity_id, as the search below reads it
     ent{k} = e;
     cls{k} = char(vals(k).values{1});
+    if isempty(cls{k})
+        cls{k} = char(vals(k).values{2});
+    end
 end
 A = struct('entity', {ent}, 'class', {cls});
 end

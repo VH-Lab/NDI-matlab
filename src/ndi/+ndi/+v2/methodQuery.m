@@ -8,7 +8,12 @@ function [q, matches, info] = methodQuery(search, patterns)
 %   standalone `method` document -- never both. A method filter matches
 %   either: a statement whose inline `interaction.method.term` matches one of
 %   PATTERNS, or whose `method_id` names a `method` document whose
-%   `method.term` does (ndi.v2.methodOf reads both the same way).
+%   `method.term` does (ndi.v2.methodOf reads both the same way). A
+%   `method_id` may also name a PIPELINE ([multi-step methods are
+%   pipelines], Decided by Jess Haley, 2026-12-01, did-schema
+%   did_v2_go_forward_class_audit.md): an `entity` of type Group whose
+%   member methods are `member of` it (ndi.vintage.methodPipeline). A
+%   statement naming a pipeline matches when one of its steps does.
 %
 %   SEARCH is a function handle taking an ndi.query and returning the
 %   documents (e.g. @(x) S.database_search(x)); it is used once, to find the
@@ -26,7 +31,8 @@ function [q, matches, info] = methodQuery(search, patterns)
 %   inline term or its `method_id` target matches.
 %
 %   INFO: methodDocuments (the `method` documents read), matched (those
-%   whose term matched).
+%   whose term matched), pipelines (the pipeline groups one of them is a
+%   step of).
 %
 %   See also ndi.v2.methodOf, ndi.v2.searchStatements, ndi.statement.search.
 
@@ -38,7 +44,7 @@ end
 if ischar(patterns) || isstring(patterns), patterns = cellstr(patterns); end
 patterns = patterns(cellfun(@ischar, patterns));
 q = [];
-info = struct('methodDocuments', 0, 'matched', 0);
+info = struct('methodDocuments', 0, 'matched', 0, 'pipelines', 0);
 if isempty(patterns)
     matches = @(p) true;
     return;
@@ -59,8 +65,28 @@ for i = 1:numel(mdocs)
     end
 end
 ids = unique(ids);
-info.methodDocuments = numel(mdocs);
 info.matched = numel(ids);
+% the pipelines a matching method is a step of
+pipelines = {};
+if ~isempty(ids) && numel(ids) <= 200
+    rq = ndi.query('', 'isa', 'directed_relation', '') & ...
+        ndi.v2.anyOf(cellfun(@(i) ndi.query('', 'depends_on', 'child_id', i), ids, ...
+        'UniformOutput', false));
+    rels = search(rq);
+    for i = 1:numel(rels)
+        rp = ndi.v2.props(rels{i});
+        if ~isMemberOf(rp) || ~any(ismember(ndi.v2.edgeIds(rp, 'child_id'), ids)), continue; end
+        for g = ndi.v2.edgeIds(rp, 'parent_id')
+            gd = search(ndi.query('base.id', 'exact_string', g{1}, ''));
+            if ~isempty(gd) && strcmp(ndi.vintage.elementEntityType(gd{1}), 'group')
+                pipelines{end+1} = g{1}; %#ok<AGROW>
+            end
+        end
+    end
+end
+ids = unique([ids, pipelines]);
+info.methodDocuments = numel(mdocs);
+info.pipelines = numel(unique(pipelines));
 
 matches = @(p) inlineMatches(p, patterns) || any(ismember(ndi.v2.edgeIds(p, 'method_id'), ids));
 
@@ -100,4 +126,15 @@ if ndi.v2.isFlatDocument(p)
 elseif isfield(p, 'method') && isstruct(p.method) && ~isempty(p.method)
     b = p.method(1);
 end
+end
+
+function tf = isMemberOf(p)
+% a `member of` relation (RO:0002350, or its name), either layout
+tf = false;
+r = ndi.v2.blockStruct(p, 'directed_relation');
+if ~isstruct(r) || isempty(r) || ~isfield(r, 'relation') || ~isstruct(r.relation); return; end
+node = ''; name = '';
+if isfield(r.relation, 'node'); node = char(r.relation.node); end
+if isfield(r.relation, 'name'); name = char(r.relation.name); end
+tf = strcmp(node, 'RO:0002350') || any(strcmp(name, {'member_of', 'member of'}));
 end

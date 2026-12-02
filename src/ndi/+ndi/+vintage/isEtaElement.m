@@ -47,9 +47,10 @@ if hit && c.count > 0
 end
 if ~hit
     % the class variable by node EMPTY:0000401, or by the old name
-    % (ndi.vintage.elementClassQuery, [variable terms batch 1])
-    q = ndi.v2.statementQuery('assertion', 'term') & ...
-        ndi.vintage.elementClassQuery() & ...
+    % (ndi.vintage.elementClassQuery, [variable terms batch 1]), its value a
+    % term or, since [fixture terms F17-F20] F19 (Jess Haley, 2026-12-01),
+    % a text (ndi.vintage.elementClassStatementQuery)
+    q = ndi.vintage.elementClassStatementQuery() & ...
         ndi.v2.entityQuery(p.base.id);
     tf = ~isempty(ndi_session_obj.database_search(q));
     if tf

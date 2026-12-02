@@ -195,28 +195,30 @@ end
 % class" first, or by the old name the map row holds ('ndi element class',
 % which migrated databases hold): ndi.vintage.elementClassQuery, Decided by
 % Jess Haley, 2026-11-19 [variable terms batch 1]
+% The class name is a term (term.value.name) or, since [fixture terms
+% F17-F20] F19 (Decided by Jess Haley, 2026-12-01; VH-Lab/DID-matlab#568),
+% text (text.value.text): both are read (ndi.vintage.elementClassStatementQuery,
+% ndi.vintage.elementClassValue).
 if strcmp(label, ndi.vintage.elementLabel('class'))
-    variableQuery = ndi.vintage.elementClassQuery();
+    statementQuery = ndi.vintage.elementClassStatementQuery();
 else
-    variableQuery = ndi.v2.fieldQuery('statement.variable.name', 'exact_string', label);
+    statementQuery = ndi.v2.statementQuery('assertion', 'term') & ...
+        ndi.v2.fieldQuery('statement.variable.name', 'exact_string', label);
 end
-q = ndi.v2.statementQuery('assertion', 'term') & variableQuery & ...
-    ndi.v2.entityQuery(docId);
+q = statementQuery & ndi.v2.entityQuery(docId);
 docs = ndi_session_obj.database_search(q);
 if numel(docs) ~= 1
     error('NDI:vintage:assertionNotFound', ...
-        ['subject %s carries %d term assertion(s) labelled "%s"; exactly ' ...
+        ['subject %s carries %d assertion(s) labelled "%s"; exactly ' ...
          'one holds the MATLAB class to construct. Zero means this ' ...
          'subject was never an element (or the element carried no class ' ...
          'name, which the migrator skips) -- it is not an object NDI can ' ...
          'rebuild.'], docId, numel(docs), label);
 end
-p = docs{1}.document_properties;
-if ~isfield(p, 'term') || ~isstruct(p.term) || ~isfield(p.term, 'value') ...
-        || ~isfield(p.term.value, 'name') || isempty(p.term.value.name)
+v = ndi.vintage.elementClassValue(docs{1});
+if isempty(v)
     error('NDI:vintage:assertionHasNoValue', ...
-        ['the "%s" assertion on subject %s carries no term.value.name'], ...
-        label, docId);
+        ['the "%s" assertion on subject %s carries no term.value.name ' ...
+         'and no text.value.text'], label, docId);
 end
-v = p.term.value.name;
 end
