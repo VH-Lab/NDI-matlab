@@ -11,14 +11,12 @@ classdef TestSpikeExtractionPipeline < matlab.unittest.TestCase
 %   type Group that keeps the v1 id, a filter `method` (EMPTY:0000387
 %   Chebyshev type I; high-pass; passband low edge, order, ripple) and the
 %   detection settings `method` (no term, the v1 name in method.name, a
-%   minted id), each `member of` the group with `order` 0 and 1. Since
-%   [the pipeline records what v1 NDI ran] (Decided by Jess Haley,
-%   2026-12-02) the filter step is there whenever filter_type names a
-%   filter, even with do_filter 0 (v1 NDI's makefilterstruct reads
-%   filter_type and ignores do_filter), and do_filter is kept as written.
-%   Settings with no filter step stay one `method`: v1 NDI filtered nothing.
-%   Where #568 writes do_filter is not yet built; it is read here from a
-%   'do filter' entry on the settings method or on the filter step.
+%   minted id), each `member of` the group with `order` 0 and 1. [a filter
+%   step's presence is the do_filter record] (Decided by Jess Haley,
+%   2026-12-02): no 'do filter' entry is written; the step is there exactly
+%   when v1's do_filter and filter_type agreed on filtering, settings with
+%   both saying no filter stay one `method`, and a preset where they
+%   contradict is carried whole as v1 (read as v1, not by this reader).
 %
 %   The documents are BUILT HERE and answered by a fake session
 %   (ndi.unittest.vintage.FakeSearchSession), so the test does not depend
@@ -59,32 +57,20 @@ classdef TestSpikeExtractionPipeline < matlab.unittest.TestCase
                 'no filter step: no filter, as v1 NDI ran none');
         end
 
-        function testDoFilterZeroWithAFilterStepStillFilters(testCase)
-            % [the pipeline records what v1 NDI ran]: do_filter 0 with
-            % filter_type cheby1high; v1 NDI filtered. do_filter is read as
-            % written, on the settings method or on the filter step
-            want = settings();
-            want.do_filter = 0;
-            ref = chebyStep();
-            withDo = settingsMethod('m_settings');
-            withDo.method.parameters{end+1} = entry('do filter', 0);
-            onSettings = pipelineDocs(ref);
-            onSettings{3} = withDo;
-            onStep = pipelineDocs(ref);
-            onStep{2}.method.parameters{end+1} = entry('do filter', 0);
-            for c = {onSettings, onStep}
-                se = ndi.app.spikeextractor(session(c{1}));
-                d = se.find_appdoc('extraction_parameters', 'default');
-                testCase.assertNumElements(d, 1);
-                p = se.extraction_parameters(d{1});
-                verifySettings(testCase, se, p, want);
-                % the same filter v1 NDI built: cheby1(4, 0.8, 300/(0.5*fs), 'high')
-                fs = 30000;
-                fsr = se.makefilterstruct(d{1}, fs);
-                [b, a] = cheby1(4, 0.8, 300/(0.5*fs), 'high');
-                testCase.verifyEqual(fsr.b, b, 'AbsTol', 1e-12);
-                testCase.verifyEqual(fsr.a, a, 'AbsTol', 1e-12);
-            end
+        function testTheStepIsTheFilterV1Built(testCase)
+            % a filter step: do_filter 1, cheby1high, and the same filter v1
+            % NDI built, cheby1(order, ripple, high/(0.5*fs), 'high')
+            se = ndi.app.spikeextractor(session(pipelineDocs(chebyStep())));
+            d = se.find_appdoc('extraction_parameters', 'default');
+            testCase.assertNumElements(d, 1);
+            p = se.extraction_parameters(d{1});
+            testCase.verifyEqual(double(p.do_filter), 1);
+            testCase.verifyEqual(char(p.filter_type), 'cheby1high');
+            fs = 30000;
+            fsr = se.makefilterstruct(d{1}, fs);
+            [b, a] = cheby1(4, 0.8, 300/(0.5*fs), 'high');
+            testCase.verifyEqual(fsr.b, b, 'AbsTol', 1e-12);
+            testCase.verifyEqual(fsr.a, a, 'AbsTol', 1e-12);
         end
 
         function testAnUnknownFilterStepIsNotGuessed(testCase)

@@ -31,24 +31,22 @@ function params = spikeFilterFields(params, before, after)
 %                                   filter_ripple; it reads as filter_type
 %                                   'cheby1high'.
 %
-%   WHAT v1 NDI RAN. Decided by Jess Haley, 2026-12-02 [the pipeline records
-%   what v1 NDI ran]: v1 NDI's makefilterstruct reads filter_type and
-%   ignores do_filter, so the pipeline has the filter step whenever
-%   filter_type names a filter, even with do_filter 0, and do_filter is kept
-%   as written. So:
-%     - a filter step reads as filter_type 'cheby1high' with its settings,
-%       and do_filter is the value written (a 'do filter' entry on the
-%       settings method, which ndi.vintage.appParameters already read, or
-%       on the filter step); with none written it reads 1, as the shape
-%       written before this decision stated it by the step alone;
-%     - no filter step means v1 NDI ran no filter: filter_type 'none';
-%       do_filter as written, else 0; filter_high, filter_order and
-%       filter_ripple, which no document holds then and makefilterstruct
-%       does not read for 'none', the template's (300, 4, 0.8).
+%   THE STEP IS THE do_filter RECORD. Decided by Jess Haley, 2026-12-02 [a
+%   filter step's presence is the do_filter record]: no 'do filter' entry is
+%   written. A migrated pipeline has the filter step exactly when v1's
+%   do_filter and filter_type agreed on filtering (do_filter 1 with
+%   cheby1high); with both saying no filter there is no step; a preset where
+%   they contradict is carried whole as v1, so it is read as v1. So:
+%     - a filter step reads as do_filter 1, filter_type 'cheby1high', and
+%       the step's settings;
+%     - no filter step reads as do_filter 0, filter_type 'none', and the
+%       template's other numbers (300, 4, 0.8), which no document holds then
+%       and makefilterstruct does not read for 'none'.
 %   filter_low is never written (the writer does not read it; only its
-%   template 0 migrates), so it reads 0. ndi.app.spikeextractor then
-%   filters exactly as v1 NDI did: by filter_type.
-%
+%   template 0 migrates), so it reads 0. ndi.app.spikeextractor's
+%   makefilterstruct, which reads filter_type, then filters exactly when v1
+%   NDI did.
+
 %   A step this does not recognise (a filter step of another term, a filter
 %   band that is not high-pass, a step after the settings, more than one
 %   step before) adds nothing for it, so ndi.app.spikeextractor's
@@ -70,10 +68,11 @@ if isempty(before)
         % the 'filter.*' entries written before #568: read as stored
         return;
     end
-    % [the pipeline records what v1 NDI ran] (Jess Haley, 2026-12-02): no
-    % filter step, so v1 NDI filtered nothing
-    defaults = {'do_filter', 0; 'filter_type', 'none'; 'filter_low', 0; ...
-        'filter_high', 300; 'filter_order', 4; 'filter_ripple', 0.8};
+    % [a filter step's presence is the do_filter record] (Jess Haley,
+    % 2026-12-02): no filter step, so v1 said no filter
+    params.do_filter = 0;
+    params.filter_type = 'none';
+    defaults = {'filter_low', 0; 'filter_high', 300; 'filter_order', 4; 'filter_ripple', 0.8};
     for k = 1:size(defaults, 1)
         if ~isfield(params, defaults{k, 1})
             params.(defaults{k, 1}) = defaults{k, 2};
@@ -91,8 +90,7 @@ m = m(1);
 if ~(strcmpi(node, 'EMPTY:0000387') || strcmpi(name, 'Chebyshev type I filter'))
     return;
 end
-% do_filter as written ([the pipeline records what v1 NDI ran]); with none
-% written, 1, as the step alone said it before that decision
+% [a filter step's presence is the do_filter record]: the step is do_filter 1
 f = struct('do_filter', 1, 'filter_type', 'cheby1high', 'filter_low', 0);
 entries = fieldOr(m, 'parameters');
 if isstruct(entries); entries = num2cell(entries); end
@@ -114,22 +112,14 @@ for k = 1:numel(entries)
         f.filter_order = double(v);
     elseif strcmpi(vnode, 'EMPTY:0000395') || strcmpi(vname, 'passband ripple')
         f.filter_ripple = double(v);
-    elseif strcmp(spellingKey(vname), 'dofilter')
-        f.do_filter = double(v);   % do_filter written on the step
     end
 end
 for n = fieldnames(f)'
-    if ~isfield(params, n{1})
-        params.(n{1}) = f.(n{1});
-    end
+    % the step is the record: what it states replaces any settings-method
+    % entry of the same name (none is written since [a filter step's
+    % presence is the do_filter record])
+    params.(n{1}) = f.(n{1});
 end
-end
-
-function k = spellingKey(name)
-% as ndi.vintage.appParameters compares labels: no case, spaces, hyphens or
-% underscores; a nested label ('filter.do filter') by its last part
-parts = strsplit(char(name), '.');
-k = lower(regexprep(strtrim(parts{end}), '[\s_-]', ''));
 end
 
 function [node, name] = termParts(t)
