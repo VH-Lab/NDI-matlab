@@ -230,6 +230,20 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
                 'the destination census read zero documents');
         end
 
+        function testVariableTermsInTheFinalOutput(testCase)
+            % The per-slot variable-term census DID-matlab prints for its
+            % corpus runs (did2.unittest.helpers.printVariableTerms,
+            % DID-matlab #548), over THIS run's final documents, after
+            % ndi.migrate.local and its second passes, as the other corpus
+            % classes print it ([unmeasured variable slots measured in NDI's
+            % runs], Jess Haley, 2026-11-30, did-schema
+            % did_v2_go_forward_class_audit.md; did-schema #89). It verifies
+            % that the census LINES are printed and asserts NO count.
+            dst = destinationBodies(testCase.Result.destination);
+            ndi.unittest.migrate.verifyVariableCensusPrinted(testCase, ...
+                'Soph (NDI, after ndi.migrate.local)', dst);
+        end
+
         function testStimulusPresentationFoldByKind(testCase)
             % REPORT-ONLY. The second pass's stimulus_presentation report:
             % animal routes, per-kind stimulus counts from the NewStim class
