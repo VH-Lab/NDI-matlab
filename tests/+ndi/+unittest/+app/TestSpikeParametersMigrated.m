@@ -104,12 +104,30 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
                             children = [children, ndi.v2.edgeIds(r, 'child_id')]; %#ok<AGROW>
                         end
                     end
-                    named = docs(cellfun(@(d) ismember(d.base.id, children) ...
-                        && isfield(d, 'method') && strcmp(char(d.method.name), 'default'), docs));
+                    % A member's method block is {term, parameters} (T2,
+                    % T16); only the settings method adds `name` ([preset
+                    % name stays on method]). The filter step (DID-matlab
+                    % jSpikeFilterStep, built by did2.build.method) has no
+                    % `name` field at all, so `name` is read only where the
+                    % block has one.
+                    members = docs(cellfun(@(d) ismember(d.base.id, children) ...
+                        && isfield(d, 'method'), docs));
+                    testCase.assertNumElements(members, 2, ...
+                        'fixture: the pipeline has two member methods, the filter and the settings');
+                    hasName = @(d) isfield(d.method, 'name') && ~isempty(d.method.name);
+                    named = members(cellfun(@(d) hasName(d) ...
+                        && strcmp(char(d.method.name), 'default'), members));
                     testCase.assertNumElements(named, 1, ...
                         'fixture: one member method of the pipeline keeps the preset name');
                     testCase.assertFalse(isfield(named{1}.base, 'name') && ~isempty(named{1}.base.name), ...
                         'fixture: a migrated method writes no base.name');
+                    filter = members(cellfun(@(d) ~hasName(d), members));
+                    testCase.assertNumElements(filter, 1, ...
+                        'fixture: the other member is the unnamed filter step');
+                    ft = filter{1}.method.term;
+                    if iscell(ft), ft = ft{1}; end
+                    testCase.assertEqual(upper(char(ft.node)), 'EMPTY:0000387', ...
+                        'fixture: the filter step is the Chebyshev type I filter method');
                     continue;
                 end
                 testCase.assertEqual(char(m.document_class.class_name), 'method');
