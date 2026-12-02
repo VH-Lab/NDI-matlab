@@ -207,7 +207,7 @@ for k = 1:nOut
     end
 end
 report.strain_entities_seen = numel(strainIds);
-report.carried_documents_seen = carriedIds.Count;
+report.carried_documents_seen = double(carriedIds.Count);
 strainSession = cellfun(@(i) char(ndi.v2.sessionIdOf(entityById(i))), strainIds, ...
     'UniformOutput', false);
 strainName = cellfun(@(i) entityName(entityById(i)), strainIds, 'UniformOutput', false);
