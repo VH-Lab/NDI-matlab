@@ -16,6 +16,16 @@ function docs = lightDocs(S, q, paths, edgeNames, className, options)
 %
 %   For readers that use nothing but those fields and edges. Jess Haley,
 %   2026-11-06: "Speed can't be slower than v1."
+%
+%   ON A FLAT SCHEMA (ndi.v2.isFlat; did-schema [flat document layout is the
+%   target], Jess Haley, 2026-11-30) the documents of CLASSNAME are flat:
+%   each path in PATHS names a block of CLASSNAME's chain first (as it does
+%   on a nested schema), and that segment is dropped when the database is
+%   asked ('entity.local_identifier' is read at 'local_identifier',
+%   'data.dimensions[*].n' at 'dimensions[*].n'). The light document is then
+%   flat too: the id at `id`, the values at their flat paths, so it reads as
+%   the full document does (ndi.v2.blockOf, ndi.document/id). A path whose
+%   first segment is no class of CLASSNAME's chain is read as written.
 
 arguments
     S
@@ -29,6 +39,10 @@ docs = [];
 paths = reshape(cellstr(paths), 1, []);
 if ~ismethod(S, 'database_search_values') || ~ismethod(S, 'database_search_edges')
     return;
+end
+flat = ndi.v2.isFlat();
+if flat
+    paths = flatPaths(paths, className);
 end
 rows = S.database_search_values(q, [{'document_class.class_name'}, paths], ...
     'AllElements', options.AllElements);
@@ -66,8 +80,12 @@ for k = 1:numel(rows)
     vals = rows(k).values;
     cn = vals{1};
     if isempty(cn); cn = className; end
-    p = struct('base', struct('id', rows(k).doc_id), ...
-        'document_class', struct('class_name', cn));
+    if flat
+        p = struct('id', rows(k).doc_id, 'document_class', struct('class_name', cn));
+    else
+        p = struct('base', struct('id', rows(k).doc_id), ...
+            'document_class', struct('class_name', cn));
+    end
     for t = 1:numel(plain)
         v = vals{plain(t) + 1};
         if ~isempty(v)
@@ -110,6 +128,22 @@ for k = 1:numel(rows)
         p.depends_on = struct('name', {}, 'value', {});
     end
     docs{k} = ndi.document(p);
+end
+end
+
+function paths = flatPaths(paths, className)
+% PATHS with a leading block of CLASSNAME's chain dropped (a flat document
+% has no blocks); a path that starts with no such block is kept
+chain = {className};
+try
+    chain = [chain, reshape(cellstr(did2.schema.cache.shared().superclasses(className)), 1, [])];
+catch
+end
+for k = 1:numel(paths)
+    parts = strsplit(paths{k}, '.');
+    if numel(parts) > 1 && any(strcmp(parts{1}, chain))   % a block, never an array
+        paths{k} = strjoin(parts(2:end), '.');
+    end
 end
 end
 

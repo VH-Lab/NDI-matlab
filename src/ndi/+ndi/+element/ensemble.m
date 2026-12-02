@@ -204,12 +204,12 @@ classdef ensemble < ndi.element.timeseries
                 end
                 if isempty(epochDocId) || isempty(childId); continue; end
                 ep = ndi.element.ensemble.propsById(obj.session, epochDocId);
-                if isempty(ep) || ~isfield(ep, 'entity'); continue; end
-                eid = char(ep.entity.local_identifier);
+                if isempty(ep) || ~ndi.v2.hasBlock(ep, 'entity'); continue; end
+                eid = char(ndi.v2.blockOf(ep, 'entity', 'local_identifier', ''));   % either layout
                 if any(strcmp(seen, eid)); continue; end
-                if ~(isfield(p, 'directed_relation') && isfield(p.directed_relation, 'relation') ...
-                        && (strcmp(char(p.directed_relation.relation.node), 'RO:0002350') ...
-                        || any(strcmp(char(p.directed_relation.relation.name), {'member_of', 'member of'}))))
+                rel = ndi.v2.blockOf(p, 'directed_relation', 'relation', []);   % either layout
+                if ~(isstruct(rel) && (strcmp(char(rel.node), 'RO:0002350') ...
+                        || any(strcmp(char(rel.name), {'member_of', 'member of'}))))
                     continue;
                 end
                 nrn = ndi.database.fun.ndi_document2ndi_object(childId, obj.session);

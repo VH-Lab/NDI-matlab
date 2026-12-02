@@ -50,7 +50,7 @@ if isempty(epochIds) || isempty(readerId)
 end
 readerPart = ndi.vintage.ingestedStimulusLogKey('', readerId);
 q = ndi.query('', 'isa', 'data_body', '') & ...
-    ndi.query('data_body.notes', 'contains_string', readerPart, '');
+    ndi.v2.classFieldQuery('data_body', 'notes', 'contains_string', readerPart, '');
 sid = '';
 try
     sid = char(S.id());
@@ -65,10 +65,11 @@ hits = S.database_search(q);
 prefix = 'The stimulus log of epoch ';
 for k = 1:numel(hits)
     p = ndi.v2.props(hits{k});
-    if ~isfield(p, 'data_body') || ~isstruct(p.data_body)
+    db = ndi.v2.blockStruct(p, 'data_body');   % either layout
+    if ~isstruct(db) || ~isscalar(db)
         continue;
     end
-    notes = char(ndi.v2.notesOf(p.data_body));
+    notes = char(ndi.v2.notesOf(db));
     if ~startsWith(notes, prefix)
         continue;
     end
@@ -85,7 +86,7 @@ for k = 1:numel(hits)
     if ~startsWith(notes, key) || ~(isempty(rest) || startsWith(rest, ' '))
         continue;
     end
-    if ~isSeries(filenameOf(p.data_body))
+    if ~isSeries(filenameOf(db))
         continue;
     end
     held = {};

@@ -41,7 +41,7 @@ docs = search(ndi.query('base.name', 'exact_string', name, '') & ...
 docs = reshape(docs, 1, []);
 
 mdocs = search(ndi.v2.isaQuery('method') & ...
-    ndi.query('method.name', 'exact_string', name, ''));
+    ndi.v2.classFieldQuery('method', 'name', 'exact_string', name, ''));
 have = cellfun(@(d) d.id(), docs, 'UniformOutput', false);
 for k = 1:numel(mdocs)
     d = mdocs{k};

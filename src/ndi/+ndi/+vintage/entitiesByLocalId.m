@@ -37,8 +37,6 @@ function lid = localId(d)
 % an entity's local identifier as char, '' when it has none
 lid = '';
 p = d.document_properties;
-if isfield(p, 'entity') && isstruct(p.entity) && isfield(p.entity, 'local_identifier')
-    v = p.entity.local_identifier;
-    if ischar(v) || (isstring(v) && isscalar(v)); lid = char(v); end
-end
+v = ndi.v2.blockOf(p, 'entity', 'local_identifier', []);   % either layout
+if ischar(v) || (isstring(v) && isscalar(v)); lid = char(v); end
 end

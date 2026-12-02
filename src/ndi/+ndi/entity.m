@@ -106,7 +106,7 @@ classdef entity
             id = '';
             if isempty(obj.entity_document_), return; end
             p = obj.document_properties();
-            id = char(p.base.id);
+            id = did2.document.idOf(p);
         end
 
         function k = get.kind(obj)
@@ -539,7 +539,7 @@ classdef entity
                             direction(end+1, 1) = string(sides{s, 1}); %#ok<AGROW>
                             other_id(end+1, 1) = string(strjoin(other, ', ')); %#ok<AGROW>
                             roles(end+1, 1) = string(strjoin(rn, ', ')); %#ok<AGROW>
-                            relation_id(end+1, 1) = string(p.base.id); %#ok<AGROW>
+                            relation_id(end+1, 1) = string(did2.document.idOf(p)); %#ok<AGROW>
                         end
                     end
                 end
@@ -718,7 +718,7 @@ classdef entity
                 % an entity's type by node or any name it has had (Jess Haley
                 % 2026-10-22 [vocabulary nodes] L2); a pre-2026-10-08 subject's
                 % by its name
-                filterQuery = ndi.v2.vocabQuery('entity.type', 'entity_type', options.Type) | ...
+                filterQuery = ndi.v2.vocabQuery({'entity', 'type'}, 'entity_type', options.Type) | ...
                     ndi.query('subject.type.name', 'exact_string', options.Type, '');
             end
             if ~isempty(options.Kind)
@@ -858,7 +858,7 @@ classdef entity
                 end
                 for i = 1:numel(docs)
                     p = ndi.v2.props(docs{i});
-                    k = where(char(p.base.id));
+                    k = where(did2.document.idOf(p));
                     ents{k} = ndi.entity.fromDocument(container, docs{i});
                 end
             end
@@ -1237,7 +1237,7 @@ classdef entity
                 lid = spec.own(strcmp(spec.own(:, 1), 'local_identifier'), 2);
                 if isscalar(lid) && ischar(lid{1}) && ~ndi.v2.hasWildcard(lid{1})
                     if ~strcmp(kind, 'entity')   % (every entity: compared below)
-                        q = q & ndi.v2.blockQuery([kind '.local_identifier'], 'exact_string_anycase', ...
+                        q = q & ndi.v2.blockQuery({kind, 'local_identifier'}, 'exact_string_anycase', ...
                             strrep(lid{1}, '\*', '*'), '');
                     end
                 end
@@ -1765,7 +1765,7 @@ classdef entity
             % has gone by (Jess Haley 2026-10-22 [vocabulary nodes] L1)
             names = ndi.v2.vocabPatterns('relation', names);
             if ~isempty(names)
-                t = ndi.v2.termQuery([className '.relation'], names);
+                t = ndi.v2.termQuery({className, 'relation'}, names);
                 if ~isempty(t), base = base & t; end
             end
             if ~iscell(T)
@@ -1829,7 +1829,7 @@ classdef entity
                 ids = {};
                 return;
             end
-            tid = cellfun(@(d) d.document_properties.base.id, targets, 'UniformOutput', false);
+            tid = cellfun(@(d) did2.document.idOf(d.document_properties), targets, 'UniformOutput', false);
             r = struct('kind', 'directed_relation', 'name', {{'instance_of'}}, 'side', 'parent', ...
                 'target', struct('ids', {reshape(tid, 1, [])}), 'time', struct());
             ids = ndi.entity.relatedIds(container, r, spec);
@@ -2173,7 +2173,7 @@ classdef entity
                             onAt{end+1} = sid{1}; onG{end+1} = st.g; %#ok<AGROW>
                             onAbout{end+1} = st.start; onDoc{end+1} = docs{i}; %#ok<AGROW>
                         end
-                        key = [st.start '|' char(p.base.id)];
+                        key = [st.start '|' did2.document.idOf(p)];
                         if isKey(seen, key), continue; end
                         seen(key) = true;
                         via = st.path;
@@ -2319,7 +2319,7 @@ classdef entity
                     if isempty(sid), continue; end
                     t = cellfun(@(r) ifKeyAny(times, r), refs{i}, 'UniformOutput', false);
                     for j = find(strcmp({C.at}, sid{1}))
-                        key = [C(j).start '|' char(p.base.id)];
+                        key = [C(j).start '|' did2.document.idOf(p)];
                         if isKey(seen, key), continue; end
                         if ~ndi.v2.overlaps(t, C(j).win, tolerant), continue; end
                         seen(key) = true;
@@ -2450,7 +2450,7 @@ arguments
     d
 end
 p = ndi.v2.props(d);
-id = char(p.base.id);
+id = did2.document.idOf(p);
 end
 
 function w = windowOf(t)
@@ -2819,7 +2819,7 @@ if numel(docs) < numel(ids) && isa(container, 'ndi.session')
 end
 for i = 1:numel(docs)
     p = ndi.v2.props(docs{i});
-    m(char(p.base.id)) = p;
+    m(did2.document.idOf(p)) = p;
 end
 end
 

@@ -100,8 +100,8 @@ end
 groups = {};
 for r = 1:numel(rels)
     p = rels{r}.document_properties;
-    if ~isfield(p, 'directed_relation'), continue; end
-    dr = p.directed_relation;
+    dr = ndi.v2.blockStruct(p, 'directed_relation');   % either layout
+    if isempty(dr), continue; end
     if ~isfield(dr, 'relation') || ~isstruct(dr.relation) || ...
             ~strcmpi(char(dr.relation.node), 'RO:0002170')
         continue;
@@ -111,7 +111,7 @@ for r = 1:numel(rels)
     % (cache.wiringGroups, a handle map): the same wiring relation answers
     % every probe-map row that names it (Jess Haley, 2026-11-06: "Speed
     % can't be slower than v1").
-    relId = char(p.base.id);
+    relId = did2.document.idOf(p);
     memo = isfield(cache, 'wiringGroups') && isa(cache.wiringGroups, 'containers.Map');
     if memo && isKey(cache.wiringGroups, relId)
         groups = cache.wiringGroups(relId);

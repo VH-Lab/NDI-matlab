@@ -14,6 +14,6 @@ function q = elementClassQuery()
 %   See also ndi.vintage.isElementClassVariable, ndi.v2.fieldQuery.
 
 want = ndi.vintage.elementClassVariable();
-q = ndi.v2.fieldQuery('statement.variable.node', 'exact_string', want.node) | ...
-    ndi.v2.fieldQuery('statement.variable.name', 'exact_string', ndi.vintage.elementLabel('class'));
+q = ndi.v2.fieldQuery({'statement', 'variable.node'}, 'exact_string', want.node) | ...
+    ndi.v2.fieldQuery({'statement', 'variable.name'}, 'exact_string', ndi.vintage.elementLabel('class'));
 end

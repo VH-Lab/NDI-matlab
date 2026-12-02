@@ -445,9 +445,9 @@ classdef subjectMaker < handle
                     if currentSession.writesV2()
                         % a v2 subject: an entity of a subject type, matched
                         % by its `entity.local_identifier` (see above)
-                        id_queries = cellfun(@(id) ndi.v2.blockQuery('subject.local_identifier', 'exact_string', id), localIdentifiersToDelete, 'UniformOutput', false);
+                        id_queries = cellfun(@(id) ndi.v2.blockQuery({'subject', 'local_identifier'}, 'exact_string', id), localIdentifiersToDelete, 'UniformOutput', false);
                         type_query = type_query & ...
-                            ndi.v2.vocabQuery('entity.type', 'entity_type', ndi.v2.subjectTypes());
+                            ndi.v2.vocabQuery({'entity', 'type'}, 'entity_type', ndi.v2.subjectTypes());
                     else
                         id_queries = cellfun(@(id) ndi.query('subject.local_identifier', 'exact_string', id), localIdentifiersToDelete, 'UniformOutput', false);
                     end

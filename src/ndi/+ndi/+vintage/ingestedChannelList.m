@@ -109,19 +109,20 @@ groupTc = {};    % each converted group's time channels
 groupSr = [];    % and its sample rate
 for k = 1:numel(groups)
     p = groups{k};
-    if ~isstruct(p) || ~isfield(p, 'data_body') || ~isstruct(p.data_body) ...
-            || ~isfield(p.data_body, 'filename')
+    fn = [];
+    if isstruct(p); fn = ndi.v2.blockOf(p, 'data_body', 'filename', []); end   % either layout
+    if isempty(fn) && ~(ischar(fn) || isstring(fn))
         continue;
     end
-    tok = regexp(char(p.data_body.filename), '^(ai|ao|ax|di|do)_group(\d+)_seg\.nbf_#$', ...
+    tok = regexp(char(fn), '^(ai|ao|ax|di|do)_group(\d+)_seg\.nbf_#$', ...
         'tokens', 'once');
-    if isempty(tok) || ~isfield(p, 'data') || ~isstruct(p.data) ...
-            || ~isfield(p.data, 'covariates')
+    dataBlock = ndi.v2.blockStruct(p, 'data');   % either layout
+    if isempty(tok) || ~isstruct(dataBlock) || ~isfield(dataBlock, 'covariates')
         continue;
     end
     ab = channelPrefixOf(p, tok{1});
     type = types{find(strcmp(abbrev, ab), 1)};
-    covs = asCell(p.data.covariates);
+    covs = asCell(dataBlock.covariates);
     nums = []; off = []; sc = []; tc = []; names = {}; sr = NaN;
     for c = 1:numel(covs)
         cv = covs{c};
@@ -289,8 +290,9 @@ function ab = channelPrefixOf(p, filePrefix)
 % the channel type the body's condition names (by node: [channel types]);
 % the file's prefix when it names none
 ab = filePrefix;
-if ~isfield(p.data_body, 'conditions'); return; end
-cs = asCell(p.data_body.conditions);
+db = ndi.v2.blockStruct(p, 'data_body');   % either layout
+if ~isstruct(db) || ~isfield(db, 'conditions'); return; end
+cs = asCell(db.conditions);
 for c = 1:numel(cs)
     if isstruct(cs{c}) && isfield(cs{c}, 'term') && ~isempty(cs{c}.term)
         got = char(ndi.vintage.channelPrefix(cs{c}.term));

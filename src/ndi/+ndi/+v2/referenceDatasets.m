@@ -52,9 +52,7 @@ for k = 1:numel(docs)
     end
     cls = char(p.document_class.class_name);
     id = '';
-    if isfield(p, 'base') && isstruct(p.base) && isfield(p.base, 'id')
-        id = char(p.base.id);
-    end
+    id = did2.document.idOf(p);   % either layout ('' when it has none)
     if ~isempty(id) && isDataset(p, cls)
         datasets{end+1} = id; %#ok<AGROW>
     end
@@ -62,9 +60,11 @@ for k = 1:numel(docs)
     if ~isempty(sid)
         anchored{end+1} = sid; %#ok<AGROW>
     end
-    if strcmp(cls, 'directed_relation') && isfield(p, 'directed_relation') ...
-            && isstruct(p.directed_relation) && isfield(p.directed_relation, 'relation')
-        r = p.directed_relation.relation;
+    r = [];
+    if strcmp(cls, 'directed_relation')
+        r = ndi.v2.blockOf(p, 'directed_relation', 'relation', []);   % either layout
+    end
+    if isstruct(r) && ~isempty(r)
         parent = ndi.v2.edgeIds(p, 'parent_id');
         if isempty(parent)
             continue;
@@ -88,6 +88,9 @@ if strcmp(cls, 'dataset')
     tf = true;
     return;
 end
-tf = strcmp(cls, 'entity') && isfield(p, 'entity') && isstruct(p.entity) ...
-    && isfield(p.entity, 'type') && ndi.v2.vocabIs('entity_type', p.entity.type, 'dataset');
+tf = false;
+if strcmp(cls, 'entity')
+    type = ndi.v2.blockOf(p, 'entity', 'type', []);   % either layout
+    tf = ~isempty(type) && ndi.v2.vocabIs('entity_type', type, 'dataset');
+end
 end

@@ -152,7 +152,7 @@ classdef query < did.query
             types = ndi.v2.subjectTypes();
             % by node, or any name the type has gone by (Jess Haley
             % 2026-10-22 [vocabulary nodes] L2)
-            t = ndi.v2.vocabQuery('entity.type', 'entity_type', types);
+            t = ndi.v2.vocabQuery({'entity', 'type'}, 'entity_type', types);
             q = q | (did.query('', 'isa', 'entity') & t);
             ss = q.searchstructure;
         end

@@ -275,10 +275,11 @@ if nargin >= 2
     return;
 end
 q = ndi.query('', 'isa', 'entity', '') & ...
-    ndi.v2.vocabQuery('entity.type', 'entity_type', {'device', 'cell', 'group'});
+    ndi.v2.vocabQuery({'entity', 'type'}, 'entity_type', {'device', 'cell', 'group'});
 rows = [];
 if ismethod(S, 'database_search_values')
-    rows = S.database_search_values(q, {'entity.type.node', 'entity.type.name'});
+    rows = S.database_search_values(q, {ndi.v2.layoutPath('entity', 'type.node'), ...
+        ndi.v2.layoutPath('entity', 'type.name')});
 end
 if isstruct(rows)
     % each distinct (node, name) is turned into its handle once: a session's
@@ -304,7 +305,7 @@ end
 docs = S.database_search(q);
 for k = 1:numel(docs)
     t = ndi.vintage.elementEntityType(docs{k});
-    id = char(ndi.v2.props(docs{k}).base.id);
+    id = did2.document.idOf(ndi.v2.props(docs{k}));
     if any(strcmp(t, {'device', 'cell', 'group'})) && ~isKey(typeOf, id)
         ids{end+1} = id; %#ok<AGROW>
         typeOf(id) = t;

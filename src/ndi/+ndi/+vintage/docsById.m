@@ -56,7 +56,7 @@ for c = 1:200:numel(ids)
             isLight = cellfun(@(d) strcmp(char(d.document_properties.document_class.class_name), ...
                 options.LightClass), found);
             found = found(isLight);
-            got = cellfun(@(d) char(d.document_properties.base.id), found, 'UniformOutput', false);
+            got = cellfun(@(d) did2.document.idOf(d.document_properties), found, 'UniformOutput', false);
             rest = part(~ismember(part, got));
             if ~isempty(rest)
                 found = [found(:); reshape(S.database_search(ndi.v2.anyOf(cellfun(@(i) ...
@@ -68,7 +68,7 @@ for c = 1:200:numel(ids)
         found = S.database_search(q);
     end
     for k = 1:numel(found)
-        id = char(ndi.v2.props(found{k}).base.id);   % an ndi.document or a struct
+        id = did2.document.idOf(ndi.v2.props(found{k}));   % an ndi.document or a struct
         if ~isKey(m, id)
             m(id) = found{k};
         end
@@ -139,7 +139,7 @@ for k = 1:numel(rows)
         found{end+1, 1} = d; %#ok<AGROW>
     end
 end
-got = cellfun(@(d) char(d.document_properties.base.id), found, 'UniformOutput', false);
+got = cellfun(@(d) did2.document.idOf(d.document_properties), found, 'UniformOutput', false);
 rest = part(~ismember(part, got));
 if ~isempty(rest)
     found = [found; reshape(S.database_search(ndi.v2.anyOf(cellfun(@(i) ...

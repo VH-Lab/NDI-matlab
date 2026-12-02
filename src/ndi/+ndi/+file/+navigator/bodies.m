@@ -189,11 +189,7 @@ classdef bodies < ndi.file.navigator
                 ndi.query('base.session_id', 'exact_string', S.id(), ''));
             for b = 1:numel(bodies)
                 p = bodies{b}.document_properties;
-                if isfield(p, 'data_body') && isfield(p.data_body, 'filename')
-                    name = char(p.data_body.filename);
-                else
-                    name = '';
-                end
+                name = char(ndi.v2.blockOf(p, 'data_body', 'filename', ''));   % either layout
                 if ~isempty(pattern) && isempty(regexp(name, pattern, 'once'))
                     continue;
                 end

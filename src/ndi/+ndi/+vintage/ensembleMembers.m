@@ -34,14 +34,15 @@ order = [];
 for i = 1:numel(relations)
     p = relations{i};
     if isa(p, 'ndi.document') || isa(p, 'did.document'); p = p.document_properties; end
-    if ~isstruct(p) || ~isfield(p, 'directed_relation'); continue; end
-    r = p.directed_relation;
+    r = ndi.v2.blockStruct(p, 'directed_relation');   % either layout
+    if ~isstruct(r) || isempty(r); continue; end
     if ~isMemberOf(r); continue; end
     epochId = firstEdge(p, 'epoch_id');
     if isempty(epochId); continue; end
     ep = docById(epochId);
-    if isempty(ep) || ~isfield(ep, 'entity') || ~isfield(ep.entity, 'local_identifier') ...
-            || ~strcmp(char(ep.entity.local_identifier), epochString)
+    epLid = [];
+    if ~isempty(ep); epLid = ndi.v2.blockOf(ep, 'entity', 'local_identifier', []); end   % either layout
+    if isempty(epLid) || ~strcmp(char(epLid), epochString)
         continue;
     end
     child = firstEdge(p, 'child_id');

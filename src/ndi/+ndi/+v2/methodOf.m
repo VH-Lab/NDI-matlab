@@ -35,10 +35,13 @@ if ~isstruct(b) || isempty(b)
         return;
     end
     q = ndi.v2.props(d);
-    if ~isfield(q, 'method') || ~isstruct(q.method)
+    if ndi.v2.isFlatDocument(q)
+        b = q;   % a flat method document: its fields are its top level
+    elseif isfield(q, 'method') && isstruct(q.method)
+        b = q.method;
+    else
         return;
     end
-    b = q.method;
     m.id = ids{1};
     if isfield(b, 'name') && ~isempty(b.name)
         m.name = char(b.name);
