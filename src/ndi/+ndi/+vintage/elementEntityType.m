@@ -19,9 +19,9 @@ if ~isstruct(p) || ~isfield(p, 'document_class') || ~isstruct(p.document_class) 
         || ~strcmp(char(p.document_class.class_name), 'entity')
     return;
 end
-if ~isfield(p, 'entity') || ~isstruct(p.entity) || ~isfield(p.entity, 'type') ...
-        || isempty(p.entity.type)
+type = ndi.v2.blockOf(p, 'entity', 'type', []);   % either layout
+if isempty(type)
     return;
 end
-t = char(ndi.v2.vocabHandle('entity_type', p.entity.type));
+t = char(ndi.v2.vocabHandle('entity_type', type));
 end

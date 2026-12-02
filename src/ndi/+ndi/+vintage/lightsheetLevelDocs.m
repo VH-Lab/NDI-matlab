@@ -29,7 +29,7 @@ arguments
 end
 
 props = ndi.v2.props(pyramidDoc);
-id = props.base.id;
+id = did2.document.idOf(props);
 if isfield(props, 'lightsheetZarrPyramid')
     q1 = ndi.query('', 'isa', 'lightsheetZarrLevel');
     q2 = ndi.query('depends_on', 'depends_on', 'lightsheetZarrPyramid_id', id);

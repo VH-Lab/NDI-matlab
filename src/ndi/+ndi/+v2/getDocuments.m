@@ -42,7 +42,7 @@ for c = 1:200:numel(todo)
     end
     for i = 1:numel(found)
         p = ndi.v2.props(found{i});
-        id = char(p.base.id);
+        id = did2.document.idOf(p);
         docs(id) = found{i};
         if isa(cache, 'containers.Map'), cache(['doc:' id]) = found{i}; end
     end

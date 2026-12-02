@@ -25,9 +25,9 @@ else
     op = owner;
 end
 bp = bodyDoc.document_properties;
-dims = bp.data.dimensions;
+dims = ndi.v2.blockOf(bp, 'data', 'dimensions', []);   % either layout
 sz = arrayfun(@(d) double(d.n), dims(:)');
-dt = char(op.value.data_type);
+dt = char(ndi.v2.blockOf(op, 'value', 'data_type', ''));   % either layout
 prec = dt;
 if strcmp(dt, 'float64'); prec = 'double'; elseif strcmp(dt, 'float32'); prec = 'single'; end
 f = session.database_openbinarydoc(bodyDoc, 'body_data_0');
@@ -42,7 +42,7 @@ delete(g{1});
 a = reshape(double(a), [sz 1]);
 data = reshape(a, sz(1), []);
 t = (0:sz(1)-1)';
-covs = op.data.covariates;
+covs = ndi.v2.blockOf(op, 'data', 'covariates', []);   % either layout
 for i = 1:numel(covs)
     c = covs(i);
     if isfield(c, 'variable') && strcmp(char(c.variable.node), 'om:Time') ...

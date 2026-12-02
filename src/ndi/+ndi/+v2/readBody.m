@@ -33,13 +33,13 @@ if isempty(fi)
 end
 if numel(fi) > 1
     error('ndi:v2:chunkedBody', ['Body %s is chunked (%d files); reading chunked ' ...
-        'bodies is not built yet.'], char(p.base.id), numel(fi));
+        'bodies is not built yet.'], did2.document.idOf(p), numel(fi));
 end
 name = char(fi(1).name);
-[tf, file] = container.database_existbinarydoc(char(p.base.id), name);
+[tf, file] = container.database_existbinarydoc(did2.document.idOf(p), name);
 if ~tf
     error('ndi:v2:bodyFileMissing', 'The file "%s" of body %s is not on this computer.', ...
-        name, char(p.base.id));
+        name, did2.document.idOf(p));
 end
 info = struct('file', file, 'shape', []);
 

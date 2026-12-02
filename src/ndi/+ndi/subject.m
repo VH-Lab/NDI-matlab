@@ -182,8 +182,8 @@ classdef subject < ndi.ido & ndi.documentservice
                     % device or session of the same name (Decided by Jess
                     % Haley, 2026-11-03 [subject match takes the subject
                     % types], did-schema did_v2_go_forward_class_audit.md)
-                    q = ndi.v2.blockQuery('subject.local_identifier','exact_string',subjectstring,'') & ...
-                        ndi.v2.vocabQuery('entity.type', 'entity_type', ndi.v2.subjectTypes());
+                    q = ndi.v2.blockQuery({'subject', 'local_identifier'},'exact_string',subjectstring,'') & ...
+                        ndi.v2.vocabQuery({'entity', 'type'}, 'entity_type', ndi.v2.subjectTypes());
                 else
                     q = ndi.query('subject.local_identifier','exact_string',subjectstring,'');
                 end
@@ -193,7 +193,7 @@ classdef subject < ndi.ido & ndi.documentservice
                     ndi.query('base.id','exact_string',subjectstring,''));
             end
             if numel(subject_doc)==1
-                subject_id = subject_doc{1}.document_properties.base.id;
+                subject_id = did2.document.idOf(subject_doc{1}.document_properties);
                 b = 1;
                 return;
             elseif numel(subject_doc)==0

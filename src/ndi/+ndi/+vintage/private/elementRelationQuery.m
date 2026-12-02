@@ -5,5 +5,5 @@ function q = elementRelationQuery(handle)
 %   relation term is HANDLE ('connected_to', 'derived_from', 'member_of'),
 %   by node or by any of its names (ndi.v2.vocabQuery).
 q = ndi.query('', 'isa', 'directed_relation', '') & ...
-    ndi.v2.vocabQuery('directed_relation.relation', 'relation', handle);
+    ndi.v2.vocabQuery({'directed_relation', 'relation'}, 'relation', handle);
 end

@@ -113,13 +113,13 @@ for i = 1:numel(sessionDocs)
         continue;
     end
     ref = char(ndi.v2.blockOf(p, 'session', 'local_identifier', ''));
-    if knowMembership && ~ismember(p.base.id, members)
+    if knowMembership && ~ismember(did2.document.idOf(p), members)
         left{end+1} = ref; %#ok<AGROW>
         continue;
     end
     nIngested = nIngested + 1;
     sessions(end+1) = struct('session_id', ndi.v2.sessionIdOf(p), 'reference', ref, ...
-        'entity_id', p.base.id, 'is_linked', false, 'path', '', 'link_id', '', ...
+        'entity_id', did2.document.idOf(p), 'is_linked', false, 'path', '', 'link_id', '', ...
         'software_class', '', 'session', []); %#ok<AGROW>
 end
 
@@ -152,7 +152,7 @@ for i = 1:numel(memberRels)
         continue;
     end
     folder = ndi.v2.resolveLinkPath(link.path, datasetPath);
-    [row, why] = linkedRow(folder, link.child_id, p.base.id, link.software_class, options);
+    [row, why] = linkedRow(folder, link.child_id, did2.document.idOf(p), link.software_class, options);
     linkedEntities{end+1} = link.child_id; %#ok<AGROW>
     if isempty(row)
         problems{end+1} = why; %#ok<AGROW>

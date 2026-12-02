@@ -189,21 +189,21 @@ for k = 1:numel(docs)
     end
     if isEpochEntity(p)
         % a session folder's epoch (AN EPOCH ENTITY IN DOCS, above)
-        epochDocId = char(p.base.id);
+        epochDocId = did2.document.idOf(p);
         [pm, cache] = probemapOf(ndi_session_obj, epochDocId, probemapClass, ...
             cache, options.PatternId);
         E(end+1) = struct('epoch_id', localIdentifier(p), 'files', {{}}, ...
             'probemap', {pm}, 'vintage', 'V_eta'); %#ok<AGROW>
         continue;
     end
-    if ~isfield(p, 'ingestion_manifest')
+    if ~ndi.v2.hasBlock(p, 'ingestion_manifest')
         continue;
     end
     files = {};
     if isfield(p.ingestion_manifest, 'files')
         files = asCellstr(p.ingestion_manifest.files);
     end
-    mid = char(p.base.id);
+    mid = did2.document.idOf(p);
     if isKey(indexed, mid)
         E(end+1) = fromIndex(indexed(mid), files, probemapClass); %#ok<AGROW>
         continue;
@@ -239,8 +239,8 @@ function ids = manifestIds(docs)
 ids = repmat({''}, 1, numel(docs));
 for k = 1:numel(docs)
     p = docs{k}.document_properties;
-    if isfield(p, 'ingestion_manifest') && ~isfield(p, 'epochfiles_ingested')
-        ids{k} = char(p.base.id);
+    if ndi.v2.hasBlock(p, 'ingestion_manifest') && ~isfield(p, 'epochfiles_ingested')
+        ids{k} = did2.document.idOf(p);
     end
 end
 end
@@ -535,8 +535,8 @@ function tf = isWiringRelation(d)
 % ndi.vintage.wiringIndex and ndi.vintage.wiredDeviceString read it
 tf = false;
 p = d.document_properties;
-if ~isfield(p, 'directed_relation'); return; end
-dr = p.directed_relation;
+dr = ndi.v2.blockStruct(p, 'directed_relation');   % either layout
+if isempty(dr); return; end
 tf = isfield(dr, 'relation') && isstruct(dr.relation) && isfield(dr.relation, 'node') ...
     && strcmpi(char(dr.relation.node), 'RO:0002170');
 end
@@ -771,10 +771,10 @@ epochDocIds = {};
 for k = 1:numel(docs)
     p = docs{k}.document_properties;
     if isEpochEntity(p)
-        epochDocIds{end+1} = char(p.base.id); %#ok<AGROW>
+        epochDocIds{end+1} = did2.document.idOf(p); %#ok<AGROW>
         continue;
     end
-    if isfield(p, 'epochfiles_ingested') || ~isfield(p, 'ingestion_manifest')
+    if isfield(p, 'epochfiles_ingested') || ~ndi.v2.hasBlock(p, 'ingestion_manifest')
         continue;
     end
     epochDocIds{end+1} = docs{k}.dependency_value('epoch_id', 'ErrorIfNotFound', 0); %#ok<AGROW>
@@ -1009,7 +1009,8 @@ function rels = wiringRelations(S, q)
 rows = [];
 if ismethod(S, 'database_search_json')
     rows = S.database_search_json(q, {'document_class.class_name', 'depends_on', ...
-        'directed_relation.relation', 'directed_relation.conditions'});
+        ndi.v2.layoutPath('directed_relation', 'relation'), ...
+        ndi.v2.layoutPath('directed_relation', 'conditions')});
 end
 if ~isstruct(rows)
     rels = S.database_search(q);
@@ -1023,6 +1024,16 @@ for k = 1:numel(rows)
     dr = struct();
     if ~isempty(v{3}); dr.relation = v{3}; end
     dr.conditions = v{4};
+    if ndi.v2.isFlat()
+        % a flat relation: its fields at the top level, its id at `id`
+        p = struct('id', rows(k).doc_id, ...
+            'document_class', struct('class_name', char(v{1})), 'depends_on', {dep});
+        for fn = fieldnames(dr)'
+            p.(fn{1}) = dr.(fn{1});
+        end
+        rels{k} = ndi.document(p);
+        continue;
+    end
     rels{k} = ndi.document(struct('base', struct('id', rows(k).doc_id), ...
         'document_class', struct('class_name', char(v{1})), ...
         'depends_on', {dep}, 'directed_relation', dr));
@@ -1043,12 +1054,14 @@ function tf = isEpochEntity(p)
 % an `entity` of type epoch (EMPTY:0000383, "recording epoch"; 'epoch' as
 % older migrations wrote it), as ndi.vintage.folderEpochs passes it
 tf = false;
-if isfield(p, 'ingestion_manifest') || isfield(p, 'epochfiles_ingested') ...
-        || ~isfield(p, 'entity') || ~isstruct(p.entity) || ~isfield(p.entity, 'type') ...
-        || ~isstruct(p.entity.type)
+if ndi.v2.hasBlock(p, 'ingestion_manifest') || isfield(p, 'epochfiles_ingested')
     return;
 end
-t = p.entity.type;
+e = ndi.v2.blockStruct(p, 'entity');   % either layout
+if ~isstruct(e) || ~isfield(e, 'type') || ~isstruct(e.type)
+    return;
+end
+t = e.type;
 name = ''; node = '';
 if isfield(t, 'name'); name = char(t.name); end
 if isfield(t, 'node'); node = char(t.node); end

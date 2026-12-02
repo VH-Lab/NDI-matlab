@@ -56,11 +56,11 @@ if isfield(p, block)
     params = p.(block);
     return;
 end
-if ~(isfield(p, 'method') && isstruct(p.method) && ~isempty(p.method) ...
-        && isfield(p.method, 'parameters'))
+m = ndi.v2.blockStruct(p, 'method');   % a method document's fields, either layout
+if ~(isstruct(m) && ~isempty(m) && isfield(m, 'parameters'))
     return;
 end
-mp = p.method(1).parameters;
+mp = m(1).parameters;
 params = struct();
 keys = cellfun(@spellingKey, fieldNames, 'UniformOutput', false);
 aliasKeys = cellfun(@spellingKey, options.Aliases(:, 1), 'UniformOutput', false);

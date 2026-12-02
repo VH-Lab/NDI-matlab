@@ -146,7 +146,7 @@ classdef statement
         function id = document_id(obj)
             % DOCUMENT_ID - the statement document's base.id
             p = obj.document_properties();
-            id = char(p.base.id);
+            id = did2.document.idOf(p);
         end
 
         function k = kind(obj)
@@ -265,7 +265,7 @@ classdef statement
                     fi = [];
                     if isfield(q, 'files') && isfield(q.files, 'file_info'), fi = q.files.file_info; end
                     for j = 1:numel(fi)
-                        [tf, f] = obj.container_.database_existbinarydoc(char(q.base.id), char(fi(j).name));
+                        [tf, f] = obj.container_.database_existbinarydoc(did2.document.idOf(q), char(fi(j).name));
                         if tf, files{end+1} = f; end %#ok<AGROW>
                     end
                 end
@@ -381,7 +381,7 @@ classdef statement
                 if isempty(o), o = {''}; end
                 own{i} = o{1};
                 via(i) = string(st.via());
-                id(i) = string(p.base.id);
+                id(i) = string(did2.document.idOf(p));
                 refs{i} = ndi.v2.edgeIds(p, 'time_reference_id');
             end
             allRefs = unique([refs{:}]);
@@ -602,7 +602,7 @@ end
 variables = variables(~cellfun(@isempty, variables));
 methods = methods(~cellfun(@isempty, methods));
 if ~isempty(variables)
-    q = q & ndi.v2.termQuery('statement.variable', variables);
+    q = q & ndi.v2.termQuery({'statement', 'variable'}, variables);
 end
 byMethod = [];
 if ~isempty(methods)
