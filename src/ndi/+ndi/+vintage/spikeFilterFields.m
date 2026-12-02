@@ -70,16 +70,17 @@ if isempty(before)
     return;
 end
 
-m = ndi.v2.props(before{1});
-if ~isfield(m, 'method') || ~isstruct(m.method) || isempty(m.method)
+m = ndi.v2.blockStruct(ndi.v2.props(before{1}), 'method');   % either layout
+if ~isstruct(m) || isempty(m)
     return;
 end
-[node, name] = termParts(fieldOr(m.method(1), 'term'));
+m = m(1);
+[node, name] = termParts(fieldOr(m, 'term'));
 if ~(strcmpi(node, 'EMPTY:0000387') || strcmpi(name, 'Chebyshev type I filter'))
     return;
 end
 f = struct('do_filter', 1, 'filter_type', 'cheby1high', 'filter_low', 0);
-entries = fieldOr(m.method(1), 'parameters');
+entries = fieldOr(m, 'parameters');
 if isstruct(entries); entries = num2cell(entries); end
 if ~iscell(entries); entries = {}; end
 for k = 1:numel(entries)

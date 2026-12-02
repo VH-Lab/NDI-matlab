@@ -46,10 +46,7 @@ if ~isstruct(p) || ~isfield(p, 'document_class') || ~isstruct(p.document_class)
     return;
 end
 cls = char(p.document_class.class_name);
-myId = '';
-if isfield(p, 'base') && isfield(p.base, 'id')
-    myId = char(p.base.id);
-end
+myId = idOf(p);
 if isempty(myId)
     return;
 end
@@ -88,8 +85,7 @@ else
     return;
 end
 
-gp = ndi.v2.props(groupDoc);
-gid = char(gp.base.id);
+gid = idOf(ndi.v2.props(groupDoc));
 rels = search(ndi.query('', 'isa', 'directed_relation', '') & ...
     ndi.query('', 'depends_on', 'parent_id', gid));
 members = {};
@@ -104,7 +100,7 @@ for k = 1:numel(rels)
         continue;
     end
     o = [];
-    r = rp.directed_relation;
+    r = ndi.v2.blockStruct(rp, 'directed_relation');   % either layout
     if isfield(r, 'order') && isnumeric(r.order) && ~isempty(r.order)
         o = double(r.order(1));
     end
@@ -140,8 +136,7 @@ end
 function tf = isMemberOf(p)
 % `member of` by its node RO:0002350 or its name (as ndi.vintage.ensembleMembers)
 tf = false;
-if ~isstruct(p) || ~isfield(p, 'directed_relation'); return; end
-r = p.directed_relation;
+r = ndi.v2.blockStruct(p, 'directed_relation');   % either layout
 if ~isstruct(r) || ~isfield(r, 'relation') || ~isstruct(r.relation); return; end
 node = ''; name = '';
 if isfield(r.relation, 'node'); node = char(r.relation.node); end
@@ -159,9 +154,18 @@ end
 
 function n = methodTermName(m)
 n = '';
-p = ndi.v2.props(m);
-if isfield(p, 'method') && isstruct(p.method) && ~isempty(p.method) ...
-        && isfield(p.method, 'term')
-    n = char(ndi.v2.termName(p.method(1).term));
+b = ndi.v2.blockStruct(ndi.v2.props(m), 'method');   % either layout
+if isstruct(b) && ~isempty(b) && isfield(b, 'term')
+    n = char(ndi.v2.termName(b(1).term));
+end
+end
+
+function id = idOf(p)
+% base.id (nested) or id (a flat v2 document, ndi.v2.isFlatDocument)
+id = '';
+if isfield(p, 'base') && isstruct(p.base) && isfield(p.base, 'id')
+    id = char(p.base.id);
+elseif isfield(p, 'id')
+    id = char(p.id);
 end
 end
