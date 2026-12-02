@@ -876,6 +876,35 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyNumElements(R.differences, 1);
         end
 
+        function testStrainFieldCheckCountsAStrainCarriedAsV1(testCase)
+            % [Dab Cre subjects carried until the import] (Decided by Jess
+            % Haley, 2026-12-01; carry-182, VH-Lab/DID-matlab#568): a Strain
+            % whose own document the migration carried whole as v1 (stamped
+            % 'did_v1') is carried, in the partition, not "no entity"
+            sess = 'sess_A';
+            cre = omDoc('cre_strain', sess, '', 'Strain', ...
+                struct('name', 'CRF-Cre', 'geneticStrainType', 'transgenic'), {});
+            carried = cre;
+            carried.document_class.schema_version = 'did_v1';
+            R = ndi.migrate.internal.strainFieldsAfterSecondPass({carried}, {cre});
+            testCase.verifyEqual(R.v1_strains_inspected, 1);
+            testCase.verifyEqual(R.carried_documents_seen, 1);
+            testCase.verifyEqual(R.carried_as_v1, 1);
+            testCase.verifyEqual(R.not_mapped_no_entity, 0);
+            testCase.verifyEmpty(R.differences);
+            % the same Strain NOT carried (absent from the destination) is
+            % still lost: carried is read from the stamp, not from its name
+            R = ndi.migrate.internal.strainFieldsAfterSecondPass({}, {cre});
+            testCase.verifyEqual(R.carried_as_v1, 0);
+            testCase.verifyEqual(R.not_mapped_no_entity, 1);
+            % a document with the Strain's name but another id does not count
+            other = carried;
+            other.base.id = 'someone_else';
+            R = ndi.migrate.internal.strainFieldsAfterSecondPass({other}, {cre});
+            testCase.verifyEqual(R.carried_as_v1, 0);
+            testCase.verifyEqual(R.not_mapped_no_entity, 1);
+        end
+
         % ---------------- denominators ------------------------------------
 
         function testReportStatesItsDenominatorsFirst(testCase)
