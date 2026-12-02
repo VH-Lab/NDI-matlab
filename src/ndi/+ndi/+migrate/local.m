@@ -1168,6 +1168,14 @@ function result = local(path, options)
                  'probemap and #30''s session-scoped observations in place, ' ...
                  'which is the state without this pass.'], ME.message);
         end
+        % [kept epoch-file documents cite carry rows] (Jess Haley, 2026-12-02,
+        % did-schema docs/plans/did_v2_go_forward_class_audit.md;
+        % VH-Lab/NDI-matlab#1352): which keep path held for each
+        % epochfiles_ingested and ingested archive the pass kept whole
+        keepLines = ndi.migrate.internal.epochProbemapKeepLines(epochProbemapReport);
+        for kl = 1:numel(keepLines)
+            fprintf('[migrate step]   resolveEpochProbemap %s\n', keepLines{kl});
+        end
         tStep = migrateStepMark('resolveEpochProbemap', tStart, tStep, convertResult);
         % [no observes relation in v2] (Decided by Jess Haley, 2026-11-26,
         % did-schema did_v2_standing_wiring_plan.md; it supersedes the
@@ -1647,14 +1655,16 @@ function result = local(path, options)
         tabs = {'carried', carriedAsV1Report.carried_by_class; ...
                 'changed later', carriedAsV1Report.changed_by_class; ...
                 'absent at the end', carriedAsV1Report.absent_by_class};
+        % every class, uncapped: an 8-class cap hid Dab's ninth carried class
+        % ([kept epoch-file documents cite carry rows], Jess Haley,
+        % 2026-12-02, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+        % VH-Lab/NDI-matlab#1352)
         for t = 1:size(tabs, 1)
             tbl = tabs{t, 2};
             if isempty(tbl), continue; end
-            shown = tbl(1:min(8, numel(tbl)));
-            parts = arrayfun(@(e) sprintf('%s %d', e.class_name, e.count), ...
-                shown, 'UniformOutput', false);
             fprintf('[migrate step]     %s, by class (%d class(es)): %s\n', ...
-                tabs{t, 1}, numel(tbl), strjoin(parts, ', '));
+                tabs{t, 1}, numel(tbl), ...
+                ndi.migrate.internal.classCountsText(tbl, 'class_name'));
         end
     end
     tStep = migrateStepMark('carryUnchangedAsV1', tStart, tStep, convertResult);
@@ -1834,6 +1844,14 @@ function result = local(path, options)
                 rr.counts.documents_with_gaps, ...
                 rr.counts.carried_as_v1, ...
                 rr.counts.carried_citing_a_row);
+            % [kept epoch-file documents cite carry rows] (Jess Haley,
+            % 2026-12-02; VH-Lab/NDI-matlab#1352): the carries citing no
+            % row, by class, every class
+            uncited = ndi.migrate.internal.uncitedCarriesByClass(rr);
+            fprintf(['[migrate step]     carried citing no carry register row, by ' ...
+                'class (%d document(s), %d class(es)): %s\n'], ...
+                rr.counts.carried_as_v1 - rr.counts.carried_citing_a_row, ...
+                numel(uncited), ndi.migrate.internal.classCountsText(uncited, 'class'));
         end
     end
     tStep = migrateStepMark('migration record', tStart, tStep, convertResult);
