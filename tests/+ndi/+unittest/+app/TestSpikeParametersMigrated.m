@@ -12,6 +12,10 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
 %   `base.name` + the v1 class, so it found nothing. Since
 %   VH-Lab/DID-matlab#568 sorting_parameters is carried whole as v1
 %   ([sorting_parameters carried as v1]); either shape is accepted here.
+%   Since #568 the extraction preset, which filters, is a pipeline: a Group
+%   with the v1 id and the settings method `member of` it
+%   (TestSpikeExtractionPipeline reads hand-built pipelines); find_appdoc
+%   returns the group, so the id checked is still the v1 id.
 %   TestSpikeExtractionNamesBothShapes reads hand-built `method` documents
 %   in the names written before and since #568.
 %
@@ -79,6 +83,33 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
                         'fixture: a carried v1 document keeps its base.name');
                     m.document_class.schema_version = 'did_v1';
                     docs{at} = m;
+                    continue;
+                end
+                if strcmp(id{1}, testCase.ExtractionId) ...
+                        && strcmp(char(m.document_class.class_name), 'entity')
+                    % since #568 the extraction preset (do_filter 1) is a
+                    % pipeline: the Group keeps the v1 id, and the settings
+                    % method, `member of` it, keeps the name ([multi-step
+                    % methods are pipelines], Decided by Jess Haley,
+                    % 2026-12-01; [the pipeline carries the v1 id], Decided
+                    % by Jess Haley, 2026-12-02; did-schema
+                    % did_v2_go_forward_class_audit.md)
+                    testCase.assertEqual(char(ndi.vintage.elementEntityType(m)), 'group', ...
+                        'fixture: the entity with the v1 id is the pipeline group');
+                    children = {};
+                    for j = 1:numel(docs)
+                        r = docs{j};
+                        if strcmp(char(r.document_class.class_name), 'directed_relation') ...
+                                && any(strcmp(ndi.v2.edgeIds(r, 'parent_id'), id{1}))
+                            children = [children, ndi.v2.edgeIds(r, 'child_id')]; %#ok<AGROW>
+                        end
+                    end
+                    named = docs(cellfun(@(d) ismember(d.base.id, children) ...
+                        && isfield(d, 'method') && strcmp(char(d.method.name), 'default'), docs));
+                    testCase.assertNumElements(named, 1, ...
+                        'fixture: one member method of the pipeline keeps the preset name');
+                    testCase.assertFalse(isfield(named{1}.base, 'name') && ~isempty(named{1}.base.name), ...
+                        'fixture: a migrated method writes no base.name');
                     continue;
                 end
                 testCase.assertEqual(char(m.document_class.class_name), 'method');
