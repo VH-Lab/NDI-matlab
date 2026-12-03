@@ -1168,6 +1168,14 @@ function result = local(path, options)
                  'probemap and #30''s session-scoped observations in place, ' ...
                  'which is the state without this pass.'], ME.message);
         end
+        % [kept epoch-file documents cite carry rows] (Jess Haley, 2026-12-02,
+        % did-schema docs/plans/did_v2_go_forward_class_audit.md;
+        % VH-Lab/NDI-matlab#1352): which keep path held for each
+        % epochfiles_ingested and ingested archive the pass kept whole
+        keepLines = ndi.migrate.internal.epochProbemapKeepLines(epochProbemapReport);
+        for kl = 1:numel(keepLines)
+            fprintf('[migrate step]   resolveEpochProbemap %s\n', keepLines{kl});
+        end
         tStep = migrateStepMark('resolveEpochProbemap', tStart, tStep, convertResult);
         % [no observes relation in v2] (Decided by Jess Haley, 2026-11-26,
         % did-schema did_v2_standing_wiring_plan.md; it supersedes the
@@ -1622,7 +1630,8 @@ function result = local(path, options)
         % second pass declined, each with the carry register row its reason
         % cites, so the stamp counts second-pass carries by row
         secondPassRows = secondPassCarryRows({stimulusSequenceReport, ...
-            strainReport, ontologyLabelReport, ensembleReport, deferredReport});
+            strainReport, ontologyLabelReport, ensembleReport, deferredReport, ...
+            epochAnchorReport});
         reportCarries(secondPassRows, 'NDI''s second pass declined to convert it');
         [convertResult.migrated, carriedAsV1Report] = ...
             ndi.migrate.internal.carryUnchangedAsV1(convertResult.migrated, ...
@@ -1647,14 +1656,16 @@ function result = local(path, options)
         tabs = {'carried', carriedAsV1Report.carried_by_class; ...
                 'changed later', carriedAsV1Report.changed_by_class; ...
                 'absent at the end', carriedAsV1Report.absent_by_class};
+        % every class, uncapped: an 8-class cap hid Dab's ninth carried class
+        % ([kept epoch-file documents cite carry rows], Jess Haley,
+        % 2026-12-02, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+        % VH-Lab/NDI-matlab#1352)
         for t = 1:size(tabs, 1)
             tbl = tabs{t, 2};
             if isempty(tbl), continue; end
-            shown = tbl(1:min(8, numel(tbl)));
-            parts = arrayfun(@(e) sprintf('%s %d', e.class_name, e.count), ...
-                shown, 'UniformOutput', false);
             fprintf('[migrate step]     %s, by class (%d class(es)): %s\n', ...
-                tabs{t, 1}, numel(tbl), strjoin(parts, ', '));
+                tabs{t, 1}, numel(tbl), ...
+                ndi.migrate.internal.classCountsText(tbl, 'class_name'));
         end
     end
     tStep = migrateStepMark('carryUnchangedAsV1', tStart, tStep, convertResult);
@@ -1837,6 +1848,14 @@ function result = local(path, options)
                 rr.counts.documents_with_gaps, ...
                 rr.counts.carried_as_v1, ...
                 rr.counts.carried_citing_a_row);
+            % [kept epoch-file documents cite carry rows] (Jess Haley,
+            % 2026-12-02; VH-Lab/NDI-matlab#1352): the carries citing no
+            % row, by class, every class
+            uncited = ndi.migrate.internal.uncitedCarriesByClass(rr);
+            fprintf(['[migrate step]     carried citing no carry register row, by ' ...
+                'class (%d document(s), %d class(es)): %s\n'], ...
+                rr.counts.carried_as_v1 - rr.counts.carried_citing_a_row, ...
+                numel(uncited), ndi.migrate.internal.classCountsText(uncited, 'class'));
         end
     end
     tStep = migrateStepMark('migration record', tStart, tStep, convertResult);
@@ -3316,6 +3335,13 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     report.refold_quarantined = 0;
     report.folded             = false;
     report.refolded_ids       = {};
+    report.carry_rows         = struct('id', {}, 'row', {}, 'dependency', {});
+    % THE TIME MODEL'S CARRIES (epochAnchorFold REPORT.carry; [a bath on an
+    % epoch names the epoch's time on its clock], R4): each bath whose epoch
+    % holds no one time on its clock is carried whole as v1 under carry-157,
+    % in place of the documents it was assembled into, as DID-matlab's
+    % epochMint carries a deferred bath (bathOnEpochTimes)
+    [convertResult, report] = carryBathsAsV1(convertResult, report);
     if isempty(plan)
         return;
     end
@@ -3363,22 +3389,65 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     report.folded = true;
 end
 
+function [convertResult, report] = carryBathsAsV1(convertResult, report)
+%CARRYBATHSASV1 The baths epochAnchorFold could not place on their epoch's time,
+%   carried whole as v1 (REPORT.carry -> REPORT.carry_rows, read by
+%   secondPassCarryRows).
+    if ~isfield(report, 'carry') || isempty(report.carry)
+        return;
+    end
+    drop = {};
+    for k = 1:numel(report.carry)
+        drop = [drop, report.carry(k).document_ids]; %#ok<AGROW>
+    end
+    kept = {};
+    for k = 1:numel(convertResult.migrated)
+        d = convertResult.migrated{k};
+        try
+            id = char(d.get('base.id'));
+        catch
+            id = '';
+        end
+        if ~isempty(id) && any(strcmp(drop, id))
+            continue;   % the bath's assembled documents give way to its v1 document
+        end
+        kept{end+1} = d; %#ok<AGROW>
+    end
+    for k = 1:numel(report.carry)
+        c = report.carry(k);
+        v1 = c.v1_body;
+        if isfield(v1, 'document_class') && isstruct(v1.document_class)
+            v1.document_class.schema_version = 'did_v1';
+        end
+        kept{end+1} = did2.document(v1); %#ok<AGROW>
+        report.carry_rows(end+1) = struct('id', c.bath_id, 'row', c.row, 'dependency', '');
+        did2.convert.migrationReport('carried', c.bath_id, 'stimulus_bath', c.row, c.note);
+    end
+    convertResult.migrated = kept;
+    convertResult.summary = recountSummary(convertResult);
+end
+
 function rows = anchorRows(a)
 %ANCHORROWS An anchor list as the struct array epochAnchorFold reads ([] -> 0x0).
     % `document_ids`: the documents that name the anchor, which the time
     % model re-points instead of moving its shared session time
     % (epochAnchorFold; {} when not given)
+    % `v1_body`: a bath's v1 document, which the time model carries as v1
+    % when its epoch holds no time on its clock (epochAnchorFold, carry-157)
     rows = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, ...
-        'epoch_clock', {}, 'document_ids', {});
+        'epoch_clock', {}, 'document_ids', {}, 'v1_body', {});
     for k = 1:numel(a)
         ids = {};
         if isfield(a, 'document_ids') && ~isempty(a(k).document_ids)
             ids = reshape(cellstr(a(k).document_ids), 1, []);
         end
+        v1 = [];
+        if isfield(a, 'v1_body'); v1 = a(k).v1_body; end
         rows(end+1) = struct('anchor_id', char(a(k).anchor_id), ...
             'session_id', char(a(k).session_id), ...
             'epoch_string', char(a(k).epoch_string), ...
-            'epoch_clock', char(a(k).epoch_clock), 'document_ids', {ids}); %#ok<AGROW>
+            'epoch_clock', char(a(k).epoch_clock), 'document_ids', {ids}, ...
+            'v1_body', v1); %#ok<AGROW>
     end
 end
 
