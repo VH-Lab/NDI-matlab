@@ -135,8 +135,19 @@ classdef dir < ndi.session
                         % so it must accept either spelling. Reading only the v1
                         % name against a migrated database throws a missing-field
                         % error here rather than degrading quietly.
-                        base_here = session_doc{i}.document_properties.base;
-                        if isfield(base_here,'creation_timestamp')
+                        % A flat v2 document (did-schema #414, [flat document
+                        % layout is the target]) holds the stamp at its top
+                        % level, under document_creation_timestamp once
+                        % did-schema renames it ([document_creation_timestamp]).
+                        p_here = session_doc{i}.document_properties;
+                        if ndi.v2.isFlatDocument(p_here)
+                            base_here = p_here;
+                        else
+                            base_here = p_here.base;
+                        end
+                        if isfield(base_here,'document_creation_timestamp')
+                            stamp_here = base_here.document_creation_timestamp;
+                        elseif isfield(base_here,'creation_timestamp')
                             stamp_here = base_here.creation_timestamp;
                         else
                             stamp_here = base_here.datestamp;
@@ -160,7 +171,8 @@ classdef dir < ndi.session
                     % and since 2026-10-08 the session may be an `entity` of type
                     % session, whose block is `entity` (ndi.v2.kindOf)
                     [record_kind, session_blk_name] = ndi.v2.kindOf(session_doc.document_properties);
-                    session_blk = session_doc.document_properties.(session_blk_name);
+                    % either layout: a flat document's fields are its top level
+                    session_blk = ndi.v2.blockStruct(session_doc.document_properties, session_blk_name);
                     reference_file = fullfile(ndi_session_dir_obj.ndipathname(), 'reference.txt');
                     if strcmp(record_kind, 'dataset') && isfile(reference_file)
                         % a dataset entity standing as the folder's own record:

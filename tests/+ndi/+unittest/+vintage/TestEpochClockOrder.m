@@ -47,6 +47,15 @@ classdef TestEpochClockOrder < matlab.unittest.TestCase
                 'did2.build (DID-matlab V2) is not on the path');
             testCase.assumeTrue(~isempty(which('did2.convert.registeredTerm')), ...
                 'did2.convert (DID-matlab V2) is not on the path');
+            % TODAY'S SHAPE ONLY: in the time model (did-schema #449) the
+            % recordings name no clock and the order is the fixed one of
+            % [an epoch's main clock is its seconds clock] (T6, Jess Haley,
+            % 2026-12-03): TestTimeModelEpochClocks and TestTimeModelRead
+            % check that, and this class the order of data migrated before
+            if ~isempty(which('did2.convert.timeModel'))
+                testCase.assumeFalse(did2.convert.timeModel(), ['the schema declares ' ...
+                    'the time model, which has no relative_time_reference to build']);
+            end
             schemaPath = getenv('DID_SCHEMA_PATH');
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'term_registry_meta.json')), ...

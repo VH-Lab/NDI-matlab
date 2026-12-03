@@ -601,7 +601,7 @@ else
         'Edges', edges, 'Id', id, 'Validate', state.validate)};
 end
 state.docs = [state.docs, docs];
-state.ids(key) = docs{1}.base.id;
+state.ids(key) = did2.document.idOf(docs{1});
 state.kinds(key) = className;
 end
 

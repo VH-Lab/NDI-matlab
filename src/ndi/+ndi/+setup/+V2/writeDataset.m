@@ -115,7 +115,7 @@ if isempty(name)
     if any(isDataset)
         ds = datasetDocs{find(isDataset, 1)};
         [~, blk] = ndi.v2.kindOf(ds);
-        if isfield(ds.(blk), 'name'), name = char(ds.(blk).name); end
+        name = char(ndi.v2.blockOf(ds, blk, 'name', ''));   % either layout
     end
 end
 
@@ -123,7 +123,7 @@ end
 isDs = cellfun(@(d) strcmp(ndi.v2.kindOf(d), 'dataset'), datasetDocs);
 datasetDocId = '';
 if nnz(isDs) == 1
-    datasetDocId = datasetDocs{isDs}.base.id;
+    datasetDocId = did2.document.idOf(datasetDocs{isDs});
 end
 
 sessDocs = cell(1, n);
@@ -194,7 +194,7 @@ arguments
     datasetSessionId (1,:) char
     reference (1,:) char
 end
-entityId = own{1}.base.id;
+entityId = did2.document.idOf(own{1});
 parentId = datasetDocId;
 if isempty(parentId) && numel(own) > 1
     p = ndi.v2.edgeIds(own{2}, 'parent_id');

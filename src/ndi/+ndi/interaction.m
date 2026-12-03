@@ -35,13 +35,25 @@ classdef (Abstract) interaction < ndi.statement
             % start, end (datetime, UTC, NaT when it cannot be resolved),
             % offsets, relation, clock, referent_id, approximate, tolerance,
             % resolved_by. Empty when the statement has no time reference.
+            % The time model (did-schema #449; [shared time for a moment in
+            % its own right]) also allows an INLINE time, the interaction's
+            % own `time_reference` block with its frame_id, origin_id and
+            % clock_owner_id edges on the interaction: it is read as a
+            % time_reference document would be.
             t = [];
-            ids = ndi.v2.edgeIds(obj.document_properties(), 'time_reference_id');
+            p = obj.document_properties();
+            ids = ndi.v2.edgeIds(p, 'time_reference_id');
             for i = 1:numel(ids)
                 d = ndi.v2.getDocument(obj.container_, ids{i});
                 if isempty(d), continue; end
                 r = ndi.v2.timeOf(obj.container_, d);
                 if isempty(t), t = r; else, t(end+1) = r; end %#ok<AGROW>
+            end
+            inline = ndi.v2.blockOf(p, 'interaction', 'time_reference', []);
+            if isempty(ids) && isstruct(inline) && ~isempty(inline)
+                d = struct('document_class', struct('class_name', 'time_reference'), ...
+                    'time_reference', inline(1), 'depends_on', inlineEdges(p));
+                t = ndi.v2.timeOf(obj.container_, d);
             end
         end
 
@@ -116,4 +128,15 @@ arguments
 end
 v = [];
 if isstruct(s) && isfield(s, name), v = s.(name); end
+end
+
+function e = inlineEdges(p)
+% the interaction's edges an inline time names: frame_id, origin_id,
+% clock_owner_id
+e = struct('name', {}, 'value', {});
+for n = {'frame_id', 'origin_id', 'clock_owner_id'}
+    for id = ndi.v2.edgeIds(p, n{1})
+        e(end+1) = struct('name', n{1}, 'value', id{1}); %#ok<AGROW>
+    end
+end
 end
