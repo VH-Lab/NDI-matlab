@@ -93,8 +93,14 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                 % ---- one session-level manipulation made with the syringe
                 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
                 % "during the session": relative to the session entity, not an epoch
-                during = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', ...
-                    'SessionId', sid, 'Validate', false);
+                % (on a schema with the time model, did-schema #449: the
+                % session's one shared time, did2.convert.sessionTime)
+                if did2.convert.timeModel()
+                    during = did2.convert.sessionTime(sid);
+                else
+                    during = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', ...
+                        'SessionId', sid, 'Validate', false);
+                end
                 m = did2.build.statement('manipulation', subjectId, 'bath solution', [], ...
                     'ValueKind', 'formulation', 'ValueId', char(ndi.ido.unique_id()), ...
                     'TimeReferenceIds', {during.base.id}, ...
