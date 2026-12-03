@@ -3350,10 +3350,11 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     kept = {};
     for k = 1:numel(convertResult.migrated)
         d = convertResult.migrated{k};
-        if any(strcmp(d.className(), {'epoch_bounded_reference', ...
-                'relative_time_reference'})) ...
-                && any(strcmp(d.get('base.id'), replacedIds))
-            continue;   % superseded by the re-anchored reference carrying its id
+        if any(strcmp(d.get('base.id'), replacedIds))
+            % superseded by the re-anchored reference carrying its id, or (the
+            % time model, did-schema #449) by the document re-pointed at its
+            % epoch's time, id preserved (epochAnchorFold)
+            continue;
         end
         kept{end+1} = d; %#ok<AGROW>
     end
@@ -3364,13 +3365,20 @@ end
 
 function rows = anchorRows(a)
 %ANCHORROWS An anchor list as the struct array epochAnchorFold reads ([] -> 0x0).
+    % `document_ids`: the documents that name the anchor, which the time
+    % model re-points instead of moving its shared session time
+    % (epochAnchorFold; {} when not given)
     rows = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, ...
-        'epoch_clock', {});
+        'epoch_clock', {}, 'document_ids', {});
     for k = 1:numel(a)
+        ids = {};
+        if isfield(a, 'document_ids') && ~isempty(a(k).document_ids)
+            ids = reshape(cellstr(a(k).document_ids), 1, []);
+        end
         rows(end+1) = struct('anchor_id', char(a(k).anchor_id), ...
             'session_id', char(a(k).session_id), ...
             'epoch_string', char(a(k).epoch_string), ...
-            'epoch_clock', char(a(k).epoch_clock)); %#ok<AGROW>
+            'epoch_clock', char(a(k).epoch_clock), 'document_ids', {ids}); %#ok<AGROW>
     end
 end
 
@@ -3390,7 +3398,10 @@ function report = tallyPresentationAnchors(report, presentationAnchors, foldRepo
     end
     n = 0;
     for k = 1:numel(presentationAnchors)
-        n = n + any(strcmp(presentationAnchors(k).anchor_id, refolded));
+        ids = {};
+        if isfield(presentationAnchors, 'document_ids'); ids = presentationAnchors(k).document_ids; end
+        n = n + (any(strcmp(presentationAnchors(k).anchor_id, refolded)) ...
+            || any(ismember(cellstr(ids), refolded)));
     end
     report.epoch_anchor.anchors_refolded = n;
     report.epoch_anchor.anchors_left_on_session = numel(presentationAnchors) - n;

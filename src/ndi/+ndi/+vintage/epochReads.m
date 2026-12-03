@@ -6,7 +6,12 @@ function out = epochReads(what, S, ids)
 %   of EPOCHENTITYIDS (a cellstr of epoch entity ids), in the database's
 %   order, as LIGHT documents holding their referent_id edges and the
 %   value's clock and start / duration / end seconds (ndi.vintage.lightDocs),
-%   where the database can; else the full documents.
+%   where the database can; else the full documents. They are followed by
+%   the time model's `time_reference` documents framed by any of them
+%   (did-schema #449; [times are linked from the time, not the epoch], Jess
+%   Haley, 2026-12-02), light as well: their frame, origin and clock owner
+%   edges, origin relation and start / end readings (ndi.v2.timeClock reads
+%   either).
 %
 %   STATEMENTS = ndi.vintage.epochReads('statements', SESSION, ANCHORIDS)
 %   is the statements whose `time_reference_id` names any of ANCHORIDS, in
@@ -43,7 +48,7 @@ end
 % ndi.vintage.ingestedArchives and ndi.vintage.ingestedEpochs ask for
 % different sets of one acquisition system's epochs (run 42342493540: two
 % reads of each kind, 2.2 s each, profiled).
-edgeName = 'referent_id';
+edgeName = 'referent_id';   % and frame_id (ndi.vintage.anchorTargets)
 if strcmp(what, 'statements'); edgeName = 'time_reference_id'; end
 listKey = ['sets|' what '|' char(S.id())];
 [sets, hasSets] = ndi.vintage.elementFieldsScope('get', listKey);
@@ -87,8 +92,12 @@ if ~iscell(out)
 end
 ndi.vintage.elementFieldsScope('put', key, out);
 if ndi.vintage.elementFieldsScope('isopen')
-    targets = cellfun(@(d) reshape(ndi.vintage.edgeTargets(d, edgeName), 1, []), out, ...
-        'UniformOutput', false);
+    if strcmp(what, 'anchors')
+        targets = cellfun(@(d) ndi.vintage.anchorTargets(d), out, 'UniformOutput', false);
+    else
+        targets = cellfun(@(d) reshape(ndi.vintage.edgeTargets(d, edgeName), 1, []), out, ...
+            'UniformOutput', false);
+    end
     docOf = zeros(1, 0);
     if ~isempty(out)
         docOf = repelem(1:numel(out), cellfun(@numel, targets));
@@ -114,6 +123,18 @@ switch what
         if ~iscell(out)
             out = S.database_search(q);
         end
+        % the time model's times framed by the epochs (did-schema #449)
+        qn = ndi.query('', 'isa', 'time_reference', '') & ndi.vintage.edgeIn('frame_id', ids);
+        n = 'time_reference.';
+        more = ndi.vintage.lightDocs(S, qn, {[n 'value.start.seconds'], ...
+            [n 'value.start.datetime'], [n 'value.start.zone'], [n 'value.end.seconds'], ...
+            [n 'value.end.datetime'], [n 'value.end.zone'], [n 'origin_relation.node'], ...
+            [n 'origin_relation.name']}, {'frame_id', 'origin_id', 'clock_owner_id'}, ...
+            'time_reference');
+        if ~iscell(more)
+            more = S.database_search(qn);
+        end
+        out = [reshape(out, 1, []), reshape(more, 1, [])];
     case 'statements'
         q = ndi.v2.isaQuery('statement') & ndi.vintage.edgeIn('time_reference_id', ids);
         names = {'time_reference_id', 'acquisition_channels_id', 'acquisition_system_id', ...

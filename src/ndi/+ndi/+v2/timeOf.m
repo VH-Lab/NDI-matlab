@@ -25,6 +25,30 @@ function r = timeOf(container, refDoc, depth, cache)
 %   A relative reference resolves through its referent's own time
 %   references (a session's, an epoch's, a statement's), up to 8 levels.
 %
+%   THE TIME MODEL (did-schema #449, #306; one class, `time_reference`,
+%   Jess Haley 2026-11-30 [one time reference class]) is read too:
+%     a date-time reading   kind 'absolute'. With `Z` or a named zone it is
+%                           an instant: start/end in UTC. Without one it is
+%                           local wall-clock time on its frame's clock and is
+%                           never converted to UTC on a guess ([a date reading
+%                           is an ISO date-time, zone only when known]):
+%                           start/end are NaT and local_start/local_end hold
+%                           it, unzoned. timezone is the named zone.
+%     a seconds reading     kind 'relative', counted from its origin_id, else
+%                           its frame ([what a time is measured from]):
+%                           referent_id is that document and the offsets are
+%                           resolved through its own time; clock is the v1
+%                           clock derived from origin and owner
+%                           (ndi.v2.timeClock), '' when none applies
+%     no reading            kind 'relative', relation the origin_relation's
+%                           name ('happens during'), referent_id the frame,
+%                           resolved by 'relation' to the frame's extent
+%   An entity names no time in the time model ([times are linked from the
+%   time, not the epoch]): its own time is the first time framed by it that
+%   resolves (one search).
+%   R also has local_start and local_end (unzoned datetime, NaT unless set
+%   as above) and clock_owner_id (the time model's, '' otherwise).
+%
 %   R = ndi.v2.timeOf(CONTAINER, REFDOC, DEPTH, CACHE): CACHE, a
 %   containers.Map, holds documents under 'doc:<id>' (ndi.v2.getDocuments
 %   fills it) and each referent's resolved anchor under 'anchor:<id>', so a
@@ -43,7 +67,12 @@ k = char(p.document_class.class_name);
 r = struct('kind', '', 'start', NaT('TimeZone', 'UTC'), 'end', NaT('TimeZone', 'UTC'), ...
     'start_offset', NaN, 'end_offset', NaN, 'relation', '', 'clock', '', 'referent_id', '', ...
     'approximate', false, 'tolerance', [NaN NaN], 'end_tolerance', [NaN NaN], ...
-    'timezone', '', 'resolved_by', '');
+    'timezone', '', 'resolved_by', '', 'local_start', NaT, 'local_end', NaT, ...
+    'clock_owner_id', '');
+if strcmp(k, 'time_reference')
+    r = timeModel(container, p, r, depth, cache);
+    return;
+end
 v = ndi.v2.blockOf(p, k, 'value', struct());
 if strcmp(k, 'absolute_time_reference')
     r.kind = 'absolute';
@@ -107,6 +136,81 @@ else
 end
 end
 
+function r = timeModel(container, p, r, depth, cache)
+% the time model's time_reference (see the header)
+blk = ndi.v2.blockStruct(p, 'time_reference');
+if ~isstruct(blk) || isempty(blk), blk = struct(); end
+blk = blk(1);
+v = getOr(blk, 'value', struct());
+st = getOr(v, 'start', struct());
+en = endOf(v);
+tc = ndi.v2.timeClock(p);
+r.clock = tc.clock;
+r.clock_owner_id = tc.owner;
+r.relation = ndi.v2.termName(getOr(blk, 'origin_relation', ''));
+ct = getOr(blk, 'clock_tolerance', struct());
+if ~isempty(getOr(ct, 'seconds', [])) && double(ct.seconds) > 0
+    r.approximate = true;
+    r.tolerance = double(ct.seconds) * [1 1];
+    r.end_tolerance = r.tolerance;
+end
+if ~isempty(getOr(st, 'datetime', ''))
+    r.kind = 'absolute';
+    a = did2.build.datetimeReading(st);
+    if ~a.ok, return; end
+    b = [];
+    if ~isempty(getOr(en, 'datetime', '')), b = did2.build.datetimeReading(en); end
+    r.timezone = char(getOr(st, 'zone', ''));
+    if a.instant
+        r.start = datetime(a.first, 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC');
+        if ~isempty(b) && b.ok && b.instant
+            r.end = datetime(b.first, 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC');
+        end
+        r.resolved_by = 'value';
+    else
+        r.local_start = datetime(a.first, 'ConvertFrom', 'posixtime');
+        if ~isempty(b) && b.ok && ~b.instant
+            r.local_end = datetime(b.first, 'ConvertFrom', 'posixtime');
+        end
+    end
+    return;
+end
+r.kind = 'relative';
+ids = ndi.v2.edgeIds(p, 'origin_id');
+if isempty(ids), ids = ndi.v2.edgeIds(p, 'frame_id'); end
+if ~isempty(ids), r.referent_id = ids{1}; end
+r.start_offset = double(getOr(st, 'seconds', NaN));
+r.end_offset = double(getOr(en, 'seconds', NaN));
+if ~isempty(r.relation) && ~strcmp(r.relation, 'happens during') && ~isnan(r.start_offset)
+    return;   % counted from an origin's end, or back from its start: not resolved here
+end
+if isempty(r.referent_id) || depth >= 8
+    return;
+end
+if isa(cache, 'containers.Map') && isKey(cache, ['anchor:' r.referent_id])
+    anchor = cache(['anchor:' r.referent_id]);
+else
+    ref = docOf(container, r.referent_id, cache);
+    if isempty(ref), return; end
+    anchor = anchorOf(container, ref, depth, cache);
+    if isa(cache, 'containers.Map'), cache(['anchor:' r.referent_id]) = anchor; end
+end
+if isempty(anchor) || isnat(anchor.start)
+    return;
+end
+r.timezone = anchor.timezone;
+if ~isnan(r.start_offset)
+    r.start = anchor.start + seconds(r.start_offset);
+    if ~isnan(r.end_offset), r.end = anchor.start + seconds(r.end_offset); end
+    r.resolved_by = 'offset';
+else
+    r.start = anchor.start;
+    r.end = anchor.end;
+    r.resolved_by = 'relation';
+    r.approximate = true;
+end
+end
+
 function a = anchorOf(container, refDoc, depth, cache)
 % the referent's own time: its first time reference that resolves
 arguments
@@ -130,6 +234,31 @@ for i = 1:numel(ids)
         a = t;
         return;
     end
+end
+if isempty(ids) && isfield(p, 'depends_on') && ~isempty(ndi.v2.edgeIds(p, 'session_id')) ...
+        && ~any(strcmp(ndi.v2.classChain(p), 'statement'))
+    % the time model: an entity names no time; its times are framed by it
+    framed = framedTimes(container, did2.document.idOf(p));
+    for i = 1:numel(framed)
+        t = ndi.v2.timeOf(container, framed{i}, depth + 1, cache);
+        if ~isnat(t.start)
+            a = t;
+            return;
+        end
+    end
+end
+end
+
+function d = framedTimes(container, id)
+% the time model's time_references framed by the document ID
+d = {};
+try
+    if isa(container, 'ndi.session') || isa(container, 'ndi.dataset') || ismethod(container, 'database_search')
+        d = container.database_search(ndi.query('', 'isa', 'time_reference', '') & ...
+            ndi.query('', 'depends_on', 'frame_id', id));
+    end
+catch
+    d = {};
 end
 end
 

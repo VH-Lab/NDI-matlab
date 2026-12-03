@@ -118,6 +118,11 @@ function A = ingestedArchive(S, readerId, epochId, options)
 %   each clock". They are read from
 %     1. the recordings' time references, and
 %     2. any other relative_time_reference onto the epoch,
+%   or, in the time model (did-schema #449), from the time_references framed
+%   by the epoch whose clock_owner_id is one of the reader's systems' devices
+%   ([every epoch clock time names its system's device], T7), else those with
+%   no owner, in the fixed order of [an epoch's main clock is its seconds
+%   clock] (T6; private/epochClockList),
 %   each one that states a clock and a start (and an end or duration), the
 %   shape DID-matlab's jEpochClockReferences writes from a v1 epochtable
 %   (clock, start, duration). When none does, EPOCHCLOCK and T0_T1 are empty
@@ -155,9 +160,9 @@ if isempty(epochs)
         'No v2 epoch entity has local_identifier %s.', epochId);
 end
 epochIds = cellfun(@(d) d.id(), epochs, 'UniformOutput', false);
-anchors = S.database_search(ndi.query('', 'isa', 'relative_time_reference', '') & ...
-    ndi.v2.anyOf(cellfun(@(i) ndi.query('', 'depends_on', 'referent_id', i), ...
-        epochIds, 'UniformOutput', false)));
+% today's relative_time_references onto the epoch (referent_id) and the time
+% model's time_references framed by it (frame_id; did-schema #449)
+anchors = S.database_search(ndi.vintage.anchorQuery(epochIds));
 anchorIds = cellfun(@(d) d.id(), anchors, 'UniformOutput', false);
 
 % ---- this reader's systems and their recordings of the epoch ---------
@@ -225,5 +230,10 @@ if isempty(statements) && ~isempty(anchors)
     anchors = anchors(~ismember(anchorIds, others));
 end
 
-A = archiveOf(S, epochId, anchors, statements, bodies, options.Channels);
+% the time model: an epoch clock time names its system's device (T7)
+devices = {};
+for k = 1:numel(systems)
+    devices = [devices, ndi.vintage.edgeTargets(systems{k}, 'device_id')]; %#ok<AGROW>
+end
+A = archiveOf(S, epochId, anchors, statements, bodies, options.Channels, devices);
 end

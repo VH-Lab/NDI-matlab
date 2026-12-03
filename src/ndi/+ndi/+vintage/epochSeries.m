@@ -85,6 +85,27 @@ function series = epochSeries(observations, docById, options)
 %   SERIES = ndi.vintage.epochSeries(..., 'DocsById', F) reads documents a
 %   list at a time: F(IDS) is a containers.Map, id -> properties struct or
 %   [] (absent). Default: DOCBYID, one id at a time.
+%   ---------------------------------------------------------------------
+%   THE TIME MODEL (did-schema #449, #306). The series' own time is a
+%   `time_reference` framed by the epoch (did2.convert.epochTime): its clock
+%   is derived from its reading, origin and owner (ndi.v2.timeClock), and a
+%   date clock's t0_t1 is the datenum of its ISO reading, as v1 wrote it.
+%   The epoch names no time ([times are linked from the time, not the
+%   epoch], Jess Haley, 2026-12-02), so the rig's other clocks are the times
+%   framed by the epoch with the same clock_owner_id as the series' own time
+%   ([every epoch clock time names its system's device], T7, Jess Haley,
+%   2026-12-03; an untied epoch's have none), read through 'FramedBy'. They
+%   are listed in the fixed order of [an epoch's main clock is its seconds
+%   clock] (T6, 2026-12-03; ndi.v2.epochClockOrder), the series' own clock
+%   with its own times; two times on one clock for that owner, or none on the
+%   series' own clock, leave the series its own clock only, said in
+%   clock_problem, as DID-matlab's round trip reads it
+%   (+roundtrip/element_epoch framedClocks, VH-Lab/DID-matlab#587).
+%
+%   SERIES = ndi.vintage.epochSeries(..., 'FramedBy', H) reads the time
+%   model's times framed by epochs: H(EPOCHIDS) is a containers.Map, epoch
+%   id -> cell of the properties structs of the time_references framed by
+%   it. Default: none (a series of the time model reads its own clock only).
 %   SERIES = ndi.vintage.epochSeries(..., 'WiredDevices', G) names the rig
 %   when the epoch's tied extents name several: G(ENTRY, DEVICEIDS) is the
 %   cellstr of DEVICEIDS the series' instrument is wired to on that epoch
@@ -98,6 +119,7 @@ arguments
     docById (1,1) function_handle
     options.DocsById = []
     options.WiredDevices = []
+    options.FramedBy = []
 end
 
 series = struct('epoch_id', {}, 'epoch_clock', {}, 't0_t1', {}, ...
@@ -109,6 +131,7 @@ if ~iscell(observations)
     observations = {observations};
 end
 epochProps = containers.Map('KeyType', 'char', 'ValueType', 'any');
+ownTime = struct('isnew', {}, 'owner', {}, 'id', {});
 for i = 1:numel(observations)
     props = propsOf(observations{i});
     if isempty(props)
@@ -117,7 +140,7 @@ for i = 1:numel(observations)
     trIds = edgeValues(props, 'time_reference_id');
     for t = 1:numel(trIds)
         tr = docById(trIds{t});
-        [ok, clockName, t0, t1, referentId] = readRelative(tr);
+        [ok, clockName, t0, t1, referentId, owner, isNew] = readRelative(tr);
         if ~ok
             continue;
         end
@@ -132,6 +155,7 @@ for i = 1:numel(observations)
             'observation', {observations{i}}, ...
             'epoch_doc_id', referentId, 'clock_problem', '');
         epochProps(referentId) = ep;
+        ownTime(numel(series)) = struct('isnew', isNew, 'owner', owner, 'id', trIds{t}); %#ok<AGROW>
         break;   % one anchor names the series' epoch
     end
 end
@@ -140,7 +164,64 @@ if ~isempty(series)
     if isempty(fetch)
         fetch = @(ids) oneAtATime(docById, ids);
     end
-    series = tiedRigExtents(series, epochProps, fetch, options.WiredDevices);
+    isNew = [ownTime.isnew];
+    if any(~isNew)
+        series(~isNew) = tiedRigExtents(series(~isNew), epochProps, fetch, options.WiredDevices);
+    end
+    if any(isNew)
+        series(isNew) = framedClocks(series(isNew), ownTime(isNew), options.FramedBy);
+    end
+end
+end
+
+% ---------------------------------------------------------------------
+
+function series = framedClocks(series, own, framedBy)
+% THE TIME MODEL: the rig's clocks of each series' epoch are the times
+% framed by it with the series' own time's owner (see the header)
+if ~isa(framedBy, 'function_handle')
+    return;
+end
+framed = framedBy(unique({series.epoch_doc_id}, 'stable'));
+for i = 1:numel(series)
+    eid = series(i).epoch_doc_id;
+    if ~isa(framed, 'containers.Map') || ~isKey(framed, eid)
+        continue;
+    end
+    times = framed(eid);
+    ownClock = series(i).epoch_clock{1}.type;
+    names = {};
+    t0t1 = {};
+    for k = 1:numel(times)
+        r = ndi.v2.timeClock(times{k});
+        if ~r.ok || ~strcmp(r.shape, 'new') || ~strcmp(r.owner, own(i).owner)
+            continue;
+        end
+        names{end+1} = r.clock; %#ok<AGROW>
+        t0t1{end+1} = [r.t0 r.t1]; %#ok<AGROW>
+    end
+    if isempty(names) || isequal(names, {ownClock})
+        continue;
+    end
+    why = '';
+    if numel(unique(names)) ~= numel(names)
+        why = 'the epoch has two times on one clock for the series'' clock owner';
+    elseif ~any(strcmp(names, ownClock))
+        why = sprintf('the times framed by the epoch for the series'' clock owner state no %s, the series'' own clock', ownClock);
+    end
+    if ~isempty(why)
+        series(i).clock_problem = sprintf(['The migrated epoch %s''s clocks are not read: %s. ' ...
+            'Its series reads its own clock only (did-schema [every epoch clock time names ' ...
+            'its system''s device]).'], series(i).epoch_id, why);
+        warning('NDI:vintage:epochSeries:tiedExtentNotRead', '%s', series(i).clock_problem);
+        continue;
+    end
+    order = ndi.v2.epochClockOrder(names);
+    names = names(order);
+    t0t1 = t0t1(order);
+    t0t1{strcmp(names, ownClock)} = series(i).t0_t1{1};
+    series(i).epoch_clock = cellfun(@(c) ndi.time.clocktype(c), names, 'UniformOutput', false);
+    series(i).t0_t1 = t0t1;
 end
 end
 
@@ -310,58 +391,26 @@ elseif isstruct(d) && isscalar(d)
 end
 end
 
-function [ok, clockName, t0, t1, referentId] = readRelative(tr)
-ok = false; clockName = ''; t0 = []; t1 = []; referentId = '';
-blk = [];
-if ~isempty(tr) && isstruct(tr)
-    blk = ndi.v2.blockStruct(tr, 'relative_time_reference');   % either layout
-end
-if isempty(blk)
+function [ok, clockName, t0, t1, referentId, owner, isNew] = readRelative(tr)
+% the time's clock, [t0 t1] and the entity it is onto, from today's
+% relative_time_reference (its clock read by node first and then by name,
+% ndi.v2.vocabHandle 'clock'; Jess Haley, 2026-10-26 [clock terms get
+% nodes]) or the time model's time_reference (did-schema #449): ndi.v2.timeClock
+ok = false; clockName = ''; t0 = []; t1 = []; referentId = ''; owner = ''; isNew = false;
+if isempty(tr) || ~isstruct(tr)
     return;
 end
-if ~isstruct(blk) || ~isfield(blk, 'value') || ~isstruct(blk.value)
+r = ndi.v2.timeClock(tr);
+if ~r.ok || isempty(r.onto)
     return;
 end
-v = blk.value;
-if ~isfield(v, 'clock') || ~isstruct(v.clock) || ~isfield(v, 'start')
-    return;
-end
-% the ndi.time.clocktype string, read by node first and then by name
-% (ndi.v2.vocabHandle 'clock'): the stored name becomes the label
-% ("device local time") once did-schema fills the clock nodes (Decided by
-% Jess Haley, 2026-10-26 [clock terms get nodes])
-clockName = ndi.v2.vocabHandle('clock', v.clock);
-if isempty(clockName)
-    return;
-end
-t0 = secondsOf(v.start);
-if isempty(t0)
-    return;
-end
-t1 = [];
-if isfield(v, 'end'); t1 = secondsOf(v.end); end
-if isempty(t1) && isfield(v, 'duration')
-    d = secondsOf(v.duration);
-    if ~isempty(d); t1 = t0 + d; end
-end
-if isempty(t1)
-    return;
-end
-ids = edgeValues(tr, 'referent_id');
-if isempty(ids)
-    return;
-end
-referentId = ids{1};
-clockName = char(clockName);
+clockName = char(r.clock);
+t0 = r.t0;
+t1 = r.t1;
+referentId = r.onto{1};
+owner = r.owner;
+isNew = strcmp(r.shape, 'new');
 ok = true;
-end
-
-function s = secondsOf(cellValue)
-s = [];
-if isstruct(cellValue) && ~isempty(cellValue) && isfield(cellValue, 'seconds') ...
-        && ~isempty(cellValue(1).seconds) && isnumeric(cellValue(1).seconds)
-    s = double(cellValue(1).seconds);
-end
 end
 
 function id = epochLocalId(ep)

@@ -25,8 +25,12 @@ function [anchors, report] = presentationEpochAnchors(manipulations, epochInfo)
 %   EPOCHINFO      struct array, one per manipulation, fields session_id,
 %                  epoch_string (v1 `epochid.epochid`), epoch_clock.
 %
-%   ANCHORS  struct array {anchor_id, session_id, epoch_string, epoch_clock}
-%            (the BATHANCHORS shape epochAnchorFold reads).
+%   ANCHORS  struct array {anchor_id, session_id, epoch_string, epoch_clock,
+%            document_ids} (the BATHANCHORS shape epochAnchorFold reads).
+%            DOCUMENT_IDS is the manipulation's id: in the time model
+%            (did-schema #449) mintSessionDuring gives every manipulation the
+%            session's ONE shared time, which is never moved, so
+%            epochAnchorFold re-points the manipulation instead.
 %   REPORT   denominators first:
 %     .manipulations_inspected  numel(MANIPULATIONS)
 %     .anchors_handed_over      references named here
@@ -50,7 +54,7 @@ report = struct( ...
     'anchors_refolded',        0, ...
     'anchors_left_on_session', 0);
 anchors = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, ...
-    'epoch_clock', {});
+    'epoch_clock', {}, 'document_ids', {});
 
 if numel(epochInfo) ~= numel(manipulations)
     error('NDI:migrate:presentationEpochAnchors:size', ...
@@ -73,7 +77,8 @@ for k = 1:numel(manipulations)
     anchors(end+1) = struct('anchor_id', char(refId), ...
         'session_id', charField(info, 'session_id'), ...
         'epoch_string', epochString, ...
-        'epoch_clock', charField(info, 'epoch_clock')); %#ok<AGROW>
+        'epoch_clock', charField(info, 'epoch_clock'), ...
+        'document_ids', {{manipulationId(manipulations{k})}}); %#ok<AGROW>
 end
 report.anchors_handed_over = numel(anchors);
 end
@@ -82,5 +87,12 @@ function v = charField(s, name)
 v = '';
 if isfield(s, name) && ~isempty(s.(name))
     v = char(s.(name));
+end
+end
+
+function id = manipulationId(b)
+id = '';
+if isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id')
+    id = char(b.base.id);
 end
 end
