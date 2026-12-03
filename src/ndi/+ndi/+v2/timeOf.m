@@ -46,6 +46,9 @@ function r = timeOf(container, refDoc, depth, cache)
 %   An entity names no time in the time model ([times are linked from the
 %   time, not the epoch]): its own time is the first time framed by it that
 %   resolves (one search).
+%   Each end is a `time` or `datetime` value cell ([a time's start and end
+%   are time or datetime cells], Jess Haley, 2026-12-03): its approximate
+%   and tolerance are read as an absolute reference's are.
 %   R also has local_start and local_end (unzoned datetime, NaT unless set
 %   as above) and clock_owner_id (the time model's, '' otherwise).
 %
@@ -154,6 +157,14 @@ if ~isempty(getOr(ct, 'seconds', [])) && double(ct.seconds) > 0
     r.tolerance = double(ct.seconds) * [1 1];
     r.end_tolerance = r.tolerance;
 end
+% [a time's start and end are time or datetime cells] (Jess Haley,
+% 2026-12-03): each end is a `time` cell (seconds, ...) or a `datetime` cell
+% (datetime, zone, source_value, ...), both with `approximate` and
+% `tolerance` {minus, plus}; a cell's own tolerance is read where stated
+if ~isempty(getOr(st, 'tolerance', [])), r.tolerance = tol(st.tolerance); end
+if ~isempty(getOr(en, 'tolerance', [])), r.end_tolerance = tol(en.tolerance); end
+r.approximate = r.approximate || logical(getOr(st, 'approximate', false)) ...
+    || logical(getOr(en, 'approximate', false));
 if ~isempty(getOr(st, 'datetime', ''))
     r.kind = 'absolute';
     a = did2.build.datetimeReading(st);
