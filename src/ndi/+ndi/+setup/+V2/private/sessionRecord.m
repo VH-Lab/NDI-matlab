@@ -40,7 +40,7 @@ docs = ndi.setup.V2.entityDocuments('session', fields, edges, 'SessionId', sid, 
     'Id', docId);
 studies = idList(options.StudyIds);
 for k = 1:numel(studies)
-    docs{end+1} = did2.build.directedRelation(docs{1}.base.id, studies{k}, ...
+    docs{end+1} = did2.build.directedRelation(did2.document.idOf(docs{1}), studies{k}, ...
         ndi.v2.vocabTerm('relation', 'included_in'), 'SessionId', sid); %#ok<AGROW>
 end
 end
