@@ -1505,6 +1505,11 @@ for k = 1:numel(structs)
 end
 sysIds = unique(sysIds);
 anchors = unique(anchors, 'stable');
+% THE TIME MODEL ([a wiring names its epoch group through its time], Jess
+% Haley, 2026-12-02; DID-matlab #484): a wiring recorded once for several
+% epochs is timed by a time framed by their standing group, so the times
+% framed by a group of the anchors' epochs are anchors too (none today)
+anchors = withGroupTimes(structs, anchors);
 if ~isscalar(sysIds) || isempty(anchors)
     ev = left(ev, 'other', sprintf(['the recordings owning the events file name %d ' ...
         'acquisition system(s) and %d time reference(s)'], numel(sysIds), numel(anchors)));
@@ -1639,6 +1644,23 @@ function ev = left(ev, kind, why)
 ev.unpacked = false;
 ev.kind = kind;
 ev.why = why;
+end
+
+function anchors = withGroupTimes(structs, anchors)
+% ANCHORS and the times STRUCTS holds framed by a standing group that the
+% anchors' epochs (their frame_id or referent_id) are member_of
+epochs = {};
+for k = 1:numel(structs)
+    if any(strcmp(baseId(structs{k}), anchors))
+        epochs = [epochs, edgeValues(structs{k}, 'frame_id'), edgeValues(structs{k}, 'referent_id')]; %#ok<AGROW>
+    end
+end
+epochs = unique(epochs(~cellfun(@isempty, epochs)), 'stable');
+if isempty(epochs); return; end
+gt = ndi.vintage.epochGroupTimes(structs, epochs);
+if gt.Count > 0
+    anchors = unique([reshape(anchors, 1, []), gt.keys], 'stable');
+end
 end
 
 function [entity, n, rigDevice] = wiredDevice(structs, sysId, anchors, type, num)
