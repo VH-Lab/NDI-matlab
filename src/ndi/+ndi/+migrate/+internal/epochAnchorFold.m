@@ -624,7 +624,8 @@ for k = 1:numel(rows)
         if isfield(a, 'v1_body'); v1 = a.v1_body; end
         if isstruct(v1) && isscalar(v1) && isfield(v1, 'base') && isfield(v1.base, 'id')
             % [a bath on an epoch names the epoch's time on its clock] (R4):
-            % no one such time, the bath is carried whole as v1 (carry-157)
+            % no one such time, the bath is carried whole as v1
+            % carry-register: carry-157
             report.carried_no_epoch_time = report.carried_no_epoch_time + 1;
             report.carry(end+1) = struct('bath_id', char(v1.base.id), ...
                 'document_ids', {reshape(cellstr(a.document_ids), 1, [])}, 'v1_body', v1, ...
