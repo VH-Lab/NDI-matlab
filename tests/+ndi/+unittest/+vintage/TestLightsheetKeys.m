@@ -80,6 +80,29 @@ classdef TestLightsheetKeys < matlab.unittest.TestCase
                 'the covariate whose variable has the dimension''s node');
         end
 
+        function testChannelNamesAsIdentifierText(testCase)
+            % [lightsheet channel names are identifiers] (Jess Haley,
+            % 2026-12-03, tracked in VH-Lab/DID-matlab#486): the channel
+            % names are a `text` covariate along c, variable NCIT:C25364
+            % "Identifier", as DID-matlab jLightsheetAxes writes them since
+            % (the other tests hold the name-only `term`s written before);
+            % a one-channel list may arrive as a char after a JSON round trip
+            [d, c] = ndi.unittest.vintage.TestLightsheetKeys.axesWith( ...
+                {struct('node', 'om:Time', 'name', 'time'), ...
+                 struct('node', 'NCIT:C44170', 'name', 'Channel'), ...
+                 struct('node', 'NCIT:C44479', 'name', 'Z-Coordinate'), ...
+                 struct('node', 'NCIT:C44478', 'name', 'Y-Coordinate'), ...
+                 struct('node', 'NCIT:C44477', 'name', 'X-Coordinate')});
+            c{2} = struct('variable', struct('node', 'NCIT:C25364', 'name', 'Identifier'), ...
+                'along', 1, 'text', {{'GCaMP6s', 'tdTomato'}});
+            ndi.unittest.vintage.TestLightsheetKeys.verifyKeys(testCase, ...
+                ndi.vintage.lightsheetKeys(d, c));
+            d{2}.n = 1;
+            c{2}.text = 'GCaMP6s';
+            f = ndi.vintage.lightsheetKeys(d, c);
+            testCase.verifyEqual(f.channel_names, 'GCaMP6s', 'one channel, its name as a char');
+        end
+
         function testTheOldNumericShapeIsRefused(testCase)
             % did-schema did_v2_numeric_shape_plan.md ([one shape for
             % measured numbers], Jess Haley, 2026-11-17): the writers write

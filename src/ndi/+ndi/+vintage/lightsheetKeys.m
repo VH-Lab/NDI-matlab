@@ -33,8 +33,13 @@ function f = lightsheetKeys(dimensions, covariates)
 %                       since 2026-10-21) is read back by its node
 %     voxel_size_units  the unit of the first space axis (v1 hard-coded
 %                       'micrometer' there; the migrator converts it)
-%     channel_names     the `c` axis covariate's terms' names, comma-joined
-%                       ('' if none)
+%     channel_names     the `c` axis's names, comma-joined ('' if none): the
+%                       `text` of its covariate whose variable is NCIT:C25364
+%                       "Identifier" ([lightsheet channel names are
+%                       identifiers], Jess Haley, 2026-12-03, tracked in
+%                       VH-Lab/DID-matlab#486; DID-matlab jLightsheetAxes
+%                       since then), else, as migrated before that, the
+%                       names of its covariate's `term`s
 %
 %   SOURCE UNITS, NOT CANONICAL ONES. The migrator converts a space or time
 %   axis to V_eta's canonical unit (meter, second) and keeps what the source
@@ -108,9 +113,7 @@ for k = 1:n
     if ~isempty(origin),  f.translation(k) = double(origin(1)); end
     f.units{k} = unit;
     if axes(k) == 'c'
-        terms = get(cov, 'term');
-        names = cellfun(@termName, asList(terms), 'UniformOutput', false);
-        f.channel_names = strjoin(names, ',');
+        f.channel_names = channelNames(covs, k - 1, cov);
     end
 end
 f.axes_order = axes;
@@ -122,6 +125,36 @@ space = find(ismember(axes, 'zyx'), 1);
 if ~isempty(space)
     f.voxel_size_units = f.units{space};
 end
+end
+
+function s = channelNames(covs, index, cov)
+% The `c` axis's names, comma-joined. [lightsheet channel names are
+% identifiers] (Jess Haley, 2026-12-03): the `text` of the covariate along
+% the axis alone whose variable is NCIT:C25364 "Identifier"; else, as
+% migrated before that, the names of COV's `term`s.
+arguments
+    covs cell
+    index (1,1) double
+    cov
+end
+s = '';
+for i = 1:numel(covs)
+    along = double(get(covs{i}, 'along'));
+    if ~isscalar(along) || along ~= index, continue; end
+    v = get(covs{i}, 'variable');
+    if ~strcmpi(termNode(v), 'NCIT:C25364') && ~strcmpi(termName(v), 'Identifier')
+        continue;
+    end
+    t = get(covs{i}, 'text');
+    if ischar(t) || isstring(t), t = cellstr(t); end
+    if iscell(t) && ~isempty(t)
+        s = strjoin(cellfun(@char, reshape(t, 1, []), 'UniformOutput', false), ',');
+        return;
+    end
+end
+terms = get(cov, 'term');
+names = cellfun(@termName, asList(terms), 'UniformOutput', false);
+s = strjoin(names, ',');
 end
 
 function c = covariateAlong(covs, index, dimTerm)
