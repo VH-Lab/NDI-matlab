@@ -20,7 +20,9 @@ function E = ingestedEpochs(ndi_session_obj, docs, probemapClass, options)
 %                `epoch_id` edge names (DID-matlab epochMint)
 %     probemap   was DECOMPOSED by DID-matlab's resolveEpochProbemap into one
 %                observation (or, for a stimulator, manipulation) per row,
-%                timed by a relative_time_reference onto that epoch entity.
+%                timed by a relative_time_reference onto that epoch entity
+%                (or, in the time model, did-schema #449, a time_reference
+%                framed by it: the epoch's "during" time).
 %                Each row is put back together from its statement:
 %                  name, reference, type  the instrument_id element entity
 %                                         (ndi.vintage.elementFields)
@@ -744,14 +746,10 @@ end
 % ===================== the per-epoch searches, and read ahead ===============
 
 function q = anchorQuery(epochDocIds)
-% the relative_time_references onto the epoch entity (or any of a list)
-if ischar(epochDocIds)
-    q = ndi.query('', 'isa', 'relative_time_reference', '') & ...
-        ndi.query('', 'depends_on', 'referent_id', epochDocIds);
-else
-    q = ndi.query('', 'isa', 'relative_time_reference', '') & ...
-        ndi.vintage.edgeIn('referent_id', epochDocIds);
-end
+% the time references onto the epoch entity (or any of a list): today's
+% relative_time_references (referent_id) and the time model's
+% time_references framed by it (frame_id; did-schema #449)
+q = ndi.vintage.anchorQuery(epochDocIds);
 end
 
 function q = statementQuery(anchorIds, asList)
@@ -812,7 +810,7 @@ anchors = ndi.vintage.epochReads('anchors', S, readIds);
 epochsOfAnchor = containers.Map('KeyType', 'char', 'ValueType', 'any');
 cache.anchorsOf = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch -> its anchors' ids (the index's deps)
 for a = 1:numel(anchors)
-    onto = ndi.vintage.edgeTargets(anchors{a}, 'referent_id');
+    onto = ndi.vintage.anchorTargets(anchors{a});   % referent_id, or frame_id (the time model)
     mine = onto(ismember(onto, epochDocIds));
     epochsOfAnchor(char(anchors{a}.id())) = mine;
     for e = mine

@@ -115,27 +115,27 @@ if did2.convert.timeModel()
         struct(), 'SessionId', sid);
     ep = ep{1};
     absRef = ndi.setup.V2.utcReference(t0, tz, sid, 'SourceText', options.SourceText, ...
-        'Duration', options.Duration, 'Frame', ep.base.id);
+        'Duration', options.Duration, 'Frame', did2.document.idOf(ep));
     if isempty(options.Duration)
-        relEpoch = did2.convert.epochDuringTime(ep.base.id, sid);
+        relEpoch = did2.convert.epochDuringTime(did2.document.idOf(ep), sid);
     else
-        relEpoch = did2.convert.epochTime(ep.base.id, 'dev_local_time', 0, ...
+        relEpoch = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, ...
             double(options.Duration), 'Owner', char(options.DeviceId), 'SessionId', sid);
         if isempty(relEpoch)
             error('ndi:setup:V2:recordingDuration', ...
                 'The recording''s duration %g s is not a time on its clock.', options.Duration);
         end
     end
-    timeIds = {relEpoch.base.id};
+    timeIds = {did2.document.idOf(relEpoch)};
 else
     absRef = ndi.setup.V2.utcReference(t0, tz, sid, 'SourceText', options.SourceText, ...
         'Duration', options.Duration);
     ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', epochName), ...
-        struct('time_reference_id', {{absRef.base.id}}), 'SessionId', sid);
+        struct('time_reference_id', {{did2.document.idOf(absRef)}}), 'SessionId', sid);
     ep = ep{1};
-    relEpoch = did2.build.relativeTimeReference(ep.base.id, 'Clock', 'dev_local_time', ...
+    relEpoch = did2.build.relativeTimeReference(did2.document.idOf(ep), 'Clock', 'dev_local_time', ...
         'Start', 0, 'Duration', options.Duration, 'SessionId', sid);
-    timeIds = {relEpoch.base.id, absRef.base.id};
+    timeIds = {did2.document.idOf(relEpoch), did2.document.idOf(absRef)};
 end
 args = {'DataBody', true, 'TimeReferenceIds', timeIds, 'SessionId', sid};
 if ~isempty(options.DatumType)
@@ -159,12 +159,12 @@ if options.Checksums
     f.hash_algorithm = 'MD5';
 end
 body = did2.build.document('opaque_body', f, 'SessionId', sid, ...
-    'Edges', struct('owner_id', st.base.id), 'Files', {'body_data_0'});
+    'Edges', struct('owner_id', did2.document.idOf(st)), 'Files', {'body_data_0'});
 % recorded BY LOCATION, not ingested: the raw data is never copied
 body = ndi.setup.V2.attachFile(body, 'body_data_0', file, 'Ingest', false);
 
 docs = {absRef, ep, relEpoch, st, body};
-ids = struct('time_reference_id', absRef.base.id, 'epoch_id', ep.base.id, ...
-    'epoch_time_reference_id', relEpoch.base.id, 'statement_id', st.base.id, ...
-    'body_id', body.base.id);
+ids = struct('time_reference_id', did2.document.idOf(absRef), 'epoch_id', did2.document.idOf(ep), ...
+    'epoch_time_reference_id', did2.document.idOf(relEpoch), 'statement_id', did2.document.idOf(st), ...
+    'body_id', did2.document.idOf(body));
 end

@@ -423,10 +423,16 @@ docs{end+1} = rel(id.dataset, id.grace, 'has_custodian');
 docs{end+1} = rel(id.dataset, id.org, 'copyright_holder');
 docs{end+1} = rel(id.ada, id.org, 'affiliated_with');
 % the copyright year: a date assertion about the dataset entity
+% (on the date leaf the loaded schema declares: [the date leaf becomes
+% datetime], Jess Haley, 2026-12-03)
+if strcmp(ndi.v2.dateLeaf(), 'datetime')
+    yearCells = did2.build.valueCell('datetime', {'2024'});
+else
+    yearCells = did2.build.valueCell('date', {'2024'}, 'Fields', struct('precision', 'year'));
+end
 docs{end+1} = did2.build.statement('assertion', id.dataset, ...
     ndi.setup.V2.registeredTerm('schema:copyrightYear', 'copyrightYear'), ...
-    did2.build.valueCell('date', {'2024'}, 'Fields', struct('precision', 'year')), ...
-    common{:}, 'ValueKind', 'date');
+    yearCells, common{:}, 'ValueKind', ndi.v2.dateLeaf());
 if withDocumentation
     pub = ndi.setup.V2.entityDocuments('publication', struct('name', 'A foraging paper', ...
         'global_identifier', struct('scheme', 'doi', 'value', '10.5555/paper.2')), ...

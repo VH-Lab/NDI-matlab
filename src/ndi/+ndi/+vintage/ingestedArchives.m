@@ -108,7 +108,7 @@ anchorRows = containers.Map(epochIds, repmat({[]}, 1, numel(epochIds)));
 lidsOfAnchor = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for a = 1:numel(anchors)
     mine = {};
-    for r = ndi.vintage.edgeTargets(anchors{a}, 'referent_id')
+    for r = ndi.vintage.anchorTargets(anchors{a})   % referent_id, or frame_id (the time model)
         if isKey(lidsOf, r{1}), mine = [mine, lidsOf(r{1})]; end %#ok<AGROW>
     end
     mine = unique(mine, 'stable');
@@ -130,6 +130,12 @@ end
 % acquisition_system_id` test the search made, made in memory on the edges
 allStatements = ndi.vintage.epochReads('statements', S, lidsOfAnchor.keys);
 sysIds = cellfun(@(d) char(d.id()), systems, 'UniformOutput', false);
+% the time model: an epoch clock time names its system's device as
+% clock_owner_id ([every epoch clock time names its system's device], T7)
+devices = {};
+for k = 1:numel(systems)
+    devices = [devices, ndi.vintage.edgeTargets(systems{k}, 'device_id')]; %#ok<AGROW>
+end
 keepSt = cellfun(@(st) any(ismember(ndi.vintage.edgeTargets(st, 'acquisition_system_id'), sysIds)), ...
     allStatements);
 statements = allStatements(keepSt);
@@ -178,7 +184,7 @@ if options.ClocksOnly
     % set-wise, from the index rows (no body, statement or archive struct
     % built per epoch): see clocksOnly below
     [C, D] = clocksOnly(S, bq, epochIds, entityIdsOf, anchors, anchorRows, statements, ...
-        statementRows, logs, others);
+        statementRows, logs, others, devices);
     if isa(C, 'containers.Map')
         M = C;
         return;
@@ -229,7 +235,7 @@ for e = 1:numel(epochIds)
         an = an(~ismember(cellfun(@(d) char(d.id()), an, 'UniformOutput', false), others));
     end
     try
-        M(lid) = archiveOf(S, lid, an, st, [bodies(unique(bodyRows(lid))), lb], false);
+        M(lid) = archiveOf(S, lid, an, st, [bodies(unique(bodyRows(lid))), lb], false, devices);
     catch
         % ingestedArchive raises the same error; the caller asks it
     end
@@ -266,7 +272,7 @@ if ischar(v) || (isstring(v) && isscalar(v)); lid = char(v); end
 end
 
 function [M, D] = clocksOnly(S, bq, epochIds, entityIdsOf, anchors, anchorRows, statements, ...
-        statementRows, logs, others)
+        statementRows, logs, others, devices)
 D = containers.Map('KeyType', 'char', 'ValueType', 'any');
 % ingestedArchives 'ClocksOnly', set-wise: each epoch's epochclock, t0_t1
 % and clock_problem as private/archiveOf gives them, and no other part
@@ -299,11 +305,12 @@ end
 M = containers.Map('KeyType', 'char', 'ValueType', 'any');
 % each anchor's id and clock extent; each statement's id and anchors
 aIds = cellfun(@(d) char(d.id()), anchors, 'UniformOutput', false);
-aOk = false(1, numel(anchors)); aClk = cell(1, numel(anchors)); aT = cell(1, numel(anchors));
+info = struct('ok', {}, 'clock', {}, 't0', {}, 't1', {}, 'owner', {}, 'isnew', {});
 handles = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for a = 1:numel(anchors)
-    [aOk(a), aClk{a}, t0, t1] = anchorClockExtent(anchors{a}.document_properties, handles);
-    aT{a} = [t0 t1];
+    r = ndi.v2.timeClock(anchors{a}.document_properties, handles);
+    info(a) = struct('ok', r.ok, 'clock', r.clock, 't0', r.t0, 't1', r.t1, ...
+        'owner', r.owner, 'isnew', strcmp(r.shape, 'new'));
 end
 sIds = cellfun(@(d) char(d.id()), statements, 'UniformOutput', false);
 sUsed = cellfun(@(d) ndi.v2.edgeIds(d.document_properties, 'time_reference_id'), statements, ...
@@ -339,17 +346,12 @@ for e = 1:numel(epochIds)
         'bodies', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
         'channels', [], 'epochclock', {{}}, 't0_t1', {{}}, 'clock_problem', '');
     % the recordings' anchors in the order they name them (v1's clock
-    % order), then the rest, as private/archiveOf reads them
-    % (private/anchorOrder)
-    for a = ai(anchorOrder(aIds(ai), used))
-        if aOk(a) && ~any(strcmp(A.epochclock, aClk{a}))
-            A.epochclock{end+1} = aClk{a};
-            A.t0_t1{end+1} = aT{a};
-        end
-    end
+    % order), then the rest; the time model's by owner and in the fixed
+    % order: as private/archiveOf reads them (private/epochClockList)
+    [A.epochclock, A.t0_t1] = epochClockList(aIds(ai), info(ai), used, devices);
     if isempty(A.epochclock)
         A.clock_problem = sprintf(['The migrated epoch %s states no clock: none of its %d time ' ...
-            'reference(s) (relative_time_reference onto the epoch entity) names a clock and a start, ' ...
+            'reference(s) (relative_time_reference or time_reference onto the epoch entity) names a clock and a start, ' ...
             'so its epoch clock and t0_t1 cannot be read (did-schema [clock only on the time ' ...
             'reference]: "the recording observation''s time references say when the epoch starts ' ...
             'on each clock").'], lid, numel(ai));

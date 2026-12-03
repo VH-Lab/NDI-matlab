@@ -85,7 +85,7 @@ if isfield(edges, 'time_reference_id')
     entEdges.time_reference_id = edges.time_reference_id;
 end
 docs = {did2.build.document('entity', ent, 'Edges', entEdges, 'Id', options.Id, common{:})};
-eid = docs{1}.base.id;
+eid = did2.document.idOf(docs{1});
 
 % ---- 2. the other fields, as assertions ------------------------------------------
 identity = {'type', 'name', 'local_identifier', 'notes', 'global_identifier'};
@@ -144,9 +144,17 @@ for k = 1:numel(names)
     elseif any(strcmp(f, dates))
         % (a year may be given as a number: 2025 is the date '2025', precision year)
         d = cellstr(string(v));
+        % on the date leaf the loaded schema declares ([the date leaf becomes
+        % datetime], Jess Haley, 2026-12-03): `datetime` carries its
+        % precision in the text; the `date` leaf states it
+        leaf = ndi.v2.dateLeaf();
+        if strcmp(leaf, 'datetime')
+            cells = did2.build.valueCell('datetime', d);
+        else
+            cells = did2.build.valueCell('date', d, 'Fields', struct('precision', precisionOf(d{1})));
+        end
         docs{end+1} = did2.build.statement('assertion', eid, variable, ...
-            did2.build.valueCell('date', d, 'Fields', struct('precision', precisionOf(d{1}))), ...
-            common{:}, 'ValueKind', 'date'); %#ok<AGROW>
+            cells, common{:}, 'ValueKind', leaf); %#ok<AGROW>
     elseif any(strcmp(f, texts))
         docs{end+1} = did2.build.statement('assertion', eid, variable, ...
             did2.build.valueCell('text', cellstr(string(v))), common{:}, 'ValueKind', 'text'); %#ok<AGROW>

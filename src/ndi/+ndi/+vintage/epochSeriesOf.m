@@ -42,8 +42,29 @@ obs = [obs(:); session.database_search(q2)];
 % has a reader])
 series = ndi.vintage.epochSeries(obs, @(id) propsById(session, id), ...
     'DocsById', @(ids) propsMap(session, ids), ...
-    'WiredDevices', @(entry, devices) wiredDevices(session, entry, devices));
+    'WiredDevices', @(entry, devices) wiredDevices(session, entry, devices), ...
+    'FramedBy', @(ids) framedTimes(session, ids));
 bodyFor = @(o) bodyOf(session, o);
+end
+
+function m = framedTimes(session, epochIds)
+% epoch id -> the properties of the time model's time_references framed by
+% it (did-schema #449; [times are linked from the time, not the epoch]), in
+% one search
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+epochIds = reshape(cellstr(epochIds), 1, []);
+if isempty(epochIds)
+    return;
+end
+docs = session.database_search(ndi.query('', 'isa', 'time_reference', '') & ...
+    ndi.vintage.edgeIn('frame_id', epochIds));
+for k = 1:numel(docs)
+    p = docs{k}.document_properties;
+    for f = ndi.vintage.edgeTargets(p, 'frame_id')
+        if ~any(strcmp(epochIds, f{1})); continue; end
+        if isKey(m, f{1}); m(f{1}) = [m(f{1}), {p}]; else; m(f{1}) = {p}; end
+    end
+end
 end
 
 function m = propsMap(session, ids)
@@ -97,7 +118,7 @@ for r = 1:numel(rels)
     a = propsMap(session, anchors);
     for k = a.keys
         if ~isempty(a(k{1}))
-            onto = [onto, ndi.vintage.edgeTargets(a(k{1}), 'referent_id')]; %#ok<AGROW>
+            onto = [onto, ndi.vintage.anchorTargets(a(k{1}))]; %#ok<AGROW> referent_id, or frame_id
         end
     end
     if ~any(strcmp(onto, entry.epoch_doc_id)); continue; end

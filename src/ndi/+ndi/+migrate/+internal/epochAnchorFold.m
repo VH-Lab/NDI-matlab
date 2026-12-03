@@ -317,6 +317,32 @@ arguments
     bathAnchors struct = struct('anchor_id', {}, 'session_id', {}, ...
                                 'epoch_string', {}, 'epoch_clock', {})
 end
+% THE TIME MODEL (did-schema #449, #306; ndi.migrate.local's second pass on a
+% schema that declares it, did2.convert.timeModel). The "during the session"
+% anchor a bath or a presentation was given is then the session's ONE shared
+% time (did2.convert.sessionTime, [shared times have content-derived ids]),
+% so it is never moved: the documents that name it (BATHANCHORS' optional
+% `document_ids`) are re-pointed instead, at the epoch's time on v1's
+% epoch_clock -- the time_reference framed by the epoch entity minted for
+% the (session, epoch string) pair whose reading is on that clock (and whose
+% clock_tolerance is the approx_ 5 s when v1's clock was approx_). Decided
+% by Jess Haley, 2026-12-02 [a bath on an epoch names the epoch's time on
+% its clock] (R4); a presentation is re-pointed the same way ([presentation
+% anchored to its epoch], 2026-10-27, which this keeps in the time model's
+% terms). A row with no clock names the epoch's "during" time (no reading;
+% [an epoch-only statement names the epoch's during time], R1). PLAN then
+% holds each changed document, its id preserved, under source_id. When the
+% epoch holds no one such time the documents are left on the session's time
+% and counted (refused_no_epoch_time), except a row with a `v1_body`, which
+% REPORT.carry lists {bath_id (the v1 id), v1_class, document_ids, v1_body,
+% row, note} and ndi.migrate.local carries whole as v1 in place of its
+% documents (carried_no_epoch_time):
+%   a stimulus_bath under carry-157: R4, "with no such time the bath is
+%     carried as v1 under carry-157";
+%   a stimulus_presentation under carry-196: Decided by Jess Haley,
+%     2026-12-03 [a presentation with no epoch time on its clock is
+%     carried], the same way, never left on the session's time.
+% A row with no v1 body is left on the session's time and counted.
 
 % DENOMINATOR FIRST, AND UNCONDITIONALLY.
 report = struct( ...
@@ -336,6 +362,12 @@ report = struct( ...
     'refused_clock_no_time',          0, ...
     'refused_clock_inherited',        0, ...
     'refused_clock_unknown',          0, ...
+    'refused_no_epoch_time',          0, ...
+    'carried_no_epoch_time',          0, ...
+    'repointed_documents',            0, ...
+    'carry',                          struct('bath_id', {}, 'v1_class', {}, ...
+                                          'document_ids', {}, 'v1_body', {}, ...
+                                          'row', {}, 'note', {}), ...
     'refused_total',                  0, ...
     'changed',                        false);
 
@@ -426,10 +458,15 @@ for k = 1:numel(migratedStructs)
         'clock_tolerance_seconds', toleranceSeconds); %#ok<AGROW>
 end
 
+% --- the time model: re-point the documents that name the session's time -
+[plan, report, timeModelRows] = repointOnEpochTimes(plan, report, migratedStructs, ...
+    bathAnchors, epochByPair);
+
 % --- the #88 bath anchors: valid "during the session" references whose epoch
 % string and clock were handed over by the bath assembler -------------------
 bathById = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bathAnchors)
+    if timeModelRows(k); continue; end
     bathById(charOf(bathAnchors(k), 'anchor_id')) = k;
 end
 for k = 1:numel(migratedStructs)
@@ -497,8 +534,179 @@ report.refused_total = report.refused_no_epoch_string ...
     + report.refused_no_epoch_document ...
     + report.refused_clock_no_time ...
     + report.refused_clock_inherited ...
-    + report.refused_clock_unknown;
+    + report.refused_clock_unknown ...
+    + report.refused_no_epoch_time ...
+    + report.carried_no_epoch_time;   % not re-pointed: carried as v1 instead
 report.changed = report.anchors_planned > 0;
+end
+
+% ===================== the time model =====================================
+
+function [plan, report, isTm] = repointOnEpochTimes(plan, report, structs, rows, epochByPair)
+% see THE TIME MODEL in the header
+isTm = false(1, numel(rows));
+if isempty(rows) || ~isfield(rows, 'document_ids')
+    return;
+end
+byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
+timesOf = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch -> struct array
+for k = 1:numel(structs)
+    b = structs{k};
+    if ~isstruct(b) || ~isscalar(b); continue; end
+    id = baseField(b, 'id');
+    if isempty(id); continue; end
+    byId(id) = k;
+    if ~strcmp(classNameOf(b), 'time_reference'); continue; end
+    r = ndi.v2.timeClock(b);
+    if ~strcmp(r.shape, 'new') || ~isscalar(r.onto); continue; end
+    tol = 0;
+    ct = [];
+    if isfield(b, 'time_reference') && isstruct(b.time_reference) ...
+            && isfield(b.time_reference, 'clock_tolerance')
+        ct = b.time_reference.clock_tolerance;
+    end
+    if isstruct(ct) && isfield(ct, 'seconds') && ~isempty(ct.seconds); tol = double(ct.seconds); end
+    clk = '';
+    if r.ok; clk = r.clock; end
+    e = struct('id', id, 'clock', clk, 'reading', r.reading, 'tol', tol);
+    if isKey(timesOf, r.onto{1}); timesOf(r.onto{1}) = [timesOf(r.onto{1}), e];
+    else; timesOf(r.onto{1}) = e; end
+end
+changed = containers.Map('KeyType', 'char', 'ValueType', 'any');
+epochOf = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch time -> {epoch, clock, tol}
+for k = 1:numel(rows)
+    a = rows(k);
+    anchorId = charOf(a, 'anchor_id');
+    if isempty(a.document_ids) || ~isKey(byId, anchorId) ...
+            || ~strcmp(classNameOf(structs{byId(anchorId)}), 'time_reference')
+        continue;   % today's shape: the anchor is moved (below)
+    end
+    isTm(k) = true;
+    report.anchors_seen = report.anchors_seen + 1;
+    report.bath_anchors_seen = report.bath_anchors_seen + 1;
+    epochString = charOf(a, 'epoch_string');
+    sessionId = charOf(a, 'session_id');
+    if isempty(epochString)
+        report.refused_no_epoch_string = report.refused_no_epoch_string + 1;
+        continue;
+    end
+    if isempty(sessionId)
+        report.refused_no_session_id = report.refused_no_session_id + 1;
+        continue;
+    end
+    key = pairKey(sessionId, epochString);
+    if ~isKey(epochByPair, key)
+        report.refused_no_epoch_document = report.refused_no_epoch_document + 1;
+        continue;
+    end
+    [clockName, toleranceSeconds, verdict] = clockTerm(charOf(a, 'epoch_clock'));
+    switch verdict
+        case 'no_time'
+            report.refused_clock_no_time = report.refused_clock_no_time + 1;
+            continue;
+        case 'inherited'
+            report.refused_clock_inherited = report.refused_clock_inherited + 1;
+            continue;
+        case 'unknown'
+            report.refused_clock_unknown = report.refused_clock_unknown + 1;
+            continue;
+    end
+    epochDocId = epochByPair(key);
+    hit = {};
+    if isKey(timesOf, epochDocId)
+        cand = timesOf(epochDocId);
+        if isempty(clockName)
+            sel = ~[cand.reading];
+        else
+            sel = strcmp({cand.clock}, clockName) & [cand.tol] == toleranceSeconds;
+        end
+        hit = unique({cand(sel).id});
+    end
+    if ~isscalar(hit)
+        v1 = [];
+        if isfield(a, 'v1_body'); v1 = a.v1_body; end
+        if isstruct(v1) && isscalar(v1) && isfield(v1, 'base') && isfield(v1.base, 'id')
+            % no one such time: carried whole as v1, a bath ([a bath on an
+            % epoch names the epoch's time on its clock], R4) or a
+            % presentation ([a presentation with no epoch time on its clock
+            % is carried], 2026-12-03)
+            v1class = classNameOf(v1);
+            if strcmp(v1class, 'stimulus_presentation')
+                % carry-register: carry-196
+                carryRow = 'carry-196';
+                tag = 'a presentation with no epoch time on its clock is carried';
+            else
+                % carry-register: carry-157
+                carryRow = 'carry-157';
+                tag = 'a bath on an epoch names the epoch''s time on its clock';
+            end
+            report.carried_no_epoch_time = report.carried_no_epoch_time + 1;
+            report.carry(end+1) = struct('bath_id', char(v1.base.id), 'v1_class', v1class, ...
+                'document_ids', {reshape(cellstr(a.document_ids), 1, [])}, 'v1_body', v1, ...
+                'row', carryRow, 'note', sprintf(['[%s] needs_mapping: epoch "%s" ' ...
+                'has no one time on its clock %s ([%s])'], carryRow, epochString, ...
+                charOf(a, 'epoch_clock'), tag));
+        else
+            report.refused_no_epoch_time = report.refused_no_epoch_time + 1;
+        end
+        continue;
+    end
+    if isempty(clockName)
+        report.planned_without_clock = report.planned_without_clock + 1;
+    end
+    if toleranceSeconds > 0
+        report.clock_tolerance_applied = report.clock_tolerance_applied + 1;
+    end
+    ids = reshape(cellstr(a.document_ids), 1, []);
+    for j = 1:numel(ids)
+        if isKey(changed, ids{j})
+            b = changed(ids{j});
+        elseif isKey(byId, ids{j})
+            b = structs{byId(ids{j})};
+        else
+            continue;
+        end
+        [b, did] = renameEdge(b, 'time_reference_id', anchorId, hit{1});
+        if did
+            changed(ids{j}) = b;
+        end
+    end
+    epochOf(hit{1}) = {epochDocId, clockName, toleranceSeconds};
+end
+keys = changed.keys;
+for j = 1:numel(keys)
+    b = changed(keys{j});
+    info = {'', '', 0};
+    t = ndi.vintage.edgeTargets(b, 'time_reference_id');
+    if ~isempty(t) && isKey(epochOf, t{1}); info = epochOf(t{1}); end
+    plan(end+1) = struct('source_id', keys{j}, 'body', b, 'epoch_document_id', info{1}, ...
+        'clock', info{2}, 'clock_tolerance_seconds', info{3}); %#ok<AGROW>
+end
+report.repointed_documents = numel(keys);
+end
+
+function [b, did] = renameEdge(b, name, from, to)
+% B with its NAME edge(s) that point at FROM pointed at TO
+did = false;
+if ~isfield(b, 'depends_on') || isempty(b.depends_on); return; end
+d = b.depends_on;
+wasCell = iscell(d);
+if isstruct(d); d = num2cell(d); end
+for k = 1:numel(d)
+    e = d{k};
+    if ~isstruct(e) || ~isfield(e, 'name') || ~strcmp(char(e.name), name); continue; end
+    for f = {'document_id', 'value'}
+        if isfield(e, f{1}) && strcmp(char(e.(f{1})), from)
+            e.(f{1}) = to;
+            did = true;
+        end
+    end
+    d{k} = e;
+end
+if ~wasCell
+    d = [d{:}];
+end
+b.depends_on = d;
 end
 
 % ===================== the rebuild ========================================

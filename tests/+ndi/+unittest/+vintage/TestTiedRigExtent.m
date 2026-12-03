@@ -58,6 +58,31 @@ classdef TestTiedRigExtent < matlab.unittest.TestCase
             device = rigDeviceOf(out, 'daq_x');
             testCase.assertNotEmpty(device, 'premise: the rig names its device');
             [obs, epoch] = seriesDocs(testCase, out, 'ee_x');
+            if did2.convert.timeModel()
+                % THE TIME MODEL (did-schema #449): the epoch names no time;
+                % its clocks are the times framed by it, owned by the rig's
+                % device (T7), read through 'FramedBy'
+                held = framedTimes(out, epoch);
+                testCase.assertNumElements(held, 2, ...
+                    'premise: one time per clock framed by the epoch, with a reading');
+                for k = 1:numel(held)
+                    testCase.assertEqual(edge(held{k}, 'clock_owner_id'), device, ...
+                        'premise: the time is owned by the rig''s device');
+                end
+                want = v1Reading(ee);
+                s = ndi.vintage.epochSeries({obs}, @(id) lookupIn(out.byId, id), ...
+                    'FramedBy', framedBy(out));
+                testCase.assertNumElements(s, 1);
+                testCase.verifyEqual(s.clock_problem, '');
+                testCase.verifyEqual(clockTypes(s.epoch_clock), clockTypes(want.clocks));
+                for k = 1:numel(want.t0t1)
+                    testCase.verifyEqual(s.t0_t1{k}, want.t0t1{k}, sprintf('t0_t1 of clock %d', k));
+                end
+                % CONTROL: without the framed times, its own clock alone
+                s0 = ndi.vintage.epochSeries({obs}, @(id) lookupIn(out.byId, id));
+                testCase.verifyEqual(clockTypes(s0.epoch_clock), {'dev_local_time'});
+                return;
+            end
             held = heldReferences(out, epoch);
             testCase.assertNumElements(held, 2, ...
                 'premise: epochMint wrote one extent per clock onto the epoch');
@@ -103,6 +128,25 @@ classdef TestTiedRigExtent < matlab.unittest.TestCase
                 ee = elementEpochBody('ee_u', 'sess_u', 'el_neuron_u', 't00u', P.DevA, clocks{1});
                 out = migrate(oneRig('u', ee, false));
                 [obs, epoch] = seriesDocs(testCase, out, 'ee_u');
+                if did2.convert.timeModel()
+                    % THE TIME MODEL (did-schema #449): an untied epoch's
+                    % times have no owner (T7), and the series reads the
+                    % epoch's unowned times: the clocks v1 stated
+                    held = framedTimes(out, epoch);
+                    testCase.assertNotEmpty(held, 'premise: the untied epoch has its times');
+                    for k = 1:numel(held)
+                        testCase.assertEmpty(edge(held{k}, 'clock_owner_id'), ...
+                            'premise: an untied time has no owner');
+                    end
+                    want = v1Reading(ee);
+                    s = ndi.vintage.epochSeries({obs}, @(id) lookupIn(out.byId, id), ...
+                        'FramedBy', framedBy(out));
+                    testCase.assertNumElements(s, 1);
+                    testCase.verifyEqual(s.clock_problem, '');
+                    testCase.verifyEqual(clockTypes(s.epoch_clock), clockTypes(want.clocks));
+                    testCase.verifyEqual(s.t0_t1, want.t0t1);
+                    continue;
+                end
                 held = heldReferences(out, epoch);
                 testCase.assertNotEmpty(held, 'premise: epochMint wrote the untied extent');
                 sessionDoc = edge(out.byId(epoch), 'session_id');
@@ -132,6 +176,19 @@ classdef TestTiedRigExtent < matlab.unittest.TestCase
             [obs, ~] = seriesDocs(testCase, out, 'ee_m');
             byId = out.byId;
             remove(byId, device);   % the device entity is not in the database
+            if did2.convert.timeModel()
+                % THE TIME MODEL (did-schema #449): the times share their
+                % owner's id whether or not the device is present (a missing
+                % device is an orphan edge, which the integrity check
+                % reports), so the series reads v1's clocks
+                want = v1Reading(ee);
+                s = ndi.vintage.epochSeries({obs}, @(id) lookupIn(byId, id), ...
+                    'FramedBy', framedBy(out));
+                testCase.assertNumElements(s, 1);
+                testCase.verifyEqual(clockTypes(s.epoch_clock), clockTypes(want.clocks));
+                testCase.verifyEqual(s.t0_t1, want.t0t1);
+                return;
+            end
             read = @() ndi.vintage.epochSeries({obs}, @(id) lookupIn(byId, id));
             testCase.verifyWarning(read, 'NDI:vintage:epochSeries:tiedExtentNotRead');
             w = warning('off', 'NDI:vintage:epochSeries:tiedExtentNotRead');
@@ -165,9 +222,19 @@ classdef TestTiedRigExtent < matlab.unittest.TestCase
                 testCase.verifyEqual(series.t0_t1{1}, want{u, 1}, units{1, u});
                 testCase.verifyEqual(series.t0_t1{2}, want{u, 2}, 'AbsTol', 1e-9, units{1, u});
             end
+            [obs, ~] = seriesDocs(testCase, out, 'ee_a');
+            if did2.convert.timeModel()
+                % THE TIME MODEL (did-schema #449): each rig's times name its
+                % device (T7), so no wiring is needed; without the framed
+                % times a series reads its own clock alone, and says nothing
+                s = ndi.vintage.epochSeries({obs}, @(id) lookupIn(out.byId, id));
+                testCase.verifyEqual(s.clock_problem, '');
+                testCase.verifyEqual(clockTypes(s.epoch_clock), {'dev_local_time'});
+                testCase.verifyEqual(s.t0_t1, {P.DevA});
+                return;
+            end
             % CONTROL: without the wiring the rig cannot be told, and that
             % is said, not guessed
-            [obs, ~] = seriesDocs(testCase, out, 'ee_a');
             w = warning('off', 'NDI:vintage:epochSeries:tiedExtentNotRead');
             testCase.addTeardown(@() warning(w));
             s = ndi.vintage.epochSeries({obs}, @(id) lookupIn(out.byId, id));
@@ -210,7 +277,34 @@ testCase.assertEqual(char(obs.document_class.class_name), 'observation', ...
     sprintf('premise: %s is the spike-train observation', sourceId));
 anchor = out.byId(edge(obs, 'time_reference_id'));
 epoch = edge(anchor, 'referent_id');
+if isempty(epoch)
+    epoch = edge(anchor, 'frame_id');   % the time model (did-schema #449)
+end
 testCase.assertTrue(isKey(out.byId, epoch), 'premise: the epoch entity is in the batch');
+end
+
+function held = framedTimes(out, epoch)
+% the time model's times framed by the epoch that hold a reading
+held = {};
+for k = 1:numel(out.structs)
+    d = out.structs{k};
+    if ~strcmp(char(d.document_class.class_name), 'time_reference'); continue; end
+    r = ndi.v2.timeClock(d);
+    if r.reading && isequal(r.onto, {epoch}); held{end+1} = d; end %#ok<AGROW>
+end
+end
+
+function f = framedBy(out)
+% epochSeries' 'FramedBy': epoch id -> the times framed by it, from the batch
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(out.structs)
+    d = out.structs{k};
+    if ~strcmp(char(d.document_class.class_name), 'time_reference'); continue; end
+    for e = edges(d, 'frame_id')
+        if isKey(m, e{1}); m(e{1}) = [m(e{1}), {d}]; else; m(e{1}) = {d}; end
+    end
+end
+f = @(ids) m;
 end
 
 function held = heldReferences(out, epoch)

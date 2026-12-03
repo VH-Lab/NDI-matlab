@@ -276,6 +276,8 @@ for k = 1:n
         if ~isempty(e); relTo(idOf{k}) = e; end
     elseif strcmp(classOf{k}, 'relative_time_reference')      % #88
         relTo(idOf{k}) = depValue(structs{k}, 'referent_id');
+    elseif strcmp(classOf{k}, 'time_reference')               % the time model (did-schema #449)
+        relTo(idOf{k}) = depValue(structs{k}, 'frame_id');   % [times are linked from the time, not the epoch]
     elseif strcmp(classOf{k}, 'relative_reference')           % before #88
         relTo(idOf{k}) = depValue(structs{k}, 'relative_to');
     end

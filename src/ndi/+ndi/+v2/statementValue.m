@@ -56,8 +56,11 @@ if iscell(raw)
     raw = raw{1};
 end
 if isstruct(raw) && numel(raw) ~= 1, return; end
-if strcmp(c, 'date') && isstruct(raw) && isfield(raw, 'instant')
-    k = 'date'; v = char(raw.instant); return;
+if any(strcmp(c, {'datetime', 'date'})) && isstruct(raw) ...
+        && (isfield(raw, 'datetime') || isfield(raw, 'instant'))
+    % either date leaf ([the date leaf becomes datetime], Jess Haley,
+    % 2026-12-03); the kind this reader returns stays 'date'
+    k = 'date'; v = ndi.v2.dateText(raw); return;
 end
 if isstruct(raw) && all(ismember(fieldnames(raw), {'name', 'node'}))
     k = 'term'; v = raw; return;

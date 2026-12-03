@@ -115,11 +115,11 @@ referenceIds = ndi.v2.referenceDatasets([allDocs, reshape(options.External, 1, [
 % the dataset entity is the dataset's own record: its id is the session id
 for k = 1:numel(datasetDocs)
     if ~strcmp(ndi.v2.kindOf(datasetDocs{k}), 'dataset'), continue; end
-    if ismember(datasetDocs{k}.base.id, referenceIds), continue; end
-    if ~strcmp(datasetDocs{k}.base.id, datasetSessionId)
+    if ismember(did2.document.idOf(datasetDocs{k}), referenceIds), continue; end
+    if ~strcmp(did2.document.idOf(datasetDocs{k}), datasetSessionId)
         error('ndi:setup:V2:datasetId', ['The dataset document has id %s; its id must be ' ...
             'the dataset''s session id, %s (ndi.setup.V2.datasetMetadata builds it so by ' ...
-            'default).'], datasetDocs{k}.base.id, datasetSessionId);
+            'default).'], did2.document.idOf(datasetDocs{k}), datasetSessionId);
     end
     recordAt = k;
 end
@@ -179,7 +179,7 @@ arguments
     dsid {mustBeText}
 end
 n = numel(docs);
-ids = cellfun(@(d) d.base.id, docs, 'UniformOutput', false);
+ids = cellfun(@(d) did2.document.idOf(d), docs, 'UniformOutput', false);
 cls = cellfun(@ndi.v2.kindOf, docs, 'UniformOutput', false);   % an entity's type since 2026-10-08
 sids = cellfun(@ndi.v2.sessionIdOf, docs, 'UniformOutput', false);
 [u, ~, j] = unique(ids);
@@ -248,7 +248,7 @@ for i = sess
     end
     if ~ok
         [~, blk] = ndi.v2.kindOf(docs{i});
-        report.sessions.notInDataset{end+1} = docs{i}.(blk).local_identifier;
+        report.sessions.notInDataset{end+1} = ndi.v2.blockOf(docs{i}, blk, 'local_identifier', '');
     end
 end
 end
@@ -259,9 +259,7 @@ arguments
     d (1,1) struct
 end
 r = '';
-if isfield(d, 'directed_relation') && isfield(d.directed_relation, 'relation')
-    r = d.directed_relation.relation;
-end
+r = ndi.v2.blockOf(d, 'directed_relation', 'relation', '');   % either layout
 end
 
 function v = edgeOf(d, name)

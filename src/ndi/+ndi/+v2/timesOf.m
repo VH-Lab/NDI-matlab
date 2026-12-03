@@ -33,7 +33,8 @@ for level = 1:8
     for k = 1:numel(todo)
         if ~isKey(got, todo{k}), continue; end
         p = ndi.v2.props(got(todo{k}));
-        next = [next, ndi.v2.edgeIds(p, 'referent_id'), ndi.v2.edgeIds(p, 'time_reference_id')]; %#ok<AGROW>
+        next = [next, ndi.v2.edgeIds(p, 'referent_id'), ndi.v2.edgeIds(p, 'time_reference_id'), ...
+            ndi.v2.edgeIds(p, 'origin_id'), ndi.v2.edgeIds(p, 'frame_id')]; %#ok<AGROW> (the time model)
     end
     next = unique(next, 'stable');
     todo = next(~cellfun(@(i) isKey(cache, ['doc:' i]), next));
