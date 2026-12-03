@@ -13,10 +13,12 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
 %     - an approx_ clock takes the epoch time with the 5 s clock tolerance;
 %     - a row with no clock takes the epoch's "during" time ([an epoch-only
 %       statement names the epoch's during time], R1);
-%     - with no one such time a bath (a row with its v1 body) is listed in
-%       REPORT.carry under carry-157 ("with no such time the bath is carried
-%       as v1 under carry-157"), and a presentation (no v1 body; no carry row
-%       fits) is left on the session's time and counted;
+%     - with no one such time a bath is listed in REPORT.carry under
+%       carry-157 ("with no such time the bath is carried as v1 under
+%       carry-157"), and a stimulus presentation under carry-196 ([a
+%       presentation with no epoch time on its clock is carried], Jess Haley,
+%       2026-12-03); a row with no v1 document is left on the session's time
+%       and counted;
 %     - the refusals are counted as in today's shape.
 %   ndi.migrate.local's carry of REPORT.carry is tested end to end by
 %   TestMigrateLocalEta/testABathOnAClockItsEpochHasNoTimeOnIsCarriedAsV1.
@@ -76,12 +78,30 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
             testCase.assertNumElements(report.carry, 1);
             testCase.verifyEqual(report.carry.bath_id, v1.base.id);
             testCase.verifyEqual(report.carry.row, 'carry-157');
+            testCase.verifyEqual(report.carry.v1_class, 'stimulus_bath');
             testCase.verifyEqual(report.carry.document_ids, {'dose_1', 'form_1'});
             testCase.verifyTrue(startsWith(report.carry.note, '[carry-157] needs_mapping'));
             testCase.verifyEqual(report.anchors_seen, report.anchors_planned + report.refused_total);
         end
 
-        function testAPresentationWithNoTimeOnItsClockStaysOnTheSession(testCase)
+        function testAPresentationWithNoTimeOnItsClockIsListedForTheCarry(testCase)
+            [structs, idx] = batch();
+            v1 = struct('document_class', struct('class_name', 'stimulus_presentation'), ...
+                'base', struct('id', 'manip_1', 'session_id', 'sess'), ...
+                'epochid', struct('epochid', 't00001'));
+            rows = row('sess_time', 't00001', 'dev_global_time', {'manip_1'}, v1);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.verifyEmpty(plan);
+            testCase.verifyEqual(report.carried_no_epoch_time, 1);
+            testCase.verifyEqual(report.refused_no_epoch_time, 0);
+            testCase.assertNumElements(report.carry, 1);
+            testCase.verifyEqual(report.carry.row, 'carry-196');
+            testCase.verifyEqual(report.carry.v1_class, 'stimulus_presentation');
+            testCase.verifyEqual(report.carry.bath_id, 'manip_1');
+            testCase.verifyTrue(startsWith(report.carry.note, '[carry-196] needs_mapping'));
+        end
+
+        function testARowWithNoV1DocumentStaysOnTheSession(testCase)
             [structs, idx] = batch();
             rows = row('sess_time', 't00001', 'dev_global_time', {'manip_1'}, []);
             [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);

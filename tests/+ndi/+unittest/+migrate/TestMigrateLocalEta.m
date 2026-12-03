@@ -1191,20 +1191,28 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             manip = findById(result.destination, presId);
             verifyNotEmpty(testCase, manip, resultDiag(result));
             if isempty(manip); return; end
-            verifyEqual(testCase, manip.document_class.class_name, 'manipulation');
-            ref = findById(result.destination, depValue(manip, 'time_reference_id'));
-            verifyNotEmpty(testCase, ref, resultDiag(result));
-            if isempty(ref); return; end
             if did2.convert.timeModel()
                 % the time model (did-schema #449): the epoch has no
                 % dev_global_time time ([dev_global_time unit is measured]:
-                % not migrated until measured), so the fold leaves the
-                % manipulation on the session's one time and counts it
-                verifyEqual(testCase, ref.document_class.class_name, 'time_reference');
-                verifyFalse(testCase, ndi.v2.timeClock(ref).reading, resultDiag(result));
-                verifyGreaterThanOrEqual(testCase, ...
-                    result.secondPass.epochAnchorFold.refused_no_epoch_time, 1, resultDiag(result));
+                % not migrated until measured), so the presentation is carried
+                % whole as v1 under carry-196 ([a presentation with no epoch
+                % time on its clock is carried], Jess Haley, 2026-12-03),
+                % never left on the session's time
+                verifyEqual(testCase, manip.document_class.class_name, 'stimulus_presentation', ...
+                    resultDiag(result));
+                verifyEqual(testCase, char(manip.document_class.schema_version), 'did_v1');
+                fold = result.secondPass.epochAnchorFold;
+                verifyEqual(testCase, fold.carried_no_epoch_time, 1, resultDiag(result));
+                verifyEqual(testCase, {fold.carry_rows.id}, {presId}, resultDiag(result));
+                verifyEqual(testCase, {fold.carry_rows.row}, {'carry-196'}, resultDiag(result));
+                ea = result.secondPass.stimulusSequence.epoch_anchor;
+                verifyEqual(testCase, ea.anchors_left_on_session, 0, resultDiag(result));
+                verifyEqual(testCase, ea.anchors_carried, 1, resultDiag(result));
             else
+                verifyEqual(testCase, manip.document_class.class_name, 'manipulation');
+                ref = findById(result.destination, depValue(manip, 'time_reference_id'));
+                verifyNotEmpty(testCase, ref, resultDiag(result));
+                if isempty(ref); return; end
                 ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
                     'dev_global_time');
             end

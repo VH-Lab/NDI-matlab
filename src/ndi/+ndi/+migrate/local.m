@@ -3336,12 +3336,14 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     report.folded             = false;
     report.refolded_ids       = {};
     report.carry_rows         = struct('id', {}, 'row', {}, 'dependency', {});
-    % THE TIME MODEL'S CARRIES (epochAnchorFold REPORT.carry; [a bath on an
-    % epoch names the epoch's time on its clock], R4): each bath whose epoch
-    % holds no one time on its clock is carried whole as v1 under carry-157,
-    % in place of the documents it was assembled into, as DID-matlab's
-    % epochMint carries a deferred bath (bathOnEpochTimes)
-    [convertResult, report] = carryBathsAsV1(convertResult, report);
+    % THE TIME MODEL'S CARRIES (epochAnchorFold REPORT.carry): each bath
+    % ([a bath on an epoch names the epoch's time on its clock], R4,
+    % carry-157) and each stimulus presentation ([a presentation with no
+    % epoch time on its clock is carried], Jess Haley, 2026-12-03, carry-196)
+    % whose epoch holds no one time on its clock is carried whole as v1, in
+    % place of the documents made from it, as DID-matlab's epochMint carries a
+    % deferred bath (bathOnEpochTimes); never left on the session's time
+    [convertResult, report] = carryOnNoEpochTime(convertResult, report);
     if isempty(plan)
         return;
     end
@@ -3389,10 +3391,13 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     report.folded = true;
 end
 
-function [convertResult, report] = carryBathsAsV1(convertResult, report)
-%CARRYBATHSASV1 The baths epochAnchorFold could not place on their epoch's time,
-%   carried whole as v1 (REPORT.carry -> REPORT.carry_rows, read by
-%   secondPassCarryRows).
+function [convertResult, report] = carryOnNoEpochTime(convertResult, report)
+%CARRYONNOEPOCHTIME The baths and presentations epochAnchorFold could not place
+%   on their epoch's time, carried whole as v1 (REPORT.carry ->
+%   REPORT.carry_rows, read by secondPassCarryRows). A document that names a
+%   carried presentation (its control calculations) is carried by the final
+%   sweep ([dependents of a carried document carry], carry-064).
+%   carry-register: carry-157, carry-196
     if ~isfield(report, 'carry') || isempty(report.carry)
         return;
     end
@@ -3415,13 +3420,16 @@ function [convertResult, report] = carryBathsAsV1(convertResult, report)
     end
     for k = 1:numel(report.carry)
         c = report.carry(k);
+        % the two rows the fold cites: a bath, carry-157; a presentation, carry-196
+        assert(any(strcmp(c.row, {'carry-157', 'carry-196'})), ...
+            'NDI:migrate:local:unknownCarryRow', 'epochAnchorFold cited %s', c.row);
         v1 = c.v1_body;
         if isfield(v1, 'document_class') && isstruct(v1.document_class)
             v1.document_class.schema_version = 'did_v1';
         end
         kept{end+1} = did2.document(v1); %#ok<AGROW>
         report.carry_rows(end+1) = struct('id', c.bath_id, 'row', c.row, 'dependency', '');
-        did2.convert.migrationReport('carried', c.bath_id, 'stimulus_bath', c.row, c.note);
+        did2.convert.migrationReport('carried', c.bath_id, c.v1_class, c.row, c.note);
     end
     convertResult.migrated = kept;
     convertResult.summary = recountSummary(convertResult);
@@ -3466,14 +3474,25 @@ function report = tallyPresentationAnchors(report, presentationAnchors, foldRepo
         refolded = foldReport.refolded_ids;
     end
     n = 0;
+    % carried as v1 (the time model, carry-196): neither re-pointed nor left
+    carried = {};
+    if isstruct(foldReport) && isfield(foldReport, 'carry') && ~isempty(foldReport.carry)
+        carried = [foldReport.carry.document_ids];
+    end
+    c = 0;
     for k = 1:numel(presentationAnchors)
         ids = {};
         if isfield(presentationAnchors, 'document_ids'); ids = presentationAnchors(k).document_ids; end
+        if ~isempty(ids) && all(ismember(cellstr(ids), carried))
+            c = c + 1;
+            continue;
+        end
         n = n + (any(strcmp(presentationAnchors(k).anchor_id, refolded)) ...
             || any(ismember(cellstr(ids), refolded)));
     end
     report.epoch_anchor.anchors_refolded = n;
-    report.epoch_anchor.anchors_left_on_session = numel(presentationAnchors) - n;
+    report.epoch_anchor.anchors_carried = c;
+    report.epoch_anchor.anchors_left_on_session = numel(presentationAnchors) - n - c;
 end
 
 function [convertResult, report] = resolveSoftwareDedup(convertResult)
@@ -3604,7 +3623,8 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
     report = newStimulusSequenceReport();
     presentationAnchors = struct('anchor_id', {}, 'session_id', {}, ...
         'epoch_string', {}, 'epoch_clock', {});
-    manipEpochs = struct('session_id', {}, 'epoch_string', {}, 'epoch_clock', {});
+    manipEpochs = struct('session_id', {}, 'epoch_string', {}, 'epoch_clock', {}, ...
+        'v1_body', {});
     % [epoch-less presentations carry]: the pairs epochMint will mint, from
     % the batch without the presentations this pass consumes
     batchStructs = {};
@@ -3886,8 +3906,11 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
             'epoch_id', char(rep.epoch_id), 'id', presId); %#ok<AGROW>
         % [presentation anchored to its epoch]: epochClock is the
         % stimulator's for that epoch, read above
+        % v1_body: the v1 presentation, which the time model carries as v1
+        % when its epoch holds no time on its clock (carry-196, epochAnchorFold)
         manipEpochs(end+1) = struct('session_id', char(ndi.v2.sessionIdOf(b)), ...
-            'epoch_string', char(rep.epoch_id), 'epoch_clock', char(epochClock)); %#ok<AGROW>
+            'epoch_string', char(rep.epoch_id), 'epoch_clock', char(epochClock), ...
+            'v1_body', b); %#ok<AGROW>
         for g = 1:numel(methods)
             minted{end+1} = methods{g}; %#ok<AGROW>
         end

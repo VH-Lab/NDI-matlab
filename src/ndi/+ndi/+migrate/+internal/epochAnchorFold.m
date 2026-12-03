@@ -333,14 +333,16 @@ end
 % [an epoch-only statement names the epoch's during time], R1). PLAN then
 % holds each changed document, its id preserved, under source_id. When the
 % epoch holds no one such time the documents are left on the session's time
-% and counted (refused_no_epoch_time), except a BATH (a row with a `v1_body`):
-% R4 says "with no such time the bath is carried as v1 under carry-157", so
-% REPORT.carry lists it {bath_id, document_ids, v1_body, row, note} and
-% ndi.migrate.local carries it whole as v1 in place of its documents
-% (carried_no_epoch_time). A presentation has no such row in the carry
-% register (carry-109 names an epoch with no clock record, not an epoch with
-% no time on a stated clock), so it is left on the session's time and
-% counted, not carried.
+% and counted (refused_no_epoch_time), except a row with a `v1_body`, which
+% REPORT.carry lists {bath_id (the v1 id), v1_class, document_ids, v1_body,
+% row, note} and ndi.migrate.local carries whole as v1 in place of its
+% documents (carried_no_epoch_time):
+%   a stimulus_bath under carry-157: R4, "with no such time the bath is
+%     carried as v1 under carry-157";
+%   a stimulus_presentation under carry-196: Decided by Jess Haley,
+%     2026-12-03 [a presentation with no epoch time on its clock is
+%     carried], the same way, never left on the session's time.
+% A row with no v1 body is left on the session's time and counted.
 
 % DENOMINATOR FIRST, AND UNCONDITIONALLY.
 report = struct( ...
@@ -363,8 +365,9 @@ report = struct( ...
     'refused_no_epoch_time',          0, ...
     'carried_no_epoch_time',          0, ...
     'repointed_documents',            0, ...
-    'carry',                          struct('bath_id', {}, 'document_ids', {}, ...
-                                          'v1_body', {}, 'row', {}, 'note', {}), ...
+    'carry',                          struct('bath_id', {}, 'v1_class', {}, ...
+                                          'document_ids', {}, 'v1_body', {}, ...
+                                          'row', {}, 'note', {}), ...
     'refused_total',                  0, ...
     'changed',                        false);
 
@@ -623,15 +626,26 @@ for k = 1:numel(rows)
         v1 = [];
         if isfield(a, 'v1_body'); v1 = a.v1_body; end
         if isstruct(v1) && isscalar(v1) && isfield(v1, 'base') && isfield(v1.base, 'id')
-            % [a bath on an epoch names the epoch's time on its clock] (R4):
-            % no one such time, the bath is carried whole as v1
-            % carry-register: carry-157
+            % no one such time: carried whole as v1, a bath ([a bath on an
+            % epoch names the epoch's time on its clock], R4) or a
+            % presentation ([a presentation with no epoch time on its clock
+            % is carried], 2026-12-03)
+            v1class = classNameOf(v1);
+            if strcmp(v1class, 'stimulus_presentation')
+                % carry-register: carry-196
+                carryRow = 'carry-196';
+                tag = 'a presentation with no epoch time on its clock is carried';
+            else
+                % carry-register: carry-157
+                carryRow = 'carry-157';
+                tag = 'a bath on an epoch names the epoch''s time on its clock';
+            end
             report.carried_no_epoch_time = report.carried_no_epoch_time + 1;
-            report.carry(end+1) = struct('bath_id', char(v1.base.id), ...
+            report.carry(end+1) = struct('bath_id', char(v1.base.id), 'v1_class', v1class, ...
                 'document_ids', {reshape(cellstr(a.document_ids), 1, [])}, 'v1_body', v1, ...
-                'row', 'carry-157', 'note', sprintf(['[carry-157] needs_mapping: epoch "%s" ' ...
-                'has no one time on its clock %s ([a bath on an epoch names the epoch''s ' ...
-                'time on its clock])'], epochString, charOf(a, 'epoch_clock')));
+                'row', carryRow, 'note', sprintf(['[%s] needs_mapping: epoch "%s" ' ...
+                'has no one time on its clock %s ([%s])'], carryRow, epochString, ...
+                charOf(a, 'epoch_clock'), tag));
         else
             report.refused_no_epoch_time = report.refused_no_epoch_time + 1;
         end
