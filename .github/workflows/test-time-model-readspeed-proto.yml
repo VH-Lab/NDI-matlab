@@ -1,0 +1,259 @@
+name: Time-model read speed prototype (Dab, on-demand, not for merge)
+
+# PROTOTYPE, NOT FOR MERGE. The read-speed part of the "Gate before building"
+# of Waltham-Data-Science/did-schema#306 (Jess Haley, 2026-11-30: "Yes"):
+# "Everything in session S", "this sample in UTC" (Dab has no UTC: on the
+# session clock) and "what was true in epoch E", timed on Dab on v1, on
+# today's v2 and on the proposed time shape.
+#
+# The job runs ndi.unittest.migrate.TestTimeModelReadSpeedProto: it migrates
+# v1 Dab with ndi.migrate.local (as test-eta-migrate-dab.yml does), rewrites a
+# copy of the migrated database into the proposed shape with a converter that
+# lives in the test only, and times the three questions through
+# ndi.session/database_search with ndi.query, cold and warm, on each shape.
+# The report (denominators first) is printed, written to the step summary and
+# uploaded as the artifact `time-model-readspeed`.
+#
+# NDI CLOUD: NOT MEASURED. Timing the proposal on NDI Cloud needs the
+# converted dataset uploaded to NDI Cloud, and this job does not upload it:
+# (1) it would write a ~30,000-document dataset of a shape no did-schema class
+# declares into the production NDI Cloud under the shared test account, an
+# external write that needs the team's say-so; (2) the server has no
+# session-membership index (did-schema#306, "Gate before building", NDI Cloud
+# item), so Q1 on the proposal would not be the decided read; (3) the
+# server's query translator and indexes are built for today's paths, so a
+# timing would measure today's server on a new shape, not the proposal.
+#
+# Dispatch only. The push trigger exists only so GitHub registers this file
+# from a branch (workflow_dispatch needs a registered workflow); on push the
+# job is skipped.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/test-time-model-readspeed-proto.yml'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'DID-matlab ref (default: the same-name branch, else V2)'
+        required: false
+        default: ''
+        type: string
+      reps:
+        description: 'cold repetitions of Q2 and Q3'
+        required: false
+        default: '5'
+        type: string
+      q1_reps:
+        description: 'cold repetitions of Q1 (everything in S)'
+        required: false
+        default: '3'
+        type: string
+      warm:
+        description: 'warm searches after each cold one'
+        required: false
+        default: '3'
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  time_model_readspeed:
+    name: Time-model read speed (Dab, prototype)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      DID_MATLAB_REQUESTED: ${{ inputs.ref }}
+      NDI_BRANCH: ${{ github.head_ref || github.ref_name }}
+      DID_SCHEMA_REQUESTED: ''
+      NDI_TIME_PROTO: '1'
+      NDI_TIME_PROTO_REPS: ${{ inputs.reps }}
+      NDI_TIME_PROTO_Q1_REPS: ${{ inputs.q1_reps }}
+      NDI_TIME_PROTO_WARM: ${{ inputs.warm }}
+      NDI_TIME_PROTO_REPORT: ${{ github.workspace }}/time-model-readspeed/report.json
+      NDI_TIME_PROTO_SUMMARY: ${{ github.workspace }}/time-model-readspeed/summary.md
+    steps:
+      - name: Check out NDI-matlab
+        uses: actions/checkout@v4
+
+      - name: Resolve cross-repo refs (print them; fail if one is missing)
+        # A requested ref that does not exist must STOP the run, never fall back
+        # to a default branch: a run against the wrong did-schema / DID-matlab
+        # reads exactly like a run against the right one. Each ref is resolved
+        # to a commit here, the checkouts below use that commit, and the log
+        # says which commit every later step measured.
+        run: |
+          set -euo pipefail
+          resolve() {  # <owner/repo> <ref> <env var for the sha>
+            local sha
+            sha=$(git ls-remote "https://github.com/$1.git" "refs/heads/$2" "refs/tags/$2^{}" "refs/tags/$2" | head -1 | cut -f1)
+            if [ -z "$sha" ] && [[ "$2" =~ ^[0-9a-f]{40}$ ]]; then sha="$2"; fi
+            if [ -z "$sha" ]; then
+              echo "::error::$1 has no branch, tag or commit '$2'. Refusing to fall back to any other ref."
+              exit 1
+            fi
+            echo "RESOLVED: $1 @ $2 = $sha"
+            echo "$3=$sha" >> "$GITHUB_ENV"
+          }
+          # did-schema: the requested ref, else the did-schema branch with this
+          # NDI-matlab branch's name, else main ([NDI CI picks did-schema
+          # branch], Jess Haley, 2026-10-27), the same rule as DID-matlab below.
+          DID_SCHEMA_REF="${DID_SCHEMA_REQUESTED:-}"
+          if [ -z "$DID_SCHEMA_REF" ] && [ -n "${NDI_BRANCH:-}" ] && [ "$NDI_BRANCH" != "main" ] \
+             && [ -n "$(git ls-remote https://github.com/Waltham-Data-Science/did-schema.git "refs/heads/$NDI_BRANCH")" ]; then
+            DID_SCHEMA_REF="$NDI_BRANCH"
+          fi
+          DID_SCHEMA_REF="${DID_SCHEMA_REF:-main}"
+          echo "PICKED: did-schema ref $DID_SCHEMA_REF (requested '${DID_SCHEMA_REQUESTED:-}', NDI branch '${NDI_BRANCH:-}')"
+          echo "DID_SCHEMA_REF=$DID_SCHEMA_REF" >> "$GITHUB_ENV"
+          resolve Waltham-Data-Science/did-schema "$DID_SCHEMA_REF" DID_SCHEMA_SHA
+          # DID-matlab: the requested ref, else the DID-matlab branch with this
+          # NDI-matlab branch's name, else V2 ([NDI CI picks DID branch], Jess
+          # Haley, 2026-10-25), so a DID/NDI pair is tested together.
+          DID_MATLAB_REF="${DID_MATLAB_REQUESTED:-}"
+          if [ -z "$DID_MATLAB_REF" ] && [ -n "${NDI_BRANCH:-}" ] && [ "$NDI_BRANCH" != "main" ] \
+             && [ -n "$(git ls-remote https://github.com/VH-Lab/DID-matlab.git "refs/heads/$NDI_BRANCH")" ]; then
+            DID_MATLAB_REF="$NDI_BRANCH"
+          fi
+          DID_MATLAB_REF="${DID_MATLAB_REF:-V2}"
+          echo "PICKED: DID-matlab ref $DID_MATLAB_REF (requested '${DID_MATLAB_REQUESTED:-}', NDI branch '${NDI_BRANCH:-}')"
+          echo "DID_MATLAB_REF=$DID_MATLAB_REF" >> "$GITHUB_ENV"
+          resolve VH-Lab/DID-matlab "$DID_MATLAB_REF" DID_MATLAB_SHA
+
+      - name: Check out did-schema (for V_eta schemas)
+        uses: actions/checkout@v4
+        with:
+          repository: Waltham-Data-Science/did-schema
+          ref: ${{ env.DID_SCHEMA_SHA }}
+          path: did-schema
+
+      - name: Check out DID-matlab (the resolved commit; put ahead of MatBox's copy)
+        uses: actions/checkout@v4
+        with:
+          repository: VH-Lab/DID-matlab
+          ref: ${{ env.DID_MATLAB_SHA }}
+          path: did-matlab
+
+      - name: Print the checked-out cross-repo commits
+        run: |
+          set -euo pipefail
+          s=$(git -C did-schema rev-parse HEAD); d=$(git -C did-matlab rev-parse HEAD)
+          echo "CHECKED OUT: did-schema ${DID_SCHEMA_REF} = ${s}"
+          echo "CHECKED OUT: DID-matlab ${DID_MATLAB_REF} = ${d}"
+          [ "$s" = "$DID_SCHEMA_SHA" ] || { echo "::error::did-schema is at $s, resolved $DID_SCHEMA_SHA"; exit 1; }
+          [ "$d" = "$DID_MATLAB_SHA" ] || { echo "::error::DID-matlab is at $d, resolved $DID_MATLAB_SHA"; exit 1; }
+
+      - name: Assemble the did_v2 schema set (did-schema main, final classes only)
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/eta-schemas"
+          # did-schema main's layout, final classes only (see the script's header):
+          # no stable/ draft/ deprecated/ tiers ([retired classes leave V2] step 2;
+          # a tier folder fails the step) and no retire class from retiring/ ([one
+          # folder, final classes only]: no document is passed through under one).
+          bash .github/scripts/assemble_did_schema_set.sh did-schema "${GITHUB_WORKSPACE}/eta-schemas"
+
+      - name: Export env (schema path + eta test gate)
+        run: |
+          echo "DID_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas" >> "$GITHUB_ENV"
+          echo "NDI_TEST_ETA=1" >> "$GITHUB_ENV"
+
+      - name: Start virtual display server
+        run: |
+          sudo apt-get install -y xvfb
+          Xvfb :99 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+      - name: Set up MATLAB
+        uses: matlab-actions/setup-matlab@v2
+        with:
+          release: latest
+          cache: true
+          products: |
+            Statistics_and_Machine_Learning_Toolbox
+
+      - name: Install MatBox
+        env:
+          # MatBox resolves its dependencies through the GitHub API.
+          # UNAUTHENTICATED that is 60 requests/hour per runner IP, so this step
+          # fails on `rate limit exceeded` (403) in a way indistinguishable from
+          # a real dependency break (the Soph run 32545423486 died here on
+          # vhlab-library-matlab's getDefaultBranch). secrets.GITHUB_TOKEN is
+          # minted per run, needs no setup, and raises the limit to 1000/hour.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: ehennestad/matbox-actions/install-matbox@v1
+
+      - name: Point requirements at the DID-matlab V_eta branch
+        # requirements.txt pins a DID-matlab that predates +migrators_j /
+        # TargetVersion. Rewrite it to the DID-matlab V2 line so v1_to_v2
+        # accepts TargetVersion='did_v2'.
+        run: |
+          set -eux
+          python3 - <<'PY'
+          import os, pathlib
+          ref = os.environ["DID_MATLAB_REF"]
+          for rel in ("requirements.txt", "tests/requirements.txt"):
+              p = pathlib.Path(rel)
+              if not p.exists():
+                  continue
+              out = []
+              for line in p.read_text().splitlines():
+                  if "DID-matlab" in line:
+                      out.append(line.split("@", 1)[0] + "@" + ref)
+                  else:
+                      out.append(line)
+              p.write_text("\n".join(out) + "\n")
+          PY
+          grep -i did-matlab requirements.txt tests/requirements.txt || true
+
+      - name: Install repo dependencies (DID-matlab@V_eta, mksqlite, vhlab-toolbox)
+        env:
+          # Same rate-limit fix as Install MatBox above: installRequirements
+          # resolves every dependency (DID-matlab, mksqlite, vhlab-toolbox,
+          # vhlab-library) through the GitHub API, so it needs the token to stay
+          # under the 1000/hour authenticated limit rather than the 60/hour IP one.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: matlab-actions/run-command@v2
+        with:
+          command: |
+            addpath(genpath("src"));
+            addpath(genpath("tools"));
+            matbox.installRequirements(nditools.projectdir());
+            matbox.installRequirements(fullfile(pwd, "tests"));
+
+      - name: Run the time-model read-speed prototype
+        uses: matlab-actions/run-command@v2
+        with:
+          command: |
+            addpath(genpath("src"));
+            addpath(genpath("tests"));
+            addpath(genpath(fullfile(pwd, "did-matlab", "src")));
+            didWhere = string(which("did2.convert.v1_to_v2"));
+            disp("DID-matlab " + string(getenv("DID_MATLAB_REF")) + " @ " + string(getenv("DID_MATLAB_SHA")) + " from " + didWhere);
+            assert(startsWith(didWhere, string(fullfile(pwd, "did-matlab"))), "did2 does not resolve to the checked-out DID-matlab: " + didWhere);
+            results = runtests('ndi.unittest.migrate.TestTimeModelReadSpeedProto');
+            disp(results);
+            fprintf("VERDICT: %d test(s), %d passed, %d failed, %d incomplete\n", ...
+                numel(results), nnz([results.Passed]), nnz([results.Failed]), ...
+                nnz([results.Incomplete]));
+            assertSuccess(results);
+
+      - name: Write the report to the step summary
+        if: always()
+        run: |
+          f="${NDI_TIME_PROTO_SUMMARY}"
+          if [ -f "$f" ]; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; else echo "no summary written" >> "$GITHUB_STEP_SUMMARY"; fi
+          {
+            echo ""
+            echo "NDI Cloud: NOT MEASURED (no converted dataset is uploaded; see the workflow header)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-model-readspeed
+          path: time-model-readspeed/
+          if-no-files-found: warn
