@@ -121,7 +121,15 @@ for r = 1:numel(rels)
             onto = [onto, ndi.vintage.anchorTargets(a(k{1}))]; %#ok<AGROW> referent_id, or frame_id
         end
     end
-    if ~any(strcmp(onto, entry.epoch_doc_id)); continue; end
+    if ~any(strcmp(onto, entry.epoch_doc_id)) && ~isempty(onto)
+        % THE TIME MODEL (DID-matlab #484): a wiring recorded once for
+        % several epochs is timed by a time framed by their standing group;
+        % it holds for the epoch when the epoch is a member of the group
+        gt = ndi.vintage.sessionEpochGroupTimes(session, {entry.epoch_doc_id});
+        if ~any(ismember(anchors, gt.keys)); continue; end
+    elseif ~any(strcmp(onto, entry.epoch_doc_id))
+        continue;
+    end
     for q = ndi.vintage.edgeTargets(rels{r}, 'parent_id')
         if isKey(deviceOf, q{1}); devices{end+1} = deviceOf(q{1}); end %#ok<AGROW>
     end
