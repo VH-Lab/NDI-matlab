@@ -85,7 +85,7 @@ if isfield(edges, 'time_reference_id')
     entEdges.time_reference_id = edges.time_reference_id;
 end
 docs = {did2.build.document('entity', ent, 'Edges', entEdges, 'Id', options.Id, common{:})};
-eid = docs{1}.base.id;
+eid = did2.document.idOf(docs{1});
 
 % ---- 2. the other fields, as assertions ------------------------------------------
 identity = {'type', 'name', 'local_identifier', 'notes', 'global_identifier'};
