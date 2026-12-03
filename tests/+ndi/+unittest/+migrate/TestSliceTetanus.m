@@ -268,7 +268,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                 b = kept{k};
                 if isKey(removed, b.base.id); continue; end
                 for e = 1:numel(b.depends_on)
-                    verifyFalse(testCase, isKey(removed, b.depends_on(e).value), ...
+                    verifyFalse(testCase, isKey(removed, edgeValue(b.depends_on(e))), ...
                         sprintf('%s still points at a removed document', b.base.id));
                 end
             end
@@ -545,7 +545,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             for k = 1:numel(out)
                 b = out{k};
                 for e = 1:numel(b.depends_on)
-                    v = b.depends_on(e).value;
+                    v = edgeValue(b.depends_on(e));
                     if any(strcmp(b.depends_on(e).name, {'entity_id', 'child_id'})) ...
                             && ~isempty(v)
                         verifyTrue(testCase, isKey(byId, v), ...
@@ -769,15 +769,16 @@ end
 end
 
 function v = dep(b, name)
-% an edge's id, as etaShape writes it (`value`) or did2.build does
-% (`document_id`, the time model's window: did2.build.timeReference)
 v = '';
 for k = 1:numel(b.depends_on)
-    if strcmp(b.depends_on(k).name, name)
-        if isfield(b.depends_on(k), 'value'); v = b.depends_on(k).value;
-        else; v = b.depends_on(k).document_id; end
-    end
+    if strcmp(b.depends_on(k).name, name); v = edgeValue(b.depends_on(k)); end
 end
+end
+
+function v = edgeValue(e)
+% an edge's id, as etaShape writes it (`value`) or did2.build does
+% (`document_id`: the time model's window, did2.build.timeReference)
+if isfield(e, 'value'); v = e.value; else; v = e.document_id; end
 end
 
 function out = mintedOfClass(plan, cls)
