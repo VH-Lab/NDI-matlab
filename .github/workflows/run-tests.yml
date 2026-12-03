@@ -70,7 +70,7 @@ jobs:
           NDI_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
-          ref=V2
+          ref=claude/time-model-step4-tests   # SCRATCH: DID-matlab #587
           if [ -n "${NDI_BRANCH:-}" ] && [ "$NDI_BRANCH" != "main" ] \
              && [ -n "$(git ls-remote https://github.com/VH-Lab/DID-matlab.git "refs/heads/$NDI_BRANCH")" ]; then
             ref="$NDI_BRANCH"
