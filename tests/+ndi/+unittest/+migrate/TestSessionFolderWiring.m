@@ -60,7 +60,7 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
             try
                 testCase.F = ndi.unittest.migrate.TestSessionFolderWiring.build(root);
             catch ME
-                testCase.F = struct('setupError', sprintf('%s (%s)', ME.message, ME.identifier));
+                testCase.F = struct('setupError', sprintf('%s (%s)%s', ME.message, ME.identifier, ndi.unittest.migrate.TestSessionFolderWiring.where(ME)));
             end
             testCase.F.root = root;
         end
@@ -154,6 +154,15 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
     end
 
     methods (Static)
+        function s = where(ME)
+            % the first frames of ME's stack, so a failure names where it was
+            % raised (the catches above keep the message only otherwise)
+            s = '';
+            for k = 1:min(6, numel(ME.stack))
+                s = sprintf('%s | %s:%d', s, ME.stack(k).name, ME.stack(k).line);
+            end
+        end
+
         function F = build(root)
             % The v1 session, read; migrated; read; the folder edited; read.
             P = ndi.unittest.migrate.TestSessionFolderWiring;
@@ -195,7 +204,7 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                 F.result = ndi.migrate.local(root, 'Validate', true, 'Backup', false);
                 P.printMigration(F.result);
             catch ME
-                F.migrateError = sprintf('%s (%s)', ME.message, ME.identifier);
+                F.migrateError = sprintf('%s (%s)%s', ME.message, ME.identifier, ndi.unittest.migrate.TestSessionFolderWiring.where(ME));
                 return;
             end
             S2 = ndi.session.dir(root);
@@ -257,7 +266,7 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                         struct('data', d, 't', t);
                 end
             catch ME
-                R.err = sprintf('%s (%s)', ME.message, ME.identifier);
+                R.err = sprintf('%s (%s)%s', ME.message, ME.identifier, ndi.unittest.migrate.TestSessionFolderWiring.where(ME));
                 if ~isempty(ME.stack)
                     R.err = sprintf('%s at %s line %d', R.err, ME.stack(1).name, ME.stack(1).line);
                 end

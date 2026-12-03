@@ -549,18 +549,9 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 rig = ndi.vintage.edgeTargets(found{k}, 'parent_id');
                 assert(isscalar(anchor) && isscalar(rig), ...
                     'wiring %s does not name one anchor and one rig', char(found{k}.id()));
-                % THE TIME MODEL (DID-matlab #484): a wiring recorded once
-                % for several epochs is timed by their group's time; the old
-                % data (before #466, and before the time model) held one
-                % manipulation per epoch, timed by the epoch's "during" time
-                anchors = anchor;
-                if did2.schema.cache.shared().hasTimeModel()
-                    members = P.groupMembersOfTime(S, anchor);
-                    if ~isempty(members)
-                        anchors = cellfun(@(e) P.idOf(did2.convert.epochDuringTime(e, char(S.id()))), ...
-                            members, 'UniformOutput', false);
-                    end
-                end
+                % THE TIME MODEL (DID-matlab #484): the old data held one
+                % manipulation per epoch (epochAnchorsOfWiring)
+                anchors = P.epochAnchorsOfWiring(S, anchor);
                 % the wiring names the rig's device entity since [acquisition
                 % system is a device entity] (Jess Haley 2026-11-19); the old
                 % manipulation named the acquisition_system pointing at it
@@ -573,6 +564,25 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                         'Validate', false, 'ValueKind', 'term');
                     docs{end+1} = did2.document(m); %#ok<AGROW>
                 end
+            end
+        end
+
+        function anchors = epochAnchorsOfWiring(S, anchor)
+            % the epoch anchors a wiring's time ANCHOR stands for: on the
+            % time model ([a wiring names its epoch group through its time],
+            % Jess Haley, 2026-12-02; DID-matlab #484) a wiring recorded once
+            % for several epochs is timed by their group's time, which stands
+            % for each member epoch's shared "during" time
+            % (did2.convert.epochDuringTime); otherwise ANCHOR itself
+            P = ndi.unittest.vintage.TestStimulatorRowFromWiring;
+            anchors = cellstr(anchor);
+            if ~did2.schema.cache.shared().hasTimeModel()
+                return;
+            end
+            members = P.groupMembersOfTime(S, anchor);
+            if ~isempty(members)
+                anchors = cellfun(@(e) P.idOf(did2.convert.epochDuringTime(e, char(S.id()))), ...
+                    members, 'UniformOutput', false);
             end
         end
 
@@ -644,14 +654,17 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 ndi.query('', 'depends_on', 'child_id', stimId));
             found = found(cellfun(@(d) P.isWiring(d), found));
             restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-            docs = cell(1, numel(found));
+            docs = {};
             for k = 1:numel(found)
-                anchor = ndi.vintage.edgeTargets(found{k}, 'time_reference_id');
-                m = did2.build.statement('manipulation', subjectId, 'visual stimulus', ...
-                    struct('item', [0 1 0]), 'ValueKind', 'item', ...
-                    'Method', 'visual stimulation', 'TimeReferenceIds', anchor, ...
-                    'InstrumentId', stimId, 'SessionId', char(S.id()), 'Validate', false);
-                docs{k} = did2.document(m);
+                % one per epoch the wiring holds for (epochAnchorsOfWiring)
+                anchors = P.epochAnchorsOfWiring(S, ndi.vintage.edgeTargets(found{k}, 'time_reference_id'));
+                for a = 1:numel(anchors)
+                    m = did2.build.statement('manipulation', subjectId, 'visual stimulus', ...
+                        struct('item', [0 1 0]), 'ValueKind', 'item', ...
+                        'Method', 'visual stimulation', 'TimeReferenceIds', anchors(a), ...
+                        'InstrumentId', stimId, 'SessionId', char(S.id()), 'Validate', false);
+                    docs{end+1} = did2.document(m); %#ok<AGROW>
+                end
             end
         end
 
@@ -682,14 +695,17 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 ndi.query('', 'depends_on', 'child_id', stimId));
             found = found(cellfun(@(d) P.isWiring(d), found));
             restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-            docs = cell(1, numel(found));
+            docs = {};
             for k = 1:numel(found)
-                anchor = ndi.vintage.edgeTargets(found{k}, 'time_reference_id');
-                m = did2.build.statement('manipulation', subjectId, 'bath solution', [], ...
-                    'ValueKind', 'formulation', 'TimeReferenceIds', anchor, ...
-                    'ValueId', char(ndi.ido.unique_id()), ...
-                    'InstrumentId', stimId, 'SessionId', char(S.id()), 'Validate', false);
-                docs{k} = did2.document(m);
+                % one per epoch the wiring holds for (epochAnchorsOfWiring)
+                anchors = P.epochAnchorsOfWiring(S, ndi.vintage.edgeTargets(found{k}, 'time_reference_id'));
+                for a = 1:numel(anchors)
+                    m = did2.build.statement('manipulation', subjectId, 'bath solution', [], ...
+                        'ValueKind', 'formulation', 'TimeReferenceIds', anchors(a), ...
+                        'ValueId', char(ndi.ido.unique_id()), ...
+                        'InstrumentId', stimId, 'SessionId', char(S.id()), 'Validate', false);
+                    docs{end+1} = did2.document(m); %#ok<AGROW>
+                end
             end
         end
 
