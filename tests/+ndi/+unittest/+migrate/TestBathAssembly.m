@@ -128,10 +128,23 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             % 2026-11-12): the canonical in molar
             testCase.verifyEqual(conc.molar, 0.005);
 
-            % the anchor: valid on #88, during the session, epoch handed over
-            testCase.verifyEqual(timeRef.document_class.class_name, ...
-                'relative_time_reference');
-            testCase.verifyEqual(depValue(timeRef, 'referent_id'), 'sess_09');
+            % the anchor: valid on #88, during the session, epoch handed over.
+            % On a schema with the time model (did-schema #449) it is the
+            % session's one shared time (did2.convert.sessionTime), framed by
+            % the session with no reading, and the documents naming it are
+            % handed over for the fold to re-point
+            if did2.convert.timeModel()
+                testCase.verifyEqual(timeRef.document_class.class_name, 'time_reference');
+                testCase.verifyEqual(ndi.vintage.edgeTargets(timeRef, 'frame_id'), {'sess_09'});
+                testCase.verifyFalse(ndi.v2.timeClock(timeRef).reading);
+                testCase.verifyEqual(timeRef.base.id, ...
+                    char(did2.convert.sessionTime('sess_09').base.id));
+                testCase.verifyTrue(any(strcmp(anchorInfo.document_ids, dose.base.id)));
+            else
+                testCase.verifyEqual(timeRef.document_class.class_name, ...
+                    'relative_time_reference');
+                testCase.verifyEqual(depValue(timeRef, 'referent_id'), 'sess_09');
+            end
             testCase.verifyEqual(depValue(dose, 'time_reference_id'), timeRef.base.id);
             testCase.verifyEqual(anchorInfo.anchor_id, timeRef.base.id);
             testCase.verifyEqual(anchorInfo.epoch_string, 't00001');

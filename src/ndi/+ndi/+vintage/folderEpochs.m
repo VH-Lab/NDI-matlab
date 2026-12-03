@@ -144,7 +144,7 @@ for k = 1:numel(allAnchors)
     d = anchorDocs(allAnchors{k});
     r = {};
     if ~isempty(d)
-        r = ndi.vintage.edgeTargets(d, 'referent_id');
+        r = ndi.vintage.anchorTargets(d);   % referent_id, or frame_id (the time model)
     end
     referentOf(allAnchors{k}) = r;
     allReferents = [allReferents, r]; %#ok<AGROW>

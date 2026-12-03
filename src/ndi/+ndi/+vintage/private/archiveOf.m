@@ -1,9 +1,11 @@
-function A = archiveOf(S, epochId, anchors, statements, bodies, readChannels)
+function A = archiveOf(S, epochId, anchors, statements, bodies, readChannels, devices)
 %ARCHIVEOF An ingested epoch's archive, put together from its documents.
 %
 %   A = archiveOf(S, EPOCHID, ANCHORS, STATEMENTS, BODIES, READCHANNELS) is
 %   the struct ndi.vintage.ingestedArchive describes, from the documents
-%   its searches found: ANCHORS, the relative_time_references onto the epoch;
+%   its searches found: ANCHORS, the time references onto the epoch (today's
+%   relative_time_references by referent_id, or the time model's
+%   time_references by frame_id, did-schema #449);
 %   STATEMENTS, this reader's recordings timed by them; BODIES, the data
 %   bodies those own, each list in the order the database returned it.
 %   ndi.vintage.ingestedArchive reads them with its own searches, one epoch
@@ -17,7 +19,14 @@ function A = archiveOf(S, epochId, anchors, statements, bodies, readChannels)
 %   `channel_list.bin` body's list when there is one, else the list rebuilt
 %   from the channel groups' covariates and those channels
 %   (ndi.vintage.ingestedChannelList).
+%
+%   DEVICES (optional, default {}) are the device entity ids of the reader's
+%   acquisition systems: in the time model, an epoch clock time names its
+%   system's device as clock_owner_id (private/epochClockList).
 
+if nargin < 7
+    devices = {};
+end
 A = struct('vintage', 'v2', 'epoch_id', epochId, ...
     'bodies', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
     'channels', [], 'events', [], 'epochclock', {{}}, 't0_t1', {{}}, 'clock_problem', '');
@@ -61,18 +70,18 @@ for k = 1:numel(statements)
     used = [used, ndi.v2.edgeIds(statements{k}.document_properties, 'time_reference_id')]; %#ok<AGROW>
 end
 % the recordings' anchors in the order they name them (v1's clock order),
-% then the rest (private/anchorOrder)
-order = anchorOrder(anchorIds, used);
-for k = order
-    [ok, clk, t0, t1] = anchorClockExtent(anchors{k}.document_properties);
-    if ok && ~any(strcmp(A.epochclock, clk))
-        A.epochclock{end+1} = clk;
-        A.t0_t1{end+1} = [t0 t1];
-    end
+% then the rest (private/anchorOrder); the time model's by owner and in the
+% fixed order (private/epochClockList)
+info = struct('ok', {}, 'clock', {}, 't0', {}, 't1', {}, 'owner', {}, 'isnew', {});
+for k = 1:numel(anchors)
+    r = ndi.v2.timeClock(anchors{k}.document_properties);
+    info(k) = struct('ok', r.ok, 'clock', r.clock, 't0', r.t0, 't1', r.t1, ...
+        'owner', r.owner, 'isnew', strcmp(r.shape, 'new'));
 end
+[A.epochclock, A.t0_t1] = epochClockList(anchorIds, info, used, devices);
 if isempty(A.epochclock)
     A.clock_problem = sprintf(['The migrated epoch %s states no clock: none of its %d time ' ...
-        'reference(s) (relative_time_reference onto the epoch entity) names a clock and a start, ' ...
+        'reference(s) (relative_time_reference or time_reference onto the epoch entity) names a clock and a start, ' ...
         'so its epoch clock and t0_t1 cannot be read (did-schema [clock only on the time ' ...
         'reference]: "the recording observation''s time references say when the epoch starts ' ...
         'on each clock").'], epochId, numel(anchors));
