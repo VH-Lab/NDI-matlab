@@ -272,11 +272,21 @@ anchor = [];
 anchorInfo = [];
 trIds = {};
 if ~isempty(epochId) && ~strcmp(epochClock, 'no_time')
-    anchor = S.relativeTimeReference(sessionId, struct('relation', ...
-        S.term('time:intervalDuring', 'intervalDuring')), common{:});
+    if did2.convert.timeModel()
+        % THE TIME MODEL (did-schema #449, #306): the session's one shared
+        % time (did2.convert.sessionTime; [shared times have content-derived
+        % ids]), which epochAnchorFold never moves: it re-points this bath's
+        % documents (anchorInfo.document_ids) at the epoch's time on its
+        % clock ([a bath on an epoch names the epoch's time on its clock],
+        % Jess Haley, 2026-12-02)
+        anchor = did2.convert.sessionTime(char(sessionId));
+    else
+        anchor = S.relativeTimeReference(sessionId, struct('relation', ...
+            S.term('time:intervalDuring', 'intervalDuring')), common{:});
+    end
     trIds = {anchor.base.id};
     anchorInfo = struct('anchor_id', anchor.base.id, 'session_id', sessionId, ...
-        'epoch_string', epochId, 'epoch_clock', epochClock);
+        'epoch_string', epochId, 'epoch_clock', epochClock, 'document_ids', {{}});
 end
 
 mixture = parseMixture88(v1Body);
@@ -417,6 +427,17 @@ if ~isempty(trIds) && ~isempty([char(loc.node) char(loc.name)]) && ~isGenericBat
     extra{end+1} = S.statement('observation', 'term', subjectId, ...
         S.anatomicalLocationVariable(), loc, ...
         'TimeReferenceIds', trIds, common{:});
+end
+if ~isempty(anchorInfo)
+    % the documents that name the anchor (the dose and the site observation)
+    ids = {char(dose.base.id)};
+    for k = 1:numel(extra)
+        if isstruct(extra{k}) && isfield(extra{k}, 'base') ...
+                && any(strcmp(ndi.vintage.edgeTargets(extra{k}, 'time_reference_id'), anchor.base.id))
+            ids{end+1} = char(extra{k}.base.id); %#ok<AGROW>
+        end
+    end
+    anchorInfo.document_ids = ids;
 end
 end
 

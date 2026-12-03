@@ -1,0 +1,236 @@
+classdef TestTimeModelRead < matlab.unittest.TestCase
+%TESTTIMEMODELREAD NDI reads an epoch's times in both shapes (time-model step 5).
+%
+%   did-schema #449 replaces `relative_time_reference` and
+%   `absolute_time_reference` with one `time_reference` (did-schema #306):
+%   no clock term, value.start / value.end each `seconds` or an ISO
+%   `datetime`, edges frame_id, origin_id, clock_owner_id. NDI must keep
+%   reading today's shape and read the new one (siblings first, did-schema
+%   CLAUDE.md section 3). These tests drive the readers on documents in the
+%   shapes DID-matlab writes (did2.convert.epochTime: seconds from the
+%   epoch for dev_local_time, a zoneless datetime from v1's datenum for
+%   exp_global_time, `Z` for utc), as plain structs, so they need no schema
+%   and run on either.
+%
+%   Pinned decisions (Jess Haley): [time readings have no clock term]
+%   (the clock is derived from origin, owner and the reading), [a datenum
+%   is written to microseconds] and [epoch date clocks fixed in the
+%   time-model pass] (v1's datenum comes back exactly, VH-Lab/DID-matlab
+%   #567), [origin relations are RO and BFO terms], T6 [an epoch's main
+%   clock is its seconds clock] (the fixed clock order) and T7 [every epoch
+%   clock time names its system's device] (attribution by clock_owner_id).
+%
+%   Filtered (never passed) when did2.build.datetimeReading (DID-matlab V2,
+%   #575) is not on the path.
+
+    properties (Constant)
+        DevT = [0 79.951065917968748]
+        ExpT = [738328.64514620253 738328.64607156208]
+    end
+
+    methods (TestClassSetup)
+        function needsDid(testCase)
+            testCase.assumeTrue(~isempty(which('did2.build.datetimeReading')), ...
+                'did2.build.datetimeReading (DID-matlab V2) is not on the path');
+        end
+    end
+
+    methods (Test)
+
+        function testTodaysShapeReadsAsBefore(testCase)
+            r = ndi.v2.timeClock(oldTime('a1', 'ep', 'dev_local_time', 2, 5));
+            testCase.verifyTrue(r.ok);
+            testCase.verifyEqual(r.shape, 'old');
+            testCase.verifyEqual(r.clock, 'dev_local_time');
+            testCase.verifyEqual([r.t0 r.t1], [2 7]);   % start plus duration
+            testCase.verifyEqual(r.onto, {'ep'});
+        end
+
+        function testADeviceClockReadingIsDevLocalTime(testCase)
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            r = ndi.v2.timeClock(newTime('t1', 'ep', 'Seconds', P.DevT, ...
+                'Origin', 'ep', 'Owner', 'dev'));
+            testCase.verifyTrue(r.ok);
+            testCase.verifyEqual(r.shape, 'new');
+            testCase.verifyEqual(r.clock, 'dev_local_time');
+            testCase.verifyEqual([r.t0 r.t1], P.DevT);
+            testCase.verifyEqual(r.onto, {'ep'});
+            testCase.verifyEqual(r.owner, 'dev');
+        end
+
+        function testADateClockReadsBackV1sDatenumExactly(testCase)
+            % exact for a datenum written to microseconds, day and time of
+            % day apart (did2.convert.isoOfDatenum's write)
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            txt = {isoOf(P.ExpT(1)), isoOf(P.ExpT(2))};
+            r = ndi.v2.timeClock(newTime('t2', 'ep', 'Datetime', txt));
+            testCase.verifyTrue(r.ok);
+            testCase.verifyEqual(r.clock, 'exp_global_time');
+            testCase.verifyEqual([r.t0 r.t1], P.ExpT);   % bit for bit
+            rng(7);
+            x = 738000 + 2000 * rand(1, 200);
+            for k = 1:numel(x)
+                r = ndi.v2.timeClock(newTime('t', 'ep', 'Datetime', {isoOf(x(k)), isoOf(x(k))}));
+                testCase.assertEqual(r.t0, x(k), sprintf('datenum %.17g', x(k)));
+            end
+        end
+
+        function testAUtcDateIsUtc(testCase)
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            r = ndi.v2.timeClock(newTime('t3', 'ep', 'Datetime', ...
+                {[isoOf(P.ExpT(1)) 'Z'], [isoOf(P.ExpT(2)) 'Z']}));
+            testCase.verifyEqual(r.clock, 'utc');
+            testCase.verifyEqual([r.t0 r.t1], P.ExpT);
+        end
+
+        function testSecondsFromTheOwnersClockIsDevGlobalTime(testCase)
+            r = ndi.v2.timeClock(newTime('t4', 'ep', 'Seconds', [10 20], ...
+                'Origin', 'dev', 'Owner', 'dev'));
+            testCase.verifyEqual(r.clock, 'dev_global_time');
+        end
+
+        function testSecondsFromASessionHasNoV1Clock(testCase)
+            % [session- and interaction-relative times have no v1 clock]
+            r = ndi.v2.timeClock(newTime('t5', 'ep', 'Seconds', [10 20], 'Origin', 'sess'));
+            testCase.verifyFalse(r.ok);
+        end
+
+        function testCountingFromAnOriginsEndHasNoV1Clock(testCase)
+            % BFO:0000062 "preceded by": the number counts from the origin's end
+            r = ndi.v2.timeClock(newTime('t6', 'ep', 'Seconds', [10 20], 'Origin', 'ep', ...
+                'Relation', struct('node', 'BFO:0000062', 'name', 'preceded by')));
+            testCase.verifyFalse(r.ok);
+        end
+
+        function testADuringTimeHasNoClock(testCase)
+            r = ndi.v2.timeClock(newTime('t7', 'ep'));
+            testCase.verifyFalse(r.ok);
+            testCase.verifyFalse(r.reading);
+            testCase.verifyEqual(r.shape, 'new');
+            testCase.verifyEqual(r.onto, {'ep'});
+        end
+
+        function testTheClockOrderIsFixedAndMatchesDid(testCase)
+            names = {'utc', 'exp_global_time', 'approx_utc', 'dev_local_time', ...
+                'dev_global_time', 'zzz', 'approx_exp_global_time'};
+            got = names(ndi.v2.epochClockOrder(names));
+            testCase.verifyEqual(got, {'dev_local_time', 'dev_global_time', ...
+                'exp_global_time', 'approx_exp_global_time', 'utc', 'approx_utc', 'zzz'});
+            if ~isempty(which('did2.convert.epochClockOrder'))
+                testCase.verifyEqual(ndi.v2.epochClockOrder(names), ...
+                    did2.convert.epochClockOrder(names), 'DID-matlab''s order (#587)');
+            end
+        end
+
+        function testASeriesReadsItsOwnersClocksInTheFixedOrder(testCase)
+            % Dab's epoch: v1 epoch_clock {dev_local_time, exp_global_time};
+            % the time model writes one time per clock, owned by the rig's
+            % device, framed by the epoch, in no order
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            own = newTime('t_dev', 'ep', 'Seconds', P.DevT, 'Origin', 'ep', 'Owner', 'dev');
+            exp = newTime('t_exp', 'ep', 'Datetime', {isoOf(P.ExpT(1)), isoOf(P.ExpT(2))}, ...
+                'Owner', 'dev');
+            other = newTime('t_oth', 'ep', 'Seconds', [0 5], 'Origin', 'ep', 'Owner', 'dev2');
+            [obs, lookup] = seriesFixture(own);
+            framed = @(ids) containers.Map({'ep'}, {{exp, other, own}});
+            s = ndi.vintage.epochSeries({obs}, lookup, 'FramedBy', framed);
+            testCase.assertNumElements(s, 1);
+            testCase.verifyEqual(s.epoch_id, 't00001');
+            testCase.verifyEqual(cellfun(@(c) c.type, s.epoch_clock, 'UniformOutput', false), ...
+                {'dev_local_time', 'exp_global_time'});
+            testCase.verifyEqual(s.t0_t1, {P.DevT, P.ExpT});
+            testCase.verifyEmpty(s.clock_problem);
+        end
+
+        function testAnUntiedSeriesReadsTheTimesWithNoOwner(testCase)
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            own = newTime('t_dev', 'ep', 'Seconds', P.DevT, 'Origin', 'ep');
+            tied = newTime('t_exp', 'ep', 'Datetime', {isoOf(P.ExpT(1)), isoOf(P.ExpT(2))}, ...
+                'Owner', 'dev');
+            [obs, lookup] = seriesFixture(own);
+            s = ndi.vintage.epochSeries({obs}, lookup, ...
+                'FramedBy', @(ids) containers.Map({'ep'}, {{tied, own}}));
+            testCase.verifyEqual(cellfun(@(c) c.type, s.epoch_clock, 'UniformOutput', false), ...
+                {'dev_local_time'});
+        end
+
+        function testWithoutFramedByASeriesReadsItsOwnClock(testCase)
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            own = newTime('t_dev', 'ep', 'Seconds', P.DevT, 'Origin', 'ep', 'Owner', 'dev');
+            [obs, lookup] = seriesFixture(own);
+            s = ndi.vintage.epochSeries({obs}, lookup);
+            testCase.assertNumElements(s, 1);
+            testCase.verifyEqual(s.epoch_clock{1}.type, 'dev_local_time');
+            testCase.verifyEqual(s.t0_t1{1}, P.DevT);
+        end
+
+    end
+end
+
+% =====================================================================
+
+function txt = isoOf(x)
+% a v1 datenum written as DID-matlab writes it (did2.convert.isoOfDatenum):
+% the day and the microsecond of the day apart
+day = floor(x);
+us = round((x - day) * 86400e6);
+dv = datevec(day);
+txt = sprintf('%04d-%02d-%02dT%02d:%02d:%09.6f', dv(1), dv(2), dv(3), ...
+    floor(us / 3.6e9), floor(mod(us, 3.6e9) / 6e7), mod(us, 6e7) / 1e6);
+end
+
+function p = oldTime(id, referent, clockName, start, duration)
+p = struct();
+p.document_class = struct('class_name', 'relative_time_reference');
+p.base = struct('id', id, 'session_id', 'sess');
+p.depends_on = struct('name', 'referent_id', 'value', referent);
+p.relative_time_reference = struct('value', struct( ...
+    'clock', struct('node', '', 'name', clockName), ...
+    'start', struct('seconds', start), 'duration', struct('seconds', duration)));
+end
+
+function p = newTime(id, frame, varargin)
+% a time_reference as did2.build.timeReference writes it
+o = struct('Seconds', [], 'Datetime', {{}}, 'Origin', '', 'Owner', '', ...
+    'Relation', struct('node', 'RO:0002092', 'name', 'happens during'));
+for k = 1:2:numel(varargin)
+    o.(varargin{k}) = varargin{k + 1};
+end
+p = struct();
+p.document_class = struct('class_name', 'time_reference');
+p.base = struct('id', id, 'session_id', 'sess');
+dep = struct('name', 'frame_id', 'value', frame);
+if ~isempty(o.Origin); dep(end+1) = struct('name', 'origin_id', 'value', o.Origin); end
+if ~isempty(o.Owner); dep(end+1) = struct('name', 'clock_owner_id', 'value', o.Owner); end
+p.depends_on = dep;
+tr = struct('origin_relation', o.Relation);
+if ~isempty(o.Seconds)
+    tr.value = struct('start', struct('seconds', o.Seconds(1)), ...
+        'end', struct('seconds', o.Seconds(2)));
+elseif ~isempty(o.Datetime)
+    tr.value = struct('start', struct('datetime', o.Datetime{1}), ...
+        'end', struct('datetime', o.Datetime{2}));
+end
+p.time_reference = tr;
+end
+
+function [obs, lookup] = seriesFixture(own)
+obs = struct();
+obs.document_class = struct('class_name', 'observation');
+obs.base = struct('id', 'ee_1', 'session_id', 'sess');
+obs.depends_on = [struct('name', 'entity_id', 'value', 'el_neuron'), ...
+    struct('name', 'time_reference_id', 'value', own.base.id)];
+ep = struct();
+ep.document_class = struct('class_name', 'entity');
+ep.base = struct('id', 'ep', 'session_id', 'sess');
+ep.entity = struct('type', struct('node', 'EMPTY:0000383', 'name', 'recording epoch'), ...
+    'local_identifier', 't00001');
+ep.depends_on = struct('name', 'session_id', 'value', 'sess');
+docs = containers.Map({own.base.id, 'ep'}, {own, ep});
+lookup = @(id) lookupIn(docs, id);
+end
+
+function d = lookupIn(m, id)
+d = [];
+if isKey(m, id); d = m(id); end
+end
