@@ -87,7 +87,7 @@ if ~isempty(filt.value) && all(cellfun(@isPlainText, filt.value))
     % again without it: "the variable is there, the value is not" (a
     % warning naming the values) is not "nothing has this variable"
     cand = bySubject(container, q & ...
-        (ndi.v2.termQuery({'term', 'value'}, filt.value) | ndi.query('', '~isa', 'term', '')), filt.subject, filt.withDataset);
+        (ndi.v2.termQuery({'term', ndi.v2.valueCellName('term')}, filt.value) | ndi.query('', '~isa', 'term', '')), filt.subject, filt.withDataset);
     narrowed = ~isempty(cand);
     if isempty(cand)
         cand = bySubject(container, q, filt.subject, filt.withDataset);
@@ -396,7 +396,7 @@ if isempty(ids), return; end
 ents = ndi.entity.fetchMany(container, ids);
 for i = 1:numel(ents)
     e = ents{i};
-    t = ndi.v2.blockOf(e.document_properties(), 'formulation', 'value', struct());
+    t = ndi.v2.valueCell(e.document_properties(), 'formulation', struct());
     ty = [];
     if isstruct(t) && isfield(t, 'type'), ty = t.type; end
     forms(e.document_id) = any(cellfun(@(p) ischar(p) && ...

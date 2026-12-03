@@ -369,7 +369,7 @@ arguments
 end
 vals = {};
 for k = 1:numel(statements)
-    raw = ndi.v2.blockOf(statements{k}, kind, 'value', []);
+    raw = ndi.v2.valueCell(statements{k}, kind, []);   % either name, either layout
     if isempty(raw)
         continue;
     end
