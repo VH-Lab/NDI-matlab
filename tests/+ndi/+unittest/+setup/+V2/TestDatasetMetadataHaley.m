@@ -363,13 +363,20 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             testCase.verifyNumElements(cy, 1, 'one copyright year statement');
             testCase.verifyEqual(cy{1}.statement.variable.name, 'copyrightYear', ...
                 'the registry''s name for schema:copyrightYear');
-            testCase.verifyTrue(isfield(cy{1}, 'date') && ~isfield(cy{1}, 'text'), ...
+            % on the date leaf the loaded schema declares ([the date leaf
+            % becomes datetime], Jess Haley, 2026-12-03)
+            leaf = ndi.v2.dateLeaf();
+            testCase.verifyTrue(isfield(cy{1}, leaf) && ~isfield(cy{1}, 'text'), ...
                 'the copyright year is a date assertion, not text');
-            dv = cy{1}.date.value;
+            dv = cy{1}.(leaf).value;
             if iscell(dv), dv = [dv{:}]; end
             testCase.verifyNumElements(dv, 1);
-            testCase.verifyEqual(char(dv.instant), '2025');
-            testCase.verifyEqual(char(dv.precision), 'year');
+            testCase.verifyEqual(ndi.v2.dateText(dv), '2025');
+            if strcmp(leaf, 'datetime')
+                testCase.verifyFalse(isfield(dv, 'precision'), 'the text carries the precision');
+            else
+                testCase.verifyEqual(char(dv.precision), 'year');
+            end
             % it is about the dataset entity
             ds = docs(cellfun(@(d) isfield(d, 'entity') && ...
                 ndi.v2.vocabIs('entity_type', d.entity.type, 'dataset'), docs));
