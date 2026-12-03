@@ -217,10 +217,16 @@ classdef bodies < ndi.file.navigator
             refs = ndi.vintage.edge_n(st, 'time_reference_id');
             for r = 1:numel(refs)
                 d = S.database_search(ndi.query('base.id', 'exact_string', refs{r}, ''));
-                if numel(d) ~= 1 || ~isfield(d{1}.document_properties, 'relative_time_reference')
+                if numel(d) ~= 1
                     continue;
                 end
-                referent = d{1}.dependency_value('referent_id', 'ErrorIfNotFound', 0);
+                % today's relative_time_reference (referent_id) or the time
+                % model's time_reference (frame_id; did-schema #449)
+                tr = ndi.v2.timeClock(d{1});
+                if isempty(tr.shape) || isempty(tr.onto)
+                    continue;
+                end
+                referent = tr.onto{1};
                 e = S.database_search(ndi.query('base.id', 'exact_string', referent, '') & ...
                     ndi.v2.isaQuery('epoch'));
                 if numel(e) == 1
