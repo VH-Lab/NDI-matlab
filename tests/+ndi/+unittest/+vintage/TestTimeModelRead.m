@@ -110,6 +110,89 @@ classdef TestTimeModelRead < matlab.unittest.TestCase
             testCase.verifyEqual(r.onto, {'ep'});
         end
 
+        function testTimeOfReadsAnInstantWithItsCellTolerance(testCase)
+            % [a time's start and end are time or datetime cells]: a datetime
+            % cell with `Z` is an instant; its own tolerance is read
+            p = newTime('ti', 'sess', 'Datetime', {'2021-07-23T16:28:23Z', '2021-07-23T16:29:23Z'});
+            p.time_reference.value.start.tolerance = struct('minus', 60, 'plus', 60);
+            p.time_reference.value.start.approximate = true;
+            r = ndi.v2.timeOf([], p);
+            testCase.verifyEqual(r.kind, 'absolute');
+            testCase.verifyEqual(r.resolved_by, 'value');
+            testCase.verifyEqual(r.start, datetime(2021, 7, 23, 16, 28, 23, 'TimeZone', 'UTC'));
+            testCase.verifyEqual(r.end, datetime(2021, 7, 23, 16, 29, 23, 'TimeZone', 'UTC'));
+            testCase.verifyEqual(r.tolerance, [60 60]);
+            testCase.verifyTrue(r.approximate);
+            testCase.verifyEqual(r.relation, 'happens during');
+        end
+
+        function testTimeOfNeverConvertsALocalDateTimeToUtc(testCase)
+            % [a date reading is an ISO date-time, zone only when known]
+            p = newTime('tl', 'ep', 'Datetime', {'2021-07-23T16:28:23', '2021-07-23T16:29:23'});
+            r = ndi.v2.timeOf([], p);
+            testCase.verifyEqual(r.kind, 'absolute');
+            testCase.verifyTrue(isnat(r.start));
+            testCase.verifyEqual(r.local_start, datetime(2021, 7, 23, 16, 28, 23));
+            testCase.verifyEqual(r.local_end, datetime(2021, 7, 23, 16, 29, 23));
+            testCase.verifyEqual(r.resolved_by, '');
+        end
+
+        function testTimeOfResolvesSecondsFromTheirOrigin(testCase)
+            % [what a time is measured from]: seconds count from origin_id
+            % (else the frame), resolved through the origin's own time
+            origin = newTime('t0', 'sess', 'Datetime', {'2021-07-23T16:00:00Z', '2021-07-23T17:00:00Z'});
+            p = newTime('ts', 'ep', 'Seconds', [10 20], 'Origin', 't0', 'Owner', 'dev');
+            p.time_reference.clock_tolerance = struct('seconds', 5);
+            cache = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            cache('doc:t0') = origin;
+            r = ndi.v2.timeOf([], p, 0, cache);
+            testCase.verifyEqual(r.kind, 'relative');
+            testCase.verifyEqual(r.referent_id, 't0');
+            testCase.verifyEqual(r.clock_owner_id, 'dev');
+            testCase.verifyEqual([r.start_offset r.end_offset], [10 20]);
+            testCase.verifyEqual(r.resolved_by, 'offset');
+            testCase.verifyEqual(r.start, datetime(2021, 7, 23, 16, 0, 10, 'TimeZone', 'UTC'));
+            testCase.verifyEqual(r.end, datetime(2021, 7, 23, 16, 0, 20, 'TimeZone', 'UTC'));
+            testCase.verifyTrue(r.approximate);
+            testCase.verifyEqual(r.tolerance, [5 5]);
+        end
+
+        function testTimeOfReadsATimeWithNoReadingAsItsFramesExtent(testCase)
+            frame = newTime('t0', 'sess', 'Datetime', {'2021-07-23T16:00:00Z', '2021-07-23T17:00:00Z'});
+            p = newTime('td', 't0');
+            cache = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            cache('doc:t0') = frame;
+            r = ndi.v2.timeOf([], p, 0, cache);
+            testCase.verifyEqual(r.kind, 'relative');
+            testCase.verifyEqual(r.referent_id, 't0');
+            testCase.verifyEqual(r.resolved_by, 'relation');
+            testCase.verifyEqual(r.start, frame_start());
+            testCase.verifyTrue(r.approximate);
+        end
+
+        function testTimeOfDoesNotResolveCountingFromAnOriginsEnd(testCase)
+            origin = newTime('t0', 'sess', 'Datetime', {'2021-07-23T16:00:00Z', '2021-07-23T17:00:00Z'});
+            p = newTime('tb', 'ep', 'Seconds', [10 20], 'Origin', 't0', ...
+                'Relation', struct('node', 'BFO:0000062', 'name', 'preceded by'));
+            cache = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            cache('doc:t0') = origin;
+            r = ndi.v2.timeOf([], p, 0, cache);
+            testCase.verifyEqual(r.relation, 'preceded by');
+            testCase.verifyTrue(isnat(r.start));
+            testCase.verifyEqual(r.resolved_by, '');
+        end
+
+        function testTimeOfLeavesAnUnresolvableOriginUnresolved(testCase)
+            % the origin is not in the cache and the container holds nothing:
+            % offsets are read, the instant is not
+            p = newTime('tu', 'ep', 'Seconds', [1 2], 'Origin', 'missing');
+            cache = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            cache('doc:missing') = [];
+            r = ndi.v2.timeOf([], p, 0, cache);
+            testCase.verifyEqual([r.start_offset r.end_offset], [1 2]);
+            testCase.verifyTrue(isnat(r.start));
+        end
+
         function testTheClockOrderIsFixedAndMatchesDid(testCase)
             names = {'utc', 'exp_global_time', 'approx_utc', 'dev_local_time', ...
                 'dev_global_time', 'zzz', 'approx_exp_global_time'};
@@ -233,4 +316,8 @@ end
 function d = lookupIn(m, id)
 d = [];
 if isKey(m, id); d = m(id); end
+end
+
+function t = frame_start()
+t = datetime(2021, 7, 23, 16, 0, 0, 'TimeZone', 'UTC');
 end

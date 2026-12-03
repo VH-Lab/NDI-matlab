@@ -1,0 +1,182 @@
+classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
+%TESTTIMEMODELANCHORFOLD epochAnchorFold re-points or carries on the time model's shape.
+%
+%   ndi.migrate.internal.epochAnchorFold is pure struct logic, so its time-
+%   model branch is driven here from hand-built bodies in the shapes
+%   DID-matlab writes on did-schema #449 (did2.convert.sessionTime,
+%   did2.convert.epochTime, did2.convert.epochDuringTime), and runs on any
+%   schema:
+%     - a bath anchored "during the session" names the session's ONE shared
+%       time, which is never moved: the bath's documents are re-pointed at the
+%       epoch's time on its clock (Jess Haley, 2026-12-02, R4 [a bath on an
+%       epoch names the epoch's time on its clock]);
+%     - an approx_ clock takes the epoch time with the 5 s clock tolerance;
+%     - a row with no clock takes the epoch's "during" time ([an epoch-only
+%       statement names the epoch's during time], R1);
+%     - with no one such time a bath (a row with its v1 body) is listed in
+%       REPORT.carry under carry-157 ("with no such time the bath is carried
+%       as v1 under carry-157"), and a presentation (no v1 body; no carry row
+%       fits) is left on the session's time and counted;
+%     - the refusals are counted as in today's shape.
+%   ndi.migrate.local's carry of REPORT.carry is tested end to end by
+%   TestMigrateLocalEta/testABathOnAClockItsEpochHasNoTimeOnIsCarriedAsV1.
+
+    methods (TestClassSetup)
+        function needsDid(testCase)
+            testCase.assumeTrue(~isempty(which('did2.build.datetimeReading')), ...
+                'did2.build.datetimeReading (DID-matlab V2) is not on the path');
+        end
+    end
+
+    methods (Test)
+        function testABathIsRepointedAtItsEpochsTimeOnItsClock(testCase)
+            [structs, idx] = batch();
+            rows = row('sess_time', 't00001', 'dev_local_time', {'dose_1', 'form_1'}, v1Bath());
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(plan.source_id, 'dose_1');
+            testCase.verifyEqual(plan.epoch_document_id, 'ep_1');
+            testCase.verifyEqual(plan.clock, 'dev_local_time');
+            testCase.verifyEqual(ndi.vintage.edgeTargets(plan.body, 'time_reference_id'), {'t_dev'});
+            testCase.verifyEqual(report.bath_anchors_seen, 1);
+            testCase.verifyEqual(report.repointed_documents, 1);
+            testCase.verifyEqual(report.refused_total, 0);
+            testCase.verifyEmpty(report.carry);
+            testCase.verifyTrue(report.changed);
+        end
+
+        function testAnApproxClockTakesTheTimeWithItsTolerance(testCase)
+            [structs, idx] = batch();
+            rows = row('sess_time', 't00001', 'approx_utc', {'dose_1'}, v1Bath());
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(ndi.vintage.edgeTargets(plan.body, 'time_reference_id'), {'t_utc5'});
+            testCase.verifyEqual(plan.clock_tolerance_seconds, 5);
+            testCase.verifyEqual(report.clock_tolerance_applied, 1);
+        end
+
+        function testARowWithNoClockTakesTheEpochsDuringTime(testCase)
+            [structs, idx] = batch();
+            rows = row('sess_time', 't00001', '', {'manip_1'}, []);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(plan.source_id, 'manip_1');
+            testCase.verifyEqual(ndi.vintage.edgeTargets(plan.body, 'time_reference_id'), {'t_during'});
+            testCase.verifyEqual(report.planned_without_clock, 1);
+        end
+
+        function testABathWithNoTimeOnItsClockIsListedForTheCarry(testCase)
+            [structs, idx] = batch();
+            v1 = v1Bath();
+            rows = row('sess_time', 't00001', 'dev_global_time', {'dose_1', 'form_1'}, v1);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.verifyEmpty(plan);
+            testCase.verifyEqual(report.carried_no_epoch_time, 1);
+            testCase.verifyEqual(report.refused_no_epoch_time, 0);
+            testCase.assertNumElements(report.carry, 1);
+            testCase.verifyEqual(report.carry.bath_id, v1.base.id);
+            testCase.verifyEqual(report.carry.row, 'carry-157');
+            testCase.verifyEqual(report.carry.document_ids, {'dose_1', 'form_1'});
+            testCase.verifyTrue(startsWith(report.carry.note, '[carry-157] needs_mapping'));
+            testCase.verifyEqual(report.anchors_seen, report.anchors_planned + report.refused_total);
+        end
+
+        function testAPresentationWithNoTimeOnItsClockStaysOnTheSession(testCase)
+            [structs, idx] = batch();
+            rows = row('sess_time', 't00001', 'dev_global_time', {'manip_1'}, []);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.verifyEmpty(plan);
+            testCase.verifyEmpty(report.carry);
+            testCase.verifyEqual(report.refused_no_epoch_time, 1);
+            testCase.verifyEqual(report.refused_total, 1);
+        end
+
+        function testTheRefusalsAreCounted(testCase)
+            [structs, idx] = batch();
+            rows = [row('sess_time', '', 'dev_local_time', {'dose_1'}, []), ...
+                row('sess_time', 't00009', 'dev_local_time', {'dose_1'}, []), ...
+                row('sess_time', 't00001', 'no_time', {'dose_1'}, []), ...
+                row('sess_time', 't00001', 'inherited', {'dose_1'}, []), ...
+                row('sess_time', 't00001', 'some_clock', {'dose_1'}, [])];
+            noSession = row('sess_time', 't00001', 'dev_local_time', {'dose_1'}, []);
+            noSession.session_id = '';
+            rows(end+1) = noSession;
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.verifyEmpty(plan);
+            testCase.verifyEqual(report.refused_no_epoch_string, 1);
+            testCase.verifyEqual(report.refused_no_epoch_document, 1);
+            testCase.verifyEqual(report.refused_clock_no_time, 1);
+            testCase.verifyEqual(report.refused_clock_inherited, 1);
+            testCase.verifyEqual(report.refused_clock_unknown, 1);
+            testCase.verifyEqual(report.refused_no_session_id, 1);
+            testCase.verifyEqual(report.refused_total, 6);
+        end
+
+        function testTodaysShapeAnchorIsNotRepointed(testCase)
+            % a row whose anchor is today's relative_time_reference is moved,
+            % as before, not re-pointed
+            [structs, idx] = batch();
+            old = struct('document_class', struct('class_name', 'relative_time_reference'), ...
+                'base', struct('id', 'old_anchor', 'session_id', 'sess'), ...
+                'depends_on', struct('name', 'referent_id', 'value', 'sessdoc'), ...
+                'relative_time_reference', struct('value', struct('relation', ...
+                struct('node', 'time:intervalDuring', 'name', 'intervalDuring'))));
+            structs{end+1} = old;
+            rows = row('old_anchor', 't00001', 'dev_local_time', {'dose_1'}, []);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(plan.source_id, 'old_anchor');
+            testCase.verifyEqual(report.repointed_documents, 0);
+        end
+    end
+end
+
+% =====================================================================
+
+function [structs, idx] = batch()
+% the session's shared time, the epoch's times (during, dev_local_time,
+% approx utc) and a bath's dose and formulation naming the session's time
+dur = struct('node', 'RO:0002092', 'name', 'happens during');
+sess = time('sess_time', 'sessdoc', struct(), {}, dur, []);
+during = time('t_during', 'ep_1', struct(), {}, dur, []);
+dev = time('t_dev', 'ep_1', struct('start', struct('seconds', 0), 'end', struct('seconds', 9)), ...
+    {'origin_id', 'ep_1'; 'clock_owner_id', 'dev_1'}, dur, []);
+utc5 = time('t_utc5', 'ep_1', struct('start', struct('datetime', '2021-07-23T16:28:23.123456Z'), ...
+    'end', struct('datetime', '2021-07-23T16:29:23.123456Z')), {}, dur, 5);
+dose = struct('document_class', struct('class_name', 'manipulation'), ...
+    'base', struct('id', 'dose_1', 'session_id', 'sess'), ...
+    'depends_on', [struct('name', 'time_reference_id', 'value', 'sess_time'), ...
+    struct('name', 'value_id', 'value', 'form_1')]);
+manip = dose;
+manip.base.id = 'manip_1';
+form = struct('document_class', struct('class_name', 'formulation'), ...
+    'base', struct('id', 'form_1', 'session_id', 'sess'), ...
+    'depends_on', struct('name', 'session_id', 'value', 'sessdoc'));
+structs = {sess, during, dev, utc5, dose, manip, form};
+idx = struct('session_id', 'sess', 'local_identifier', 't00001', 'epoch_document_id', 'ep_1');
+end
+
+function t = time(id, frame, value, edges, rel, tol)
+t = struct();
+t.document_class = struct('class_name', 'time_reference');
+t.base = struct('id', id, 'session_id', 'sess');
+dep = struct('name', 'frame_id', 'value', frame);
+for k = 1:size(edges, 1)
+    dep(end+1) = struct('name', edges{k, 1}, 'value', edges{k, 2}); %#ok<AGROW>
+end
+t.depends_on = dep;
+t.time_reference = struct('origin_relation', rel);
+if ~isempty(fieldnames(value)); t.time_reference.value = value; end
+if ~isempty(tol); t.time_reference.clock_tolerance = struct('seconds', tol); end
+end
+
+function r = row(anchorId, epochString, clockName, ids, v1)
+r = struct('anchor_id', anchorId, 'session_id', 'sess', 'epoch_string', epochString, ...
+    'epoch_clock', clockName, 'document_ids', {ids}, 'v1_body', v1);
+end
+
+function v1 = v1Bath()
+v1 = struct('document_class', struct('class_name', 'stimulus_bath', 'schema_version', ''), ...
+    'base', struct('id', 'bath_v1', 'session_id', 'sess'), ...
+    'epochid', struct('epochid', 't00001'));
+end
