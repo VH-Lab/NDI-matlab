@@ -391,6 +391,76 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ['a bath formulation was written. ' resultDiag(result)]);
         end
 
+        function testABathOnAClockItsEpochHasNoTimeOnIsCarriedAsV1(testCase)
+            % Decided by Jess Haley, 2026-12-02, R4 [a bath on an epoch names
+            % the epoch's time on its clock]: "with no such time the bath is
+            % carried as v1 under carry-157". The stimulator's clock record
+            % for the epoch is dev_global_time, which the time model does not
+            % migrate until its unit is measured ([dev_global_time unit is
+            % measured]); the recording element's dev_local_time mints the
+            % epoch. On a time-model schema (did-schema #449) the epoch holds
+            % no dev_global_time time, so NDI's second pass carries the bath
+            % whole as v1, citing carry-157, in place of its dose, formulation
+            % and chemical. On today's schema (the control) the bath's anchor
+            % is re-pointed at the epoch on dev_global_time, as before.
+            subjId  = 'aabb1122ccdd3344_5500000000000001';
+            stimId  = 'aabb1122ccdd3344_5500000000000002';
+            sessId  = 'aabb1122ccdd3344_5500000000000005';
+            recElem = 'aabb1122ccdd3344_5500000000000011';
+            epochId = 'epoch_t00001';
+            stimEpoch = makeElementEpoch(stimId, epochId, 'dev_global_time');
+            stimEpoch.base.id = 'aabb1122ccdd3344_5500000000000013';
+            recEpoch = makeElementEpoch(recElem, epochId, 'dev_local_time');
+            bath = makeStimulusBath(stimId, epochId);
+            bodies = { ...
+                jsonencode(makeSessionDoc(sessId)), ...
+                jsonencode(makeSubject(subjId)), ...
+                jsonencode(makeRecordingElement(recElem, subjId)), ...
+                jsonencode(makeStimulatorElement(stimId, subjId)), ...
+                jsonencode(recEpoch), jsonencode(stimEpoch), ...
+                jsonencode(bath)};
+            result = runMigrate(testCase, bodies);
+            assertNoDeferral(testCase, result);
+            verifyEqual(testCase, result.references.orphan_count, 0, ...
+                ['the graph does not close. ' resultDiag(result)]);
+            epochDoc = findEntity(result.destination, 'epoch');
+            verifyNotEmpty(testCase, epochDoc, ['no `epoch` entity. ' resultDiag(result)]);
+            fold = result.secondPass.epochAnchorFold;
+            verifyNotEmpty(testCase, fold, ['the fold did not run. ' resultDiag(result)]);
+            if isempty(fold) || isempty(epochDoc); return; end
+            verifyEqual(testCase, fold.bath_anchors_seen, 1, resultDiag(result));
+            verifyEqual(testCase, fold.anchors_seen, fold.anchors_planned + fold.refused_total, ...
+                resultDiag(result));
+            if did2.convert.timeModel()
+                verifyEqual(testCase, fold.carried_no_epoch_time, 1, resultDiag(result));
+                verifyEqual(testCase, {fold.carry_rows.id}, {bath.base.id}, resultDiag(result));
+                verifyEqual(testCase, {fold.carry_rows.row}, {'carry-157'}, resultDiag(result));
+                d = findById(result.destination, bath.base.id);
+                verifyNotEmpty(testCase, d, ['the bath is not in the destination. ' resultDiag(result)]);
+                if ~isempty(d)
+                    verifyEqual(testCase, d.document_class.class_name, 'stimulus_bath');
+                    verifyEqual(testCase, char(d.document_class.schema_version), 'did_v1');
+                end
+                for c = {'formulation', 'chemical'}
+                    verifyFalse(testCase, isfield(result.summary.by_class, c{1}), ...
+                        ['a bath ' c{1} ' was written beside the carried bath. ' resultDiag(result)]);
+                end
+                verifyEmpty(testCase, findByClass(result.destination, 'manipulation'), ...
+                    ['a bath manipulation was written beside the carried bath. ' resultDiag(result)]);
+            else
+                verifyEqual(testCase, fold.anchors_refolded, 1, resultDiag(result));
+                dose = findByClass(result.destination, 'manipulation');
+                verifyNotEmpty(testCase, dose, resultDiag(result));
+                if isempty(dose); return; end
+                ref = findById(result.destination, depValue(dose, 'time_reference_id'));
+                verifyNotEmpty(testCase, ref, resultDiag(result));
+                if isempty(ref); return; end
+                verifyEqual(testCase, depValue(ref, 'referent_id'), epochDoc.base.id);
+                ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
+                    'dev_global_time');
+            end
+        end
+
         function testABathWithAnUnmappedChemicalIsCarriedAsV1(testCase)
             % [NDI's bath converter carries an unmapped chemical] (Jess Haley,
             % 2026-11-30, did-schema did_v2_go_forward_class_audit.md;

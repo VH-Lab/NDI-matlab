@@ -286,7 +286,8 @@ if ~isempty(epochId) && ~strcmp(epochClock, 'no_time')
     end
     trIds = {anchor.base.id};
     anchorInfo = struct('anchor_id', anchor.base.id, 'session_id', sessionId, ...
-        'epoch_string', epochId, 'epoch_clock', epochClock, 'document_ids', {{}});
+        'epoch_string', epochId, 'epoch_clock', epochClock, 'document_ids', {{}}, ...
+        'v1_body', v1Body);
 end
 
 mixture = parseMixture88(v1Body);
@@ -429,11 +430,14 @@ if ~isempty(trIds) && ~isempty([char(loc.node) char(loc.name)]) && ~isGenericBat
         'TimeReferenceIds', trIds, common{:});
 end
 if ~isempty(anchorInfo)
-    % the documents that name the anchor (the dose and the site observation)
+    % the bath's documents (the dose, its formulation and chemicals, the
+    % site observation): epochAnchorFold re-points those that name the
+    % anchor, or, in the time model with no epoch time on the bath's clock,
+    % carries the bath whole as v1 in their place (carry-157); v1_body is
+    % the v1 document it carries
     ids = {char(dose.base.id)};
     for k = 1:numel(extra)
-        if isstruct(extra{k}) && isfield(extra{k}, 'base') ...
-                && any(strcmp(ndi.vintage.edgeTargets(extra{k}, 'time_reference_id'), anchor.base.id))
+        if isstruct(extra{k}) && isfield(extra{k}, 'base')
             ids{end+1} = char(extra{k}.base.id); %#ok<AGROW>
         end
     end

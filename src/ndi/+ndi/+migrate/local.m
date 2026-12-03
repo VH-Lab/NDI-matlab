@@ -1622,7 +1622,8 @@ function result = local(path, options)
         % second pass declined, each with the carry register row its reason
         % cites, so the stamp counts second-pass carries by row
         secondPassRows = secondPassCarryRows({stimulusSequenceReport, ...
-            strainReport, ontologyLabelReport, ensembleReport, deferredReport});
+            strainReport, ontologyLabelReport, ensembleReport, deferredReport, ...
+            epochAnchorReport});
         reportCarries(secondPassRows, 'NDI''s second pass declined to convert it');
         [convertResult.migrated, carriedAsV1Report] = ...
             ndi.migrate.internal.carryUnchangedAsV1(convertResult.migrated, ...
@@ -3316,6 +3317,13 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     report.refold_quarantined = 0;
     report.folded             = false;
     report.refolded_ids       = {};
+    report.carry_rows         = struct('id', {}, 'row', {}, 'dependency', {});
+    % THE TIME MODEL'S CARRIES (epochAnchorFold REPORT.carry; [a bath on an
+    % epoch names the epoch's time on its clock], R4): each bath whose epoch
+    % holds no one time on its clock is carried whole as v1 under carry-157,
+    % in place of the documents it was assembled into, as DID-matlab's
+    % epochMint carries a deferred bath (bathOnEpochTimes)
+    [convertResult, report] = carryBathsAsV1(convertResult, report);
     if isempty(plan)
         return;
     end
@@ -3363,22 +3371,65 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     report.folded = true;
 end
 
+function [convertResult, report] = carryBathsAsV1(convertResult, report)
+%CARRYBATHSASV1 The baths epochAnchorFold could not place on their epoch's time,
+%   carried whole as v1 (REPORT.carry -> REPORT.carry_rows, read by
+%   secondPassCarryRows).
+    if ~isfield(report, 'carry') || isempty(report.carry)
+        return;
+    end
+    drop = {};
+    for k = 1:numel(report.carry)
+        drop = [drop, report.carry(k).document_ids]; %#ok<AGROW>
+    end
+    kept = {};
+    for k = 1:numel(convertResult.migrated)
+        d = convertResult.migrated{k};
+        try
+            id = char(d.get('base.id'));
+        catch
+            id = '';
+        end
+        if ~isempty(id) && any(strcmp(drop, id))
+            continue;   % the bath's assembled documents give way to its v1 document
+        end
+        kept{end+1} = d; %#ok<AGROW>
+    end
+    for k = 1:numel(report.carry)
+        c = report.carry(k);
+        v1 = c.v1_body;
+        if isfield(v1, 'document_class') && isstruct(v1.document_class)
+            v1.document_class.schema_version = 'did_v1';
+        end
+        kept{end+1} = did2.document(v1); %#ok<AGROW>
+        report.carry_rows(end+1) = struct('id', c.bath_id, 'row', c.row, 'dependency', '');
+        did2.convert.migrationReport('carried', c.bath_id, 'stimulus_bath', c.row, c.note);
+    end
+    convertResult.migrated = kept;
+    convertResult.summary = recountSummary(convertResult);
+end
+
 function rows = anchorRows(a)
 %ANCHORROWS An anchor list as the struct array epochAnchorFold reads ([] -> 0x0).
     % `document_ids`: the documents that name the anchor, which the time
     % model re-points instead of moving its shared session time
     % (epochAnchorFold; {} when not given)
+    % `v1_body`: a bath's v1 document, which the time model carries as v1
+    % when its epoch holds no time on its clock (epochAnchorFold, carry-157)
     rows = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, ...
-        'epoch_clock', {}, 'document_ids', {});
+        'epoch_clock', {}, 'document_ids', {}, 'v1_body', {});
     for k = 1:numel(a)
         ids = {};
         if isfield(a, 'document_ids') && ~isempty(a(k).document_ids)
             ids = reshape(cellstr(a(k).document_ids), 1, []);
         end
+        v1 = [];
+        if isfield(a, 'v1_body'); v1 = a(k).v1_body; end
         rows(end+1) = struct('anchor_id', char(a(k).anchor_id), ...
             'session_id', char(a(k).session_id), ...
             'epoch_string', char(a(k).epoch_string), ...
-            'epoch_clock', char(a(k).epoch_clock), 'document_ids', {ids}); %#ok<AGROW>
+            'epoch_clock', char(a(k).epoch_clock), 'document_ids', {ids}, ...
+            'v1_body', v1); %#ok<AGROW>
     end
 end
 
