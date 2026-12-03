@@ -88,6 +88,16 @@ function [plan, report] = sliceTetanus(v1Bodies, structs, epochIndex)
 %   with the `term` value kind; its method is the one `method {term,
 %   parameters}` block (V_eta_method_plan.md), the parameters an entry list;
 %   its window a `relative_time_reference` naming the epoch by `referent_id`.
+%   On a schema that declares the time model (did-schema #306;
+%   did2.convert.timeModel) the window is a `time_reference` instead
+%   (did2.build.timeReference): origin the last labelled epoch,
+%   origin_relation BFO:0000062 "preceded by" (its numbers count from that
+%   epoch's end), seconds 0 to the gap's length, its clock's owner the one
+%   device that owns the epoch's other times (none when they name no one
+%   device); a statement's epoch is read from its time's `frame_id` (else
+%   `origin_id`) ([a time states its relation to its origin], [origin
+%   relations are RO and BFO terms], [times are linked from the time, not the
+%   epoch], Jess Haley, 2026-12-02).
 %   Every read accepts the pre-#88 spelling too (etaShape). The method term is
 %   EMPTY:0000358
 %   (*optogenetic tetanus stimulation*, minted 2026-10-21: no term at its
@@ -260,12 +270,35 @@ for k = 1:n
 end
 relTo = containers.Map();            % relative time reference id -> its referent
 for k = 1:n
-    if strcmp(classOf{k}, 'relative_time_reference')          % #88
+    if strcmp(classOf{k}, 'time_reference')                   % the time model
+        e = depValue(structs{k}, 'frame_id');
+        if isempty(e); e = depValue(structs{k}, 'origin_id'); end
+        if ~isempty(e); relTo(idOf{k}) = e; end
+    elseif strcmp(classOf{k}, 'relative_time_reference')      % #88
         relTo(idOf{k}) = depValue(structs{k}, 'referent_id');
     elseif strcmp(classOf{k}, 'relative_reference')           % before #88
         relTo(idOf{k}) = depValue(structs{k}, 'relative_to');
     end
 end
+% the time model (did-schema #306): each epoch's clock owners, read from the
+% times framed by it (owner per epoch; several owners -> none chosen)
+timeModel = did2.convert.timeModel();
+ownersOf = containers.Map();         % epoch document id -> cellstr of owners
+if timeModel
+    for k = 1:n
+        if ~strcmp(classOf{k}, 'time_reference'); continue; end
+        o = depValue(structs{k}, 'clock_owner_id');
+        if isempty(o); continue; end
+        for f = frameIds(structs{k})
+            if isKey(ownersOf, f{1})
+                ownersOf(f{1}) = unique([ownersOf(f{1}), {o}]);
+            else
+                ownersOf(f{1}) = {o};
+            end
+        end
+    end
+end
+epochOwner = @(e) ownerOf(ownersOf, e);
 S = ndi.migrate.internal.etaShape;
 epochKeyOfDoc = containers.Map(); epochDocOfKey = containers.Map();
 for k = 1:numel(epochIndex)
@@ -649,10 +682,22 @@ for r = 1:numel(runKeys)
         continue;
     end
 
+    if timeModel
+        % the time model: from the labelled epoch's end, for the gap
+        owner = epochOwner(epochDocOfKey(lb.key));
+        if isempty(owner)
+            report.tetanus_window_no_clock_owner = report.tetanus_window_no_clock_owner + 1;
+        end
+        ref = did2.build.timeReference('Origin', epochDocOfKey(lb.key), ...
+            'OriginRelation', did2.convert.originRelation('after'), ...
+            'StartSeconds', 0, 'EndSeconds', durS, 'ClockOwner', owner, ...
+            'SessionId', sid, 'CreationTimestamp', char(ds));
+    else
     ref = S.relativeTimeReference(epochDocOfKey(lb.key), struct( ...
         'clock', ndi.v2.vocabTerm('clock', 'exp_global_time'), ...   % [clock terms get nodes]
         'start', struct('seconds', startS), ...
         'duration', struct('seconds', durS)), 'SessionId', sid, 'Datestamp', ds);
+    end
 
     ak = sliceAnimalKey(sk);
     conds = [];
@@ -684,8 +729,15 @@ for r = 1:numel(runKeys)
     % ---- the labels, rebuilt from what is EMITTED ------------------------
     % Read back from the bodies just built, not from lb/fa: the window start
     % is the referent epoch's t0 plus `start`, its end that plus `duration`.
+    if timeModel
+        % from the epoch's END ("preceded by"); the inclusive end is the length
+        tv = ndi.v2.blockStruct(ref, 'time_reference').value;   % either layout
+        ws = lb.t1 + tv.start.seconds / 86400;
+        we = lb.t1 + tv.('end').seconds / 86400;
+    else
     ws = lb.t0 + ref.relative_time_reference.value.start.seconds / 86400;
     we = ws + ref.relative_time_reference.value.duration.seconds / 86400;
+    end
     allOk = true;
     for q = 1:numel(rows)
         if rows(q).t1 <= ws + TOL_DAYS
@@ -916,6 +968,7 @@ r = struct( ...
     'labels_without_one_epoch_time', 0, 'labels_stimulator_mismatch', 0, ...
     'runs_examined', 0, 'runs_refused_not_a_clean_switch', 0, ...
     'runs_refused_no_epoch_document', 0, 'runs_refused_no_gap', 0, ...
+    'tetanus_window_no_clock_owner', 0, ...
     'tetanus_manipulations', 0, 'tetanus_on_new_animal', 0, ...
     'tetanus_with_target_region', 0, 'tetanus_without_target_region', 0, ...
     'tetanus_with_parameters', 0, 'tetanus_without_parameters', 0, ...
@@ -1156,6 +1209,27 @@ if strcmp(which, 'variable')
     node = v.node;
 else
     node = charField(blockOf(blockOf(s, 'term'), 'value'), 'node');
+end
+end
+
+function o = ownerOf(ownersOf, e)
+%OWNEROF The one device owning the epoch E's times, or '' (none, or several).
+o = '';
+if isKey(ownersOf, e) && isscalar(ownersOf(e))
+    c = ownersOf(e);
+    o = c{1};
+end
+end
+
+function f = frameIds(s)
+%FRAMEIDS Every `frame_id` value of a time (a time may have several frames).
+f = {};
+d = depList(s);
+for k = 1:numel(d)
+    if isfield(d{k}, 'name') && strcmp(char(d{k}.name), 'frame_id')
+        v = oneValue(d{k});
+        if ~isempty(v); f{end+1} = v; end %#ok<AGROW>
+    end
 end
 end
 

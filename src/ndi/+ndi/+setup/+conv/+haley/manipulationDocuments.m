@@ -19,7 +19,9 @@ function out = manipulationDocuments(session, S, subjectIds, options)
 %                  When: E. coli `timePoured`; a C. elegans plate, which has no
 %                  pour time, a relative_time_reference `intervalBefore` its
 %                  seeding (an unseeded food deprivation plate: before the
-%                  worms went on). No time, no pour.
+%                  worms went on); on the time model, a time whose origin is
+%                  that time and which "precedes" it (beforeTime below). No
+%                  time, no pour.
 %     seeding      dose manipulation per patch at the patch's volume (assay
 %                  and E. coli plates), and on each acclimation plate's one
 %                  patch (200 uL); variable the strain's term (its WBStrain
@@ -209,8 +211,7 @@ for k = find(ismember(S.kind, plateKinds))'
         anchor = seedRef;
         if isempty(anchor), anchor = incubatorRef; end
         if ~isempty(anchor)
-            d = did2.build.relativeTimeReference(anchor, 'Relation', 'intervalBefore', ...
-                'SessionId', sid);
+            d = beforeTime(anchor, sid);
             docs{end+1} = d; %#ok<AGROW>
             pourRef = d.base.id;
         end
@@ -474,8 +475,7 @@ out.documents = docs;
             next{end+1} = [assay '|' cid];
             next = next(cellfun(@(x) isKey(refs, x), next));
             if ~isempty(next)
-                d = did2.build.relativeTimeReference(refs(next{1}), 'Relation', 'intervalBefore', ...
-                    'SessionId', sid);
+                d = beforeTime(refs(next{1}), sid);
                 docs{end+1} = d;
                 when = d.base.id;
             end
@@ -554,6 +554,27 @@ out.documents = docs;
             f = minuteFmt;
         end
     end
+end
+
+function d = beforeTime(anchor, sid)
+% a time known only to be before ANCHOR (a time): today's relative_time_reference
+% `intervalBefore` its anchor; on a schema that declares the time model
+% (did-schema #306; did2.convert.timeModel), a `time_reference` with the
+% anchor as its origin and origin_relation BFO:0000063 "precedes" (it ends at
+% or before the origin starts) and no number ([a time states its relation to
+% its origin]: "the term alone states 'after epoch 3' when no quantity is
+% known"; [origin relations are RO and BFO terms], Jess Haley, 2026-12-02)
+arguments
+    anchor (1,:) char
+    sid (1,:) char
+end
+if did2.convert.timeModel()
+    d = did2.build.timeReference('Origin', anchor, ...
+        'OriginRelation', did2.convert.originRelation('before'), 'SessionId', sid);
+else
+    d = did2.build.relativeTimeReference(anchor, 'Relation', 'intervalBefore', ...
+        'SessionId', sid);
+end
 end
 
 function v = getOr(s, name, default)

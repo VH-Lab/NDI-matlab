@@ -33,11 +33,38 @@ function d = utcReference(t0, tz, sid, options)
 %                    time (a recording's start and its length); ignored
 %                    with 'End'
 %
+%     'Frame'        the id of the entity the time belongs to (an epoch, the
+%                    session); '' (the default) = none. Read only on a schema
+%                    that declares the time model (below).
+%
 %   This is the Haley import's rule (decisions #54d, #87), made public for
 %   every v2 import: ndi.setup.conv.haley and ndi.setup.conv.template both
 %   build their absolute times here.
 %
-%   See also did2.build.absoluteTimeReference, did2.build.relativeTimeReference.
+%   THE TIME MODEL (did-schema #306; did2.convert.timeModel): on a schema that
+%   declares it, D is a `time_reference` (did2.build.timeReference) instead
+%   ([each time writer writes the new shape], Jess Haley, 2026-12-02):
+%     value.start.datetime  T0 as the source wrote it: 'SourceText' when it is
+%                           ISO 8601, else T0 in 'Format', never padded
+%                           ([date-time written at source precision])
+%     value.start.zone      TZ, the named zone ([a date reading is an ISO
+%                           date-time, zone only when known])
+%     value.end             'End' in 'EndFormat'; or, with 'Duration', T0 +
+%                           the duration at T0's precision, rounded outward
+%                           ([a duration becomes an end rounded outward],
+%                           Jess Haley, 2026-12-03); no duration is stored
+%     frame_id, origin_relation
+%                           with 'Frame': that entity, and RO:0002092
+%                           "happens during"; without one, neither ([a bare
+%                           date-time has no frame and no origin relation])
+%   A reading's tolerance and its source text go in the reading cell ([a
+%   time's start and end are time or datetime cells], Jess Haley,
+%   2026-12-03); until the loaded schema and did2.build.timeReference hold
+%   them, a 'Tolerance', an 'EndTolerance' or a 'SourceText' that is not ISO
+%   8601 is refused (ndi:setup:V2:readingFieldsPending), never dropped.
+%
+%   See also did2.build.absoluteTimeReference, did2.build.relativeTimeReference,
+%            did2.build.timeReference, did2.convert.timeModel.
 
 arguments
     t0 (1,1) datetime
@@ -50,8 +77,13 @@ arguments
     options.EndFormat {mustBeTextScalar} = ''
     options.EndTolerance = []
     options.Duration = []
+    options.Frame {mustBeTextScalar} = ''
 end
 tz = char(tz);
+if did2.convert.timeModel()
+    d = timeModelReference(t0, tz, char(sid), options);
+    return;
+end
 t0 = wallClock(t0, tz);
 [a0, tol0] = bound(options.Tolerance);
 source = char(options.SourceText);
@@ -77,6 +109,113 @@ elseif ~isempty(options.Duration)
     args = [args, {'Duration', options.Duration}];
 end
 d = did2.build.absoluteTimeReference(utcText(t0, tz), 'SessionId', char(sid), args{:});
+end
+
+function d = timeModelReference(t0, tz, sid, options)
+% the time model's shape (see the help)
+arguments
+    t0 (1,1) datetime
+    tz (1,:) char
+    sid (1,:) char
+    options (1,1) struct
+end
+if ~isempty(options.Tolerance) || ~isempty(options.EndTolerance)
+    error('ndi:setup:V2:readingFieldsPending', ...
+        ['A reading''s tolerance goes in its datetime cell ([a time''s start and end are ' ...
+         'time or datetime cells], Jess Haley, 2026-12-03), which the loaded schema or ' ...
+         'did2.build.timeReference does not hold yet; refusing rather than dropping it.']);
+end
+t0 = wallClock(t0, tz);
+fmt = char(options.Format);
+startText = char(options.SourceText);
+if isempty(startText)
+    startText = char(t0, fmt);
+elseif ~isIso(startText)
+    error('ndi:setup:V2:readingFieldsPending', ...
+        ['The source text "%s" is not ISO 8601: it goes in the datetime cell''s ' ...
+         'source_value ([a time''s start and end are time or datetime cells], Jess Haley, ' ...
+         '2026-12-03), which the loaded schema or did2.build.timeReference does not hold ' ...
+         'yet; refusing rather than dropping it.'], startText);
+end
+args = {'StartDatetime', startText, 'Zone', tz, 'SessionId', sid};
+t1 = options.End;
+if ~isnat(t1)
+    fmt1 = char(options.EndFormat);
+    if isempty(fmt1), fmt1 = fmt; end
+    args = [args, {'EndDatetime', char(wallClock(t1, tz), fmt1)}];
+elseif ~isempty(options.Duration)
+    args = [args, {'EndDatetime', outwardEnd(t0, options.Duration, tz, precisionOf(startText))}];
+end
+if ~isempty(options.Frame)
+    args = [args, {'Frame', char(options.Frame), ...
+        'OriginRelation', did2.convert.originRelation('within')}];
+end
+d = did2.build.timeReference(args{:});
+end
+
+function tf = isIso(s)
+% an ISO 8601 date or local date-time, at any precision
+arguments
+    s (1,:) char
+end
+tf = ~isempty(regexp(s, ...
+    '^\d{4}-\d{2}-\d{2}(T\d{2}(:\d{2}(:\d{2}(\.\d+)?)?)?)?$', 'once'));
+end
+
+function p = precisionOf(s)
+% the precision an ISO text is written at: 'day', 'hour', 'minute', 'second',
+% or the number of decimal places of its seconds
+arguments
+    s (1,:) char
+end
+tok = regexp(s, '\.(\d+)$', 'tokens', 'once');
+if ~isempty(tok)
+    p = numel(tok{1});
+elseif ~isempty(regexp(s, 'T\d{2}:\d{2}:\d{2}$', 'once'))
+    p = 'second';
+elseif ~isempty(regexp(s, 'T\d{2}:\d{2}$', 'once'))
+    p = 'minute';
+elseif ~isempty(regexp(s, 'T\d{2}$', 'once'))
+    p = 'hour';
+else
+    p = 'day';
+end
+end
+
+function txt = outwardEnd(t0, dur, tz, p)
+% T0 + DUR seconds (elapsed, read in TZ), written at precision P and rounded
+% outward, i.e. up to the next unit unless already on one ([a duration
+% becomes an end rounded outward])
+arguments
+    t0 (1,1) datetime
+    dur (1,1) double
+    tz (1,:) char
+    p
+end
+a = t0;
+a.TimeZone = tz;
+e = a + seconds(dur);
+if isnumeric(p)
+    whole = dateshift(e, 'start', 'second');
+    frac = seconds(e - whole);
+    q = ceil(round(frac * 10^p, 6)) / 10^p;   % round() absorbs float noise
+    e = whole + seconds(q);
+    fmt = ['yyyy-MM-dd''T''HH:mm:ss.' repmat('S', 1, p)];
+else
+    s = dateshift(e, 'start', p);
+    if s < e
+        s = dateshift(e, 'start', p, 'next');
+    end
+    e = s;
+    switch p
+        case 'second', fmt = 'yyyy-MM-dd''T''HH:mm:ss';
+        case 'minute', fmt = 'yyyy-MM-dd''T''HH:mm';
+        case 'hour',   fmt = 'yyyy-MM-dd''T''HH';
+        otherwise,     fmt = 'yyyy-MM-dd';
+    end
+end
+e.TimeZone = tz;          % the wall clock in TZ, as the start is written
+txt = char(e, fmt);
 end
 
 function t = wallClock(t, tz)
