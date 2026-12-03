@@ -91,7 +91,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Waltham-Data-Science/did-schema
-          ref: main
+          # SCRATCH (not for merge): did-schema #449, the time-model schema
+          ref: claude/time-model-step2-schema
           path: did-schema
 
       - name: Assemble the did_v2 schema set (did-schema main, final classes only)

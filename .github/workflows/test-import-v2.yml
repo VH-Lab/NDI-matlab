@@ -1,3 +1,4 @@
+# SCRATCH branch claude/time-model-step2-schema: runs on did-schema #449 (same-name branch).
 name: V2 import (Haley) -- fast
 
 # Stage-by-stage tests of ndi.setup.conv.haley.import_V2 and the generic
