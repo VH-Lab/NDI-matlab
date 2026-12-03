@@ -532,18 +532,23 @@ switch row.value_kind
             return;
         end
         assign(ctx, obj, typeName, prop, t, id);
-    case 'date'
-        vals = valuesOf(s, 'date');
+    case {'datetime', 'date'}
+        % either date leaf ([the date leaf becomes datetime], Jess Haley,
+        % 2026-12-03): the crosswalk names the kind the schema declares
+        vals = [valuesOf(s, 'datetime'), valuesOf(s, 'date')];
         d = datetime.empty;
         for j = 1:numel(vals)
             v = vals{j};
-            if ~isstruct(v) || ~isfield(v, 'instant')
+            [instant, ok] = ndi.v2.dateText(v);
+            if ~ok
                 continue;
             end
-            instant = char(string(v.instant));
             precision = '';
             if isfield(v, 'precision')
                 precision = char(string(v.precision));
+            elseif ~isempty(regexp(instant, '^-?\d{4}-\d{2}-\d{2}', 'once'))
+                % the datetime leaf carries its precision in the text
+                precision = 'day';
             end
             if ~strcmp(precision, 'day') || numel(instant) < 10
                 note(ctx, typeName, prop, instant, sprintf(['a date of precision `%s`: ' ...
@@ -1023,14 +1028,15 @@ end
 years = strings(1, 0);
 s = statementsAbout(ctx, dsId, parts.year.ndi_target);
 markStatements(ctx, s);
-vals = valuesOf(s, 'date');
+vals = [valuesOf(s, 'datetime'), valuesOf(s, 'date')];   % either date leaf
 for j = 1:numel(vals)
-    if ~isstruct(vals{j}) || ~isfield(vals{j}, 'instant')
+    [txt, ok] = ndi.v2.dateText(vals{j});
+    if ~ok
         continue;
     end
-    y = regexp(char(string(vals{j}.instant)), '^-?\d{4}', 'match', 'once');
+    y = regexp(txt, '^-?\d{4}', 'match', 'once');
     if isempty(y)
-        note(ctx, 'Copyright', 'year', char(string(vals{j}.instant)), 'the date has no year');
+        note(ctx, 'Copyright', 'year', txt, 'the date has no year');
     else
         years(end+1) = string(y); %#ok<AGROW>
     end
