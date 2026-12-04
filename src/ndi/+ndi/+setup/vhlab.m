@@ -39,4 +39,15 @@ function S = vhlab(ref, dirname, force)
     % XD4 = di5) can be described in epochprobemap.txt. It shares the
     % .nidq.meta and epochprobemap.txt files with vhneuropixelsGLX, so the
     % default filematch rule also groups its epochs with the GLX epochs.
+    %
+    % vhneuropixelsGLX_nidq and vhvis_spike2 are synchronized by the
+    % ndi.time.syncrule.randomPulses rule in
+    % ndi_common/sync_rules/vhlab/vhneuropixelsGLX_nidq2vhvis_spike2.json: an
+    % irregular (random) sync pulse train is recorded on NI-DAQ digital input
+    % 1 ('dep1') and on Spike2 analog channel 2 ('aep2_t1.5'), and the rule
+    % matches the two pulse trains to map between the clocks. The Spike2
+    % channel is read by the rule with ndi.daq.reader.mfdaq.cedspike2
+    % (daqreader_ch2), so the vhvis_spike2 DAQ system and its reader are
+    % unchanged. The rule only acts when vhneuropixelsGLX_nidq has epochs,
+    % i.e., in Neuropixels sessions.
 end

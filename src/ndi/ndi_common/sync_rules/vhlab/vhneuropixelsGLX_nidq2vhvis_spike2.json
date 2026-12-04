@@ -1,0 +1,13 @@
+{
+  "syncrule_class": "ndi.time.syncrule.randomPulses",
+  "parameters": {
+    "daqsystem1_name": "vhneuropixelsGLX_nidq",
+    "daqsystem2_name": "vhvis_spike2",
+    "daqsystem_ch1": "dep1",
+    "daqsystem_ch2": "aep2_t1.5",
+    "epochclocktype": "dev_local_time",
+    "errorOnFailure": false,
+    "daqreader_ch1": "",
+    "daqreader_ch2": "ndi.daq.reader.mfdaq.cedspike2"
+  }
+}
