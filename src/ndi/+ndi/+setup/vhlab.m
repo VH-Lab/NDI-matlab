@@ -40,6 +40,15 @@ function S = vhlab(ref, dirname, force)
     % .nidq.meta and epochprobemap.txt files with vhneuropixelsGLX, so the
     % default filematch rule also groups its epochs with the GLX epochs.
     %
+    % vhneuropixelsGLX_spike2 is the Neuropixels rig used with the Spike2
+    % visual stimulus setup. Its SpikeGLX runs keep the probe files in a
+    % *_gN/*_gN_imecN subdirectory, which its file navigator
+    % (ndi.setup.file.navigator.vhlab_np_imecdir) requires, so it never
+    % claims runs of the vhneuropixelsGLX rig (probe files at the top of
+    % *_gN) and vice versa. It shares the .nidq.meta and epochprobemap.txt
+    % files with vhneuropixelsGLX_nidq, so the default filematch rule groups
+    % their epochs.
+    %
     % vhneuropixelsGLX_nidq and vhvis_spike2 are synchronized by the
     % ndi.time.syncrule.randomPulses rule in
     % ndi_common/sync_rules/vhlab/vhneuropixelsGLX_nidq2vhvis_spike2.json: an
