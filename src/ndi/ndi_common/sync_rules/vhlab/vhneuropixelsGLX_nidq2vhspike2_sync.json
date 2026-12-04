@@ -3,7 +3,7 @@
   "parameters": {
     "daqsystem1_name": "vhneuropixelsGLX_nidq",
     "daqsystem2_name": "vhspike2_sync",
-    "daqsystem_ch1": "dep1",
+    "daqsystem_ch1": "dep2",
     "daqsystem_ch2": "aep_t1.5",
     "epochclocktype": "dev_local_time",
     "errorOnFailure": false

@@ -62,7 +62,8 @@ function S = vhlab(ref, dirname, force)
     % vhneuropixelsGLX_nidq and vhspike2_sync are synchronized by the
     % ndi.time.syncrule.randomPulses rule in
     % ndi_common/sync_rules/vhlab/vhneuropixelsGLX_nidq2vhspike2_sync.json:
-    % the pulse train on NI-DAQ digital input 1 ('dep1') is matched against
+    % the pulse train on NI-DAQ digital line di2 ('dep2'; SpikeGLX XD1, as
+    % NDR numbers the NI-DAQ digital lines from 1) is matched against
     % the pulses on the first logical channel of vhspike2_sync ('aep_t1.5',
     % no channel number: the channel named in the epoch's probe map). The
     % rule only acts when both DAQ systems have epochs, i.e., in Neuropixels

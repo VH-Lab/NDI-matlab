@@ -87,7 +87,7 @@ classdef test_randomPulses < matlab.unittest.TestCase
             testCase.verifyClass(rule, 'ndi.time.syncrule.randomPulses');
             testCase.verifyEqual(rule.parameters.daqsystem1_name, 'vhneuropixelsGLX_nidq');
             testCase.verifyEqual(rule.parameters.daqsystem2_name, 'vhspike2_sync');
-            testCase.verifyEqual(rule.parameters.daqsystem_ch1, 'dep1');
+            testCase.verifyEqual(rule.parameters.daqsystem_ch1, 'dep2');
             testCase.verifyEqual(rule.parameters.daqsystem_ch2, 'aep_t1.5');
             testCase.verifyFalse(logical(rule.parameters.errorOnFailure));
         end
