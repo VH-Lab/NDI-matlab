@@ -341,8 +341,12 @@ classdef value
             % cell array rather than concatenated
             fs = asCell(s.fields);
             v = [];
+            % the cell under the name the schema gives it: `value` today, the
+            % kind's name where the schema names the cell for its kind
+            % ([a quantity cell is named for its kind], Jess Haley, 2026-12-02)
+            cellName = ndi.v2.valueCellName(className);
             for k = 1:numel(fs)
-                if isfield(fs{k}, 'name') && strcmp(fs{k}.name, 'value'), v = fs{k}; break; end
+                if isfield(fs{k}, 'name') && strcmp(fs{k}.name, cellName), v = fs{k}; break; end
             end
             if isempty(v) || ~isfield(v, 'fields') || isempty(v.fields), return; end
             sub = asCell(v.fields);
@@ -436,8 +440,9 @@ catch
 end
 if ~isfield(s, 'fields'), return; end
 fs = asCell(s.fields);
+cellName = ndi.v2.valueCellName(className);   % `value`, or the kind's name
 for k = 1:numel(fs)
-    if isfield(fs{k}, 'name') && strcmp(fs{k}.name, 'value') && isfield(fs{k}, 'fields') ...
+    if isfield(fs{k}, 'name') && strcmp(fs{k}.name, cellName) && isfield(fs{k}, 'fields') ...
             && ~isempty(fs{k}.fields)
         sub = asCell(fs{k}.fields);
         tf = any(cellfun(@(d) isfield(d, 'name') && strcmp(char(d.name), 'source_numeric'), sub));
