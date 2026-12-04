@@ -18,11 +18,33 @@ classdef test_randomPulses < matlab.unittest.TestCase
             T = cumsum(0.2 + 0.8 * rand(s, n, 1));
         end
 
-        function node = makeNode(daqName, epochId)
+        function node = makeNode(daqName, epochId, t0t1)
+            % MAKENODE - an epoch node; T0T1 is the epoch's extent (default [0 1000])
+            if nargin < 3
+                t0t1 = [0 1000];
+            end
             node = struct('objectname', daqName, 'epoch_id', epochId, ...
                 'objectclass', 'ndi.unittest.time.syncrule.MockMFDAQ', ...
                 'epoch_clock', struct('type', 'dev_local_time'), ...
+                't0_t1', t0t1, ...
                 'underlying_epochs', struct('underlying', {{[epochId '_' daqName '.dat']}}));
+        end
+
+        function [T1, T2, scale, shift] = longRecordings(seed, arduinoOnAt)
+            % LONGRECORDINGS - pulse trains for a short (daq1, 1800 s) and a
+            % long (daq2, 3000 s) recording of the same pulse generator.
+            %
+            % daq2 records the whole session; daq1 starts 500 s later on a
+            % clock that runs 50 ppm slow, so t2 = scale*t1 + shift. Pulses
+            % before ARDUINOONAT (daq2 time) are missing on both. daq2 times
+            % have 0.1 ms of jitter, as from a sampled analog channel.
+            M = ndi.unittest.time.syncrule.test_randomPulses.randomPulseTimes(6000, seed);
+            M = M(M > arduinoOnAt & M < 3000);
+            scale = 1.00005;
+            shift = 500;
+            s = RandStream('mt19937ar', 'Seed', seed + 100);
+            T2 = M + 1e-4 * (rand(s, size(M)) - 0.5);
+            T1 = (M(M > shift & M < shift + 1800*scale) - shift) / scale;
         end
 
         function params = makeParams(ch1, ch2)
@@ -244,6 +266,118 @@ classdef test_randomPulses < matlab.unittest.TestCase
             [cost, mapping] = rule.apply(ndi.unittest.time.syncrule.test_randomPulses.makeNode('daq1','e1'), ndi.unittest.time.syncrule.test_randomPulses.makeNode('daq2','e1'), daq1);
             testCase.verifyEmpty(cost);
             testCase.verifyEmpty(mapping);
+        end
+
+        function testLongRecordingsReadInChunks(testCase)
+            % A 30-minute recording (daq1) inside a 50-minute one (daq2),
+            % read in 5-minute chunks: the mapping (including 50 ppm drift)
+            % is found from the first and last chunks of daq1 without reading
+            % the rest of it.
+            import ndi.unittest.time.syncrule.MockSession
+            import ndi.unittest.time.syncrule.MockMFDAQ
+            C = 'ndi.unittest.time.syncrule.test_randomPulses';
+
+            [T1, T2, scale, shift] = feval([C '.longRecordings'], 1, 0);
+            session = MockSession();
+            daq1 = MockMFDAQ('daq1', session);
+            daq1 = daq1.addEpoch('e1', {'e1_daq1.dat'});
+            daq2 = MockMFDAQ('daq2', session);
+            daq2 = daq2.addEpoch('e1', {'e1_daq2.dat'});
+            daq1 = daq1.addEvents('e1', 'dep', 1, T1);
+            daq2 = daq2.addEvents('e1', 'aep_t2', 2, T2);
+            session.addDAQ(daq1);
+            session.addDAQ(daq2);
+
+            params = feval([C '.makeParams'], 'dep1', 'aep2_t2');
+            params.chunkDuration = 300;
+            rule = ndi.time.syncrule.randomPulses(params);
+            node1 = feval([C '.makeNode'], 'daq1', 'e1', [0 1800]);
+            node2 = feval([C '.makeNode'], 'daq2', 'e1', [0 3000]);
+
+            ndi.time.syncrule.randomPulses.clearEventCache();
+            MockMFDAQ.readLog('reset');
+            [cost, mapping] = rule.apply(node1, node2, daq1);
+            testCase.assertEqual(cost, 1);
+            % accurate at both ends of daq1 (drift is corrected)
+            for t = [10 900 1790]
+                testCase.verifyEqual(mapping.map(t), scale*t + shift, 'AbsTol', 5e-4);
+            end
+
+            log = MockMFDAQ.readLog('get');
+            log1 = log(strcmp({log.name}, 'daq1'));
+            secondsRead = sum([log1.t1] - [log1.t0]);
+            testCase.verifyLessThanOrEqual(secondsRead, 2*300 + 1, ...
+                'Only the first and last chunks of the shorter recording should be read.');
+
+            % the reverse direction reuses the cached result: no new reads
+            MockMFDAQ.readLog('reset');
+            [cost, mapping] = rule.apply(node2, node1, daq2);
+            testCase.verifyEqual(cost, 1);
+            testCase.verifyEqual(mapping.map(scale*900 + shift), 900, 'AbsTol', 5e-4);
+            testCase.verifyEmpty(MockMFDAQ.readLog('get'));
+        end
+
+        function testLateStartAcrossChunks(testCase)
+            % The pulse generator is switched on 1000 s into daq2 (500 s into
+            % daq1), so daq1's first chunks have no pulses.
+            import ndi.unittest.time.syncrule.MockSession
+            import ndi.unittest.time.syncrule.MockMFDAQ
+            C = 'ndi.unittest.time.syncrule.test_randomPulses';
+
+            [T1, T2, scale, shift] = feval([C '.longRecordings'], 2, 1000);
+            session = MockSession();
+            daq1 = MockMFDAQ('daq1', session);
+            daq1 = daq1.addEpoch('e1', {'e1_daq1.dat'});
+            daq2 = MockMFDAQ('daq2', session);
+            daq2 = daq2.addEpoch('e1', {'e1_daq2.dat'});
+            daq1 = daq1.addEvents('e1', 'dep', 1, T1);
+            daq2 = daq2.addEvents('e1', 'aep_t2', 2, T2);
+            session.addDAQ(daq1);
+            session.addDAQ(daq2);
+
+            params = feval([C '.makeParams'], 'dep1', 'aep2_t2');
+            params.chunkDuration = 300;
+            rule = ndi.time.syncrule.randomPulses(params);
+            ndi.time.syncrule.randomPulses.clearEventCache();
+            [cost, mapping] = rule.apply(feval([C '.makeNode'], 'daq1', 'e1', [0 1800]), ...
+                feval([C '.makeNode'], 'daq2', 'e1', [0 3000]), daq1);
+            testCase.assertEqual(cost, 1);
+            testCase.verifyEqual(mapping.map(1700), scale*1700 + shift, 'AbsTol', 5e-4);
+        end
+
+        function testNonOverlappingLongRecordingsGiveNoMapping(testCase)
+            % daq1 comes from a different part of the pulse train than daq2
+            % ever saw: every chunk of daq2 is scanned and no mapping results.
+            import ndi.unittest.time.syncrule.MockSession
+            import ndi.unittest.time.syncrule.MockMFDAQ
+            C = 'ndi.unittest.time.syncrule.test_randomPulses';
+
+            [~, T2] = feval([C '.longRecordings'], 3, 0);
+            [T1, ~] = feval([C '.longRecordings'], 4, 0);
+            session = MockSession();
+            daq1 = MockMFDAQ('daq1', session);
+            daq1 = daq1.addEpoch('e1', {'e1_daq1.dat'});
+            daq2 = MockMFDAQ('daq2', session);
+            daq2 = daq2.addEpoch('e1', {'e1_daq2.dat'});
+            daq1 = daq1.addEvents('e1', 'dep', 1, T1);
+            daq2 = daq2.addEvents('e1', 'aep_t2', 2, T2);
+            session.addDAQ(daq1);
+            session.addDAQ(daq2);
+
+            params = feval([C '.makeParams'], 'dep1', 'aep2_t2');
+            params.chunkDuration = 300;
+            rule = ndi.time.syncrule.randomPulses(params);
+            ndi.time.syncrule.randomPulses.clearEventCache();
+            [cost, mapping] = rule.apply(feval([C '.makeNode'], 'daq1', 'e1', [0 1800]), ...
+                feval([C '.makeNode'], 'daq2', 'e1', [0 3000]), daq1);
+            testCase.verifyEmpty(cost);
+            testCase.verifyEmpty(mapping);
+        end
+
+        function testInvalidChunkDuration(testCase)
+            params = ndi.unittest.time.syncrule.test_randomPulses.makeParams('dep1', 'aep2_t2');
+            params.chunkDuration = 0;
+            testCase.verifyError(@() ndi.time.syncrule.randomPulses(params), ?MException);
         end
 
         function testPulseTimesAreCached(testCase)

@@ -51,7 +51,30 @@ classdef MockMFDAQ < ndi.daq.system.mfdaq
             else
                 ts = [];
             end
+            ts = ts(ts >= t0 & ts <= t1); % honor the requested window
             data = ones(size(ts));
+            ndi.unittest.time.syncrule.MockMFDAQ.readLog('add', obj.name, epoch, t0, t1);
+        end
+    end
+
+    methods (Static)
+        function log = readLog(action, name, epoch, t0, t1)
+            % READLOG - record of readevents calls, for tests
+            %
+            % ndi.unittest.time.syncrule.MockMFDAQ.readLog('reset')
+            % LOG = ndi.unittest.time.syncrule.MockMFDAQ.readLog('get')
+            %   LOG is a struct array with fields name, epoch, t0, t1.
+            persistent entries
+            if isempty(entries)
+                entries = struct('name', {}, 'epoch', {}, 't0', {}, 't1', {});
+            end
+            switch action
+                case 'reset'
+                    entries = struct('name', {}, 'epoch', {}, 't0', {}, 't1', {});
+                case 'add'
+                    entries(end+1) = struct('name', name, 'epoch', epoch, 't0', t0, 't1', t1);
+            end
+            log = entries;
         end
     end
 end
