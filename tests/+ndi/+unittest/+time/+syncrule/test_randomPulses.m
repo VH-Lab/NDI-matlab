@@ -345,6 +345,43 @@ classdef test_randomPulses < matlab.unittest.TestCase
             testCase.verifyEqual(mapping.map(1700), scale*1700 + shift, 'AbsTol', 5e-4);
         end
 
+        function testProbeStartsLongBeforeTarget(testCase)
+            % daq1 (1800 s) starts 900 s before daq2 (2600 s) does, so daq1's
+            % first chunks were recorded before daq2 started. The rule falls
+            % back to daq1's last chunk, then fits the drift back to the
+            % start of the overlap.
+            import ndi.unittest.time.syncrule.MockSession
+            import ndi.unittest.time.syncrule.MockMFDAQ
+            C = 'ndi.unittest.time.syncrule.test_randomPulses';
+
+            M = feval([C '.randomPulseTimes'], 6000, 5);
+            scale = 1.00005;
+            shift = -900 * scale;            % t2 = scale*t1 + shift
+            T1 = M(M < 1800);
+            T2 = scale * M(M > 900 & M < 3500) + shift;
+
+            session = MockSession();
+            daq1 = MockMFDAQ('daq1', session);
+            daq1 = daq1.addEpoch('e1', {'e1_daq1.dat'});
+            daq2 = MockMFDAQ('daq2', session);
+            daq2 = daq2.addEpoch('e1', {'e1_daq2.dat'});
+            daq1 = daq1.addEvents('e1', 'dep', 1, T1);
+            daq2 = daq2.addEvents('e1', 'aep_t2', 2, T2);
+            session.addDAQ(daq1);
+            session.addDAQ(daq2);
+
+            params = feval([C '.makeParams'], 'dep1', 'aep2_t2');
+            params.chunkDuration = 300;
+            rule = ndi.time.syncrule.randomPulses(params);
+            ndi.time.syncrule.randomPulses.clearEventCache();
+            [cost, mapping] = rule.apply(feval([C '.makeNode'], 'daq1', 'e1', [0 1800]), ...
+                feval([C '.makeNode'], 'daq2', 'e1', [0 2600*scale]), daq1);
+            testCase.assertEqual(cost, 1);
+            for t = [950 1350 1790]
+                testCase.verifyEqual(mapping.map(t), scale*t + shift, 'AbsTol', 5e-4);
+            end
+        end
+
         function testNonOverlappingLongRecordingsGiveNoMapping(testCase)
             % daq1 comes from a different part of the pulse train than daq2
             % ever saw: every chunk of daq2 is scanned and no mapping results.

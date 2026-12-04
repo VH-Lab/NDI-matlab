@@ -44,15 +44,17 @@ classdef randomPulses < ndi.time.syncrule
     %      time) for pulses that match the probe. A candidate match must line
     %      up at least 20 pulses and 90% of the probe pulses that fall within
     %      the scanned window, so chance matches are rejected. The scan stops
-    %      at the first match.
+    %      at the first match. The two recordings may start or stop minutes
+    %      apart, so if the probe's first chunk is not found, its last chunk
+    %      with pulses and then a middle chunk are tried.
     %   3. To measure clock drift over the whole epoch, one more chunk is read
-    %      near the end of the overlap of the two epochs, together with the
-    %      matching window of the other epoch, and the mapping is fit to the
-    %      pulses of both ends.
+    %      near the far end of the overlap of the two epochs (the end farther
+    %      from the probe chunk), together with the matching window of the
+    %      other epoch, and the mapping is fit to the pulses of both ends.
     %
     % So a matching pair usually costs about two chunks of the probe epoch and
-    % a few chunks of the other; a pair that does not match costs the probe's
-    % first chunk and a scan of the other epoch.
+    % a few chunks of the other; a pair that does not match costs up to three
+    % chunks of the probe and a scan of the other epoch.
     %
     % CACHING: the syncgraph applies a rule to every pair of epochs of the two
     % DAQ systems, in both directions. The pulse times of each chunk read, and
@@ -529,35 +531,20 @@ function [shift, scale] = chunked_match(side1, side2)
         P = side1; Tg = side2; probeIsSide2 = false;
     end
 
-    % 1. probe pulses: the first chunk(s) of P that have pulses
-    Pfirst = zeros(0,1);
-    kEnd = 0;
-    for k = 1:P.nchunks
-        c = read_chunk(P, k);
-        if isempty(Pfirst) && isempty(c)
-            continue;
-        end
-        Pfirst = [Pfirst; c]; %#ok<AGROW>
-        kEnd = k;
-        if numel(Pfirst) >= opts.minProbePulses
-            break;
-        end
-    end
-    if numel(Pfirst) < opts.fSize + 2
-        return;
-    end
-
-    % 2. scan the target, two adjacent chunks at a time
+    % 1-2. take a set of probe pulses and scan the target for them. The
+    % first chunk with pulses is tried first; if the recordings started far
+    % apart it may not overlap the target, so the last and then a middle
+    % chunk are tried too.
+    starts = [1 +1; P.nchunks -1; ceil(P.nchunks/2) +1];
+    used = false(1, P.nchunks);
     ok = false;
-    prevChunk = zeros(0,1);
-    for j = 1:Tg.nchunks
-        thisChunk = read_chunk(Tg, j);
-        Twin = [prevChunk; thisChunk];
-        prevChunk = thisChunk;
-        if numel(Twin) < opts.fSize + 2
+    for si = 1:size(starts, 1)
+        [Pset, kA, kB] = probe_set(P, starts(si,1), starts(si,2), opts);
+        if numel(Pset) < opts.fSize + 2 || all(used(kA:kB))
             continue;
         end
-        [ok, a, b, pIn, tIn] = match_trains(Twin, Pfirst, opts);
+        used(kA:kB) = true;
+        [ok, a, b, pIn, tIn] = scan_target(Tg, Pset, opts);
         if ok
             break;
         end
@@ -567,19 +554,32 @@ function [shift, scale] = chunked_match(side1, side2)
     end
 
     % 3. refine with pulses near the far end of the overlap
-    if P.nchunks > kEnd && all(isfinite(P.range))
-        hiP = P.range(2);
+    if P.nchunks > 1 && all(isfinite(P.range))
+        loP = P.range(1); hiP = P.range(2);
         if all(isfinite(Tg.range))
+            loP = max(loP, (Tg.range(1) - b) / a);
             hiP = min(hiP, (Tg.range(2) - b) / a);
         end
+        dLo = Pset(1) - loP;
+        dHi = hiP - Pset(end);
+        kLo = max(1, floor((loP - P.range(1)) / P.chunk) + 1);
         kHi = min(P.nchunks, floor((hiP - P.range(1)) / P.chunk) + 1);
-        for kf = kHi:-1:(kEnd+1)
+        if dHi >= dLo
+            farChunks = kHi:-1:(kB+1);   % from the end of the overlap inward
+        else
+            farChunks = kLo:(kA-1);      % from the start of the overlap inward
+        end
+        if max(dLo, dHi) < P.chunk
+            farChunks = [];              % the probe already spans the overlap
+        end
+        for kf = farChunks
             Pfar = read_chunk(P, kf);
-            Pfar = Pfar(Pfar <= hiP);
+            Pfar = Pfar(Pfar >= loP & Pfar <= hiP);
             if numel(Pfar) < opts.fSize + 2
                 continue;
             end
-            margin = 1 + 2e-4 * (Pfar(end) - Pfirst(1));
+            dist = max(abs(Pfar(end) - Pset(1)), abs(Pset(end) - Pfar(1)));
+            margin = 1 + 2e-4 * dist;
             Tfar = read_window(Tg, a*Pfar(1) + b - margin, a*Pfar(end) + b + margin);
             if numel(Tfar) < opts.fSize + 2
                 continue;
@@ -603,6 +603,54 @@ function [shift, scale] = chunked_match(side1, side2)
         scale = a; shift = b;
     else
         scale = 1 / a; shift = -b / a;
+    end
+end
+
+function [Pset, kA, kB] = probe_set(P, k0, direction, opts)
+    % PROBE_SET - probe pulses starting at chunk K0
+    %
+    % Moves from chunk K0 in DIRECTION (+1 or -1) to the first chunk with
+    % pulses, then adds chunks in the same direction until there are at least
+    % opts.minProbePulses pulses. KA:KB are the chunks used.
+    Pset = zeros(0,1);
+    kA = k0; kB = k0;
+    k = k0;
+    started = false;
+    while k >= 1 && k <= P.nchunks
+        c = read_chunk(P, k);
+        if ~started && isempty(c)
+            k = k + direction;   % skip chunks without pulses
+            continue;
+        end
+        if ~started
+            started = true;
+            kA = k; kB = k;
+        end
+        Pset = [Pset; c]; %#ok<AGROW>
+        kA = min(kA, k); kB = max(kB, k);
+        if numel(Pset) >= opts.minProbePulses
+            break;
+        end
+        k = k + direction;
+    end
+    Pset = sort(Pset);
+end
+
+function [ok, a, b, pIn, tIn] = scan_target(Tg, Pset, opts)
+    % SCAN_TARGET - look for PSET in the target, two adjacent chunks at a time
+    ok = false; a = NaN; b = NaN; pIn = []; tIn = [];
+    prevChunk = zeros(0,1);
+    for j = 1:Tg.nchunks
+        thisChunk = read_chunk(Tg, j);
+        Twin = [prevChunk; thisChunk];
+        prevChunk = thisChunk;
+        if numel(Twin) < opts.fSize + 2
+            continue;
+        end
+        [ok, a, b, pIn, tIn] = match_trains(Twin, Pset, opts);
+        if ok
+            return;
+        end
     end
 end
 
