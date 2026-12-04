@@ -93,6 +93,14 @@ function probe_location_docs = probeLocations4probes(S, probes, ontology_lookup_
         probe_location_docs{end+1} = new_doc;
     end
 
+    % a document listed twice is kept once: on the time model every probe's
+    % location names the session's one shared time (probeLocationV2)
+    if ~isempty(probe_location_docs)
+        ids = cellfun(@(d) d.id(), probe_location_docs, 'UniformOutput', false);
+        [~, first] = unique(ids, 'stable');
+        probe_location_docs = probe_location_docs(sort(first));
+    end
+
     % Step 5: Add the documents to the database if requested
     if options.doAdd && ~isempty(probe_location_docs)
         S.database_add(probe_location_docs);

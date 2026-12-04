@@ -262,10 +262,17 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % patch there at least that long
             tr = edgeAll(r{1}, 'time_reference_id');
             testCase.verifyNumElements(tr, 1);
-            stay = byId(tr{1}).absolute_time_reference.value;
-            testCase.verifyNotEmpty(stay.end.utc, 'the stay ends');
-            testCase.verifyTrue(logical(stay.end.approximate), 'at T, which is approximate');
-            testCase.verifyEqual(stay.end.tolerance.plus, 0, 'T is early only');
+            if did2.convert.timeModel()
+                % the time model: the end is a datetime cell with its own
+                % approximate and tolerance
+                stay = byId(tr{1}).time_reference.value;
+                testCase.verifyNotEmpty(stay.('end').datetime, 'the stay ends');
+            else
+                stay = byId(tr{1}).absolute_time_reference.value;
+                testCase.verifyNotEmpty(stay.end.utc, 'the stay ends');
+            end
+            testCase.verifyTrue(logical(stay.('end').approximate), 'at T, which is approximate');
+            testCase.verifyEqual(stay.('end').tolerance.plus, 0, 'T is early only');
 
             % each worm is a member of its plate's cohort, timelessly; the
             % plates and moves are stated once, on the cohort (decision #55)
@@ -281,79 +288,133 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyNumElements(r, 1);
             % it holds of each worm: `distributive`, once the schema has it (#84)
             testCase.verifyTrue(logical(r{1}.directed_relation.distributive));
-            t = edgeAll(r{1}, 'time_reference_id');
-            testCase.verifyNumElements(t, 1);
-            ref = byId(t{1});
-            testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z');
-            testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
-                'the transfer was a few minutes before filming: the start is approximate');
-            testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate), ...
-                'an approximate start makes the extent approximate');
-            testCase.verifyNotEmpty(ref.absolute_time_reference.value.end.utc, ...
-                'the window records its end: the end of filming');
-            testCase.verifyFalse(logical(ref.absolute_time_reference.value.end.approximate), ...
-                'the end of filming is a video time: exact (CHANGE 6)');
-            % CHANGE 7: T is only ever EARLY of the video it is read off --
-            % [minus 0], minus at most the protocol's 5 min (lawn first: or
-            % less, to the lawn clip); the end of filming states no bound
-            v = ref.absolute_time_reference.value;
-            testCase.verifyEqual(v.start.tolerance.plus, 0, 'never later than the video');
-            testCase.verifyGreaterThan(v.start.tolerance.minus, 0);
-            testCase.verifyLessThanOrEqual(v.start.tolerance.minus, 300);
-            testCase.verifyFalse(isfield(v.end, 'tolerance'), 'the end of filming is exact');
-            testCase.verifyEqual(v.duration.tolerance.minus, 0, ...
-                'the start can only be earlier, so the window only longer');
-            testCase.verifyEqual(v.duration.tolerance.plus, v.start.tolerance.minus, 'AbsTol', 1e-9);
+            if did2.convert.timeModel()
+                % the time model: each end a datetime cell (wall clock and its zone,
+                % approximate and tolerance); no duration is stored, it is end - start
+                t = edgeAll(r{1}, 'time_reference_id');
+                testCase.verifyNumElements(t, 1);
+                v = byId(t{1}).time_reference.value;
+                testCase.verifyEqual(seconds(cellTime(v.start) - utc('2022-02-04T20:10:51')), 0, ...
+                    'AbsTol', 60, 'from the first behaviour video, at the precision written');
+                testCase.verifyTrue(logical(v.start.approximate), ...
+                    'the transfer was a few minutes before filming: the start is approximate');
+                testCase.verifyNotEmpty(v.('end').datetime, 'the window records its end: the end of filming');
+                testCase.verifyFalse(isfield(v.('end'), 'approximate') && logical(v.('end').approximate), ...
+                    'the end of filming is a video time: exact (CHANGE 6)');
+                testCase.verifyEqual(v.start.tolerance.plus, 0, 'never later than the video');
+                testCase.verifyGreaterThan(v.start.tolerance.minus, 0);
+                testCase.verifyLessThanOrEqual(v.start.tolerance.minus, 300);
+                testCase.verifyFalse(isfield(v.('end'), 'tolerance'), 'the end of filming is exact');
 
-            % ... and on its acclimation plate from the pick time (the day
-            % before, 12:10:51) until filming, that end approximate
-            r = find1('concentration_assayPlate0012_worms', 'concentration_0001_acclimationPlate0001', 'contained_in');
-            testCase.verifyNumElements(r, 1);
-            t = edgeAll(r{1}, 'time_reference_id');
-            ref = byId(t{1});
-            testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-03T20:10:51.000Z');
-            testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 86400, 'AbsTol', 1e-6);
-            testCase.verifyEqual(ref.absolute_time_reference.value.end.utc, '2022-02-04T20:10:51.000Z');
-            testCase.verifyTrue(logical(ref.absolute_time_reference.value.end.approximate), ...
-                'it ends at the transfer T, which is approximate');
-            testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate));
-            testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
-                'the pick time was written by hand: approximate');
-            v = ref.absolute_time_reference.value;
-            testCase.verifyEqual(v.start.tolerance, struct('minus', 60, 'plus', 60), ...
-                'read off a clock (perhaps analog) and written to the minute');
-            testCase.verifyEqual(v.start.source_value, '2022-02-03T12:10', ...
-                'source_value at the resolution it was written: no invented seconds');
-            testCase.verifyEqual(v.end.tolerance.plus, 0, 'it ends at T: early only');
-            testCase.verifyEqual(v.duration.tolerance.minus, 60 + v.end.tolerance.minus, 'AbsTol', 1e-9, ...
-                'shortest: picked a minute late and moved T-minus early');
-            testCase.verifyEqual(v.duration.tolerance.plus, 60, 'AbsTol', 1e-9, ...
-                'longest: picked a minute early, moved at T');
+                r = find1('concentration_assayPlate0012_worms', 'concentration_0001_acclimationPlate0001', 'contained_in');
+                testCase.verifyNumElements(r, 1);
+                t = edgeAll(r{1}, 'time_reference_id');
+                v = byId(t{1}).time_reference.value;
+                testCase.verifyEqual(cellUtc(v.start), '2022-02-03T20:10:00.000Z', ...
+                    'written to the minute: no invented seconds');
+                testCase.verifyEqual(v.start.datetime, '2022-02-03T12:10', ...
+                    'at the resolution it was written');
+                testCase.verifyEqual(seconds(cellTime(v.('end')) - utc('2022-02-04T20:10:51')), 0, ...
+                    'AbsTol', 60, 'until filming');
+                testCase.verifyTrue(logical(v.('end').approximate), 'it ends at the transfer T, which is approximate');
+                testCase.verifyTrue(logical(v.start.approximate), 'the pick time was written by hand: approximate');
+                testCase.verifyEqual(v.start.tolerance, struct('minus', 60, 'plus', 60), ...
+                    'read off a clock (perhaps analog) and written to the minute');
+                testCase.verifyEqual(v.('end').tolerance.plus, 0, 'it ends at T: early only');
 
-            % plate 14 was food-deprived: acclimation plate (picked the day
-            % before, 15:17:10) -> food deprivation plate (12:17:10, 3 h before
-            % filming) -> assay plate (filmed from 15:17:10)
-            r = find1('concentration_assayPlate0014_worms', 'concentration_0001_foodDeprivationPlate0001', 'contained_in');
-            testCase.verifyNumElements(r, 1);
-            t = edgeAll(r{1}, 'time_reference_id');
-            ref = byId(t{1});
-            testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-04T20:17:10.000Z');
-            testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 3 * 3600, 'AbsTol', 1e-6);
-            testCase.verifyEqual(ref.absolute_time_reference.value.end.utc, '2022-02-04T23:17:10.000Z');
-            testCase.verifyTrue(logical(ref.absolute_time_reference.value.end.approximate), ...
-                'it ends at the transfer T, which is approximate');
-            testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
-                'starvedTime was read off a clock too: approximate');
-            testCase.verifyEqual(ref.absolute_time_reference.value.start.tolerance, ...
-                struct('minus', 60, 'plus', 60));
-            r = find1('concentration_assayPlate0014_worms', 'concentration_0001_acclimationPlate0003', 'contained_in');
-            testCase.verifyNumElements(r, 1);
-            t = edgeAll(r{1}, 'time_reference_id');
-            ref = byId(t{1});
-            testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 21 * 3600, 'AbsTol', 1e-6, ...
-                'the acclimation window ends when the worms move to the food deprivation plate');
-            testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate), ...
-                'the pick (its start) is approximate, so the extent is');
+                r = find1('concentration_assayPlate0014_worms', 'concentration_0001_foodDeprivationPlate0001', 'contained_in');
+                testCase.verifyNumElements(r, 1);
+                t = edgeAll(r{1}, 'time_reference_id');
+                v = byId(t{1}).time_reference.value;
+                testCase.verifyEqual(seconds(cellTime(v.start) - utc('2022-02-04T20:17:10')), 0, ...
+                    'AbsTol', 60, 'starvedTime, at the precision written');
+                testCase.verifyEqual(seconds(cellTime(v.('end')) - utc('2022-02-04T23:17:10')), 0, ...
+                    'AbsTol', 60);
+                testCase.verifyTrue(logical(v.('end').approximate), 'it ends at the transfer T, which is approximate');
+                testCase.verifyTrue(logical(v.start.approximate), 'starvedTime was read off a clock too: approximate');
+                testCase.verifyEqual(v.start.tolerance, struct('minus', 60, 'plus', 60));
+                r = find1('concentration_assayPlate0014_worms', 'concentration_0001_acclimationPlate0003', 'contained_in');
+                testCase.verifyNumElements(r, 1);
+                t = edgeAll(r{1}, 'time_reference_id');
+                v = byId(t{1}).time_reference.value;
+                testCase.verifyEqual(seconds(cellTime(v.('end')) - cellTime(v.start)), 21 * 3600, 'AbsTol', 60, ...
+                    'the acclimation window ends when the worms move to the food deprivation plate');
+                testCase.verifyTrue(logical(v.start.approximate), 'the pick (its start) is approximate');
+            else
+                t = edgeAll(r{1}, 'time_reference_id');
+                testCase.verifyNumElements(t, 1);
+                ref = byId(t{1});
+                testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
+                    'the transfer was a few minutes before filming: the start is approximate');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate), ...
+                    'an approximate start makes the extent approximate');
+                testCase.verifyNotEmpty(ref.absolute_time_reference.value.end.utc, ...
+                    'the window records its end: the end of filming');
+                testCase.verifyFalse(logical(ref.absolute_time_reference.value.end.approximate), ...
+                    'the end of filming is a video time: exact (CHANGE 6)');
+                % CHANGE 7: T is only ever EARLY of the video it is read off --
+                % [minus 0], minus at most the protocol's 5 min (lawn first: or
+                % less, to the lawn clip); the end of filming states no bound
+                v = ref.absolute_time_reference.value;
+                testCase.verifyEqual(v.start.tolerance.plus, 0, 'never later than the video');
+                testCase.verifyGreaterThan(v.start.tolerance.minus, 0);
+                testCase.verifyLessThanOrEqual(v.start.tolerance.minus, 300);
+                testCase.verifyFalse(isfield(v.end, 'tolerance'), 'the end of filming is exact');
+                testCase.verifyEqual(v.duration.tolerance.minus, 0, ...
+                    'the start can only be earlier, so the window only longer');
+                testCase.verifyEqual(v.duration.tolerance.plus, v.start.tolerance.minus, 'AbsTol', 1e-9);
+
+                % ... and on its acclimation plate from the pick time (the day
+                % before, 12:10:51) until filming, that end approximate
+                r = find1('concentration_assayPlate0012_worms', 'concentration_0001_acclimationPlate0001', 'contained_in');
+                testCase.verifyNumElements(r, 1);
+                t = edgeAll(r{1}, 'time_reference_id');
+                ref = byId(t{1});
+                testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-03T20:10:51.000Z');
+                testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 86400, 'AbsTol', 1e-6);
+                testCase.verifyEqual(ref.absolute_time_reference.value.end.utc, '2022-02-04T20:10:51.000Z');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.end.approximate), ...
+                    'it ends at the transfer T, which is approximate');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate));
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
+                    'the pick time was written by hand: approximate');
+                v = ref.absolute_time_reference.value;
+                testCase.verifyEqual(v.start.tolerance, struct('minus', 60, 'plus', 60), ...
+                    'read off a clock (perhaps analog) and written to the minute');
+                testCase.verifyEqual(v.start.source_value, '2022-02-03T12:10', ...
+                    'source_value at the resolution it was written: no invented seconds');
+                testCase.verifyEqual(v.end.tolerance.plus, 0, 'it ends at T: early only');
+                testCase.verifyEqual(v.duration.tolerance.minus, 60 + v.end.tolerance.minus, 'AbsTol', 1e-9, ...
+                    'shortest: picked a minute late and moved T-minus early');
+                testCase.verifyEqual(v.duration.tolerance.plus, 60, 'AbsTol', 1e-9, ...
+                    'longest: picked a minute early, moved at T');
+
+                % plate 14 was food-deprived: acclimation plate (picked the day
+                % before, 15:17:10) -> food deprivation plate (12:17:10, 3 h before
+                % filming) -> assay plate (filmed from 15:17:10)
+                r = find1('concentration_assayPlate0014_worms', 'concentration_0001_foodDeprivationPlate0001', 'contained_in');
+                testCase.verifyNumElements(r, 1);
+                t = edgeAll(r{1}, 'time_reference_id');
+                ref = byId(t{1});
+                testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-04T20:17:10.000Z');
+                testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 3 * 3600, 'AbsTol', 1e-6);
+                testCase.verifyEqual(ref.absolute_time_reference.value.end.utc, '2022-02-04T23:17:10.000Z');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.end.approximate), ...
+                    'it ends at the transfer T, which is approximate');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
+                    'starvedTime was read off a clock too: approximate');
+                testCase.verifyEqual(ref.absolute_time_reference.value.start.tolerance, ...
+                    struct('minus', 60, 'plus', 60));
+                r = find1('concentration_assayPlate0014_worms', 'concentration_0001_acclimationPlate0003', 'contained_in');
+                testCase.verifyNumElements(r, 1);
+                t = edgeAll(r{1}, 'time_reference_id');
+                ref = byId(t{1});
+                testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 21 * 3600, 'AbsTol', 1e-6, ...
+                    'the acclimation window ends when the worms move to the food deprivation plate');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate), ...
+                    'the pick (its start) is approximate, so the extent is');
+            end
 
             % plate 13 was never filmed: its cohort is in it, with no time
             r = find1('concentration_assayPlate0013_worms', 'concentration_assayPlate0013', 'contained_in');
@@ -538,8 +599,16 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 'the variable is the recipe''s formulation type');
             testCase.verifyEqual(pour{1}.statement.variable.name, 'nematode growth medium');
             when = byId(edge(pour{1}, 'time_reference_id'));
-            testCase.verifyEqual(when.document_class.class_name, 'relative_time_reference');
-            testCase.verifyEqual(edge(when, 'referent_id'), edge(seed{1}, 'time_reference_id'));
+            if did2.convert.timeModel()
+                % the time model: a time whose origin is the seeding's time,
+                % which it precedes (BFO:0000063)
+                testCase.verifyEqual(when.document_class.class_name, 'time_reference');
+                testCase.verifyEqual(edge(when, 'origin_id'), edge(seed{1}, 'time_reference_id'));
+                testCase.verifyEqual(when.time_reference.origin_relation.node, 'BFO:0000063');
+            else
+                testCase.verifyEqual(when.document_class.class_name, 'relative_time_reference');
+                testCase.verifyEqual(edge(when, 'referent_id'), edge(seed{1}, 'time_reference_id'));
+            end
             % the acclimation plate's one patch: 200 uL of the same dilution;
             % the plate itself has only its pour
             acc = on(dm, 'concentration_0001_acclimationPlate0001_patch0001');
@@ -573,9 +642,35 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(prep{1}.statement.variable.name, 'composition');
             testCase.verifyEmpty(edge(prep{1}, 'time_reference_id'), ...
                 'the assertion is timeless (decision #147)');
-            stockDoc = md{cellfun(@(d) strcmp(d.base.id, stockId), md)};
-            testCase.verifyEqual(edge(stockDoc, 'time_reference_id'), edge(obAll{1}, 'time_reference_id'), ...
-                'the solution existed from the seeding day, timed like the OD600 (decision #147)');
+            stockDoc = md{cellfun(@(d) strcmp(did2.document.idOf(d), stockId), md)};
+            if did2.convert.timeModel()
+                % the time model (decision #159): the solution carries no time;
+                % its preparation is a formulation manipulation of it, valued by
+                % its recipe, by material combination, timed by the seeding day
+                testCase.verifyEmpty(edge(stockDoc, 'time_reference_id'), ...
+                    'the entity carries no time (decision #159)');
+                recipes = {ids('suspension_op50_20220202'), ids('suspension_op50_20220202_od1')};
+                sols = {stockId, dilId};
+                for k = 1:2
+                    pm = aboutMd(sols{k}, 'formulation_manipulation');
+                    testCase.verifyNumElements(pm, 1, 'one preparation per solution (decision #159)');
+                    testCase.verifyEqual(edge(pm{1}, 'value_id'), recipes{k}, ...
+                        'valued by its recipe formulation');
+                    testCase.verifyEqual(pm{1}.statement.variable.node, 'PATO:0000025');
+                    testCase.verifyEqual(pm{1}.interaction.method.term.node, 'OBI:0000652', ...
+                        'material combination');
+                    testCase.verifyEqual(edge(pm{1}, 'time_reference_id'), ...
+                        edge(obAll{1}, 'time_reference_id'), 'timed by the seeding day');
+                end
+                day = byIdMd(md, edge(obAll{1}, 'time_reference_id'));
+                v = day.time_reference.value;
+                testCase.verifyEqual(v.start.datetime, '2022-02-02', 'written to the day');
+                testCase.verifyEqual([v.start.tolerance.minus v.start.tolerance.plus], [0 86399], ...
+                    'the day''s tolerance');
+            else
+                testCase.verifyEqual(edge(stockDoc, 'time_reference_id'), edge(obAll{1}, 'time_reference_id'), ...
+                    'the solution existed from the seeding day, timed like the OD600 (decision #147)');
+            end
             der = md(strcmp(mk, 'directed_relation') & cellfun(@(d) strcmp(edge(d, 'child_id'), dilId), md));
             testCase.verifyNumElements(der, 1, 'the dilution derived_from its stock (decision #147)');
             testCase.verifyEqual(edge(der{1}, 'parent_id'), stockId);
@@ -864,8 +959,18 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(h12{1}.interaction.method.term.name, 'Arithmetic Mean');
             testCase.verifyEqual(edge(t12{1}, 'time_reference_id'), edge(h12{1}, 'time_reference_id'));
             recs = on(docs(strcmp(classes, 'intensity_observation')), 'concentration_assayPlate0012');
-            testCase.verifyTrue(any(cellfun(@(d) ismember(edge(t12{1}, 'time_reference_id'), ...
-                edgeAll(d, 'time_reference_id')), recs)), 'the reading is timed by its video');
+            if did2.convert.timeModel()
+                % the time model: the reading's time (the video's UTC time) and
+                % the video's own time are framed by the same epoch
+                recRefs = cellfun(@(d) edgeAll(d, 'time_reference_id'), recs, 'UniformOutput', false);
+                f12 = framesOf(docs, {edge(t12{1}, 'time_reference_id')});
+                testCase.verifyNotEmpty(f12, 'the reading''s time is framed by an epoch');
+                testCase.verifyTrue(any(ismember(f12, framesOf(docs, [recRefs{:}]))), ...
+                    'the reading is timed by its video: the same epoch');
+            else
+                testCase.verifyTrue(any(cellfun(@(d) ismember(edge(t12{1}, 'time_reference_id'), ...
+                    edgeAll(d, 'time_reference_id')), recs)), 'the reading is timed by its video');
+            end
             % and its recordings name their camera (stage 5; decision #59's fix)
             cams = unique(cellfun(@(d) edge(d, 'instrument_id'), recs, 'UniformOutput', false));
             testCase.verifyEqual(reshape(cams, 1, []), {result.metadata.ids('camera_2')});
@@ -874,7 +979,11 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             t11 = on(tobs, 'concentration_assayPlate0011');
             testCase.verifyNumElements(t11, 1);
             w = byId(edge(t11{1}, 'time_reference_id'));
-            testCase.verifyEqual(w.document_class.class_name, 'absolute_time_reference');
+            if did2.convert.timeModel()
+                testCase.verifyEqual(w.document_class.class_name, 'time_reference');
+            else
+                testCase.verifyEqual(w.document_class.class_name, 'absolute_time_reference');
+            end
             vids = on(docs(strcmp(classes, 'intensity_observation')), 'concentration_assayPlate0011');
             testCase.verifyFalse(any(cellfun(@(d) ismember(w.base.id, edgeAll(d, 'time_reference_id')), vids)), ...
                 'a window of its own, not either video''s');
@@ -1128,14 +1237,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 strcmp(edge(d, 'entity_id'), idOf('ecoli_plate0001')), docs));
             room = tm(cellfun(@(d) strcmp(methodOf(d), 'ambient exposure'), tm));
             testCase.verifyNumElements(room, 1);
-            w = byId(edge(room{1}, 'time_reference_id')).absolute_time_reference.value;
-            testCase.verifyNotEmpty(w.end.utc, 'the window ends');
+            w = endText(byId(edge(room{1}, 'time_reference_id')));
+            testCase.verifyNotEmpty(w, 'the window ends');
             rel = docs(strcmp(classes, 'directed_relation') & cellfun(@(d) ...
                 strcmp(edge(d, 'child_id'), idOf('ecoli_plate0001_patch0001')) && ...
                 strcmp(edge(d, 'parent_id'), idOf('ecoli_plate0001')), docs));
             testCase.verifyNumElements(rel, 1);
-            stay = byId(edge(rel{1}, 'time_reference_id')).absolute_time_reference.value;
-            testCase.verifyEqual(w.end.utc, stay.end.utc, 'at the last image, where the stay ends');
+            stay = endText(byId(edge(rel{1}, 'time_reference_id')));
+            testCase.verifyEqual(w, stay, 'at the last image, where the stay ends');
         end
 
         function testTrackBodyPartsArePoints(testCase)
@@ -1290,12 +1399,23 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % plate 12 was filmed once, from 2022-02-04 12:10:51 Los Angeles (its
             % lawn clip, earlier, is not a behaviour recording): the list is
             % timed by that video's own reference
-            testCase.verifyEqual(tref{1}.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z', ...
-                'the list''s time reference starts at the plate''s first behaviour recording');
             recs = docs(strcmp(classes, 'intensity_observation') & cellfun(@(d) ...
                 strcmp(edge(d, 'entity_id'), idOf('concentration_assayPlate0012')), docs));
             recRefs = cellfun(@(d) edgeAll(d, 'time_reference_id'), recs, 'UniformOutput', false);
-            testCase.verifyTrue(ismember(tref{1}.base.id, [recRefs{:}]), 'the video''s own reference');
+            if did2.convert.timeModel()
+                % the time model: the video's UTC time is framed by its epoch,
+                % and the recording names the epoch's own time; both are
+                % framed by the same epoch
+                v = tref{1}.time_reference.value;
+                testCase.verifyEqual(seconds(cellTime(v.start) - utc('2022-02-04T20:10:51')), 0, ...
+                    'AbsTol', 1, 'the list''s time starts at the plate''s first behaviour recording');
+                testCase.verifyTrue(ismember(edge(tref{1}, 'frame_id'), ...
+                    framesOf(docs, [recRefs{:}])), 'the video''s own time: framed by its epoch');
+            else
+                testCase.verifyEqual(tref{1}.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z', ...
+                    'the list''s time reference starts at the plate''s first behaviour recording');
+                testCase.verifyTrue(ismember(tref{1}.base.id, [recRefs{:}]), 'the video''s own reference');
+            end
             lk = axisEntries(list{1});
             testCase.verifyEqual(lk{1}.variable.node, 'NCIT:C62143', 'keyed `encounter`');
             l111 = named('time_calculation', 'concentration_worm0111', 'onset time');
@@ -1936,8 +2056,17 @@ arguments
 end
 ep = docs(strcmp(classes, 'epoch'));
 e = ep{cellfun(@(d) strcmp(d.epoch.local_identifier, sprintf('ecoli_image%04d', n)), ep)};
-rr = docs(strcmp(classes, 'relative_time_reference'));
-r = rr(cellfun(@(d) strcmp(edge(d, 'referent_id'), e.base.id), rr));
+if did2.convert.timeModel()
+    % the time model: the epoch's own time is framed by it and holds no
+    % date-time reading (an image's "during the epoch"); its UTC time, also
+    % framed by it, does
+    rr = docs(strcmp(classes, 'time_reference'));
+    r = rr(cellfun(@(d) strcmp(edge(d, 'frame_id'), e.base.id) && ...
+        ~hasDatetime(d), rr));
+else
+    rr = docs(strcmp(classes, 'relative_time_reference'));
+    r = rr(cellfun(@(d) strcmp(edge(d, 'referent_id'), e.base.id), rr));
+end
 id = r{1}.base.id;
 end
 
@@ -2046,6 +2175,81 @@ end
 if isfield(e, 'count') && isstruct(e.count) && isfield(e.count, 'value')
     e.count = e.count.value;
 end
+end
+
+function tf = hasDatetime(d)
+% a time_reference whose start is a date-time reading
+v = struct();
+if isfield(d, 'time_reference') && isfield(d.time_reference, 'value')
+    v = d.time_reference.value;
+end
+tf = isstruct(v) && isfield(v, 'start') && isfield(v.start, 'datetime') ...
+    && ~isempty(v.start.datetime);
+end
+
+function f = framesOf(docs, ids)
+% the frame_id edges of the time documents IDS
+f = {};
+for k = 1:numel(docs)
+    if ismember(docs{k}.base.id, ids)
+        f = [f, edgeAll(docs{k}, 'frame_id')]; %#ok<AGROW>
+    end
+end
+f = unique(f);
+end
+
+function txt = endText(d)
+% a time's end as comparable text: today's `utc`, or the time model's
+% datetime cell read in its zone, in UTC
+if strcmp(d.document_class.class_name, 'time_reference')
+    txt = cellUtc(d.time_reference.value.('end'));
+else
+    txt = d.absolute_time_reference.value.end.utc;
+end
+end
+
+function t = cellTime(c)
+% a datetime cell's instant: its wall clock read in its zone, at the
+% precision it was written (yyyy-MM-dd, ...THH:mm or ...THH:mm:ss)
+arguments
+    c (1,1) struct
+end
+txt = c.datetime;
+switch numel(txt)
+    case 10, fmt = 'yyyy-MM-dd';
+    case 16, fmt = 'yyyy-MM-dd''T''HH:mm';
+    otherwise, fmt = 'yyyy-MM-dd''T''HH:mm:ss';
+end
+zone = '';
+if isfield(c, 'zone'), zone = c.zone; end
+t = datetime(txt(1:min(end, 19)), 'InputFormat', fmt, 'TimeZone', zone);
+end
+
+function t = utc(txt)
+% a UTC instant from 'yyyy-MM-ddTHH:mm:ss'
+arguments
+    txt (1,:) char
+end
+t = datetime(txt, 'InputFormat', 'yyyy-MM-dd''T''HH:mm:ss', 'TimeZone', 'UTC');
+end
+
+function s = cellUtc(c)
+% a datetime cell's instant in UTC, as today's `utc` field writes it
+arguments
+    c (1,1) struct
+end
+t = cellTime(c);
+t.TimeZone = 'UTC';
+s = char(t, 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z''');
+end
+
+function d = byIdMd(md, id)
+% the document of MD whose id is ID
+arguments
+    md cell
+    id {mustBeText}
+end
+d = md{cellfun(@(x) strcmp(did2.document.idOf(x), id), md)};
 end
 
 function v = edgeAll(doc, name)

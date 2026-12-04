@@ -61,6 +61,42 @@ classdef TestImportHelpers < matlab.unittest.TestCase
         % ---- utcReference ----------------------------------------------------------
         function testAHandWrittenInstantKeepsItsPrecision(testCase)
             testCase.needSchema();
+            if did2.convert.timeModel()
+                % the time model: the source text at its precision, in its zone;
+                % the tolerance in the reading's datetime cell
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), 'America/New_York', ...
+                    'sid_test', 'Format', 'yyyy-MM-dd''T''HH:mm');
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.start.datetime, '2026-01-05T10:00', ...
+                    'no seconds the source did not write');
+                testCase.verifyEqual(v.start.zone, 'America/New_York');
+                testCase.verifyFalse(isfield(v, 'end'), 'an instant');
+                testCase.verifyEmpty(ndi.v2.edgeIds(d, 'frame_id'), 'a bare date-time has no frame');
+                testCase.verifyFalse(isfield(v.start, 'tolerance'), 'exact: no tolerance');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
+                    'America/New_York', 'sid_test', 'Format', 'yyyy-MM-dd''T''HH:mm', ...
+                    'Tolerance', [60 60]);
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.start.datetime, '2026-01-05T10:00');
+                testCase.verifyEqual(v.start.tolerance.minus, 60);
+                testCase.verifyEqual(v.start.tolerance.plus, 60);
+                testCase.verifyTrue(logical(v.start.approximate), 'a tolerance is approximate');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
+                    'America/New_York', 'sid_test', 'Format', 'yyyy-MM-dd', ...
+                    'Tolerance', 'estimated');
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyTrue(logical(v.start.approximate), 'estimated: approximate');
+                testCase.verifyFalse(isfield(v.start, 'tolerance'), 'estimated: no bound');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
+                    'America/New_York', 'sid_test', 'Format', 'yyyy-MM-dd''T''HH:mm', ...
+                    'Tolerance', [60 60], 'End', datetime(2026, 1, 5, 11, 0, 0), ...
+                    'EndTolerance', [0 300]);
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.('end').datetime, '2026-01-05T11:00');
+                testCase.verifyEqual(v.('end').tolerance.minus, 0);
+                testCase.verifyEqual(v.('end').tolerance.plus, 300);
+                return;
+            end
             d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), 'America/New_York', ...
                 'sid_test', 'Format', 'yyyy-MM-dd''T''HH:mm', 'Tolerance', [60 60]);
             j = jsonencode(d);
@@ -76,6 +112,20 @@ classdef TestImportHelpers < matlab.unittest.TestCase
             % 8 March 2026, 01:00 -> 04:00 New York: the clocks say 3 h, it was 2 h
             d = ndi.setup.V2.utcReference(datetime(2026, 3, 8, 1, 0, 0), 'America/New_York', ...
                 'sid_test', 'End', datetime(2026, 3, 8, 4, 0, 0));
+            if did2.convert.timeModel()
+                % the time model: both ends as the wall clock read, in the zone,
+                % so the 2 h elapsed is computed from them, never stored
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.start.datetime, '2026-03-08T01:00:00');
+                testCase.verifyEqual(v.('end').datetime, '2026-03-08T04:00:00');
+                testCase.verifyEqual(v.('end').zone, 'America/New_York');
+                a = datetime(v.start.datetime, 'InputFormat', 'yyyy-MM-dd''T''HH:mm:ss', ...
+                    'TimeZone', v.start.zone);
+                b = datetime(v.('end').datetime, 'InputFormat', 'yyyy-MM-dd''T''HH:mm:ss', ...
+                    'TimeZone', v.('end').zone);
+                testCase.verifyEqual(seconds(b - a), 7200, 'the clocks say 3 h, it was 2 h');
+                return;
+            end
             j = jsonencode(d);
             testCase.verifyTrue(contains(j, '"seconds":7200'), j);
             testCase.verifyTrue(contains(j, '"utc":"2026-03-08T08:00:00.000Z"'), ['the end: ' j]);
@@ -85,6 +135,35 @@ classdef TestImportHelpers < matlab.unittest.TestCase
             testCase.needSchema();
             d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), 'UTC', 'sid_test', ...
                 'SourceText', '2026-01-05T10:00:00', 'Duration', 60);
+            if did2.convert.timeModel()
+                % the time model: the ISO source text is the reading; the
+                % duration becomes an end at the start's precision, rounded
+                % outward ([a duration becomes an end rounded outward])
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.start.datetime, '2026-01-05T10:00:00');
+                testCase.verifyEqual(v.('end').datetime, '2026-01-05T10:01:00');
+                testCase.verifyFalse(isfield(v, 'duration'), 'no duration is stored');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), 'UTC', 'sid_test', ...
+                    'SourceText', '2026-01-05T10:00:00', 'Duration', 60.25);
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.('end').datetime, '2026-01-05T10:01:01', ...
+                    'a part second rounds the end out to the next whole second');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), 'UTC', 'sid_test', ...
+                    'Format', 'yyyy-MM-dd', 'Duration', 3600);
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.start.datetime, '2026-01-05', 'a date stays a date');
+                testCase.verifyEqual(v.('end').datetime, '2026-01-06', ...
+                    'rounded outward to the next day');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
+                    'UTC', 'sid_test', 'SourceText', '5 Jan 2026 10:00', ...
+                    'Format', 'yyyy-MM-dd''T''HH:mm');
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.start.datetime, '2026-01-05T10:00', ...
+                    'a source text that is not ISO: the reading is T0 in Format');
+                testCase.verifyEqual(v.start.source_value, '5 Jan 2026 10:00', ...
+                    'and the source text is kept beside it');
+                return;
+            end
             j = jsonencode(d);
             testCase.verifyTrue(contains(j, '"source_value":"2026-01-05T10:00:00"'), j);
             testCase.verifyTrue(contains(j, '"seconds":60'), j);
@@ -151,10 +230,37 @@ classdef TestImportHelpers < matlab.unittest.TestCase
                 'Duration', 60, 'Epoch', 's1_rec_0001');
             testCase.verifyNumElements(docs, 5);
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
+            if did2.convert.timeModel()
+                % the time model: both times framed by the epoch, which names
+                % none; the statement names the epoch's own time alone
+                testCase.verifyEqual(classes{1}, 'time_reference');
+                testCase.verifyEqual(classes{3}, 'time_reference');
+                testCase.verifyEqual(classes{5}, 'opaque_body');
+                testCase.verifyEqual(ids.time_reference_id, did2.document.idOf(docs{1}));
+                testCase.verifyEqual(ids.epoch_time_reference_id, did2.document.idOf(docs{3}));
+                testCase.verifyEqual(ndi.v2.edgeIds(docs{1}, 'frame_id'), {ids.epoch_id});
+                testCase.verifyEqual(ndi.v2.edgeIds(docs{3}, 'frame_id'), {ids.epoch_id});
+                testCase.verifyEqual(ndi.v2.edgeIds(docs{3}, 'origin_id'), {ids.epoch_id});
+                testCase.verifyEmpty(ndi.v2.edgeIds(docs{2}, 'time_reference_id'), ...
+                    'the epoch names no time');
+                utc = ndi.v2.blockStruct(docs{1}, 'time_reference').value;
+                testCase.verifyEqual(utc.start.datetime, '2026-01-05T10:00:00');
+                testCase.verifyEqual(utc.('end').datetime, '2026-01-05T10:01:00');
+                dev = ndi.v2.blockStruct(docs{3}, 'time_reference').value;
+                testCase.verifyEqual(dev.start.seconds, 0);
+                testCase.verifyEqual(dev.('end').seconds, 60);
+                testCase.verifyEqual(ndi.v2.edgeIds(docs{4}, 'time_reference_id'), ...
+                    {ids.epoch_time_reference_id}, 'one time: the epoch''s own');
+                testCase.verifyTrue(contains(jsonencode(docs{2}), 's1_rec_0001'));
+                testCase.verifyError(@() ndi.setup.V2.recordingDocuments('s', file, ...
+                    datetime(2026, 1, 5), 'UTC', sid, 'ValueKind', 'intensity'), ...
+                    'ndi:setup:V2:recordingOption');
+                return;
+            end
             testCase.verifyEqual(classes{1}, 'absolute_time_reference');
             testCase.verifyEqual(classes{3}, 'relative_time_reference');
             testCase.verifyEqual(classes{5}, 'opaque_body');
-            testCase.verifyEqual(ids.time_reference_id, docs{1}.base.id);
+            testCase.verifyEqual(ids.time_reference_id, did2.document.idOf(docs{1}));
             testCase.verifyEqual(ids.epoch_id, docs{2}.base.id);
             testCase.verifyEqual(ids.statement_id, docs{4}.base.id);
             testCase.verifyEqual(ids.body_id, docs{5}.base.id);

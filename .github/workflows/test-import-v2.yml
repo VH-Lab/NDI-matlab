@@ -309,6 +309,9 @@ jobs:
         # run-tests.yml on main/Vnext; here so a branch that touches the
         # readers proves v1 unchanged. A filtered test (a missing optional
         # dependency) is reported, not counted as a pass, and not a failure.
+        # It runs even when the V2 import tests failed (not when the run was
+        # cancelled), so its verdict is measured either way.
+        if: ${{ !cancelled() }}
         uses: matlab-actions/run-command@v2
         with:
           command: |

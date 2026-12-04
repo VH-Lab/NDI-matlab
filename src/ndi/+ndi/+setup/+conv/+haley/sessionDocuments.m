@@ -73,6 +73,31 @@ function out = sessionDocuments(dataParentDir, session, S, R, options)
 %                             location_type 'file', ingest 0) -- the bytes
 %                             stay where they are until ingestion
 %
+%   THE TIME MODEL (did-schema #306; did2.convert.timeModel): on a schema that
+%   declares it, the times are `time_reference`s that name what they belong
+%   to by frame_id, and no entity names a time ([times are linked from the
+%   time, not the epoch]; Jess Haley, 2026-12-02 and 2026-12-03):
+%     the session's UTC extent  a datetime start and end (the first start, the
+%                               last end rounded outward, [a duration becomes
+%                               an end rounded outward]) in America/Los_Angeles,
+%                               framed by the session ([a session's extent is
+%                               framed by the session]); OUT.timeReferenceId
+%                               is '' (the session names no time)
+%     a recording's UTC start   a datetime (and, for a video, its end), framed
+%                               by the epoch (ndi.setup.V2.utcReference)
+%     a video epoch's own clock seconds 0 to its duration, origin and frame the
+%                               epoch, clock owner the acquisition system's
+%                               device (did2.convert.epochTime; [epoch
+%                               device-clock reading]); today's second
+%                               dev_local_time reference onto the SESSION is not
+%                               written ([session- and interaction-relative
+%                               times have no v1 clock])
+%     an image epoch            its time with no reading, "during the epoch"
+%                               (did2.convert.epochDuringTime)
+%   and the recording statement names the epoch's own time alone ([an
+%   interaction has one time]); OUT.recordingRefs still names each recording's
+%   UTC time.
+%
 %   OUT fields: documents (cell of structs), timeReferenceId, skipped
 %   (cellstr: recordings not written, and why), subjectIds (containers.Map,
 %   subject local_identifier -> document id, for stage 6), recordingRefs
@@ -146,8 +171,13 @@ if height(R) > 0
     z0 = t0; z1 = t1;                    % elapsed time in the zone (daylight saving)
     if isempty(z0.TimeZone), z0.TimeZone = tz; end
     if isempty(z1.TimeZone), z1.TimeZone = tz; end
-    d = utcReference(t0, seconds(z1 - z0), tz, sid);
-    out.timeReferenceId = d.base.id;
+    if did2.convert.timeModel()
+        d = ndi.setup.V2.utcReference(t0, tz, sid, 'Duration', seconds(z1 - z0), ...
+            'Frame', sessionDocId);
+    else
+        d = utcReference(t0, seconds(z1 - z0), tz, sid);
+        out.timeReferenceId = did2.document.idOf(d);
+    end
     docs{end+1} = d;
 end
 
@@ -162,6 +192,7 @@ if ~isempty(systems)
 end
 readers = containers.Map();
 systemIds = containers.Map();
+deviceIds = containers.Map();     % system -> the device whose clock counts its epochs
 for k = 1:numel(systems)
     sys = systems{k};
     [readerString, filePattern] = systemFiles(sys);
@@ -202,6 +233,7 @@ for k = 1:numel(systems)
     asys = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), struct('name', sys), 'SessionId', sid, ...
         'Edges', sysEdges, 'Id', asysId);
     systemIds(sys) = asys.base.id;
+    deviceIds(sys) = sysEdges.device_id;
     docs = [docs, {pat, asys}, rig]; %#ok<AGROW>
 end
 
@@ -228,23 +260,45 @@ for k = 1:height(R)
         dur = [];
     end
 
-    absRef = utcReference(r.local_start, dur, tz, sid);
-    epochRefs = {absRef.base.id};
-    if ~isImage
-        relSession = did2.build.relativeTimeReference(sessionDocId, 'Clock', 'dev_local_time', ...
-            'Start', 0, 'Duration', dur, 'SessionId', sid);
-        epochRefs{end+1} = relSession.base.id; %#ok<AGROW>
-        docs{end+1} = relSession; %#ok<AGROW>
-    end
-    ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', r.epoch{1}), ...
-        struct('time_reference_id', {epochRefs}), 'SessionId', sid);
-    ep = ep{1};
-    if isImage
-        relEpoch = did2.build.relativeTimeReference(ep.base.id, 'Relation', haleyTerm('intervalDuring'), ...
-            'SessionId', sid);
+    if did2.convert.timeModel()
+        % the time model: the epoch names no time; its times are framed by it
+        ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', r.epoch{1}), ...
+            struct(), 'SessionId', sid);
+        ep = ep{1};
+        absRef = ndi.setup.V2.utcReference(r.local_start, tz, sid, 'Duration', dur, ...
+            'Frame', did2.document.idOf(ep));
+        if isImage || isempty(dur)
+            relEpoch = did2.convert.epochDuringTime(did2.document.idOf(ep), sid);
+        else
+            relEpoch = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, dur, ...
+                'Owner', deviceIds(r.system{1}), 'SessionId', sid);
+            if isempty(relEpoch)
+                out.skipped{end+1} = sprintf('%s: duration %g s is not a time on its clock', ...
+                    r.epoch{1}, dur); %#ok<AGROW>
+                continue;
+            end
+        end
+        recordingTimes = {did2.document.idOf(relEpoch)};
     else
-        relEpoch = did2.build.relativeTimeReference(ep.base.id, 'Clock', 'dev_local_time', ...
-            'Start', 0, 'Duration', dur, 'SessionId', sid);
+        absRef = utcReference(r.local_start, dur, tz, sid);
+        epochRefs = {did2.document.idOf(absRef)};
+        if ~isImage
+            relSession = did2.build.relativeTimeReference(sessionDocId, 'Clock', 'dev_local_time', ...
+                'Start', 0, 'Duration', dur, 'SessionId', sid);
+            epochRefs{end+1} = did2.document.idOf(relSession); %#ok<AGROW>
+            docs{end+1} = relSession; %#ok<AGROW>
+        end
+        ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', r.epoch{1}), ...
+            struct('time_reference_id', {epochRefs}), 'SessionId', sid);
+        ep = ep{1};
+        if isImage
+            relEpoch = did2.build.relativeTimeReference(did2.document.idOf(ep), 'Relation', haleyTerm('intervalDuring'), ...
+                'SessionId', sid);
+        else
+            relEpoch = did2.build.relativeTimeReference(did2.document.idOf(ep), 'Clock', 'dev_local_time', ...
+                'Start', 0, 'Duration', dur, 'SessionId', sid);
+        end
+        recordingTimes = {did2.document.idOf(relEpoch), did2.document.idOf(absRef)};
     end
 
     instrumentKey = instrumentFor(r.system{1});
@@ -260,7 +314,7 @@ for k = 1:height(R)
         keyArgs{:}, ...
         'Method', probeType(r.system{1}, contrastOf(r), r.kind{1}), ...
         'InstrumentId', instrumentId, 'AcquisitionSystemId', systemIds(r.system{1}), ...
-        'TimeReferenceIds', {relEpoch.base.id, absRef.base.id}, 'SessionId', sid, ...
+        'TimeReferenceIds', recordingTimes, 'SessionId', sid, ...
         'Notes', noteOf(r), 'ValueKind', 'intensity');
 
     info = dir(src);

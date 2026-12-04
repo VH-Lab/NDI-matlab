@@ -70,6 +70,7 @@ pairs = {
     'target seeding OD600',                    'EMPTY:0000105',           'target seeding OD600'
     'target bacteria growth duration after seeding', 'EMPTY:0000351',     'target bacteria growth duration after seeding'
     'optical density measurement',             'NCIT:C85776',             'Optical Density Measurement'
+    'material combination',                    'OBI:0000652',             'material combination'
     'cell density',                            'NCIT:C120538',            'Cell Density'
     'viable cell count',                       'NCIT:C130166',            'Viable Cell Count'
     'genotype',                                'NCIT:C16631',             'Genotype'

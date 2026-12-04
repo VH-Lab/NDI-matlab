@@ -171,6 +171,23 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
 
         function testTheWindowIsRelativeToTheLastBeforeEpoch(testCase)
             ms = tetanusManipulations(testCase.Plan);
+            if did2.convert.timeModel()
+                % the time model: from the last "before" epoch's END ("preceded
+                % by", BFO:0000062), seconds 0 to the gap's length
+                refs = mintedOfClass(testCase.Plan, 'time_reference');
+                verifyNumElements(testCase, refs, 4);
+                for k = 1:numel(ms)
+                    ref = refs{cellfun(@(x) strcmp(did2.document.idOf(x), dep(ms{k}, 'time_reference_id')), refs)};
+                    tr = ndi.v2.blockStruct(ref, 'time_reference');
+                    verifyEqual(testCase, char(tr.origin_relation.node), 'BFO:0000062');
+                    verifyEqual(testCase, tr.value.start.seconds, 0);
+                    verifyGreaterThan(testCase, tr.value.('end').seconds, 0);
+                    verifyLessThan(testCase, tr.value.('end').seconds, 10 * 60);
+                    verifyTrue(testCase, any(strcmp(dep(ref, 'origin_id'), ...
+                        {testCase.EpochIndex.epoch_document_id})));
+                end
+                return;
+            end
             refs = mintedOfClass(testCase.Plan, 'relative_time_reference');
             verifyNumElements(testCase, refs, 4);
             for k = 1:numel(ms)
@@ -251,7 +268,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                 b = kept{k};
                 if isKey(removed, b.base.id); continue; end
                 for e = 1:numel(b.depends_on)
-                    verifyFalse(testCase, isKey(removed, b.depends_on(e).value), ...
+                    verifyFalse(testCase, isKey(removed, edgeValue(b.depends_on(e))), ...
                         sprintf('%s still points at a removed document', b.base.id));
                 end
             end
@@ -528,7 +545,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             for k = 1:numel(out)
                 b = out{k};
                 for e = 1:numel(b.depends_on)
-                    v = b.depends_on(e).value;
+                    v = edgeValue(b.depends_on(e));
                     if any(strcmp(b.depends_on(e).name, {'entity_id', 'child_id'})) ...
                             && ~isempty(v)
                         verifyTrue(testCase, isKey(byId, v), ...
@@ -754,8 +771,14 @@ end
 function v = dep(b, name)
 v = '';
 for k = 1:numel(b.depends_on)
-    if strcmp(b.depends_on(k).name, name); v = b.depends_on(k).value; end
+    if strcmp(b.depends_on(k).name, name); v = edgeValue(b.depends_on(k)); end
 end
+end
+
+function v = edgeValue(e)
+% an edge's id, as etaShape writes it (`value`) or did2.build does
+% (`document_id`: the time model's window, did2.build.timeReference)
+if isfield(e, 'value'); v = e.value; else; v = e.document_id; end
 end
 
 function out = mintedOfClass(plan, cls)

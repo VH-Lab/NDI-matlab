@@ -206,9 +206,20 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
             testCase.verifyEqual(ids.epoch_time_reference_id, id(relEpoch), layout);
             testCase.verifyEqual(ids.statement_id, id(st), layout);
             testCase.verifyEqual(ids.body_id, id(body), layout);
-            testCase.verifyEqual(ndi.v2.edgeIds(ep, 'time_reference_id'), {id(absRef)}, layout);
-            testCase.verifyEqual(sort(ndi.v2.edgeIds(st, 'time_reference_id')), ...
-                sort({id(relEpoch), id(absRef)}), layout);
+            if did2.convert.timeModel()
+                % the time model: the epoch names no time; its UTC time and its
+                % clock time name it as their frame, and the recording names
+                % only the epoch's own time ([times are linked from the time,
+                % not the epoch])
+                testCase.verifyEmpty(ndi.v2.edgeIds(ep, 'time_reference_id'), layout);
+                testCase.verifyEqual(ndi.v2.edgeIds(absRef, 'frame_id'), {id(ep)}, layout);
+                testCase.verifyEqual(ndi.v2.edgeIds(relEpoch, 'frame_id'), {id(ep)}, layout);
+                testCase.verifyEqual(ndi.v2.edgeIds(st, 'time_reference_id'), {id(relEpoch)}, layout);
+            else
+                testCase.verifyEqual(ndi.v2.edgeIds(ep, 'time_reference_id'), {id(absRef)}, layout);
+                testCase.verifyEqual(sort(ndi.v2.edgeIds(st, 'time_reference_id')), ...
+                    sort({id(relEpoch), id(absRef)}), layout);
+            end
             testCase.verifyEqual(ndi.v2.edgeIds(body, 'owner_id'), {id(st)}, layout);
             testCase.verifyEqual(ndi.v2.kindOf(ep), 'epoch', layout);
         end

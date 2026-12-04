@@ -15,6 +15,16 @@ function docs = probeLocationV2(S, probeId, ontologyName, name)
 %     a `relative_time_reference` "during the session" (referent the session,
 %       relation intervalDuring), as the migrator's session anchor.
 %
+%   THE TIME MODEL (did-schema #306; did2.convert.timeModel): on a schema that
+%   declares it, the time is the session's one shared time instead
+%   (did2.convert.sessionTime: framed by the session, origin_relation
+%   RO:0002092 "happens during", no reading), as DID-matlab's migration
+%   writes v1's "during the session" ([no epoch is during the session],
+%   [origin relations are RO and BFO terms]). Its id is derived from the
+%   session ([shared times have content-derived ids]), so it is returned only
+%   when the session's database does not hold it yet: DOCS is then
+%   {observation}.
+%
 %   did2.build refuses a location term the term registry does not hold
 %   (tenet T19).
 %
@@ -33,11 +43,21 @@ arguments
 end
 
 sid = S.id();
-anchor = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', ...
-    'SessionId', sid);
+if did2.convert.timeModel()
+    anchor = did2.convert.sessionTime(sid);
+    held = ~isempty(S.database_search(ndi.query('base.id', 'exact_string', did2.document.idOf(anchor), '')));
+else
+    anchor = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', ...
+        'SessionId', sid);
+    held = false;
+end
 obs = did2.build.statement('observation', char(probeId), ...
     ndi.setup.V2.registeredTerm('NCIT:C13717', 'Anatomic Site'), ...
     ndi.setup.V2.registeredTerm(char(ontologyName), char(name)), ...
     'TimeReferenceIds', {anchor.base.id}, 'SessionId', sid, 'ValueKind', 'term');
-docs = cellfun(@(x) ndi.document(x), {obs, anchor}, 'UniformOutput', false);
+out = {obs, anchor};
+if held
+    out = {obs};
+end
+docs = cellfun(@(x) ndi.document(x), out, 'UniformOutput', false);
 end

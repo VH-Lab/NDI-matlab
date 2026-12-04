@@ -193,7 +193,16 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             testCase.assertNumElements(docs, 2, sprintf('documents written: %s', strjoin(classes, ', ')));
             testCase.verifyTrue(all(cellfun(@(p) did2.schema.isV2Stamp(p), props)), ...
                 sprintf('a document is not v2 (classes: %s)', strjoin(classes, ', ')));
-            testCase.verifyEqual(classes, {'observation', 'relative_time_reference'});
+            if did2.convert.timeModel()
+                % the time model: the session's one shared time, framed by the
+                % session "happens during" (did2.convert.sessionTime)
+                testCase.verifyEqual(classes, {'observation', 'time_reference'});
+                testCase.verifyEqual(ndi.v2.edgeIds(props{2}, 'frame_id'), {S.id()});
+                rel = ndi.v2.blockStruct(props{2}, 'time_reference').origin_relation;
+                testCase.verifyEqual(char(rel.node), 'RO:0002092');
+            else
+                testCase.verifyEqual(classes, {'observation', 'relative_time_reference'});
+            end
             obs = props{1};
             testCase.verifyEqual(ndi.v2.edgeIds(obs, 'entity_id'), {probeId});
             testCase.verifyEqual(ndi.v2.edgeIds(obs, 'time_reference_id'), {props{2}.base.id});

@@ -236,9 +236,28 @@ classdef TestHaleySeeding < matlab.unittest.TestCase
             testCase.verifyEmpty(edgeOf(p1{1}, 'formulation_id'), 'no dose edge');
             testCase.verifyEmpty(edgeOf(p1{1}, 'time_reference_id'), ...
                 'an assertion is timeless (decision #147)');
-            e1 = sd.documents(cellfun(@(d) strcmp(d.base.id, sd.ids(x.key)), sd.documents));
-            testCase.verifyNotEmpty(edgeOf(e1{1}, 'time_reference_id'), ...
-                'the seeding day is on the solution entity (decision #147)');
+            e1 = sd.documents(cellfun(@(d) strcmp(did2.document.idOf(d), sd.ids(x.key)), sd.documents));
+            if did2.convert.timeModel()
+                % the time model (decision #159): the entity carries no time;
+                % its preparation is a formulation manipulation timed by the day
+                testCase.verifyEmpty(edgeOf(e1{1}, 'time_reference_id'), ...
+                    'the solution entity carries no time (decision #159)');
+                testCase.verifyEqual(sd.counts.preparation_manipulations, n);
+                pm = sd.documents(strcmp(leaf, 'formulation_manipulation'));
+                testCase.verifyNumElements(pm, n, 'one preparation manipulation per solution');
+                m1 = pm(cellfun(@(d) strcmp(edgeOf(d, 'entity_id'), sd.ids(x.key)), pm));
+                testCase.verifyNumElements(m1, 1);
+                testCase.verifyEqual(edgeOf(m1{1}, 'value_id'), r.ids(x.formulation), ...
+                    'valued by its recipe formulation, through value_id');
+                testCase.verifyEqual(m1{1}.statement.variable.node, 'PATO:0000025', 'composition');
+                testCase.verifyEqual(m1{1}.interaction.method.term.node, 'OBI:0000652', ...
+                    'material combination');
+                testCase.verifyNotEmpty(edgeOf(m1{1}, 'time_reference_id'), 'timed by the day');
+            else
+                testCase.verifyNotEmpty(edgeOf(e1{1}, 'time_reference_id'), ...
+                    'the seeding day is on the solution entity (decision #147)');
+                testCase.verifyEqual(sd.counts.preparation_manipulations, 0);
+            end
             % each dilution derived_from its stock solution (decision #147)
             isDil = strcmp({testCase.S.solutions.kind}, 'dilution');
             testCase.verifyGreaterThan(sum(isDil), 0);
