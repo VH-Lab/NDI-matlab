@@ -354,6 +354,14 @@ named = {};   % the instruments of this system's statements (A ROW WITH NO STATE
 % dependency_value answers: the first entry of each name, case-insensitive)
 if isempty(first)
     ed = statementEdges(statements);
+    % THE TIME MODEL (DID-matlab #484): the epoch's group times are anchors
+    % onto it too (a wiring recorded once for several epochs; none today)
+    gt = ndi.vintage.sessionEpochGroupTimes(S, {epochDocId});
+    if gt.Count > 0
+        for i = 1:numel(ed.anchors)
+            ed.anchors{i} = unique([reshape(ed.anchors{i}, 1, []), gt.keys], 'stable');
+        end
+    end
 end
 for i = 1:numel(statements)
     acId = ed.ac{i};
@@ -483,12 +491,15 @@ end
 if isempty(anchors)
     anchors = S.database_search(anchorQuery(epochDocId));
 end
-if isempty(anchors)
+times = cellfun(@(a) char(a.id()), anchors, 'UniformOutput', false);
+% THE TIME MODEL (DID-matlab #484): and the times framed by the epoch's groups
+times = [reshape(times, 1, []), ndi.vintage.sessionEpochGroupTimes(S, {epochDocId}).keys];
+if isempty(times)
     return;
 end
 rels = S.database_search(ndi.query('', 'isa', 'directed_relation', '') & ...
-    ndi.v2.anyOf(cellfun(@(a) ndi.query('', 'depends_on', 'time_reference_id', a.id()), ...
-        anchors, 'UniformOutput', false)));
+    ndi.v2.anyOf(cellfun(@(a) ndi.query('', 'depends_on', 'time_reference_id', a), ...
+        times, 'UniformOutput', false)));
 end
 
 function [sysId, cache] = wiringSystemOf(S, parentId, cache)
@@ -846,6 +857,44 @@ cache.allStatements = statements;
 % id (Jess Haley, 2026-11-06: "Speed can't be slower than v1"); a document of
 % another class is read whole (ndi.vintage.docsById 'LightClass').
 ed = statementEdges(statements);
+% THE TIME MODEL ([a wiring names its epoch group through its time], Jess
+% Haley, 2026-12-02; DID-matlab #484): a wiring recorded once for several
+% epochs is timed by a time framed by their standing group. That time is an
+% anchor onto each member epoch here (epochsOfAnchor, the index's deps), and
+% each statement takes its epochs' group times beside its own anchors, so the
+% (probe, system, time) keys of ndi.vintage.wiringIndex meet. None today.
+groupTimes = ndi.vintage.sessionEpochGroupTimes(S, epochDocIds);
+if groupTimes.Count > 0
+    groupTimesOf = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch -> group times
+    for t = groupTimes.keys
+        members = groupTimes(t{1});
+        epochsOfAnchor(t{1}) = members;
+        for e = members
+            if isKey(groupTimesOf, e{1})
+                groupTimesOf(e{1}) = [groupTimesOf(e{1}), t];
+            else
+                groupTimesOf(e{1}) = t;
+            end
+            if isKey(cache.anchorsOf, e{1})
+                cache.anchorsOf(e{1}) = [cache.anchorsOf(e{1}), t];
+            else
+                cache.anchorsOf(e{1}) = t;
+            end
+        end
+    end
+    for i = 1:numel(statements)
+        extra = {};
+        for a = reshape(ed.anchors{i}, 1, [])
+            if ~isKey(epochsOfAnchor, a{1}); continue; end
+            for e = reshape(epochsOfAnchor(a{1}), 1, [])
+                if isKey(groupTimesOf, e{1}); extra = [extra, groupTimesOf(e{1})]; end %#ok<AGROW>
+            end
+        end
+        if ~isempty(extra)
+            ed.anchors{i} = unique([reshape(ed.anchors{i}, 1, []), extra], 'stable');
+        end
+    end
+end
 % the wiring relations timed by any anchor onto these epochs (the
 % statements' anchors and every other one: an epoch whose only rows are a
 % stimulator's has its wiring and no statement, A ROW WITH NO STATEMENT),

@@ -141,6 +141,23 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             testCase.ready(testCase.Session);
             testCase.verifyEmpty(testCase.Edited.written, ...
                 'the migration wrote a Stimulator manipulation for a row its wiring and element hold');
+            if did2.schema.cache.shared().hasTimeModel()
+                % THE TIME MODEL ([a wiring names its epoch group through
+                % its time], [one epoch group per distinct epoch set], Jess
+                % Haley, 2026-12-02; DID-matlab #484): the stimulator wired
+                % alike in every epoch is ONE wiring, timed by a time framed
+                % by the standing group of those epochs. INVERTED from one
+                % per epoch on this schema only.
+                P = ndi.unittest.vintage.TestStimulatorRowFromWiring;
+                testCase.verifyNumElements(testCase.Edited.wired, 1, ...
+                    'the migration did not record the stimulator''s wiring once');
+                S = testCase.ready(testCase.Session);
+                w = S.database_search(ndi.query('base.id', 'exact_string', testCase.Edited.wired{1}, ''));
+                members = P.groupMembersOfTime(S, ndi.vintage.edgeTargets(w{1}, 'time_reference_id'));
+                testCase.verifyNumElements(members, numel(testCase.Epochs), ...
+                    'the wiring''s time is not framed by the group of every epoch');
+                return;
+            end
             testCase.verifyNumElements(testCase.Edited.wired, numel(testCase.Epochs), ...
                 'the migration did not keep one stimulator wiring relation per epoch');
         end
@@ -526,23 +543,79 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 ndi.query('', 'depends_on', 'child_id', stimId));
             found = found(cellfun(@(d) P.isWiring(d), found));
             typeTerm = did2.convert.registeredTerm('', 'stimulator');
-            docs = cell(1, numel(found));
+            docs = {};
             for k = 1:numel(found)
                 anchor = ndi.vintage.edgeTargets(found{k}, 'time_reference_id');
                 rig = ndi.vintage.edgeTargets(found{k}, 'parent_id');
                 assert(isscalar(anchor) && isscalar(rig), ...
                     'wiring %s does not name one anchor and one rig', char(found{k}.id()));
+                % THE TIME MODEL (DID-matlab #484): the old data held one
+                % manipulation per epoch (epochAnchorsOfWiring)
+                anchors = P.epochAnchorsOfWiring(S, anchor);
                 % the wiring names the rig's device entity since [acquisition
                 % system is a device entity] (Jess Haley 2026-11-19); the old
                 % manipulation named the acquisition_system pointing at it
                 sysOf = ndi.vintage.rigSystems(S, rig);
                 if isKey(sysOf, rig{1}); rig = {sysOf(rig{1})}; end
-                m = did2.build.statement('manipulation', subjectId, typeTerm, typeTerm, ...
-                    'TimeReferenceIds', anchor, 'InstrumentId', stimId, ...
-                    'AcquisitionSystemId', char(rig{1}), 'SessionId', char(S.id()), ...
-                    'Validate', false, 'ValueKind', 'term');
-                docs{k} = did2.document(m);
+                for a = 1:numel(anchors)
+                    m = did2.build.statement('manipulation', subjectId, typeTerm, typeTerm, ...
+                        'TimeReferenceIds', anchors(a), 'InstrumentId', stimId, ...
+                        'AcquisitionSystemId', char(rig{1}), 'SessionId', char(S.id()), ...
+                        'Validate', false, 'ValueKind', 'term');
+                    docs{end+1} = did2.document(m); %#ok<AGROW>
+                end
             end
+        end
+
+        function anchors = epochAnchorsOfWiring(S, anchor)
+            % the epoch anchors a wiring's time ANCHOR stands for: on the
+            % time model ([a wiring names its epoch group through its time],
+            % Jess Haley, 2026-12-02; DID-matlab #484) a wiring recorded once
+            % for several epochs is timed by their group's time, which stands
+            % for each member epoch's shared "during" time
+            % (did2.convert.epochDuringTime); otherwise ANCHOR itself
+            P = ndi.unittest.vintage.TestStimulatorRowFromWiring;
+            anchors = cellstr(anchor);
+            if ~did2.schema.cache.shared().hasTimeModel()
+                return;
+            end
+            members = P.groupMembersOfTime(S, anchor);
+            if ~isempty(members)
+                anchors = cellfun(@(e) P.idOf(did2.convert.epochDuringTime(e, char(S.id()))), ...
+                    members, 'UniformOutput', false);
+            end
+        end
+
+        function members = groupMembersOfTime(S, timeIds)
+            % the epochs member_of (RO:0002350) the group that frames any of
+            % TIMEIDS ({} when no time is framed by a group: today's shape)
+            members = {};
+            timeIds = cellstr(timeIds);
+            if isempty(timeIds); return; end
+            times = S.database_search(ndi.query('base.id', 'exact_string', timeIds{1}, ''));
+            frames = {};
+            for k = 1:numel(times)
+                frames = [frames, ndi.vintage.edgeTargets(times{k}, 'frame_id')]; %#ok<AGROW>
+            end
+            frames = frames(~cellfun(@isempty, frames));
+            if isempty(frames); return; end
+            rels = S.database_search(ndi.query('', 'isa', 'directed_relation', '') & ...
+                ndi.vintage.edgeIn('parent_id', frames));
+            for k = 1:numel(rels)
+                dr = ndi.v2.blockStruct(rels{k}.document_properties, 'directed_relation');
+                if ~isempty(dr) && isfield(dr, 'relation') && isstruct(dr.relation) ...
+                        && strcmpi(char(dr.relation.node), 'RO:0002350')
+                    members = [members, ndi.vintage.edgeTargets(rels{k}, 'child_id')]; %#ok<AGROW>
+                end
+            end
+            members = reshape(unique(members, 'stable'), 1, []);
+        end
+
+        function id = idOf(d)
+            % a built document's base.id
+            if isa(d, 'did2.document'); id = char(d.documentProperties.base.id);
+            elseif isa(d, 'ndi.document'); id = char(d.id());
+            else; id = char(d.base.id); end
         end
 
         function ids = observesIds(S, stimId)
@@ -581,14 +654,17 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 ndi.query('', 'depends_on', 'child_id', stimId));
             found = found(cellfun(@(d) P.isWiring(d), found));
             restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-            docs = cell(1, numel(found));
+            docs = {};
             for k = 1:numel(found)
-                anchor = ndi.vintage.edgeTargets(found{k}, 'time_reference_id');
-                m = did2.build.statement('manipulation', subjectId, 'visual stimulus', ...
-                    struct('item', [0 1 0]), 'ValueKind', 'item', ...
-                    'Method', 'visual stimulation', 'TimeReferenceIds', anchor, ...
-                    'InstrumentId', stimId, 'SessionId', char(S.id()), 'Validate', false);
-                docs{k} = did2.document(m);
+                % one per epoch the wiring holds for (epochAnchorsOfWiring)
+                anchors = P.epochAnchorsOfWiring(S, ndi.vintage.edgeTargets(found{k}, 'time_reference_id'));
+                for a = 1:numel(anchors)
+                    m = did2.build.statement('manipulation', subjectId, 'visual stimulus', ...
+                        struct('item', [0 1 0]), 'ValueKind', 'item', ...
+                        'Method', 'visual stimulation', 'TimeReferenceIds', anchors(a), ...
+                        'InstrumentId', stimId, 'SessionId', char(S.id()), 'Validate', false);
+                    docs{end+1} = did2.document(m); %#ok<AGROW>
+                end
             end
         end
 
@@ -619,14 +695,17 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 ndi.query('', 'depends_on', 'child_id', stimId));
             found = found(cellfun(@(d) P.isWiring(d), found));
             restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-            docs = cell(1, numel(found));
+            docs = {};
             for k = 1:numel(found)
-                anchor = ndi.vintage.edgeTargets(found{k}, 'time_reference_id');
-                m = did2.build.statement('manipulation', subjectId, 'bath solution', [], ...
-                    'ValueKind', 'formulation', 'TimeReferenceIds', anchor, ...
-                    'ValueId', char(ndi.ido.unique_id()), ...
-                    'InstrumentId', stimId, 'SessionId', char(S.id()), 'Validate', false);
-                docs{k} = did2.document(m);
+                % one per epoch the wiring holds for (epochAnchorsOfWiring)
+                anchors = P.epochAnchorsOfWiring(S, ndi.vintage.edgeTargets(found{k}, 'time_reference_id'));
+                for a = 1:numel(anchors)
+                    m = did2.build.statement('manipulation', subjectId, 'bath solution', [], ...
+                        'ValueKind', 'formulation', 'TimeReferenceIds', anchors(a), ...
+                        'ValueId', char(ndi.ido.unique_id()), ...
+                        'InstrumentId', stimId, 'SessionId', char(S.id()), 'Validate', false);
+                    docs{end+1} = did2.document(m); %#ok<AGROW>
+                end
             end
         end
 

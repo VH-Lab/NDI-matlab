@@ -52,6 +52,7 @@ docs = docs(:)';
 % organism, or more than one, stays ([part_of walk with several or no
 % organisms]: unchanged). v2 reads (ndi.entity.search) still see the parts.
 docs = withoutOrganismParts(ndi_session_obj, docs);
+docs = withoutEpochGroups(ndi_session_obj, docs);
 
 untyped = false;
 for i = 1:numel(docs)
@@ -73,6 +74,67 @@ docs = docs(~ismember(ids, apparatus));
 end
 
 % -----------------------------------------------------------------------------
+function docs = withoutEpochGroups(S, docs)
+% THE TIME MODEL ([one epoch group per distinct epoch set], Jess Haley,
+% 2026-12-02; DID-matlab #484): the migration makes a standing Group entity
+% (NCIT:C43359) of the epochs a probe's wiring holds for. A group is a
+% subject type (a cohort), but a group whose members are recording epochs is
+% not a biological subject, and v1 had none: it is left out, so the subjects
+% answer as v1 did. Searched only when a group entity is among DOCS (never in
+% today's shape).
+isGroup = false(1, numel(docs));
+for i = 1:numel(docs)
+    e = ndi.v2.blockStruct(ndi.v2.props(docs{i}), 'entity');
+    isGroup(i) = isstruct(e) && isfield(e, 'type') && isstruct(e.type) ...
+        && isfield(e.type, 'node') && strcmpi(char(e.type.node), 'NCIT:C43359');
+end
+if ~any(isGroup)
+    return;
+end
+ids = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
+rels = S.database_search(ndi.query('', 'isa', 'directed_relation', '') & ...
+    ndi.vintage.edgeIn('parent_id', ids(isGroup)));
+childrenOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
+children = {};
+for k = 1:numel(rels)
+    dr = ndi.v2.blockStruct(rels{k}.document_properties, 'directed_relation');
+    if isempty(dr) || ~isfield(dr, 'relation') || ~isstruct(dr.relation) ...
+            || ~isfield(dr.relation, 'node') || ~strcmpi(char(dr.relation.node), 'RO:0002350')
+        continue;
+    end
+    c = ndi.vintage.edgeTargets(rels{k}, 'child_id');
+    for g = reshape(ndi.vintage.edgeTargets(rels{k}, 'parent_id'), 1, [])
+        if isKey(childrenOf, g{1}); childrenOf(g{1}) = [childrenOf(g{1}), c]; else; childrenOf(g{1}) = c; end
+    end
+    children = [children, c]; %#ok<AGROW>
+end
+children = reshape(unique(children(~cellfun(@isempty, children))), 1, []);
+if isempty(children)
+    return;
+end
+kids = ndi.vintage.docsById(S, children, 'LightPaths', {'entity.type.node', 'entity.type.name'}, ...
+    'RawBlocks', {'base', 'entity'});
+drop = false(1, numel(docs));
+for i = find(isGroup)
+    if ~isKey(childrenOf, ids{i}); continue; end
+    c = childrenOf(ids{i});
+    drop(i) = ~isempty(c) && all(cellfun(@(x) isKey(kids, x) && isEpoch(kids(x)), c));
+end
+docs = docs(~drop);
+end
+
+function tf = isEpoch(d)
+% an entity of type epoch (EMPTY:0000383 "recording epoch"; 'epoch' before)
+tf = false;
+if isempty(d); return; end
+e = ndi.v2.blockStruct(ndi.v2.props(d), 'entity');
+if ~isstruct(e) || ~isfield(e, 'type') || ~isstruct(e.type); return; end
+node = ''; name = '';
+if isfield(e.type, 'node'); node = char(e.type.node); end
+if isfield(e.type, 'name'); name = char(e.type.name); end
+tf = strcmp(node, 'EMPTY:0000383') || any(strcmpi(name, {'epoch', 'recording epoch'}));
+end
+
 function docs = withoutOrganismParts(S, docs)
 %WITHOUTORGANISMPARTS DOCS less the entities that are not organisms and whose
 %   `part_of` walk (ndi.vintage.organismOf) answers an organism other than
