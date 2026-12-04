@@ -28,7 +28,7 @@ classdef manipulation < ndi.interaction
             d = ndi.v2.getDocument(obj.container_, ids{1});
             if isempty(d), return; end
             p = ndi.v2.props(d);
-            f = ndi.value('formulation', ndi.v2.blockOf(p, 'formulation', 'value', []));
+            f = ndi.value('formulation', ndi.v2.valueCell(p, 'formulation', []));
         end
     end
 end

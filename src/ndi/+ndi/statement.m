@@ -205,7 +205,8 @@ classdef statement
             v = [];
             c = obj.composite();
             if ~isempty(c)
-                v = ndi.v2.blockOf(obj.document_properties(), c, 'value', []);
+                % `value`, or the cell named for its kind (either layout)
+                v = ndi.v2.valueCell(obj.document_properties(), c, []);
             end
         end
 
@@ -229,12 +230,12 @@ classdef statement
                 end
                 q = ndi.v2.props(d);
                 k = char(q.document_class.class_name);
-                v = ndi.value(k, ndi.v2.blockOf(q, k, 'value', []), ...
+                v = ndi.value(k, ndi.v2.valueCell(q, k, []), ...
                     'Dimensions', ndi.v2.blockOf(q, 'data', 'dimensions', []), ...
                     'Covariates', ndi.v2.blockOf(q, 'data', 'covariates', []));
                 return;
             end
-            if ~logical(firstOr(ndi.v2.blockOf(p, 'value', 'data_body', false), false))
+            if ~ndi.v2.isExternal(p)   % `external`, or `data_body` (did-schema main)
                 v = ndi.value(c, obj.raw_value(), ...
                     'Dimensions', ndi.v2.blockOf(p, 'data', 'dimensions', []), ...
                     'Covariates', ndi.v2.blockOf(p, 'data', 'covariates', []), ...
@@ -368,11 +369,11 @@ classdef statement
                 method(i) = string(ndi.v2.termName(mr.term)); method_node(i) = string(nodeOf(mr.term));
                 [vk, vv, vt, vu] = ndi.v2.statementValue(p);
                 if strcmp(vk, 'term'), value_node(i) = string(nodeOf(vv)); end
-                if strcmp(vk, 'none') && logical(firstOr(ndi.v2.blockOf(p, 'value', 'data_body', false), false))
+                if strcmp(vk, 'none') && ndi.v2.isExternal(p)
                     vt = '(data body)';
                 elseif strcmp(vk, 'none')
                     c = st.composite();
-                    if ~isempty(c) && numel(ndi.v2.blockOf(p, c, 'value', [])) > 1
+                    if ~isempty(c) && numel(ndi.v2.valueCell(p, c, [])) > 1
                         vt = '(array)';          % several values inline, e.g. one per encounter
                     end
                 end
@@ -636,14 +637,6 @@ end
 c = {};
 if isempty(name), return; end
 c = [{name}, setdiff(ndi.v2.synonymNodes(name), {name}, 'stable')];
-end
-
-function v = firstOr(x, default)
-arguments
-    x
-    default
-end
-if isempty(x), v = default; else, v = x(1); end
 end
 
 function v = fieldOr(s, name, default)
