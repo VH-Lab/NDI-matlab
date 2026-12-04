@@ -12,9 +12,17 @@ function out = seedingDocuments(S, ids, sessionId, options)
 %
 %     entity             type material, local_identifier its formulation's
 %                        key, a name and description (and the note of a
-%                        correction applied to it, decision #111); its own
-%                        time_reference_id the seeding day, when it existed
-%                        from its preparation (decision #147)
+%                        correction applied to it, decision #111); on
+%                        did-schema main its own time_reference_id the
+%                        seeding day, when it existed from its preparation
+%                        (decision #147); on the time model no time (#159)
+%     formulation manipulation  ON THE TIME MODEL only (decision #159, Jess
+%                        Haley 2026-12-04; did-schema [a preparation day is
+%                        a preparation manipulation]): the solution's
+%                        preparation, a manipulation of it valued by its
+%                        recipe formulation through `value_id`, variable
+%                        composition (PATO:0000025), method material
+%                        combination (OBI:0000652), timed by the seeding day
 %     formulation assertion  what it was made to (decision #146, Jess
 %                        Haley 2026-10-21): an assertion about the solution
 %                        whose value is its formulation -- its PLAN (the
@@ -60,7 +68,8 @@ function out = seedingDocuments(S, ids, sessionId, options)
 %                   'spectrophotometer_1')
 %
 %   OUT fields: documents (cell), ids (containers.Map, solution key -> entity
-%   id), counts (solutions, preparations, derivations, od600_observations,
+%   id), counts (solutions, preparations, preparation_manipulations,
+%   derivations, od600_observations,
 %   cfu_observations, days), skipped
 %   (cellstr).
 %
@@ -75,7 +84,7 @@ end
 
 tz = 'America/Los_Angeles';
 out = struct('documents', {{}}, 'ids', containers.Map(), 'counts', struct('solutions', 0, ...
-    'preparations', 0, 'derivations', 0, 'od600_observations', 0, 'cfu_observations', 0, 'days', 0), ...
+    'preparations', 0, 'preparation_manipulations', 0, 'derivations', 0, 'od600_observations', 0, 'cfu_observations', 0, 'days', 0), ...
     'skipped', {{}});
 if ~isfield(S, 'solutions') || isempty(S.solutions)
     return;
@@ -88,6 +97,7 @@ else
         'instrument'], options.Instrument);
 end
 dayRefs = containers.Map();
+timeModel = did2.convert.timeModel();
 
 for k = 1:numel(S.solutions)
     x = S.solutions(k);
@@ -101,11 +111,17 @@ for k = 1:numel(S.solutions)
     % the solution
     f = struct('local_identifier', x.formulation, 'name', nameOf(x), ...
         'notes', descriptionOf(x), 'type', ndi.v2.vocabTerm('entity_type', 'material'));
-    ent = ndi.setup.V2.entityDocuments('subject', f, struct('time_reference_id', when), ...
+    if timeModel
+        % the entity carries no time; its preparation is a manipulation (#159)
+        entEdges = struct();
+    else
+        entEdges = struct('time_reference_id', when);   % decision #147
+    end
+    ent = ndi.setup.V2.entityDocuments('subject', f, entEdges, ...
         'SessionId', sessionId, ...
         'Type', 'material');
     out.documents = [out.documents, reshape(ent, 1, [])];
-    eid = ent{1}.base.id;
+    eid = did2.document.idOf(ent{1});
     out.ids(x.key) = eid;
     out.counts.solutions = out.counts.solutions + 1;
 
@@ -114,6 +130,17 @@ for k = 1:numel(S.solutions)
     out.documents{end+1} = did2.build.statement('assertion', eid, ...
         haleyTerm('composition'), [], 'ValueId', ids(x.formulation), 'SessionId', sessionId, 'ValueKind', 'formulation');
     out.counts.preparations = out.counts.preparations + 1;
+    if timeModel
+        % its preparation on the seeding day (decision #159, Jess Haley
+        % 2026-12-04): a formulation manipulation of the solution, valued by
+        % its recipe through value_id, made by material combination, the same
+        % term for a stock and a dilution; the day keeps its tolerance
+        out.documents{end+1} = did2.build.statement('manipulation', eid, ...
+            haleyTerm('composition'), [], 'ValueId', ids(x.formulation), ...
+            'Method', haleyTerm('material combination'), ...
+            'TimeReferenceIds', {when}, 'SessionId', sessionId, 'ValueKind', 'formulation');
+        out.counts.preparation_manipulations = out.counts.preparation_manipulations + 1;
+    end
 
     % a dilution was made from that day's stock solution (decision #147)
     if strcmp(x.kind, 'dilution')
@@ -153,8 +180,10 @@ for k = 1:numel(S.solutions)
 end
 out.counts.days = double(dayRefs.Count);
 fprintf(['DENOMINATOR: %d seeding solution(s) -> %d entity(ies), %d preparation(s), %d ' ...
-    'derived_from, %d measured OD600 and %d CFU observation(s), over %d seeding day(s)\n'], ...
-    numel(S.solutions), out.counts.solutions, out.counts.preparations, out.counts.derivations, ...
+    'preparation manipulation(s), %d derived_from, %d measured OD600 and %d CFU ' ...
+    'observation(s), over %d seeding day(s)\n'], ...
+    numel(S.solutions), out.counts.solutions, out.counts.preparations, ...
+    out.counts.preparation_manipulations, out.counts.derivations, ...
     out.counts.od600_observations, ...
     out.counts.cfu_observations, out.counts.days);
 for j = 1:numel(out.skipped)
@@ -171,7 +200,7 @@ end
         end
         r = ndi.setup.V2.utcReference(d, tz, sessionId, 'Tolerance', [0 86399], 'Format', 'yyyy-MM-dd');
         out.documents{end+1} = r;
-        id = r.base.id;
+        id = did2.document.idOf(r);
         dayRefs(key) = id;
     end
 end

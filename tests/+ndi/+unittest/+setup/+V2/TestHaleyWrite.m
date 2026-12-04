@@ -262,10 +262,17 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % patch there at least that long
             tr = edgeAll(r{1}, 'time_reference_id');
             testCase.verifyNumElements(tr, 1);
-            stay = byId(tr{1}).absolute_time_reference.value;
-            testCase.verifyNotEmpty(stay.end.utc, 'the stay ends');
-            testCase.verifyTrue(logical(stay.end.approximate), 'at T, which is approximate');
-            testCase.verifyEqual(stay.end.tolerance.plus, 0, 'T is early only');
+            if did2.convert.timeModel()
+                % the time model: the end is a datetime cell with its own
+                % approximate and tolerance
+                stay = byId(tr{1}).time_reference.value;
+                testCase.verifyNotEmpty(stay.('end').datetime, 'the stay ends');
+            else
+                stay = byId(tr{1}).absolute_time_reference.value;
+                testCase.verifyNotEmpty(stay.end.utc, 'the stay ends');
+            end
+            testCase.verifyTrue(logical(stay.('end').approximate), 'at T, which is approximate');
+            testCase.verifyEqual(stay.('end').tolerance.plus, 0, 'T is early only');
 
             % each worm is a member of its plate's cohort, timelessly; the
             % plates and moves are stated once, on the cohort (decision #55)
@@ -538,8 +545,16 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 'the variable is the recipe''s formulation type');
             testCase.verifyEqual(pour{1}.statement.variable.name, 'nematode growth medium');
             when = byId(edge(pour{1}, 'time_reference_id'));
-            testCase.verifyEqual(when.document_class.class_name, 'relative_time_reference');
-            testCase.verifyEqual(edge(when, 'referent_id'), edge(seed{1}, 'time_reference_id'));
+            if did2.convert.timeModel()
+                % the time model: a time whose origin is the seeding's time,
+                % which it precedes (BFO:0000063)
+                testCase.verifyEqual(when.document_class.class_name, 'time_reference');
+                testCase.verifyEqual(edge(when, 'origin_id'), edge(seed{1}, 'time_reference_id'));
+                testCase.verifyEqual(when.time_reference.origin_relation.node, 'BFO:0000063');
+            else
+                testCase.verifyEqual(when.document_class.class_name, 'relative_time_reference');
+                testCase.verifyEqual(edge(when, 'referent_id'), edge(seed{1}, 'time_reference_id'));
+            end
             % the acclimation plate's one patch: 200 uL of the same dilution;
             % the plate itself has only its pour
             acc = on(dm, 'concentration_0001_acclimationPlate0001_patch0001');
@@ -573,9 +588,35 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(prep{1}.statement.variable.name, 'composition');
             testCase.verifyEmpty(edge(prep{1}, 'time_reference_id'), ...
                 'the assertion is timeless (decision #147)');
-            stockDoc = md{cellfun(@(d) strcmp(d.base.id, stockId), md)};
-            testCase.verifyEqual(edge(stockDoc, 'time_reference_id'), edge(obAll{1}, 'time_reference_id'), ...
-                'the solution existed from the seeding day, timed like the OD600 (decision #147)');
+            stockDoc = md{cellfun(@(d) strcmp(did2.document.idOf(d), stockId), md)};
+            if did2.convert.timeModel()
+                % the time model (decision #159): the solution carries no time;
+                % its preparation is a formulation manipulation of it, valued by
+                % its recipe, by material combination, timed by the seeding day
+                testCase.verifyEmpty(edge(stockDoc, 'time_reference_id'), ...
+                    'the entity carries no time (decision #159)');
+                recipes = {ids('suspension_op50_20220202'), ids('suspension_op50_20220202_od1')};
+                sols = {stockId, dilId};
+                for k = 1:2
+                    pm = aboutMd(sols{k}, 'formulation_manipulation');
+                    testCase.verifyNumElements(pm, 1, 'one preparation per solution (decision #159)');
+                    testCase.verifyEqual(edge(pm{1}, 'value_id'), recipes{k}, ...
+                        'valued by its recipe formulation');
+                    testCase.verifyEqual(pm{1}.statement.variable.node, 'PATO:0000025');
+                    testCase.verifyEqual(pm{1}.interaction.method.term.node, 'OBI:0000652', ...
+                        'material combination');
+                    testCase.verifyEqual(edge(pm{1}, 'time_reference_id'), ...
+                        edge(obAll{1}, 'time_reference_id'), 'timed by the seeding day');
+                end
+                day = byIdMd(md, edge(obAll{1}, 'time_reference_id'));
+                v = day.time_reference.value;
+                testCase.verifyEqual(v.start.datetime, '2022-02-02', 'written to the day');
+                testCase.verifyEqual([v.start.tolerance.minus v.start.tolerance.plus], [0 86399], ...
+                    'the day''s tolerance');
+            else
+                testCase.verifyEqual(edge(stockDoc, 'time_reference_id'), edge(obAll{1}, 'time_reference_id'), ...
+                    'the solution existed from the seeding day, timed like the OD600 (decision #147)');
+            end
             der = md(strcmp(mk, 'directed_relation') & cellfun(@(d) strcmp(edge(d, 'child_id'), dilId), md));
             testCase.verifyNumElements(der, 1, 'the dilution derived_from its stock (decision #147)');
             testCase.verifyEqual(edge(der{1}, 'parent_id'), stockId);
@@ -2046,6 +2087,15 @@ end
 if isfield(e, 'count') && isstruct(e.count) && isfield(e.count, 'value')
     e.count = e.count.value;
 end
+end
+
+function d = byIdMd(md, id)
+% the document of MD whose id is ID
+arguments
+    md cell
+    id {mustBeText}
+end
+d = md{cellfun(@(x) strcmp(did2.document.idOf(x), id), md)};
 end
 
 function v = edgeAll(doc, name)
