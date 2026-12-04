@@ -49,14 +49,22 @@ function S = vhlab(ref, dirname, force)
     % files with vhneuropixelsGLX_nidq, so the default filematch rule groups
     % their epochs.
     %
-    % vhneuropixelsGLX_nidq and vhvis_spike2 are synchronized by the
+    % vhspike2_sync is a second logical DAQ system on the Spike2 file of a
+    % visual stimulus epoch (t0000N/spike2data.smr). It has an epoch only
+    % where the experimenter declares the Spike2 channel that carries the
+    % irregular (random) sync pulse train in t0000N/epochprobemap.txt, e.g.
+    %   sync  1  sync  vhspike2_sync:ai2  <subject>
+    % so the channel can change from day to day without editing any rule.
+    % It shares reference.txt and spike2data.smr with vhvis_spike2, so the
+    % default filematch rule puts the two on the same clock; the
+    % vhvis_spike2 DAQ system and its reader are unchanged.
+    %
+    % vhneuropixelsGLX_nidq and vhspike2_sync are synchronized by the
     % ndi.time.syncrule.randomPulses rule in
-    % ndi_common/sync_rules/vhlab/vhneuropixelsGLX_nidq2vhvis_spike2.json: an
-    % irregular (random) sync pulse train is recorded on NI-DAQ digital input
-    % 1 ('dep1') and on Spike2 analog channel 2 ('aep2_t1.5'), and the rule
-    % matches the two pulse trains to map between the clocks. The Spike2
-    % channel is read by the rule with ndi.daq.reader.mfdaq.cedspike2
-    % (daqreader_ch2), so the vhvis_spike2 DAQ system and its reader are
-    % unchanged. The rule only acts when vhneuropixelsGLX_nidq has epochs,
-    % i.e., in Neuropixels sessions.
+    % ndi_common/sync_rules/vhlab/vhneuropixelsGLX_nidq2vhspike2_sync.json:
+    % the pulse train on NI-DAQ digital input 1 ('dep1') is matched against
+    % the pulses on the first logical channel of vhspike2_sync ('aep_t1.5',
+    % no channel number: the channel named in the epoch's probe map). The
+    % rule only acts when both DAQ systems have epochs, i.e., in Neuropixels
+    % sessions with a declared sync channel.
 end

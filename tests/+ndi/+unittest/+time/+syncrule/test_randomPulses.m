@@ -55,8 +55,19 @@ classdef test_randomPulses < matlab.unittest.TestCase
             testCase.verifyEqual(n, 4);
         end
 
+        function testParseChannelWithoutNumber(testCase)
+            % No channel number: the first logical channel (NaN here; it is
+            % resolved per epoch from the probe map).
+            [t, n] = ndi.time.syncrule.randomPulses.parseChannel('aep_t1.5');
+            testCase.verifyEqual(t, 'aep_t1.5');
+            testCase.verifyTrue(isnan(n));
+            [t, n] = ndi.time.syncrule.randomPulses.parseChannel('dep');
+            testCase.verifyEqual(t, 'dep');
+            testCase.verifyTrue(isnan(n));
+        end
+
         function testParseRejectsBadChannels(testCase)
-            bad = {'aep_t1.5', 'dep', '1', 'aep2_t', 'aep2_tx', 'dep1 '};
+            bad = {'1', '_t1.5', 'aep2_t', 'aep2_tx', 'aep_t', 'dep1 ', 'ai-2'};
             for i = 1:numel(bad)
                 testCase.verifyError(@() ndi.time.syncrule.randomPulses.parseChannel(bad{i}), ...
                     'NDI:syncrule:randomPulses:invalidChannel', ...
@@ -65,80 +76,20 @@ classdef test_randomPulses < matlab.unittest.TestCase
         end
 
         function testConstructorRejectsBadChannel(testCase)
-            params = ndi.unittest.time.syncrule.test_randomPulses.makeParams('dep1', 'aep_t1.5');
+            params = ndi.unittest.time.syncrule.test_randomPulses.makeParams('dep1', 'aep2_tx');
             testCase.verifyError(@() ndi.time.syncrule.randomPulses(params), ?MException);
         end
 
         function testVhlabConfigFileLoads(testCase)
             configFile = fullfile(ndi.common.PathConstants.CommonFolder, ...
-                'sync_rules', 'vhlab', 'vhneuropixelsGLX_nidq2vhvis_spike2.json');
+                'sync_rules', 'vhlab', 'vhneuropixelsGLX_nidq2vhspike2_sync.json');
             rule = ndi.setup.sync.syncRuleFromConfigFile(configFile);
             testCase.verifyClass(rule, 'ndi.time.syncrule.randomPulses');
             testCase.verifyEqual(rule.parameters.daqsystem1_name, 'vhneuropixelsGLX_nidq');
-            testCase.verifyEqual(rule.parameters.daqsystem2_name, 'vhvis_spike2');
+            testCase.verifyEqual(rule.parameters.daqsystem2_name, 'vhspike2_sync');
             testCase.verifyEqual(rule.parameters.daqsystem_ch1, 'dep1');
-            testCase.verifyEqual(rule.parameters.daqsystem_ch2, 'aep2_t1.5');
+            testCase.verifyEqual(rule.parameters.daqsystem_ch2, 'aep_t1.5');
             testCase.verifyFalse(logical(rule.parameters.errorOnFailure));
-            testCase.verifyEmpty(rule.parameters.daqreader_ch1);
-            testCase.verifyEqual(rule.parameters.daqreader_ch2, 'ndi.daq.reader.mfdaq.cedspike2');
-        end
-
-        function testConstructorRejectsBadReaderParameter(testCase)
-            params = ndi.unittest.time.syncrule.test_randomPulses.makeParams('dep1', 'aep2_t2');
-            params.daqreader_ch2 = 42;
-            testCase.verifyError(@() ndi.time.syncrule.randomPulses(params), ?MException);
-        end
-
-        function testAlternateReaderReadsSyncChannel(testCase)
-            % DAQ 2's own reader does not provide the sync channel (its mock
-            % has no events), so the rule reads it with the reader named in
-            % daqreader_ch2, directly from the epoch's files.
-            import ndi.unittest.time.syncrule.MockSession
-            import ndi.unittest.time.syncrule.MockMFDAQ
-
-            T1 = ndi.unittest.time.syncrule.test_randomPulses.randomPulseTimes(250, 1);
-            T2 = T1(40:200) - 7.5;
-
-            d = tempname;
-            mkdir(d);
-            testCase.addTeardown(@() rmdir(d, 's'));
-            pulseFile = fullfile(d, 'epoch1_ch2.pulses');
-            fid = fopen(pulseFile, 'w');
-            fprintf(fid, '%.9f\n', T2);
-            fclose(fid);
-            otherFile = fullfile(d, 'stimtimes.txt');
-            fclose(fopen(otherFile, 'w'));
-
-            session = MockSession();
-            daq1 = MockMFDAQ('daq1', session);
-            daq1 = daq1.addEpoch('e1', {'e1_daq1.dat'});
-            daq2 = MockMFDAQ('daq2', session);
-            daq2 = daq2.addEpoch('e1', {otherFile, pulseFile});
-            daq1 = daq1.addEvents('e1', 'dep', 1, T1);
-            session.addDAQ(daq1);
-            session.addDAQ(daq2);
-
-            params = ndi.unittest.time.syncrule.test_randomPulses.makeParams('dep1', 'aep2_t1.5');
-            params.daqreader_ch1 = '';
-            params.daqreader_ch2 = 'ndi.unittest.time.syncrule.MockPulseReader';
-            rule = ndi.time.syncrule.randomPulses(params);
-
-            node1 = ndi.unittest.time.syncrule.test_randomPulses.makeNode('daq1', 'e1');
-            node2 = struct('objectname', 'daq2', 'epoch_id', 'e1', ...
-                'objectclass', 'ndi.unittest.time.syncrule.MockMFDAQ', ...
-                'epoch_clock', struct('type', 'dev_local_time'), ...
-                'underlying_epochs', struct('underlying', {{otherFile, pulseFile}}));
-
-            [cost, mapping] = rule.apply(node1, node2, daq1);
-            testCase.verifyEqual(cost, 1);
-            testCase.verifyEqual(mapping.map(T1(100)), T1(100) - 7.5, 'AbsTol', 1e-4);
-
-            % Without the alternate reader, DAQ 2's own reader has no pulses.
-            ndi.time.syncrule.randomPulses.clearEventCache();
-            params.daqreader_ch2 = '';
-            rule = ndi.time.syncrule.randomPulses(params);
-            [cost, ~] = rule.apply(node1, node2, daq1);
-            testCase.verifyEmpty(cost);
         end
 
         function testAnalogPulsesWithLateStart(testCase)
@@ -177,6 +128,81 @@ classdef test_randomPulses < matlab.unittest.TestCase
             [cost, mapping] = rule.apply(node2, node1, daq2);
             testCase.verifyEqual(cost, 1);
             testCase.verifyEqual(mapping.map(T2(50)), T1(50+59), 'AbsTol', 1e-4);
+        end
+
+        function testFirstLogicalChannelFromProbeMap(testCase)
+            % 'aep_t2' (no channel number) reads the first channel that the
+            % epoch's probe map assigns to DAQ 2; an entry for another DAQ
+            % system that comes first is ignored.
+            import ndi.unittest.time.syncrule.MockSession
+            import ndi.unittest.time.syncrule.MockMFDAQ
+
+            T1 = ndi.unittest.time.syncrule.test_randomPulses.randomPulseTimes(250, 1);
+            T2 = T1(40:200) - 7.5;
+
+            session = MockSession();
+            daq1 = MockMFDAQ('daq1', session);
+            daq1 = daq1.addEpoch('e1', {'e1_daq1.dat'});
+            daq2 = MockMFDAQ('daq2', session);
+            daq2 = daq2.addEpoch('e1', {'e1_daq2.dat'});
+            daq1 = daq1.addEvents('e1', 'dep', 1, T1);
+            daq2 = daq2.addEvents('e1', 'aep_t2', 5, T2);   % sync is on channel 5 today
+            session.addDAQ(daq1);
+            session.addDAQ(daq2);
+
+            rule = ndi.time.syncrule.randomPulses( ...
+                ndi.unittest.time.syncrule.test_randomPulses.makeParams('dep1', 'aep_t2'));
+            node1 = ndi.unittest.time.syncrule.test_randomPulses.makeNode('daq1', 'e1');
+            node2 = ndi.unittest.time.syncrule.test_randomPulses.makeNode('daq2', 'e1');
+            node2.epochprobemap = [ ...
+                ndi.epoch.epochprobemap_daqsystem('ctx', 1, 'stimulator', 'otherdaq:ai3', 'subject@lab.org'); ...
+                ndi.epoch.epochprobemap_daqsystem('sync', 1, 'sync', 'daq2:ai5', 'subject@lab.org')];
+
+            [cost, mapping] = rule.apply(node1, node2, daq1);
+            testCase.verifyEqual(cost, 1);
+            testCase.verifyEqual(mapping.map(T1(100)), T1(100) - 7.5, 'AbsTol', 1e-4);
+
+            % On another day the cable is on channel 6: only the probe map changes.
+            ndi.time.syncrule.randomPulses.clearEventCache();
+            node2.epochprobemap = ndi.epoch.epochprobemap_daqsystem('sync', 1, 'sync', ...
+                'daq2:ai6', 'subject@lab.org');
+            [cost, ~] = rule.apply(node1, node2, daq1);
+            testCase.verifyEmpty(cost, 'Channel 6 has no pulses in this mock, so no mapping.');
+        end
+
+        function testMissingProbeMapEntryGivesNoMapping(testCase)
+            import ndi.unittest.time.syncrule.MockSession
+            import ndi.unittest.time.syncrule.MockMFDAQ
+
+            T1 = ndi.unittest.time.syncrule.test_randomPulses.randomPulseTimes(200, 1);
+            session = MockSession();
+            daq1 = MockMFDAQ('daq1', session);
+            daq1 = daq1.addEpoch('e1', {'e1_daq1.dat'});
+            daq2 = MockMFDAQ('daq2', session);
+            daq2 = daq2.addEpoch('e1', {'e1_daq2.dat'});
+            daq1 = daq1.addEvents('e1', 'dep', 1, T1);
+            daq2 = daq2.addEvents('e1', 'aep_t2', 5, T1 - 3);
+            session.addDAQ(daq1);
+            session.addDAQ(daq2);
+
+            node1 = ndi.unittest.time.syncrule.test_randomPulses.makeNode('daq1', 'e1');
+            node2 = ndi.unittest.time.syncrule.test_randomPulses.makeNode('daq2', 'e1');
+            node2.epochprobemap = ndi.epoch.epochprobemap_daqsystem('ctx', 1, 'stimulator', ...
+                'otherdaq:ai5', 'subject@lab.org');
+
+            % errorOnFailure false: no mapping, no error
+            rule = ndi.time.syncrule.randomPulses( ...
+                ndi.unittest.time.syncrule.test_randomPulses.makeParams('dep1', 'aep_t2'));
+            [cost, mapping] = rule.apply(node1, node2, daq1);
+            testCase.verifyEmpty(cost);
+            testCase.verifyEmpty(mapping);
+
+            % errorOnFailure true: a clear error
+            params = ndi.unittest.time.syncrule.test_randomPulses.makeParams('dep1', 'aep_t2');
+            params.errorOnFailure = true;
+            rule = ndi.time.syncrule.randomPulses(params);
+            testCase.verifyError(@() rule.apply(node1, node2, daq1), ...
+                'NDI:syncrule:randomPulses:noLogicalChannel');
         end
 
         function testUnrelatedPulseTrainsGiveNoMapping(testCase)

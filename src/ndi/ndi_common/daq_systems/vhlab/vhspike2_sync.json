@@ -1,0 +1,16 @@
+{
+  "Name": "vhspike2_sync",
+  "DaqSystemClass": "ndi.daq.system.mfdaq",
+  "DaqReaderClass": "ndi.daq.reader.mfdaq.cedspike2",
+  "MetadataReaderClass": [],
+  "EpochProbeMapClass": "ndi.epoch.epochprobemap_daqsystem",
+  "FileParameters": [
+    "reference.txt",
+    "spike2data.smr",
+    "epochprobemap.txt"
+  ],
+  "DaqReaderFileParameters": [],
+  "MetadataReaderFileParameters": [],
+  "EpochProbeMapFileParameters": "epochprobemap.txt",
+  "HasEpochDirectories": true
+}

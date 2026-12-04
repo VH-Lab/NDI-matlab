@@ -12,20 +12,23 @@ classdef randomPulses < ndi.time.syncrule
     %   'mk1'        - marker channel 1
     %   'aep2_t1.5'  - upward crossings of 1.5 (volts) on analog input 2
     %   'aen3_t-0.5' - downward crossings of -0.5 on analog input 3
+    %   'aep_t1.5'   - upward crossings of 1.5 on the FIRST LOGICAL CHANNEL of
+    %                  the DAQ system (no channel number; see below)
     %
     % (see ndi.daq.reader.mfdaq/readevents_epochsamples for the event types).
     %
-    % READING THE SYNC CHANNEL WITH ANOTHER READER: by default the pulses are
-    % read through each DAQ system's own reader (DAQSYSTEM.readevents). If a
-    % DAQ system's reader does not expose the sync channel -- for example, a
-    % stimulus reader that only reports stimulus events even though its data
-    % file also holds a sync channel -- set daqreader_ch1 or daqreader_ch2 to
-    % the class name of an ndi.daq.reader.mfdaq that can read it (e.g.,
-    % 'ndi.daq.reader.mfdaq.cedspike2' for an analog channel of a Spike2 .smr
-    % file). The rule then reads the channel with that reader from the epoch's
-    % own files, and the DAQ system itself is left unchanged. The alternate
-    % reader must report times on the same clock as the DAQ system's
-    % epochs.
+    % FIRST LOGICAL CHANNEL: if the channel number is omitted, the channel is
+    % looked up separately for each epoch in that epoch's probe map
+    % (epochprobemap): the rule takes the first entry whose devicestring names
+    % this DAQ system and uses the first channel of its devicestring. For
+    % example, with the epochprobemap line
+    %
+    %   sync   1   sync   vhspike2_sync:ai2   subject@lab.org
+    %
+    % 'aep_t1.5' reads analog input 2 for that epoch. The physical channel can
+    % then change from day to day by editing each epoch's epochprobemap file,
+    % without changing the rule. An epoch whose probe map has no such entry
+    % yields no mapping (or an error if errorOnFailure is true).
     %
     % CACHING: the syncgraph applies a rule to every pair of epochs of the two
     % DAQ systems, in both directions. Reading pulses from a long recording can
@@ -57,15 +60,10 @@ classdef randomPulses < ndi.time.syncrule
             % daqsystem2_name ('')         | Name of the other daq system
             % daqsystem_ch1 ('')           | The channel to read on daq system 1 (e.g., 'dep1')
             % daqsystem_ch2 ('')           | The channel to read on daq system 2 (e.g., 'mk1',
-            %                              |   or 'aep2_t1.5' for analog input 2 at 1.5 V)
+            %                              |   'aep2_t1.5' for analog input 2 at 1.5 V, or
+            %                              |   'aep_t1.5' for the first logical channel)
             % epochclocktype ('dev_local_time') | The epoch clock type to consider
             % errorOnFailure (true)        | If the trigger synchronization fails, cause an error.
-            % daqreader_ch1 ('')           | Optional. Class name of an ndi.daq.reader.mfdaq used to
-            %                              |   read daqsystem_ch1 from the epoch's files instead of
-            %                              |   daq system 1's own reader (e.g.,
-            %                              |   'ndi.daq.reader.mfdaq.cedspike2'). Empty or absent
-            %                              |   means use the daq system's own reader.
-            % daqreader_ch2 ('')           | Optional. The same, for daqsystem_ch2.
             %
             if nargin==0
                 parameters = struct('daqsystem1_name','', 'daqsystem2_name','', ...
@@ -114,17 +112,6 @@ classdef randomPulses < ndi.time.syncrule
                     b = 0;
                     msg = 'errorOnFailure must be logical or numeric (0/1).';
                     return;
-                end
-                readerFields = {'daqreader_ch1', 'daqreader_ch2'};
-                for f = 1:numel(readerFields)
-                    if isfield(parameters, readerFields{f})
-                        v = parameters.(readerFields{f});
-                        if ~(isempty(v) || ischar(v))
-                            b = 0;
-                            msg = [readerFields{f} ' must be a class name (character array) or empty.'];
-                            return;
-                        end
-                    end
                 end
             end
             return;
@@ -232,10 +219,11 @@ classdef randomPulses < ndi.time.syncrule
                 [type2, ch2] = parse_channel(p.daqsystem_ch2);
 
                 % Read T1 and T2 (cached per DAQ system, epoch, and channel)
-                T1 = read_pulse_times(daqsystem_a, epochnode_1, type1, ch1, p.daqsystem_ch1, ...
-                    reader_parameter(p, 'daqreader_ch1'));
-                T2 = read_pulse_times(daqsystem_b, epochnode_2, type2, ch2, p.daqsystem_ch2, ...
-                    reader_parameter(p, 'daqreader_ch2'));
+                % (a channel without a number is resolved through the epoch's probe map)
+                if isnan(ch1), ch1 = first_logical_channel(daqsystem_a, epochnode_1); end
+                if isnan(ch2), ch2 = first_logical_channel(daqsystem_b, epochnode_2); end
+                T1 = read_pulse_times(daqsystem_a, epochnode_1, type1, ch1, p.daqsystem_ch1);
+                T2 = read_pulse_times(daqsystem_b, epochnode_2, type2, ch2, p.daqsystem_ch2);
 
                 % 4. Compute Mapping
                 % t1 = shift + scale * t2
@@ -302,6 +290,7 @@ classdef randomPulses < ndi.time.syncrule
             %   'dep1'      -> 'dep', 1
             %   'mk2'       -> 'mk', 2
             %   'aep2_t1.5' -> 'aep_t1.5', 2
+            %   'aep_t1.5'  -> 'aep_t1.5', NaN  (first logical channel)
             %
             [ch_type, ch_num] = parse_channel(ch_str);
         end % parseChannel
@@ -310,28 +299,66 @@ end % classdef
 
 % Helper to parse channel
 function [ch_type, ch_num] = parse_channel(ch_str)
-    % e.g. 'dep1' -> 'dep', 1 ; 'aep2_t1.5' -> 'aep_t1.5', 2
-    tok = regexp(char(ch_str), '^([A-Za-z]+)(\d+)(_t[-+]?(?:\d+\.?\d*|\.\d+))?$', 'tokens', 'once');
+    % e.g. 'dep1' -> 'dep', 1 ; 'aep2_t1.5' -> 'aep_t1.5', 2 ;
+    % 'aep_t1.5' -> 'aep_t1.5', NaN (no number: first logical channel)
+    tok = regexp(char(ch_str), '^([A-Za-z]+)(\d*)(_t[-+]?(?:\d+\.?\d*|\.\d+))?$', 'tokens', 'once');
     if isempty(tok)
         error('NDI:syncrule:randomPulses:invalidChannel', ...
             ['Invalid channel string ''' char(ch_str) '''. Expected a channel type ' ...
-            'followed by a channel number, optionally with a threshold ' ...
-            '(e.g., ''dep1'', ''mk1'', ''aep2_t1.5'').']);
+            'optionally followed by a channel number and a threshold ' ...
+            '(e.g., ''dep1'', ''mk1'', ''aep2_t1.5'', ''aep_t1.5'').']);
     end
     suffix = '';
     if numel(tok) >= 3
         suffix = tok{3};
     end
     ch_type = [tok{1} suffix];
-    ch_num = str2double(tok{2});
+    if isempty(tok{2})
+        ch_num = NaN;
+    else
+        ch_num = str2double(tok{2});
+    end
 end
 
-function readerClass = reader_parameter(p, fieldName)
-    % READER_PARAMETER - the optional alternate reader class name, or ''
-    readerClass = '';
-    if isfield(p, fieldName) && ~isempty(p.(fieldName))
-        readerClass = char(p.(fieldName));
+function ch = first_logical_channel(daqsystem, epochnode)
+    % FIRST_LOGICAL_CHANNEL - first channel of DAQSYSTEM in an epoch's probe map
+    %
+    % Returns the first channel number of the first epochprobemap entry of
+    % EPOCHNODE whose devicestring names DAQSYSTEM. The probe map is taken from
+    % EPOCHNODE.epochprobemap if present, otherwise from DAQSYSTEM's epoch
+    % table.
+    epm = [];
+    if isfield(epochnode, 'epochprobemap')
+        epm = epochnode.epochprobemap;
     end
+    if isempty(epm)
+        et = daqsystem.epochtable();
+        idx = find(strcmp({et.epoch_id}, epochnode.epoch_id), 1);
+        if ~isempty(idx) && isfield(et, 'epochprobemap')
+            epm = et(idx).epochprobemap;
+        end
+    end
+    for i = 1:numel(epm)
+        if iscell(epm)
+            entry = epm{i};
+        else
+            entry = epm(i);
+        end
+        devstr = char(entry.devicestring);
+        colon = find(devstr == ':', 1);
+        if isempty(colon) || ~strcmp(strtrim(devstr(1:colon-1)), char(daqsystem.name))
+            continue;
+        end
+        ds = ndi.daq.daqsystemstring(devstr);
+        if ~isempty(ds.channellist)
+            ch = ds.channellist(1);
+            return;
+        end
+    end
+    error('NDI:syncrule:randomPulses:noLogicalChannel', ...
+        ['Epoch ' char(epochnode.epoch_id) ' of ' char(daqsystem.name) ...
+        ' has no epochprobemap entry naming ' char(daqsystem.name) ...
+        ', so its first logical channel is not defined.']);
 end
 
 function files = epochnode_files(epochnode)
@@ -348,30 +375,16 @@ function files = epochnode_files(epochnode)
     end
 end
 
-function T = read_pulse_times(daqsystem, epochnode, ch_type, ch_num, ch_str, readerClass)
+function T = read_pulse_times(daqsystem, epochnode, ch_type, ch_num, ch_str)
     % READ_PULSE_TIMES - read event times for an epoch, using the cache
-    %
-    % If READERCLASS is empty, the times are read through the DAQ system's
-    % own reader. Otherwise an object of class READERCLASS (an
-    % ndi.daq.reader.mfdaq) reads them directly from the epoch's files.
     files = epochnode_files(epochnode);
     key = strjoin({char(daqsystem.name), char(epochnode.epoch_id), char(ch_str), ...
-        readerClass, strjoin(files, '|')}, '#');
+        sprintf('%d', ch_num), strjoin(files, '|')}, '#');
     [found, T] = pulse_cache('get', key);
     if found
         return;
     end
-    if isempty(readerClass)
-        [ts, ~] = daqsystem.readevents({ch_type}, ch_num, epochnode.epoch_id, -Inf, Inf);
-    else
-        if isempty(files)
-            error('NDI:syncrule:randomPulses:noEpochFiles', ...
-                ['Epoch ' char(epochnode.epoch_id) ' of ' char(daqsystem.name) ...
-                ' has no underlying files for reader ' readerClass '.']);
-        end
-        reader = feval(readerClass);
-        [ts, ~] = reader.readevents_epochsamples({ch_type}, ch_num, files, -Inf, Inf);
-    end
+    [ts, ~] = daqsystem.readevents({ch_type}, ch_num, epochnode.epoch_id, -Inf, Inf);
     if iscell(ts), ts = ts{1}; end
     T = double(ts(:));
     pulse_cache('set', key, T);
