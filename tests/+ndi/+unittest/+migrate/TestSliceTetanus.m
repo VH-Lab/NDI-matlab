@@ -177,7 +177,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                 refs = mintedOfClass(testCase.Plan, 'time_reference');
                 verifyNumElements(testCase, refs, 4);
                 for k = 1:numel(ms)
-                    ref = refs{cellfun(@(x) strcmp(x.base.id, dep(ms{k}, 'time_reference_id')), refs)};
+                    ref = refs{cellfun(@(x) strcmp(did2.document.idOf(x), dep(ms{k}, 'time_reference_id')), refs)};
                     tr = ndi.v2.blockStruct(ref, 'time_reference');
                     verifyEqual(testCase, char(tr.origin_relation.node), 'BFO:0000062');
                     verifyEqual(testCase, tr.value.start.seconds, 0);

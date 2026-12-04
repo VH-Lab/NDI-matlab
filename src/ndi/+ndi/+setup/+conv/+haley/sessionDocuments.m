@@ -176,7 +176,7 @@ if height(R) > 0
             'Frame', sessionDocId);
     else
         d = utcReference(t0, seconds(z1 - z0), tz, sid);
-        out.timeReferenceId = d.base.id;
+        out.timeReferenceId = did2.document.idOf(d);
     end
     docs{end+1} = d;
 end
@@ -266,11 +266,11 @@ for k = 1:height(R)
             struct(), 'SessionId', sid);
         ep = ep{1};
         absRef = ndi.setup.V2.utcReference(r.local_start, tz, sid, 'Duration', dur, ...
-            'Frame', ep.base.id);
+            'Frame', did2.document.idOf(ep));
         if isImage || isempty(dur)
-            relEpoch = did2.convert.epochDuringTime(ep.base.id, sid);
+            relEpoch = did2.convert.epochDuringTime(did2.document.idOf(ep), sid);
         else
-            relEpoch = did2.convert.epochTime(ep.base.id, 'dev_local_time', 0, dur, ...
+            relEpoch = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, dur, ...
                 'Owner', deviceIds(r.system{1}), 'SessionId', sid);
             if isempty(relEpoch)
                 out.skipped{end+1} = sprintf('%s: duration %g s is not a time on its clock', ...
@@ -278,27 +278,27 @@ for k = 1:height(R)
                 continue;
             end
         end
-        recordingTimes = {relEpoch.base.id};
+        recordingTimes = {did2.document.idOf(relEpoch)};
     else
         absRef = utcReference(r.local_start, dur, tz, sid);
-        epochRefs = {absRef.base.id};
+        epochRefs = {did2.document.idOf(absRef)};
         if ~isImage
             relSession = did2.build.relativeTimeReference(sessionDocId, 'Clock', 'dev_local_time', ...
                 'Start', 0, 'Duration', dur, 'SessionId', sid);
-            epochRefs{end+1} = relSession.base.id; %#ok<AGROW>
+            epochRefs{end+1} = did2.document.idOf(relSession); %#ok<AGROW>
             docs{end+1} = relSession; %#ok<AGROW>
         end
         ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', r.epoch{1}), ...
             struct('time_reference_id', {epochRefs}), 'SessionId', sid);
         ep = ep{1};
         if isImage
-            relEpoch = did2.build.relativeTimeReference(ep.base.id, 'Relation', haleyTerm('intervalDuring'), ...
+            relEpoch = did2.build.relativeTimeReference(did2.document.idOf(ep), 'Relation', haleyTerm('intervalDuring'), ...
                 'SessionId', sid);
         else
-            relEpoch = did2.build.relativeTimeReference(ep.base.id, 'Clock', 'dev_local_time', ...
+            relEpoch = did2.build.relativeTimeReference(did2.document.idOf(ep), 'Clock', 'dev_local_time', ...
                 'Start', 0, 'Duration', dur, 'SessionId', sid);
         end
-        recordingTimes = {relEpoch.base.id, absRef.base.id};
+        recordingTimes = {did2.document.idOf(relEpoch), did2.document.idOf(absRef)};
     end
 
     instrumentKey = instrumentFor(r.system{1});

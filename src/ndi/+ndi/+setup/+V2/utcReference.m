@@ -57,11 +57,15 @@ function d = utcReference(t0, tz, sid, options)
 %                           with 'Frame': that entity, and RO:0002092
 %                           "happens during"; without one, neither ([a bare
 %                           date-time has no frame and no origin relation])
-%   A reading's tolerance and its source text go in the reading cell ([a
+%     value.start.tolerance, .approximate
+%                           'Tolerance' (or 'estimated': approximate with no
+%                           bound); value.end the same from 'EndTolerance'
+%     value.start.source_value
+%                           'SourceText' when it is not ISO 8601; the
+%                           datetime is then T0 in 'Format'
+%   A reading's tolerance and its source text go in its datetime cell ([a
 %   time's start and end are time or datetime cells], Jess Haley,
-%   2026-12-03); until the loaded schema and did2.build.timeReference hold
-%   them, a 'Tolerance', an 'EndTolerance' or a 'SourceText' that is not ISO
-%   8601 is refused (ndi:setup:V2:readingFieldsPending), never dropped.
+%   2026-12-03), through did2.build.timeReference's per-end options.
 %
 %   See also did2.build.absoluteTimeReference, did2.build.relativeTimeReference,
 %            did2.build.timeReference, did2.convert.timeModel.
@@ -119,30 +123,26 @@ arguments
     sid (1,:) char
     options (1,1) struct
 end
-if ~isempty(options.Tolerance) || ~isempty(options.EndTolerance)
-    error('ndi:setup:V2:readingFieldsPending', ...
-        ['A reading''s tolerance goes in its datetime cell ([a time''s start and end are ' ...
-         'time or datetime cells], Jess Haley, 2026-12-03), which the loaded schema or ' ...
-         'did2.build.timeReference does not hold yet; refusing rather than dropping it.']);
-end
 t0 = wallClock(t0, tz);
 fmt = char(options.Format);
-startText = char(options.SourceText);
-if isempty(startText)
-    startText = char(t0, fmt);
-elseif ~isIso(startText)
-    error('ndi:setup:V2:readingFieldsPending', ...
-        ['The source text "%s" is not ISO 8601: it goes in the datetime cell''s ' ...
-         'source_value ([a time''s start and end are time or datetime cells], Jess Haley, ' ...
-         '2026-12-03), which the loaded schema or did2.build.timeReference does not hold ' ...
-         'yet; refusing rather than dropping it.'], startText);
+sourceText = char(options.SourceText);
+startText = char(t0, fmt);
+args = {};
+if ~isempty(sourceText)
+    if isIso(sourceText)
+        startText = sourceText;     % the ISO source text is the reading
+    else
+        args = {'StartSourceValue', sourceText};   % kept beside the reading
+    end
 end
-args = {'StartDatetime', startText, 'Zone', tz, 'SessionId', sid};
+args = [args, readingBound('Start', options.Tolerance)];
+args = [{'StartDatetime', startText, 'Zone', tz, 'SessionId', sid}, args];
 t1 = options.End;
 if ~isnat(t1)
     fmt1 = char(options.EndFormat);
     if isempty(fmt1), fmt1 = fmt; end
-    args = [args, {'EndDatetime', char(wallClock(t1, tz), fmt1)}];
+    args = [args, {'EndDatetime', char(wallClock(t1, tz), fmt1)}, ...
+        readingBound('End', options.EndTolerance)];
 elseif ~isempty(options.Duration)
     args = [args, {'EndDatetime', outwardEnd(t0, options.Duration, tz, precisionOf(startText))}];
 end
@@ -151,6 +151,23 @@ if ~isempty(options.Frame)
         'OriginRelation', did2.convert.originRelation('within')}];
 end
 d = did2.build.timeReference(args{:});
+end
+
+function args = readingBound(which, tol)
+% a reading's tolerance as did2.build.timeReference's per-end options
+% (WHICH = 'Start' or 'End'): [minus plus] seconds, or 'estimated'
+% (approximate, bound unknown); [] = exact, nothing written
+arguments
+    which (1,:) char
+    tol
+end
+[approx, tol] = bound(tol);
+args = {};
+if ~isempty(tol)
+    args = {[which 'Tolerance'], double(tol)};
+elseif approx
+    args = {[which 'Approximate'], true};
+end
 end
 
 function tf = isIso(s)
