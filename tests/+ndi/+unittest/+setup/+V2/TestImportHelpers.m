@@ -63,7 +63,7 @@ classdef TestImportHelpers < matlab.unittest.TestCase
             testCase.needSchema();
             if did2.convert.timeModel()
                 % the time model: the source text at its precision, in its zone;
-                % the tolerance has no field yet, so it is refused, not dropped
+                % the tolerance in the reading's datetime cell
                 d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), 'America/New_York', ...
                     'sid_test', 'Format', 'yyyy-MM-dd''T''HH:mm');
                 v = ndi.v2.blockStruct(d, 'time_reference').value;
@@ -72,9 +72,29 @@ classdef TestImportHelpers < matlab.unittest.TestCase
                 testCase.verifyEqual(v.start.zone, 'America/New_York');
                 testCase.verifyFalse(isfield(v, 'end'), 'an instant');
                 testCase.verifyEmpty(ndi.v2.edgeIds(d, 'frame_id'), 'a bare date-time has no frame');
-                testCase.verifyError(@() ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
+                testCase.verifyFalse(isfield(v.start, 'tolerance'), 'exact: no tolerance');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
                     'America/New_York', 'sid_test', 'Format', 'yyyy-MM-dd''T''HH:mm', ...
-                    'Tolerance', [60 60]), 'ndi:setup:V2:readingFieldsPending');
+                    'Tolerance', [60 60]);
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.start.datetime, '2026-01-05T10:00');
+                testCase.verifyEqual(v.start.tolerance.minus, 60);
+                testCase.verifyEqual(v.start.tolerance.plus, 60);
+                testCase.verifyTrue(logical(v.start.approximate), 'a tolerance is approximate');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
+                    'America/New_York', 'sid_test', 'Format', 'yyyy-MM-dd', ...
+                    'Tolerance', 'estimated');
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyTrue(logical(v.start.approximate), 'estimated: approximate');
+                testCase.verifyFalse(isfield(v.start, 'tolerance'), 'estimated: no bound');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
+                    'America/New_York', 'sid_test', 'Format', 'yyyy-MM-dd''T''HH:mm', ...
+                    'Tolerance', [60 60], 'End', datetime(2026, 1, 5, 11, 0, 0), ...
+                    'EndTolerance', [0 300]);
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.('end').datetime, '2026-01-05T11:00');
+                testCase.verifyEqual(v.('end').tolerance.minus, 0);
+                testCase.verifyEqual(v.('end').tolerance.plus, 300);
                 return;
             end
             d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), 'America/New_York', ...
@@ -134,9 +154,14 @@ classdef TestImportHelpers < matlab.unittest.TestCase
                 testCase.verifyEqual(v.start.datetime, '2026-01-05', 'a date stays a date');
                 testCase.verifyEqual(v.('end').datetime, '2026-01-06', ...
                     'rounded outward to the next day');
-                testCase.verifyError(@() ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
-                    'UTC', 'sid_test', 'SourceText', '5 Jan 2026 10:00'), ...
-                    'ndi:setup:V2:readingFieldsPending', 'a source text that is not ISO waits for source_value');
+                d = ndi.setup.V2.utcReference(datetime(2026, 1, 5, 10, 0, 0), ...
+                    'UTC', 'sid_test', 'SourceText', '5 Jan 2026 10:00', ...
+                    'Format', 'yyyy-MM-dd''T''HH:mm');
+                v = ndi.v2.blockStruct(d, 'time_reference').value;
+                testCase.verifyEqual(v.start.datetime, '2026-01-05T10:00', ...
+                    'a source text that is not ISO: the reading is T0 in Format');
+                testCase.verifyEqual(v.start.source_value, '5 Jan 2026 10:00', ...
+                    'and the source text is kept beside it');
                 return;
             end
             j = jsonencode(d);
@@ -211,8 +236,8 @@ classdef TestImportHelpers < matlab.unittest.TestCase
                 testCase.verifyEqual(classes{1}, 'time_reference');
                 testCase.verifyEqual(classes{3}, 'time_reference');
                 testCase.verifyEqual(classes{5}, 'opaque_body');
-                testCase.verifyEqual(ids.time_reference_id, docs{1}.base.id);
-                testCase.verifyEqual(ids.epoch_time_reference_id, docs{3}.base.id);
+                testCase.verifyEqual(ids.time_reference_id, did2.document.idOf(docs{1}));
+                testCase.verifyEqual(ids.epoch_time_reference_id, did2.document.idOf(docs{3}));
                 testCase.verifyEqual(ndi.v2.edgeIds(docs{1}, 'frame_id'), {ids.epoch_id});
                 testCase.verifyEqual(ndi.v2.edgeIds(docs{3}, 'frame_id'), {ids.epoch_id});
                 testCase.verifyEqual(ndi.v2.edgeIds(docs{3}, 'origin_id'), {ids.epoch_id});
@@ -235,7 +260,7 @@ classdef TestImportHelpers < matlab.unittest.TestCase
             testCase.verifyEqual(classes{1}, 'absolute_time_reference');
             testCase.verifyEqual(classes{3}, 'relative_time_reference');
             testCase.verifyEqual(classes{5}, 'opaque_body');
-            testCase.verifyEqual(ids.time_reference_id, docs{1}.base.id);
+            testCase.verifyEqual(ids.time_reference_id, did2.document.idOf(docs{1}));
             testCase.verifyEqual(ids.epoch_id, docs{2}.base.id);
             testCase.verifyEqual(ids.statement_id, docs{4}.base.id);
             testCase.verifyEqual(ids.body_id, docs{5}.base.id);

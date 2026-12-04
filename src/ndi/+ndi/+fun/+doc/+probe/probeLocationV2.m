@@ -45,7 +45,7 @@ end
 sid = S.id();
 if did2.convert.timeModel()
     anchor = did2.convert.sessionTime(sid);
-    held = ~isempty(S.database_search(ndi.query('base.id', 'exact_string', anchor.base.id, '')));
+    held = ~isempty(S.database_search(ndi.query('base.id', 'exact_string', did2.document.idOf(anchor), '')));
 else
     anchor = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', ...
         'SessionId', sid);

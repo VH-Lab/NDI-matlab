@@ -40,7 +40,7 @@ arguments
     p
 end
 k = 'none'; v = []; u = '';
-if logical(firstOr(ndi.v2.blockOf(p, 'value', 'data_body', false), false))
+if ndi.v2.isExternal(p)   % `external`, or `data_body` (did-schema main)
     return;
 end
 chain = ndi.v2.classChain(p);
@@ -49,7 +49,7 @@ for i = 1:numel(chain)
     if any(strcmp(ndi.v2.directParents(chain{i}), 'value')), c = chain{i}; break; end
 end
 if isempty(c), return; end
-raw = ndi.v2.blockOf(p, c, 'value', []);
+raw = ndi.v2.valueCell(p, c, []);   % `value`, or the cell named for its kind
 ndi.value.refuseOldShape(c, raw);
 if iscell(raw)
     if numel(raw) ~= 1, return; end
@@ -101,12 +101,4 @@ end
 if isscalar(amounts)
     k = 'number'; v = amounts; u = units{1};
 end
-end
-
-function v = firstOr(x, default)
-arguments
-    x
-    default
-end
-if isempty(x), v = default; else, v = x(1); end
 end
