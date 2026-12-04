@@ -959,8 +959,18 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(h12{1}.interaction.method.term.name, 'Arithmetic Mean');
             testCase.verifyEqual(edge(t12{1}, 'time_reference_id'), edge(h12{1}, 'time_reference_id'));
             recs = on(docs(strcmp(classes, 'intensity_observation')), 'concentration_assayPlate0012');
-            testCase.verifyTrue(any(cellfun(@(d) ismember(edge(t12{1}, 'time_reference_id'), ...
-                edgeAll(d, 'time_reference_id')), recs)), 'the reading is timed by its video');
+            if did2.convert.timeModel()
+                % the time model: the reading's time (the video's UTC time) and
+                % the video's own time are framed by the same epoch
+                recRefs = cellfun(@(d) edgeAll(d, 'time_reference_id'), recs, 'UniformOutput', false);
+                f12 = framesOf(docs, {edge(t12{1}, 'time_reference_id')});
+                testCase.verifyNotEmpty(f12, 'the reading''s time is framed by an epoch');
+                testCase.verifyTrue(any(ismember(f12, framesOf(docs, [recRefs{:}]))), ...
+                    'the reading is timed by its video: the same epoch');
+            else
+                testCase.verifyTrue(any(cellfun(@(d) ismember(edge(t12{1}, 'time_reference_id'), ...
+                    edgeAll(d, 'time_reference_id')), recs)), 'the reading is timed by its video');
+            end
             % and its recordings name their camera (stage 5; decision #59's fix)
             cams = unique(cellfun(@(d) edge(d, 'instrument_id'), recs, 'UniformOutput', false));
             testCase.verifyEqual(reshape(cams, 1, []), {result.metadata.ids('camera_2')});
@@ -969,7 +979,11 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             t11 = on(tobs, 'concentration_assayPlate0011');
             testCase.verifyNumElements(t11, 1);
             w = byId(edge(t11{1}, 'time_reference_id'));
-            testCase.verifyEqual(w.document_class.class_name, 'absolute_time_reference');
+            if did2.convert.timeModel()
+                testCase.verifyEqual(w.document_class.class_name, 'time_reference');
+            else
+                testCase.verifyEqual(w.document_class.class_name, 'absolute_time_reference');
+            end
             vids = on(docs(strcmp(classes, 'intensity_observation')), 'concentration_assayPlate0011');
             testCase.verifyFalse(any(cellfun(@(d) ismember(w.base.id, edgeAll(d, 'time_reference_id')), vids)), ...
                 'a window of its own, not either video''s');
@@ -1223,14 +1237,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 strcmp(edge(d, 'entity_id'), idOf('ecoli_plate0001')), docs));
             room = tm(cellfun(@(d) strcmp(methodOf(d), 'ambient exposure'), tm));
             testCase.verifyNumElements(room, 1);
-            w = byId(edge(room{1}, 'time_reference_id')).absolute_time_reference.value;
-            testCase.verifyNotEmpty(w.end.utc, 'the window ends');
+            w = endText(byId(edge(room{1}, 'time_reference_id')));
+            testCase.verifyNotEmpty(w, 'the window ends');
             rel = docs(strcmp(classes, 'directed_relation') & cellfun(@(d) ...
                 strcmp(edge(d, 'child_id'), idOf('ecoli_plate0001_patch0001')) && ...
                 strcmp(edge(d, 'parent_id'), idOf('ecoli_plate0001')), docs));
             testCase.verifyNumElements(rel, 1);
-            stay = byId(edge(rel{1}, 'time_reference_id')).absolute_time_reference.value;
-            testCase.verifyEqual(w.end.utc, stay.end.utc, 'at the last image, where the stay ends');
+            stay = endText(byId(edge(rel{1}, 'time_reference_id')));
+            testCase.verifyEqual(w, stay, 'at the last image, where the stay ends');
         end
 
         function testTrackBodyPartsArePoints(testCase)
@@ -1385,12 +1399,23 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % plate 12 was filmed once, from 2022-02-04 12:10:51 Los Angeles (its
             % lawn clip, earlier, is not a behaviour recording): the list is
             % timed by that video's own reference
-            testCase.verifyEqual(tref{1}.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z', ...
-                'the list''s time reference starts at the plate''s first behaviour recording');
             recs = docs(strcmp(classes, 'intensity_observation') & cellfun(@(d) ...
                 strcmp(edge(d, 'entity_id'), idOf('concentration_assayPlate0012')), docs));
             recRefs = cellfun(@(d) edgeAll(d, 'time_reference_id'), recs, 'UniformOutput', false);
-            testCase.verifyTrue(ismember(tref{1}.base.id, [recRefs{:}]), 'the video''s own reference');
+            if did2.convert.timeModel()
+                % the time model: the video's UTC time is framed by its epoch,
+                % and the recording names the epoch's own time; both are
+                % framed by the same epoch
+                v = tref{1}.time_reference.value;
+                testCase.verifyEqual(seconds(cellTime(v.start) - utc('2022-02-04T20:10:51')), 0, ...
+                    'AbsTol', 1, 'the list''s time starts at the plate''s first behaviour recording');
+                testCase.verifyTrue(ismember(edge(tref{1}, 'frame_id'), ...
+                    framesOf(docs, [recRefs{:}])), 'the video''s own time: framed by its epoch');
+            else
+                testCase.verifyEqual(tref{1}.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z', ...
+                    'the list''s time reference starts at the plate''s first behaviour recording');
+                testCase.verifyTrue(ismember(tref{1}.base.id, [recRefs{:}]), 'the video''s own reference');
+            end
             lk = axisEntries(list{1});
             testCase.verifyEqual(lk{1}.variable.node, 'NCIT:C62143', 'keyed `encounter`');
             l111 = named('time_calculation', 'concentration_worm0111', 'onset time');
@@ -2031,8 +2056,17 @@ arguments
 end
 ep = docs(strcmp(classes, 'epoch'));
 e = ep{cellfun(@(d) strcmp(d.epoch.local_identifier, sprintf('ecoli_image%04d', n)), ep)};
-rr = docs(strcmp(classes, 'relative_time_reference'));
-r = rr(cellfun(@(d) strcmp(edge(d, 'referent_id'), e.base.id), rr));
+if did2.convert.timeModel()
+    % the time model: the epoch's own time is framed by it and holds no
+    % date-time reading (an image's "during the epoch"); its UTC time, also
+    % framed by it, does
+    rr = docs(strcmp(classes, 'time_reference'));
+    r = rr(cellfun(@(d) strcmp(edge(d, 'frame_id'), e.base.id) && ...
+        ~hasDatetime(d), rr));
+else
+    rr = docs(strcmp(classes, 'relative_time_reference'));
+    r = rr(cellfun(@(d) strcmp(edge(d, 'referent_id'), e.base.id), rr));
+end
 id = r{1}.base.id;
 end
 
@@ -2140,6 +2174,37 @@ if isfield(e, 'quantity') && isstruct(e.quantity) && isscalar(e.quantity) ...
 end
 if isfield(e, 'count') && isstruct(e.count) && isfield(e.count, 'value')
     e.count = e.count.value;
+end
+end
+
+function tf = hasDatetime(d)
+% a time_reference whose start is a date-time reading
+v = struct();
+if isfield(d, 'time_reference') && isfield(d.time_reference, 'value')
+    v = d.time_reference.value;
+end
+tf = isstruct(v) && isfield(v, 'start') && isfield(v.start, 'datetime') ...
+    && ~isempty(v.start.datetime);
+end
+
+function f = framesOf(docs, ids)
+% the frame_id edges of the time documents IDS
+f = {};
+for k = 1:numel(docs)
+    if ismember(docs{k}.base.id, ids)
+        f = [f, edgeAll(docs{k}, 'frame_id')]; %#ok<AGROW>
+    end
+end
+f = unique(f);
+end
+
+function txt = endText(d)
+% a time's end as comparable text: today's `utc`, or the time model's
+% datetime cell read in its zone, in UTC
+if strcmp(d.document_class.class_name, 'time_reference')
+    txt = cellUtc(d.time_reference.value.('end'));
+else
+    txt = d.absolute_time_reference.value.end.utc;
 end
 end
 

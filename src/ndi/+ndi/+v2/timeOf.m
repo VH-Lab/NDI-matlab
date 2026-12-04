@@ -51,6 +51,13 @@ function r = timeOf(container, refDoc, depth, cache)
 %   and tolerance are read as an absolute reference's are.
 %   R also has local_start and local_end (unzoned datetime, NaT unless set
 %   as above) and clock_owner_id (the time model's, '' otherwise).
+%   SPANS ([time filters compare spans], Jess Haley, 2026-12-04): in the time
+%   model a reading covers the whole unit it is written to (a minute-precise
+%   14:05 is 14:05:00 up to 14:06:00). R.spans is true there, and
+%   start_after / end_after (UTC) are the first instant after the start's and
+%   the end's unit (did2.build.datetimeReading's `after`); NaT for a seconds
+%   reading, which is exact. A time with no reading takes its anchor's.
+%   On today's shape spans is false and start_after / end_after are NaT.
 %
 %   R = ndi.v2.timeOf(CONTAINER, REFDOC, DEPTH, CACHE): CACHE, a
 %   containers.Map, holds documents under 'doc:<id>' (ndi.v2.getDocuments
@@ -71,7 +78,8 @@ r = struct('kind', '', 'start', NaT('TimeZone', 'UTC'), 'end', NaT('TimeZone', '
     'start_offset', NaN, 'end_offset', NaN, 'relation', '', 'clock', '', 'referent_id', '', ...
     'approximate', false, 'tolerance', [NaN NaN], 'end_tolerance', [NaN NaN], ...
     'timezone', '', 'resolved_by', '', 'local_start', NaT, 'local_end', NaT, ...
-    'clock_owner_id', '');
+    'clock_owner_id', '', 'spans', false, 'start_after', NaT('TimeZone', 'UTC'), ...
+    'end_after', NaT('TimeZone', 'UTC'));
 if strcmp(k, 'time_reference')
     r = timeModel(container, p, r, depth, cache);
     return;
@@ -144,6 +152,7 @@ function r = timeModel(container, p, r, depth, cache)
 blk = ndi.v2.blockStruct(p, 'time_reference');
 if ~isstruct(blk) || isempty(blk), blk = struct(); end
 blk = blk(1);
+r.spans = true;
 v = getOr(blk, 'value', struct());
 st = getOr(v, 'start', struct());
 en = endOf(v);
@@ -174,8 +183,10 @@ if ~isempty(getOr(st, 'datetime', ''))
     r.timezone = char(getOr(st, 'zone', ''));
     if a.instant
         r.start = datetime(a.first, 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC');
+        r.start_after = afterOf(a);
         if ~isempty(b) && b.ok && b.instant
             r.end = datetime(b.first, 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC');
+            r.end_after = afterOf(b);
         end
         r.resolved_by = 'value';
     else
@@ -217,8 +228,23 @@ if ~isnan(r.start_offset)
 else
     r.start = anchor.start;
     r.end = anchor.end;
+    if isfield(anchor, 'start_after')        % the anchor's spans, when it has them
+        r.start_after = anchor.start_after;
+        r.end_after = anchor.end_after;
+    end
     r.resolved_by = 'relation';
     r.approximate = true;
+end
+end
+
+function t = afterOf(a)
+% the first instant after the unit a datetime reading is written to (UTC)
+arguments
+    a (1,1) struct
+end
+t = NaT('TimeZone', 'UTC');
+if isfield(a, 'after') && ~isnan(a.after)
+    t = datetime(a.after, 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC');
 end
 end
 

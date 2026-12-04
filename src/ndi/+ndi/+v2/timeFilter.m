@@ -30,6 +30,27 @@ function [keep, info] = timeFilter(container, docs, filt, tolerant, cache)
 %   A reference that only orders the time against its anchor ("before the
 %   seeding", no offset) is a bound: 'before' and 'after' use it when it
 %   decides them; 'at', 'during' and 'duration' cannot, and do not match.
+%   In the time model that is a time with an origin and an origin_relation
+%   and no reading: BFO:0000063 "precedes" (it ends at or before the
+%   origin starts) and BFO:0000062 "preceded by" are bounds, RO:0002092
+%   "happens during" is a bound inside its frame.
+%
+%   SPANS (the time model only; [time filters compare spans], Jess Haley,
+%   2026-12-04). A time written at a precision is the span it covers (a
+%   minute-precise 14:05 is 14:05:00-14:05:59), widened by its stated
+%   tolerance, whether or not TOLERANT is set. A filter holds only when the
+%   data support it at that precision:
+%     duration  '=3h' when 3 h is inside the possible length; '>3h' / '<3h'
+%               only when every possible length is beyond it; '>=3h' when
+%               it holds as '=' or '>' (the longest possible length reaches
+%               3 h), '<=3h' likewise
+%     before    every possible end is before t;  after: every possible
+%               start is after t
+%     at, during  the possible span covers t / overlaps the window
+%   TOLERANT then asks what is possible instead: '>3h' holds when some
+%   possible length is over 3 h, 'before' when some possible end is.
+%   On today's shape (relative_time_reference / absolute_time_reference) the
+%   filters read the stored instants and duration exactly, as before.
 %   A reference that cannot be resolved (its anchor not reachable, or with
 %   no time of its own) does not match.
 %
@@ -94,6 +115,10 @@ if isnat(t.start)
     why = 'unresolved';
     return;
 end
+if isfield(t, 'spans') && t.spans
+    [m, why] = meetsSpans(t, filt, names, tolerant);
+    return;
+end
 isBound = strcmp(t.resolved_by, 'relation');
 s = t.start; e = t.end;
 if isnat(e), e = s; end
@@ -133,6 +158,97 @@ end
 m = true;
 end
 
+function [m, why] = meetsSpans(t, filt, names, tolerant)
+% the time model: each end is the span its precision covers, widened by its
+% tolerance ([time filters compare spans], Jess Haley, 2026-12-04)
+arguments
+    t
+    filt
+    names cell
+    tolerant
+end
+m = false; why = '';
+isBound = strcmp(t.resolved_by, 'relation');
+[sMin, sMax, eMin, eMax] = spanOf(t);
+for k = 1:numel(names)
+    n = names{k};
+    switch n
+        case 'duration'
+            if isBound, why = 'bound'; return; end
+            [op, secs] = parseDuration(filt.duration);
+            lo = max(0, seconds(eMin - sMax));
+            hi = seconds(eMax - sMin);
+            if ~spanOp(lo, hi, secs, op, tolerant), return; end
+        otherwise
+            [q, ok] = queryTime(filt.(n), n, t.timezone);
+            if ~ok, why = 'nozone'; return; end
+            if isBound
+                [decided, yes] = boundDecides(t, n, q);
+                if ~decided, why = 'bound'; return; end
+                if ~yes, return; end
+                continue;
+            end
+            switch n
+                case 'at',     hit = sMin <= q(1) && q(1) <= eMax;
+                case 'during', hit = sMin <= q(2) && eMax >= q(1);
+                case 'before'
+                    if tolerant, hit = eMin < q(1); else, hit = eMax <= q(1); end
+                case 'after'
+                    if tolerant, hit = sMax > q(1); else, hit = sMin > q(1); end
+            end
+            if ~hit, return; end
+    end
+end
+m = true;
+end
+
+function [sMin, sMax, eMin, eMax] = spanOf(t)
+% the earliest and latest possible start and end of the time model's time T:
+% each end's unit (start .. start_after), widened by its tolerance. An
+% instant (no end) is its start's span; an end with no tolerance of its own
+% is exact to its unit.
+arguments
+    t
+end
+s = t.start;
+sAft = t.start_after;
+if isnat(sAft), sAft = s; end
+tolS = zeroNaN(t.tolerance);
+if isnat(t.end)
+    e = s; eAft = sAft; tolE = tolS;
+else
+    e = t.end;
+    eAft = t.end_after;
+    if isnat(eAft), eAft = e; end
+    tolE = zeroNaN(t.end_tolerance);
+end
+sMin = s - seconds(tolS(1)); sMax = sAft + seconds(tolS(2));
+eMin = e - seconds(tolE(1)); eMax = eAft + seconds(tolE(2));
+end
+
+function tf = spanOp(lo, hi, ref, op, tolerant)
+% a duration filter on the possible lengths [LO HI]: what the data support
+% (every possible length for > and <), or, TOLERANT, what is possible
+arguments
+    lo
+    hi
+    ref
+    op {mustBeText}
+    tolerant
+end
+if tolerant
+    tf = applyOp([lo hi], ref, op);
+    return;
+end
+switch op
+    case '>',  tf = lo > ref;
+    case '<',  tf = hi < ref;
+    case '>=', tf = hi >= ref;        % '=' or '>'
+    case '<=', tf = lo <= ref;        % '=' or '<'
+    case '=',  tf = lo <= ref && ref <= hi;
+end
+end
+
 function [decided, yes] = boundDecides(t, n, q)
 % a time known only as before / after / within its anchor (t.start, t.end
 % are the anchor's): decide 'before' and 'after' when the bound does
@@ -145,22 +261,28 @@ decided = false; yes = false;
 rel = lower(t.relation);
 aS = t.start; aE = t.end;
 if isnat(aE), aE = aS; end
+% the time model: the anchor's start covers its unit ([time filters compare
+% spans]), so "ended before the anchor began" is decided by its latest start
+aSmax = aS;
+if isfield(t, 'start_after') && ~isnat(t.start_after), aSmax = t.start_after; end
+duringNames = {'during', 'intervalduring', 'intervalin', 'inside', 'intervalstarts', ...
+    'intervalfinishes', 'happens during'};
 switch n
     case 'before'
-        if any(strcmp(rel, {'before', 'intervalbefore', 'intervalmeets', 'meets'}))
-            if aS <= q(1), decided = true; yes = true; end      % it ended before the anchor began
-        elseif any(strcmp(rel, {'during', 'intervalduring', 'intervalin', 'inside', 'intervalstarts', 'intervalfinishes'}))
+        if any(strcmp(rel, {'before', 'intervalbefore', 'intervalmeets', 'meets', 'precedes'}))
+            if aSmax <= q(1), decided = true; yes = true; end   % it ended before the anchor began
+        elseif any(strcmp(rel, duringNames))
             if aE < q(1), decided = true; yes = true; elseif aS >= q(1), decided = true; end
-        elseif any(strcmp(rel, {'after', 'intervalafter', 'intervalmetby', 'metby'}))
+        elseif any(strcmp(rel, {'after', 'intervalafter', 'intervalmetby', 'metby', 'preceded by'}))
             if aE >= q(1), decided = true; end                  % it began after the anchor ended
         end
     case 'after'
-        if any(strcmp(rel, {'after', 'intervalafter', 'intervalmetby', 'metby'}))
+        if any(strcmp(rel, {'after', 'intervalafter', 'intervalmetby', 'metby', 'preceded by'}))
             if aE >= q(1), decided = true; yes = true; end
-        elseif any(strcmp(rel, {'during', 'intervalduring', 'intervalin', 'inside', 'intervalstarts', 'intervalfinishes'}))
+        elseif any(strcmp(rel, duringNames))
             if aS > q(1), decided = true; yes = true; elseif aE <= q(1), decided = true; end
-        elseif any(strcmp(rel, {'before', 'intervalbefore', 'intervalmeets', 'meets'}))
-            if aS <= q(1), decided = true; end
+        elseif any(strcmp(rel, {'before', 'intervalbefore', 'intervalmeets', 'meets', 'precedes'}))
+            if aSmax <= q(1), decided = true; end
         end
 end
 end
