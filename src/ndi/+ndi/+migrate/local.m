@@ -1070,6 +1070,7 @@ function result = local(path, options)
                     [anchorRows(bathAnchors), anchorRows(presentationAnchors)]);
             stimulusSequenceReport = tallyPresentationAnchors( ...
                 stimulusSequenceReport, presentationAnchors, epochAnchorReport);
+            printOnsetOffsets(epochAnchorReport);
             if isstruct(stimulusSequenceReport) ...
                     && isstruct(stimulusSequenceReport.epoch_anchor) ...
                     && stimulusSequenceReport.epoch_anchor.anchors_left_on_session > 0
@@ -3370,6 +3371,18 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
         report.anchors_refolded = report.anchors_refolded + 1;
     end
     report.refolded_ids = replacedIds;
+    % [many onsets are data] (epochAnchorFold REPORT.onsets): a document whose
+    % re-fold quarantined keeps its pass-1 body, so its onsets were not
+    % shifted after all
+    if isfield(report, 'onsets') && isstruct(report.onsets) ...
+            && ~isempty(report.onsets.shifted_ids)
+        reverted = setdiff(report.onsets.shifted_ids, replacedIds);
+        report.onsets.shifted = report.onsets.shifted - numel(reverted);
+        report.onsets.unshifted_refold_reverted = ...
+            report.onsets.unshifted_refold_reverted + numel(reverted);
+        report.onsets.shifted_ids = intersect(report.onsets.shifted_ids, ...
+            replacedIds, 'stable');
+    end
 
     if isempty(replacedIds)
         return;
@@ -3433,6 +3446,29 @@ function [convertResult, report] = carryOnNoEpochTime(convertResult, report)
     end
     convertResult.migrated = kept;
     convertResult.summary = recountSummary(convertResult);
+end
+
+function printOnsetOffsets(report)
+%PRINTONSETOFFSETS The [many onsets are data] report line (Jess Haley,
+%   2026-11-30, did-schema did_v2_go_forward_class_audit.md; tracked in
+%   Waltham-Data-Science/did-schema#306): onset and offset covariates made
+%   offsets in seconds from the start of the time their document names
+%   (ndi.migrate.internal.epochAnchorFold REPORT.onsets), denominator first.
+    if ~isstruct(report) || ~isfield(report, 'onsets') || ~isstruct(report.onsets)
+        fprintf(['[migrate step]   onset/offset covariates as offsets from their ' ...
+            'time''s start: not measured (the epoch anchor fold reported nothing)\n']);
+        return;
+    end
+    o = report.onsets;
+    fprintf(['[migrate step]   onset/offset covariates as offsets from their time''s ' ...
+        'start: of %d document(s) inspected, %d carry them; shifted %d, start ' ...
+        'already 0 %d; left unshifted: no start %d, date clock %d, value not a ' ...
+        'number %d, refused (left on the session''s time) %d, carried as v1 %d, ' ...
+        'not re-pointed %d, re-fold quarantined %d\n'], ...
+        report.documents_inspected, o.documents_with_onset_covariates, o.shifted, ...
+        o.start_zero, o.unshifted_no_start, o.unshifted_date_clock, ...
+        o.unshifted_unreadable, o.unshifted_refused, o.unshifted_carried, ...
+        o.unshifted_not_repointed, o.unshifted_refold_reverted);
 end
 
 function rows = anchorRows(a)

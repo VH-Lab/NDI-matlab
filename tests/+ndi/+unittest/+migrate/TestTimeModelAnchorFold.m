@@ -22,6 +22,11 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
 %     - the refusals are counted as in today's shape.
 %   ndi.migrate.local's carry of REPORT.carry is tested end to end by
 %   TestMigrateLocalEta/testABathOnAClockItsEpochHasNoTimeOnIsCarriedAsV1.
+%   And [many onsets are data] (Jess Haley, 2026-11-30, did-schema #306): a
+%   re-pointed presentation's `onset time` / `offset time` covariates become
+%   offsets in seconds from the start of the epoch time it now names (an
+%   epoch with t0 = 5 and onsets 6, 7 gives 1, 2; t0 = 0 leaves them), and
+%   every document carrying them is counted in REPORT.onsets by outcome.
 
     methods (TestClassSetup)
         function needsDid(testCase)
@@ -148,10 +153,165 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
             testCase.verifyEqual(plan.source_id, 'old_anchor');
             testCase.verifyEqual(report.repointed_documents, 0);
         end
+
+        function testOnsetsBecomeOffsetsFromTheEpochTimesStart(testCase)
+            % [many onsets are data]: epoch t0 = 5, onsets 6, 7 -> 1, 2
+            [structs, idx] = onsetBatch(5, true);
+            rows = row('sess_time', 't00001', 'dev_local_time', {'manip_1'}, []);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(ndi.vintage.edgeTargets(plan.body, 'time_reference_id'), {'t_dev'});
+            testCase.verifyEqual(covariateNumbers(plan.body, 'EMPTY:0000368'), [1 2]);
+            testCase.verifyEqual(covariateNumbers(plan.body, 'EMPTY:0000369'), [1.5 2.5]);
+            % a covariate that is not a time is not touched
+            ctl = covariateByName(plan.body, 'control condition');
+            testCase.verifyEqual(logical(ctl.logical(:)'), [false true]);
+            o = report.onsets;
+            testCase.verifyEqual(o.documents_with_onset_covariates, 1);
+            testCase.verifyEqual(o.shifted, 1);
+            testCase.verifyEqual(o.shifted_ids, {'manip_1'});
+            verifyOnsetsAddUp(testCase, o);
+            % the source struct is not changed
+            testCase.verifyEqual(covariateNumbers(structs{end}, 'EMPTY:0000368'), [6 7]);
+        end
+
+        function testAStartOfZeroLeavesTheOnsetsAsTheyAre(testCase)
+            % t0 = 0: the onsets are already offsets from the start
+            [structs, idx] = onsetBatch(0, false);
+            rows = row('sess_time', 't00001', 'dev_local_time', {'manip_1'}, []);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(ndi.vintage.edgeTargets(plan.body, 'time_reference_id'), {'t_dev'});
+            testCase.verifyEqual(covariateNumbers(plan.body, 'EMPTY:0000368'), [6 7]);
+            testCase.verifyEqual(covariateNumbers(plan.body, 'EMPTY:0000369'), [6.5 7.5]);
+            testCase.verifyEqual(report.onsets.start_zero, 1);
+            testCase.verifyEqual(report.onsets.shifted, 0);
+            verifyOnsetsAddUp(testCase, report.onsets);
+        end
+
+        function testOnsetsOnADateClockTimeAreLeftAndCounted(testCase)
+            % a date start: not converted here (Proposed, not decided)
+            [structs, idx] = onsetBatch(5, true);
+            rows = row('sess_time', 't00001', 'approx_utc', {'manip_1'}, []);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(ndi.vintage.edgeTargets(plan.body, 'time_reference_id'), {'t_utc5'});
+            testCase.verifyEqual(covariateNumbers(plan.body, 'EMPTY:0000368'), [6 7]);
+            testCase.verifyEqual(report.onsets.unshifted_date_clock, 1);
+            testCase.verifyEqual(report.onsets.shifted, 0);
+            verifyOnsetsAddUp(testCase, report.onsets);
+        end
+
+        function testOnsetsOnTheEpochsDuringTimeAreLeftAndCounted(testCase)
+            % no clock: the epoch's "during" time, which has no start
+            [structs, idx] = onsetBatch(5, true);
+            rows = row('sess_time', 't00001', '', {'manip_1'}, []);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(ndi.vintage.edgeTargets(plan.body, 'time_reference_id'), {'t_during'});
+            testCase.verifyEqual(covariateNumbers(plan.body, 'EMPTY:0000368'), [6 7]);
+            testCase.verifyEqual(report.onsets.unshifted_no_start, 1);
+            verifyOnsetsAddUp(testCase, report.onsets);
+        end
+
+        function testOnsetsOfACarriedPresentationAreLeftAndCounted(testCase)
+            [structs, idx] = onsetBatch(5, true);
+            v1 = struct('document_class', struct('class_name', 'stimulus_presentation'), ...
+                'base', struct('id', 'manip_1', 'session_id', 'sess'), ...
+                'epochid', struct('epochid', 't00001'));
+            rows = row('sess_time', 't00001', 'dev_global_time', {'manip_1'}, v1);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.verifyEmpty(plan);
+            testCase.verifyEqual(report.carried_no_epoch_time, 1);
+            testCase.verifyEqual(report.onsets.unshifted_carried, 1);
+            testCase.verifyEqual(report.onsets.shifted, 0);
+            verifyOnsetsAddUp(testCase, report.onsets);
+        end
+
+        function testOnsetsOfARefusedRowAreLeftAndCounted(testCase)
+            [structs, idx] = onsetBatch(5, true);
+            rows = row('sess_time', 't00009', 'dev_local_time', {'manip_1'}, []);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.verifyEmpty(plan);
+            testCase.verifyEqual(report.refused_no_epoch_document, 1);
+            testCase.verifyEqual(report.onsets.unshifted_refused, 1);
+            verifyOnsetsAddUp(testCase, report.onsets);
+        end
+
+        function testOnsetsNoRowReachesAreCountedAsNotRepointed(testCase)
+            [structs, idx] = onsetBatch(5, true);
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx);
+            testCase.verifyEmpty(plan);
+            testCase.verifyEqual(report.onsets.documents_with_onset_covariates, 1);
+            testCase.verifyEqual(report.onsets.unshifted_not_repointed, 1);
+            verifyOnsetsAddUp(testCase, report.onsets);
+        end
     end
 end
 
 % =====================================================================
+
+function [structs, idx] = onsetBatch(t0, asCell)
+% batch() with the epoch's device-clock time starting at T0, and manip_1 a
+% presentation's manipulation whose onset / offset covariates are v1's raw
+% readings (6, 7 and 6.5, 7.5), as stimulusPresentationToItem writes them.
+% ASCELL: the covariates as a cell (a control covariate beside them, the
+% shape jsondecode gives for mixed entries), else a struct array.
+[structs, idx] = batch();
+for k = 1:numel(structs)
+    if strcmp(structs{k}.base.id, 't_dev')
+        structs{k}.time_reference.value.start.seconds = t0;
+        structs{k}.time_reference.value.('end').seconds = t0 + 9;
+    end
+end
+on = struct('variable', struct('node', 'EMPTY:0000368', 'name', 'onset time'), ...
+    'along', 0, 'numeric', [6 7], 'unit', 'second');
+off = struct('variable', struct('node', 'EMPTY:0000369', 'name', 'offset time'), ...
+    'along', 0, 'numeric', [6.5 7.5], 'unit', 'second');
+m = structs{6};
+structs(6) = [];
+if asCell
+    ctl = struct('variable', struct('node', 'XCO:0000099', 'name', 'control condition'), ...
+        'along', 0, 'logical', [false true]);
+    m.data = struct('covariates', {{on, off, ctl}});
+else
+    m.data = struct('covariates', [on, off]);
+end
+structs{end+1} = m;
+end
+
+function v = covariateNumbers(b, node)
+v = [];
+c = b.data.covariates;
+if ~iscell(c); c = num2cell(c); end
+for k = 1:numel(c)
+    if strcmp(c{k}.variable.node, node)
+        v = double(c{k}.numeric(:)');
+        return;
+    end
+end
+end
+
+function c = covariateByName(b, name)
+c = [];
+cs = b.data.covariates;
+if ~iscell(cs); cs = num2cell(cs); end
+for k = 1:numel(cs)
+    if strcmp(cs{k}.variable.name, name)
+        c = cs{k};
+        return;
+    end
+end
+end
+
+function verifyOnsetsAddUp(testCase, o)
+% the denominator: every document carrying an onset or offset covariate is
+% in exactly one bucket
+testCase.verifyEqual(o.documents_with_onset_covariates, o.shifted + o.start_zero ...
+    + o.unshifted_no_start + o.unshifted_date_clock + o.unshifted_unreadable ...
+    + o.unshifted_refused + o.unshifted_carried + o.unshifted_not_repointed ...
+    + o.unshifted_refold_reverted);
+end
 
 function [structs, idx] = batch()
 % the session's shared time, the epoch's times (during, dev_local_time,
