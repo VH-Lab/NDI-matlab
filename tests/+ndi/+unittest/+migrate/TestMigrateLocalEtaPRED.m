@@ -58,6 +58,19 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
 %   REACH CARRIES TWO MEMBERS OF A GOVERNED FAMILY. The rule could not fire;
 %   the zero is 'untested', not 'clean'." This test is where it first fires.
 %
+%   TWO SHAPES OF THE PYRAVIEW ARE ACCEPTED, and each is asserted positively.
+%   [pyraview carried until a dataset has its recording] (Jess Haley,
+%   2026-12-04, did-schema did_v2_go_forward_class_audit.md; carry register
+%   row carry-198): a `pyraview` is carried whole as v1 until a dataset holds
+%   both a `pyraview` and its epoch's recording observation, and PRED holds no
+%   epoch files. Until DID-matlab `+migrators_j/pyraview.m` is built to that
+%   decision it still mints the observation, and every assertion above is
+%   made on it unchanged; once it carries the document under carry-198, the
+%   carry itself is asserted (pyraviewObservation, verifyCarriedUnderRow198):
+%   stamped did_v1, its id, element edge, epoch and levels kept, the element
+%   it names present, and counted under carry-198 in the migration notes and
+%   in carryUnchangedAsV1's report.
+%
 %   WHAT IS DELIBERATELY NOT ASSERTED HERE. No per-class document count is
 %   pinned. PRED's migrated class mix moves whenever a fold changes, and a
 %   test that pins it turns every intended change into a red gate somewhere
@@ -235,6 +248,18 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             % 0" over PRED's 14 documents and "2 of 2 declared deferral(s) no
             % longer fire". The helper still fails on any NEW passthrough.
             declared = cell(0, 2);
+            % [pyraview carried until a dataset has its recording] (Jess
+            % Haley, 2026-12-04): once DID-matlab pyraview.m carries the
+            % document whole under carry-198, pass 1 hands it back unchanged,
+            % which is a declared passthrough, verified as that carry
+            [~, ~, carriedWhole] = pyraviewObservation(testCase, ...
+                destinationBodies(result.destination), bodies, result);
+            if carriedWhole
+                declared(end+1, :) = {'pyraview', ...
+                    ['carried whole as v1 under carry-198 (needs_mapping) until ' ...
+                     'a dataset holds both a pyraview and its epoch''s recording ' ...
+                     'observation; PRED holds no epoch files']};
+            end
 
             ndi.unittest.migrate.verifyDeferralsAreDeclared(testCase, ...
                 s.unconverted_by_class, declared);
@@ -322,14 +347,32 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             % asserted through epochMint's own pyraview counters, and NDI's
             % fold -- which on #88 re-points only the stimulus-bath anchors --
             % must see nothing here (PRED has no bath).
-            verifyEqual(testCase, mint.pyraview_deferred_seen, 1, ...
-                ['PRED holds ONE pyraview with a populated epochid and ' ...
-                 'epochMint did not see it deferred. ' resultDiag(result)]);
-            verifyEqual(testCase, mint.pyraview_deferred_resolved, 1, ...
-                ['epochMint saw the deferred pyraview and did not fold it. ' ...
-                 resultDiag(result)]);
-            verifyGreaterThanOrEqual(testCase, mint.epochs_minted, 1, ...
-                resultDiag(result));
+            docs = destinationBodies(result.destination);
+            [~, ~, carriedWhole] = pyraviewObservation(testCase, docs, ...
+                bodies, result);
+            if carriedWhole
+                % carried under carry-198 BEFORE any deferral: epochMint never
+                % sees it, so nothing is deferred and nothing is folded
+                if isfield(mint, 'pyraview_deferred_seen')
+                    verifyEqual(testCase, mint.pyraview_deferred_seen, 0, ...
+                        ['the pyraview was carried whole as v1 (carry-198) ' ...
+                         'and epochMint still saw it deferred. ' resultDiag(result)]);
+                end
+                if isfield(mint, 'pyraview_deferred_resolved')
+                    verifyEqual(testCase, mint.pyraview_deferred_resolved, 0, ...
+                        ['the pyraview was carried whole as v1 (carry-198) ' ...
+                         'and epochMint still folded it. ' resultDiag(result)]);
+                end
+            else
+                verifyEqual(testCase, mint.pyraview_deferred_seen, 1, ...
+                    ['PRED holds ONE pyraview with a populated epochid and ' ...
+                     'epochMint did not see it deferred. ' resultDiag(result)]);
+                verifyEqual(testCase, mint.pyraview_deferred_resolved, 1, ...
+                    ['epochMint saw the deferred pyraview and did not fold it. ' ...
+                     resultDiag(result)]);
+                verifyGreaterThanOrEqual(testCase, mint.epochs_minted, 1, ...
+                    resultDiag(result));
+            end
             verifyEqual(testCase, fold.anchors_seen, 0, ...
                 ['NDI''s epoch anchor fold found a pass-1 anchor in a corpus ' ...
                  'with no stimulus bath; on #88 no migrator emits one. ' ...
@@ -347,9 +390,8 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
                 verifyFalse(testCase, isfield(result.summary.by_class, c{1}), ...
                     ['`' c{1} '` was written to the destination. ' resultDiag(result)]);
             end
-            docs = destinationBodies(result.destination);
             [~, carried] = pyraviewObservation(testCase, docs, ...
-                bodies);
+                bodies, result);
             if ~carried
                 % PRED's one relative_time_reference is pyraview's onto its
                 % epoch; a carried pyraview has none. On a schema with the
@@ -361,8 +403,13 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
                     isfield(result.summary.by_class, timeClass), ...
                     resultDiag(result));
             end
-            verifyNotEmpty(testCase, findEntity(docs, 'epoch'), ...
-                ['no entity of type epoch in the destination. ' resultDiag(result)]);
+            if ~carriedWhole
+                % PRED's one epoch is minted from the pyraview's epochid; a
+                % pyraview carried whole names it only in its v1 epochid
+                % block, which pyraviewObservation verifies is kept
+                verifyNotEmpty(testCase, findEntity(docs, 'epoch'), ...
+                    ['no entity of type epoch in the destination. ' resultDiag(result)]);
+            end
         end
 
         function testTheObservationStillNamesItsEpochAfterTheFold(testCase)
@@ -376,7 +423,7 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             [result, bodies] = runPredMigrate(testCase);
 
             docs = destinationBodies(result.destination);
-            obs = pyraviewObservation(testCase, docs, bodies);
+            obs = pyraviewObservation(testCase, docs, bodies, result);
             if isempty(obs); return; end   % carried as v1 by a decided rule
             refIds = depValues(obs, 'time_reference_id');
             verifyNotEmpty(testCase, refIds, ...
@@ -419,7 +466,17 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             % v2], Jess Haley, 2026-11-26; its `observes` relation before).
             [result, bodies] = runPredMigrate(testCase);
             docs = destinationBodies(result.destination);
-            obs = pyraviewObservation(testCase, docs, bodies);
+            [obs, ~, carriedWhole] = pyraviewObservation(testCase, docs, bodies, result);
+            if carriedWhole
+                % carried under carry-198: there is no pyraview observation,
+                % so recordingAttribution has nothing of it to attribute
+                ra = result.secondPass.recordingAttribution;
+                verifyEqual(testCase, ra.attributed_via_element_subject, 0, ...
+                    ['the pyraview was carried whole as v1 (carry-198) and ' ...
+                     'something was still attributed through the element''s ' ...
+                     'v1 subject. ' resultDiag(result)]);
+                verifyEqual(testCase, ra.refused_no_donor, 0, resultDiag(result));
+            end
             if isempty(obs); return; end   % carried as v1 by a decided rule
             organism = findEntity(docs, 'organism');
             assertNotEmpty(testCase, organism, ...
@@ -727,7 +784,7 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             % such, never as a pass of the two-member case.
             [result, bodies] = runPredMigrate(testCase);
             docs = destinationBodies(result.destination);
-            obs = pyraviewObservation(testCase, docs, bodies);
+            obs = pyraviewObservation(testCase, docs, bodies, result);
             if isempty(obs); return; end   % carried as v1 by a decided rule
             ids = depValues(obs, 'time_reference_id');
             fprintf(['\n  TIME-REFERENCE FAMILY (PRED pyraview)\n' ...
@@ -864,7 +921,7 @@ for k = 1:numel(bodies)
 end
 end
 
-function [obs, carried] = pyraviewObservation(testCase, bodies, sourceBodies)
+function [obs, carried, carriedWhole] = pyraviewObservation(testCase, bodies, sourceBodies, result)
 %PYRAVIEWOBSERVATION PRED's pyraview observation in the destination.
 %   SELECTED BY ITS SOURCE ID. pyraview.m preserves the v1 document's id on the
 %   observation it emits (base.id = the pyraview id), which is a writer-side
@@ -895,6 +952,18 @@ assertNotEmpty(testCase, obs, ...
 % filter states sampleFrequency 20000. Then the observation tests have nothing
 % to inspect and say so; the carry itself is verified here.
 carried = strcmp(obs.document_class.class_name, 'pyraview');
+carriedWhole = carried && citesRow(result, pyrIds{1}, 'carry-198');
+if carriedWhole
+    % CARRIED WHOLE UNTIL A DATASET HAS ITS RECORDING ([pyraview carried until
+    % a dataset has its recording], Jess Haley, 2026-12-04, did-schema
+    % did_v2_go_forward_class_audit.md; carry register row carry-198)
+    verifyCarriedUnderRow198(testCase, obs, sourceById(sourceBodies, pyrIds{1}), ...
+        bodies, result);
+    fprintf(['\n  PRED pyraview %s CARRIED WHOLE AS v1 (carry-198: no recording ' ...
+        'observation of its epoch in this dataset)\n'], pyrIds{1});
+    obs = [];
+    return;
+end
 if carried
     src = [];
     for k = 1:numel(sourceBodies)
@@ -918,6 +987,76 @@ assertEqual(testCase, obs.document_class.class_name, 'observation', ...
 kinds = {obs.document_class.superclasses.class_name};
 assertTrue(testCase, any(strcmp(kinds, 'voltage')), ...
     'pyraview''s observation does not list the voltage value kind');
+end
+
+function src = sourceById(sourceBodies, docId)
+% the v1 source document whose base.id is DOCID, [] when there is none
+src = [];
+for k = 1:numel(sourceBodies)
+    j = jsondecode(sourceBodies{k});
+    if isfield(j, 'base') && strcmp(char(j.base.id), docId); src = j; return; end
+end
+end
+
+function tf = citesRow(result, docId, row)
+% true when pass 1's carried_as_v1 notes carry DOCID with a DETAIL citing ROW
+tf = false;
+if ~isfield(result, 'summary') || ~isfield(result.summary, 'migration_notes') ...
+        || ~isfield(result.summary.migration_notes, 'carried_as_v1')
+    return;
+end
+n = result.summary.migration_notes.carried_as_v1;
+if ~isfield(n, 'ids') || ~isfield(n, 'details') || isempty(n.ids)
+    return;
+end
+ids = cellfun(@char, cellstr(n.ids), 'UniformOutput', false);
+details = cellfun(@char, cellstr(n.details), 'UniformOutput', false);
+hit = find(strcmp(ids, docId));
+for k = hit(:)'
+    if k <= numel(details) && startsWith(details{k}, ['[' row ']'])
+        tf = true;
+        return;
+    end
+end
+end
+
+function verifyCarriedUnderRow198(testCase, carriedDoc, src, bodies, result)
+% THE CARRY, ASSERTED POSITIVELY: the destination document of the pyraview's
+% id is its v1 source, stamped did_v1, with its element edge, epoch and levels
+% as v1 wrote them; the element it names is in the destination (nothing
+% dangles); and it is counted under carry-198 in pass 1's migration notes and
+% as a v1 pyraview in carryUnchangedAsV1's report.
+assertNotEmpty(testCase, src, 'the carried pyraview''s id is not a PRED source id');
+verifyTrue(testCase, isfield(carriedDoc.document_class, 'schema_version') ...
+    && strcmp(char(carriedDoc.document_class.schema_version), 'did_v1'), ...
+    'the pyraview carried under carry-198 is not stamped did_v1');
+elementId = depValue(carriedDoc, 'element_id');
+verifyEqual(testCase, char(elementId), char(depValue(src, 'element_id')), ...
+    'the carried pyraview does not keep its v1 element_id edge');
+verifyNotEmpty(testCase, findById(bodies, elementId), ...
+    ['the carried pyraview names element ' char(elementId) ...
+     ', which is not in the destination']);
+verifyTrue(testCase, isfield(carriedDoc, 'epochid') && isfield(src, 'epochid') ...
+    && strcmp(char(carriedDoc.epochid.epochid), char(src.epochid.epochid)), ...
+    'the carried pyraview does not keep its v1 epochid');
+verifyTrue(testCase, isfield(carriedDoc, 'pyraview') && isfield(src, 'pyraview') ...
+    && isequal(carriedDoc.pyraview.nativeRate, src.pyraview.nativeRate) ...
+    && isequal(carriedDoc.pyraview.decimationLevels(:), src.pyraview.decimationLevels(:)), ...
+    'the carried pyraview does not keep its v1 pyraview block (rate and levels)');
+verifyTrue(testCase, isfield(carriedDoc, 'files') && isfield(src, 'files') ...
+    && numel(cellstr(carriedDoc.files.file_list)) == numel(cellstr(src.files.file_list)), ...
+    'the carried pyraview does not keep its level files');
+n = result.summary.migration_notes.carried_as_v1;
+verifyTrue(testCase, isfield(n, 'register_rows') ...
+    && any(strcmp(cellstr(n.register_rows), 'carry-198')), ...
+    'the migration notes do not list carry-198 among the rows cited');
+verifyTrue(testCase, isfield(n, 'by_class') && isfield(n.by_class, 'pyraview') ...
+    && n.by_class.pyraview == 1, ...
+    'the migration notes do not count exactly one carried pyraview');
+byClass = result.carriedAsV1.carried_by_class;
+hit = strcmp({byClass.class_name}, 'pyraview');
+verifyTrue(testCase, any(hit) && byClass(find(hit, 1)).count == 1, ...
+    'carryUnchangedAsV1 did not store exactly one pyraview as its v1 source');
 end
 
 function tf = sampledBodyTakesMethod()
