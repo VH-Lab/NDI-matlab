@@ -246,6 +246,11 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %        way"), when EVERY trial has an onset and an offset.
 %     3. otherwise no onset or offset covariate ("nobody looked" is not "it
 %        happened at t=0").
+%   The values written here are v1's raw readings of the stimulator's epoch
+%   clock: this function does not know the time the presentation will name.
+%   ndi.migrate.internal.epochAnchorFold makes them offsets in seconds from
+%   that time's start when it re-points the manipulation at its epoch's time
+%   ([many onsets are data], Jess Haley, 2026-11-30, did-schema #306).
 %   REPORT.timing_file says what became of the file (see newReport). On the
 %   SEQUENCE path the dimension is FRAMES, not trials, so the per-trial file
 %   times do not index it; the supplied frame times are used and the file is
