@@ -5,23 +5,24 @@ function [docs, ids] = recordingDocuments(subjectId, file, t0, tz, sid, options)
 %   'ValueKind', KIND, 'Variable', VARIABLE, 'Format', FORMAT) builds, in the
 %   session SID, the five documents a recorded file needs, already joined:
 %
-%     1 absolute_time_reference  the recording's UTC start T0 (a wall-clock
+%     1 time_reference           the recording's start T0 (a wall-clock
 %                                datetime read in the IANA time zone TZ) and,
-%                                with 'Duration', its length
+%                                with 'Duration', its end
 %                                (ndi.setup.V2.utcReference)
-%     2 entity (type epoch)      the recording's epoch, timed by 1
-%     3 relative_time_reference  the epoch's own clock (dev_local_time from 0)
+%     2 entity (type epoch)      the recording's epoch
+%     3 time_reference           the epoch's own clock (dev_local_time from 0)
 %     4 observation              the recording: an `observation` with the
 %                                value kind KIND (e.g. 'intensity') about
 %                                SUBJECTID, its VARIABLE (a term), its value
-%                                in a data body, timed by BOTH 3 and 1
+%                                in a data body, timed by 3
 %     5 opaque_body              FILE, recorded BY LOCATION (ingest 0, its
 %                                absolute path): never copied. Its format
 %                                FORMAT (a term), size, and with 'Checksums'
 %                                its MD5.
 %
-%   THE TIME MODEL (did-schema #306; did2.convert.timeModel): on a schema that
-%   declares it, 1 and 3 are `time_reference`s found by their frame, the
+%   THE TIME MODEL (did-schema #306), which did-schema main declares; the old
+%   absolute/relative_time_reference shapes are no longer written
+%   (VH-Lab/DID-matlab#608). 1 and 3 are `time_reference`s found by their frame, the
 %   epoch, which names no time of its own ([times are linked from the time,
 %   not the epoch], Jess Haley, 2026-12-02):
 %     1  the recording's start (and, with 'Duration', its end rounded
@@ -109,34 +110,23 @@ if isempty(epochName)
     epochName = stem;
 end
 
-if did2.convert.timeModel()
-    % the time model: the epoch names no time; its times name it as their frame
-    ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', epochName), ...
-        struct(), 'SessionId', sid);
-    ep = ep{1};
-    absRef = ndi.setup.V2.utcReference(t0, tz, sid, 'SourceText', options.SourceText, ...
-        'Duration', options.Duration, 'Frame', did2.document.idOf(ep));
-    if isempty(options.Duration)
-        relEpoch = did2.convert.epochDuringTime(did2.document.idOf(ep), sid);
-    else
-        relEpoch = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, ...
-            double(options.Duration), 'Owner', char(options.DeviceId), 'SessionId', sid);
-        if isempty(relEpoch)
-            error('ndi:setup:V2:recordingDuration', ...
-                'The recording''s duration %g s is not a time on its clock.', options.Duration);
-        end
-    end
-    timeIds = {did2.document.idOf(relEpoch)};
+% the epoch names no time; its times name it as their frame (the time model)
+ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', epochName), ...
+    struct(), 'SessionId', sid);
+ep = ep{1};
+absRef = ndi.setup.V2.utcReference(t0, tz, sid, 'SourceText', options.SourceText, ...
+    'Duration', options.Duration, 'Frame', did2.document.idOf(ep));
+if isempty(options.Duration)
+    relEpoch = did2.convert.epochDuringTime(did2.document.idOf(ep), sid);
 else
-    absRef = ndi.setup.V2.utcReference(t0, tz, sid, 'SourceText', options.SourceText, ...
-        'Duration', options.Duration);
-    ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', epochName), ...
-        struct('time_reference_id', {{did2.document.idOf(absRef)}}), 'SessionId', sid);
-    ep = ep{1};
-    relEpoch = did2.build.relativeTimeReference(did2.document.idOf(ep), 'Clock', 'dev_local_time', ...
-        'Start', 0, 'Duration', options.Duration, 'SessionId', sid);
-    timeIds = {did2.document.idOf(relEpoch), did2.document.idOf(absRef)};
+    relEpoch = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, ...
+        double(options.Duration), 'Owner', char(options.DeviceId), 'SessionId', sid);
+    if isempty(relEpoch)
+        error('ndi:setup:V2:recordingDuration', ...
+            'The recording''s duration %g s is not a time on its clock.', options.Duration);
+    end
 end
+timeIds = {did2.document.idOf(relEpoch)};
 args = {'DataBody', true, 'TimeReferenceIds', timeIds, 'SessionId', sid};
 if ~isempty(options.DatumType)
     args = [args, {'DatumType', char(options.DatumType)}];

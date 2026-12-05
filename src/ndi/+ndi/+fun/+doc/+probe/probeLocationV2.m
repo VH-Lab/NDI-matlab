@@ -12,11 +12,12 @@ function docs = probeLocationV2(S, probeId, ontologyName, name)
 %       PROBEID), variable NCIT:C13717 "Anatomic Site", value the location
 %       term (node ONTOLOGYNAME, name NAME, as the term registry writes it,
 %       ndi.setup.V2.registeredTerm), pointing at
-%     a `relative_time_reference` "during the session" (referent the session,
-%       relation intervalDuring), as the migrator's session anchor.
+%     the session's one shared time, "during the session", as the
+%       migrator's session anchor.
 %
-%   THE TIME MODEL (did-schema #306; did2.convert.timeModel): on a schema that
-%   declares it, the time is the session's one shared time instead
+%   THE TIME MODEL (did-schema #306), which did-schema main declares; the old
+%   relative_time_reference shape is no longer written (VH-Lab/DID-matlab#608).
+%   The time is the session's one shared time
 %   (did2.convert.sessionTime: framed by the session, origin_relation
 %   RO:0002092 "happens during", no reading), as DID-matlab's migration
 %   writes v1's "during the session" ([no epoch is during the session],
@@ -43,14 +44,8 @@ arguments
 end
 
 sid = S.id();
-if did2.convert.timeModel()
-    anchor = did2.convert.sessionTime(sid);
-    held = ~isempty(S.database_search(ndi.query('base.id', 'exact_string', did2.document.idOf(anchor), '')));
-else
-    anchor = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', ...
-        'SessionId', sid);
-    held = false;
-end
+anchor = did2.convert.sessionTime(sid);
+held = ~isempty(S.database_search(ndi.query('base.id', 'exact_string', did2.document.idOf(anchor), '')));
 obs = did2.build.statement('observation', char(probeId), ...
     ndi.setup.V2.registeredTerm('NCIT:C13717', 'Anatomic Site'), ...
     ndi.setup.V2.registeredTerm(char(ontologyName), char(name)), ...
