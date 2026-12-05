@@ -389,15 +389,10 @@ stage = did2.build.statement('assertion', id.organism, T('NCIT:C43531'), ...
     T('WBls:0000038'), S{:}, 'ValueKind', 'term');
 
 % ---- when: 0 to 2 s after the start of the session
-if did2.convert.timeModel()
-    % the time model (did-schema #449): a time framed by the session, its
-    % seconds counted from it ([each time writer writes the new shape])
-    ref = did2.build.timeReference('Frame', id.session, 'StartSeconds', 0, ...
-        'EndSeconds', 2, 'OriginRelation', did2.convert.originRelation('within'), S{:});
-else
-    ref = did2.build.relativeTimeReference(id.session, 'Clock', 'dev_local_time', ...
-        'Start', 0, 'Duration', 2, S{:});
-end
+% the time model (did-schema #449): a time framed by the session, its
+% seconds counted from it ([each time writer writes the new shape])
+ref = did2.build.timeReference('Frame', id.session, 'StartSeconds', 0, ...
+    'EndSeconds', 2, 'OriginRelation', did2.convert.originRelation('within'), S{:});
 id.timeReference = did2.document.idOf(ref);
 when = {'TimeReferenceIds', {id.timeReference}};
 
