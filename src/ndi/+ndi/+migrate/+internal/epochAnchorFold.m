@@ -343,6 +343,29 @@ end
 %     2026-12-03 [a presentation with no epoch time on its clock is
 %     carried], the same way, never left on the session's time.
 % A row with no v1 body is left on the session's time and counted.
+%
+% MANY ONSETS ARE DATA (Decided by Jess Haley, 2026-11-30 [many onsets are
+% data], did-schema did_v2_go_forward_class_audit.md; tracked in
+% Waltham-Data-Science/did-schema#306): "a statement with many timed
+% occurrences (e.g. 300 stimulus presentations) has one time covering the
+% whole run, and the occurrences' onsets are its data, in a data body, as
+% offsets from that time's start". v1 wrote a presentation's onsets and
+% offsets as raw readings of the stimulator's epoch clock
+% (+ndi/+app/+stimulus/decoder.m, readtimeseriesepoch; nothing subtracted),
+% and ndi.migrate.internal.stimulusPresentationToItem writes them unchanged as
+% the `onset time` (EMPTY:0000368) / `offset time` (EMPTY:0000369)
+% covariates, before the presentation has its epoch's time. So the
+% subtraction is done HERE, where that time is known: a document the time
+% model re-points at an epoch's time on a device clock (seconds, start = v1
+% t0_t1(1), did2.convert.epochTime 'StartSeconds') has each onset and offset
+% covariate value replaced by (value - start). Its values are left as they
+% are, and counted by why, when the time it ends up naming has no start (a
+% "during" time), when the start is a date (Proposed, not decided: whether a
+% date-clock bin holds datenums is not verified), when it is not re-pointed
+% (refused, carried as v1, or not handed to the fold), or when a value is
+% not a number. REPORT.onsets is that instrument; its denominator is every
+% inspected document carrying an onset or offset covariate, and
+%   documents_with_onset_covariates = shifted + start_zero + unshifted_*.
 
 % DENOMINATOR FIRST, AND UNCONDITIONALLY.
 report = struct( ...
@@ -369,6 +392,7 @@ report = struct( ...
                                           'document_ids', {}, 'v1_body', {}, ...
                                           'row', {}, 'note', {}), ...
     'refused_total',                  0, ...
+    'onsets',                         onsetReport(), ...
     'changed',                        false);
 
 plan = struct('source_id', {}, 'body', {}, 'epoch_document_id', {}, ...
@@ -459,8 +483,9 @@ for k = 1:numel(migratedStructs)
 end
 
 % --- the time model: re-point the documents that name the session's time -
-[plan, report, timeModelRows] = repointOnEpochTimes(plan, report, migratedStructs, ...
-    bathAnchors, epochByPair);
+[plan, report, timeModelRows, onsetSeen] = repointOnEpochTimes(plan, report, ...
+    migratedStructs, bathAnchors, epochByPair);
+report.onsets = onsetsNotRepointed(report.onsets, migratedStructs, onsetSeen);
 
 % --- the #88 bath anchors: valid "during the session" references whose epoch
 % string and clock were handed over by the bath assembler -------------------
@@ -542,9 +567,10 @@ end
 
 % ===================== the time model =====================================
 
-function [plan, report, isTm] = repointOnEpochTimes(plan, report, structs, rows, epochByPair)
-% see THE TIME MODEL in the header
+function [plan, report, isTm, onsetSeen] = repointOnEpochTimes(plan, report, structs, rows, epochByPair)
+% see THE TIME MODEL and MANY ONSETS ARE DATA in the header
 isTm = false(1, numel(rows));
+onsetSeen = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 if isempty(rows) || ~isfield(rows, 'document_ids')
     return;
 end
@@ -568,7 +594,9 @@ for k = 1:numel(structs)
     if isstruct(ct) && isfield(ct, 'seconds') && ~isempty(ct.seconds); tol = double(ct.seconds); end
     clk = '';
     if r.ok; clk = r.clock; end
-    e = struct('id', id, 'clock', clk, 'reading', r.reading, 'tol', tol);
+    t0 = [];
+    if r.ok; t0 = r.t0; end
+    e = struct('id', id, 'clock', clk, 'reading', r.reading, 'tol', tol, 't0', {t0});
     if isKey(timesOf, r.onto{1}); timesOf(r.onto{1}) = [timesOf(r.onto{1}), e];
     else; timesOf(r.onto{1}) = e; end
 end
@@ -584,22 +612,33 @@ for k = 1:numel(rows)
     isTm(k) = true;
     report.anchors_seen = report.anchors_seen + 1;
     report.bath_anchors_seen = report.bath_anchors_seen + 1;
+    rowIds = reshape(cellstr(a.document_ids), 1, []);
     epochString = charOf(a, 'epoch_string');
     sessionId = charOf(a, 'session_id');
     if isempty(epochString)
         report.refused_no_epoch_string = report.refused_no_epoch_string + 1;
+        [report.onsets, onsetSeen] = onsetsLeft(report.onsets, onsetSeen, ...
+            rowIds, structs, byId, 'unshifted_refused');
         continue;
     end
     if isempty(sessionId)
         report.refused_no_session_id = report.refused_no_session_id + 1;
+        [report.onsets, onsetSeen] = onsetsLeft(report.onsets, onsetSeen, ...
+            rowIds, structs, byId, 'unshifted_refused');
         continue;
     end
     key = pairKey(sessionId, epochString);
     if ~isKey(epochByPair, key)
         report.refused_no_epoch_document = report.refused_no_epoch_document + 1;
+        [report.onsets, onsetSeen] = onsetsLeft(report.onsets, onsetSeen, ...
+            rowIds, structs, byId, 'unshifted_refused');
         continue;
     end
     [clockName, toleranceSeconds, verdict] = clockTerm(charOf(a, 'epoch_clock'));
+    if ~strcmp(verdict, 'ok')
+        [report.onsets, onsetSeen] = onsetsLeft(report.onsets, onsetSeen, ...
+            rowIds, structs, byId, 'unshifted_refused');
+    end
     switch verdict
         case 'no_time'
             report.refused_clock_no_time = report.refused_clock_no_time + 1;
@@ -641,6 +680,8 @@ for k = 1:numel(rows)
                 tag = 'a bath on an epoch names the epoch''s time on its clock';
             end
             report.carried_no_epoch_time = report.carried_no_epoch_time + 1;
+            [report.onsets, onsetSeen] = onsetsLeft(report.onsets, onsetSeen, ...
+                rowIds, structs, byId, 'unshifted_carried');
             report.carry(end+1) = struct('bath_id', char(v1.base.id), 'v1_class', v1class, ...
                 'document_ids', {reshape(cellstr(a.document_ids), 1, [])}, 'v1_body', v1, ...
                 'row', carryRow, 'note', sprintf(['[%s] needs_mapping: epoch "%s" ' ...
@@ -648,6 +689,8 @@ for k = 1:numel(rows)
                 charOf(a, 'epoch_clock'), tag));
         else
             report.refused_no_epoch_time = report.refused_no_epoch_time + 1;
+            [report.onsets, onsetSeen] = onsetsLeft(report.onsets, onsetSeen, ...
+                rowIds, structs, byId, 'unshifted_refused');
         end
         continue;
     end
@@ -657,7 +700,8 @@ for k = 1:numel(rows)
     if toleranceSeconds > 0
         report.clock_tolerance_applied = report.clock_tolerance_applied + 1;
     end
-    ids = reshape(cellstr(a.document_ids), 1, []);
+    ids = rowIds;
+    hitTime = cand(strcmp({cand.id}, hit{1}));
     for j = 1:numel(ids)
         if isKey(changed, ids{j})
             b = changed(ids{j});
@@ -668,6 +712,18 @@ for k = 1:numel(rows)
         end
         [b, did] = renameEdge(b, 'time_reference_id', anchorId, hit{1});
         if did
+            % [many onsets are data]: offsets from the start of the time it
+            % now names
+            if ~isKey(onsetSeen, ids{j})
+                [b, outcome] = onsetsFromStart(b, hitTime(1));
+                if ~isempty(outcome)
+                    onsetSeen(ids{j}) = true;
+                    report.onsets.(outcome) = report.onsets.(outcome) + 1;
+                    if strcmp(outcome, 'shifted')
+                        report.onsets.shifted_ids{end+1} = ids{j};
+                    end
+                end
+            end
             changed(ids{j}) = b;
         end
     end
@@ -683,6 +739,155 @@ for j = 1:numel(keys)
         'clock', info{2}, 'clock_tolerance_seconds', info{3}); %#ok<AGROW>
 end
 report.repointed_documents = numel(keys);
+end
+
+% ===================== many onsets are data ===============================
+
+function r = onsetReport()
+% REPORT.onsets, every counter defined before a document is read (see MANY
+% ONSETS ARE DATA in the header)
+r = struct( ...
+    'documents_with_onset_covariates', 0, ...  % the denominator
+    'shifted',                         0, ...  % values now (value - start), start ~= 0
+    'start_zero',                      0, ...  % start 0: values already offsets, untouched
+    'unshifted_no_start',              0, ...  % the time named has no start ("during")
+    'unshifted_date_clock',            0, ...  % the start is a date (Proposed, not decided)
+    'unshifted_unreadable',            0, ...  % a value is not a number
+    'unshifted_refused',               0, ...  % its row was refused; left on the session's time
+    'unshifted_carried',               0, ...  % carried as v1 (carry-196 / carry-157)
+    'unshifted_not_repointed',         0, ...  % no time-model row re-pointed it
+    'unshifted_refold_reverted',       0, ...  % filled by ndi.migrate.local: the re-fold quarantined
+    'shifted_ids',                     {{}});
+end
+
+function [r, seen] = onsetsLeft(r, seen, ids, structs, byId, why)
+% Count the documents of a row that is not re-pointed, under WHY, when they
+% carry an onset or offset covariate (each document once).
+for j = 1:numel(ids)
+    if isKey(seen, ids{j}) || ~isKey(byId, ids{j}); continue; end
+    if ~hasOnsetCovariate(structs{byId(ids{j})}); continue; end
+    seen(ids{j}) = true;
+    r.(why) = r.(why) + 1;
+end
+end
+
+function r = onsetsNotRepointed(r, structs, seen)
+% The denominator, and the documents no time-model row reached.
+for k = 1:numel(structs)
+    b = structs{k};
+    if ~isstruct(b) || ~isscalar(b) || ~hasOnsetCovariate(b); continue; end
+    r.documents_with_onset_covariates = r.documents_with_onset_covariates + 1;
+    id = baseField(b, 'id');
+    if isempty(id) || ~isKey(seen, id)
+        r.unshifted_not_repointed = r.unshifted_not_repointed + 1;
+    end
+end
+end
+
+function [b, outcome] = onsetsFromStart(b, t)
+% B with its onset and offset covariates made offsets from the start of T
+% (one entry of repointOnEpochTimes's times: clock, reading, t0). OUTCOME is
+% '' when B carries no such covariate, else the REPORT.onsets counter.
+outcome = '';
+if ~hasOnsetCovariate(b); return; end
+if ~t.reading || isempty(t.t0) || ~isnumeric(t.t0) || ~isscalar(t.t0) || ~isfinite(t.t0)
+    outcome = 'unshifted_no_start';
+    return;
+end
+if ~any(strcmp(t.clock, {'dev_local_time', 'dev_global_time'}))
+    % a date start (exp_global_time, utc). Proposed (not decided): offset
+    % seconds = (onset - start datenum) * 86400, once it is verified that a
+    % date-clock presentation_time.bin holds datenums
+    outcome = 'unshifted_date_clock';
+    return;
+end
+covs = b.data.covariates;
+wasCell = iscell(covs);
+if ~wasCell; covs = num2cell(covs); end
+for k = 1:numel(covs)
+    if ~isOnsetCovariate(covs{k}); continue; end
+    if ~valuesReadable(covs{k})
+        outcome = 'unshifted_unreadable';
+        return;   % B unchanged: all or none
+    end
+end
+start = double(t.t0);
+if start == 0
+    outcome = 'start_zero';
+    return;
+end
+for k = 1:numel(covs)
+    c = covs{k};
+    if ~isOnsetCovariate(c); continue; end
+    if isfield(c, 'numeric') && ~isempty(c.numeric)
+        c.numeric = double(c.numeric) - start;
+    end
+    if isfield(c, 'quantity') && isstruct(c.quantity) && isfield(c.quantity, 'value') ...
+            && ~isempty(c.quantity.value)
+        c.quantity.value = double(c.quantity.value) - start;   % the old numeric shape
+    end
+    covs{k} = c;
+end
+if wasCell
+    b.data.covariates = covs;
+else
+    b.data.covariates = reshape([covs{:}], size(b.data.covariates));
+end
+outcome = 'shifted';
+end
+
+function tf = hasOnsetCovariate(b)
+tf = false;
+if ~isstruct(b) || ~isscalar(b) || ~isfield(b, 'data') || ~isstruct(b.data) ...
+        || ~isscalar(b.data) || ~isfield(b.data, 'covariates') || isempty(b.data.covariates)
+    return;
+end
+covs = b.data.covariates;
+if ~iscell(covs)
+    if ~isstruct(covs); return; end
+    covs = num2cell(covs);
+end
+for k = 1:numel(covs)
+    if isOnsetCovariate(covs{k}); tf = true; return; end
+end
+end
+
+function tf = isOnsetCovariate(c)
+% EMPTY:0000368 'onset time' / EMPTY:0000369 'offset time' ([onset and offset
+% terms]), by node, else by name
+tf = false;
+if ~isstruct(c) || ~isscalar(c) || ~isfield(c, 'variable'); return; end
+v = c.variable;
+if iscell(v) && ~isempty(v); v = v{1}; end
+if isstruct(v) && ~isempty(v)
+    v = v(1);
+    if isfield(v, 'node') && ~isempty(v.node)
+        tf = any(strcmp(char(v.node), {'EMPTY:0000368', 'EMPTY:0000369'}));
+        return;
+    end
+    if isfield(v, 'name') && ~isempty(v.name)
+        tf = any(strcmp(char(v.name), {'onset time', 'offset time'}));
+    end
+elseif ischar(v) || (isstring(v) && isscalar(v))
+    tf = any(strcmp(char(v), {'onset time', 'offset time'}));
+end
+end
+
+function tf = valuesReadable(c)
+% the covariate's values are numbers, in the new shape's `numeric` or the old
+% shape's `quantity.value`, and in no other form
+tf = false;
+n = [];
+if isfield(c, 'numeric'); n = c.numeric; end
+if isempty(n) && isfield(c, 'quantity') && isstruct(c.quantity) && isfield(c.quantity, 'value')
+    n = c.quantity.value;
+end
+if isempty(n) || ~isnumeric(n) || ~isreal(n); return; end
+others = {'origin', 'spacing', 'count', 'term', 'text', 'logical', 'matrix', 'key'};
+for k = 1:numel(others)
+    if isfield(c, others{k}) && ~isempty(c.(others{k})); return; end
+end
+tf = true;
 end
 
 function [b, did] = renameEdge(b, name, from, to)

@@ -1171,6 +1171,77 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ['the graph does not close. ' resultDiag(result)]);
         end
 
+        function testPresentationOnsetsAreOffsetsFromItsEpochTimesStart(testCase)
+            % [many onsets are data] (Jess Haley, 2026-11-30, did-schema
+            % did_v2_go_forward_class_audit.md; did-schema #306): the
+            % presentation's onsets are its data, as offsets from the start
+            % of the one time it names. v1 wrote them as raw readings of the
+            % stimulator's epoch clock; here that epoch's t0_t1 is [5 20] and
+            % the onsets 6, 7 (offsets 6.5, 7.5), so once the manipulation
+            % names the epoch's time (start 5) its covariates read 1, 2 and
+            % 1.5, 2.5. testAPresentationManipulationIsAnchoredToItsEpoch is
+            % the t0 = 0 case.
+            subjId  = 'aabb1122ccdd3344_5500000000000050';
+            recElem = 'aabb1122ccdd3344_5500000000000051';
+            stimEl  = 'aabb1122ccdd3344_5500000000000052';
+            presId  = 'aabb1122ccdd3344_5500000000000053';
+            respId  = 'aabb1122ccdd3344_5500000000000054';
+            pres = makeStimulusPresentation(presId, stimEl);
+            pres.document_class.superclasses = [pres.document_class.superclasses, ...
+                struct('class_name', 'epochid', 'class_version', '1.0.0')];
+            pres.epochid = struct('epochid', 't00001');
+            pres.stimulus_presentation.presentation_time = ...
+                [trialTime(6, 6.5) trialTime(7, 7.5)];
+            epoch = makeElementEpoch(stimEl, 't00001', 'dev_local_time');
+            epoch.element_epoch.t0_t1 = [5 20];
+            bodies = { ...
+                jsonencode(makeSessionDoc(session())), ...
+                jsonencode(makeSubject(subjId)), ...
+                jsonencode(makeRecordingElement(recElem, subjId)), ...
+                jsonencode(makeStimulatorElement(stimEl, subjId)), ...
+                jsonencode(epoch), ...
+                jsonencode(makeStimulusResponse(respId, presId, recElem)), ...
+                jsonencode(pres)};
+            result = runMigrate(testCase, bodies);
+
+            % --- denominators first ----------------------------------------
+            o = result.secondPass.epochAnchorFold.onsets;
+            verifyEqual(testCase, o.documents_with_onset_covariates, 1, resultDiag(result));
+            verifyEqual(testCase, o.documents_with_onset_covariates, o.shifted ...
+                + o.start_zero + o.unshifted_no_start + o.unshifted_date_clock ...
+                + o.unshifted_unreadable + o.unshifted_refused + o.unshifted_carried ...
+                + o.unshifted_not_repointed + o.unshifted_refold_reverted);
+
+            manip = findById(result.destination, presId);
+            verifyNotEmpty(testCase, manip, resultDiag(result));
+            if isempty(manip); return; end
+            covs = ndi.v2.entries(manip.data.covariates);
+            names = cellfun(@(c) char(c.variable.name), covs, 'UniformOutput', false);
+            on = covs{strcmp(names, 'onset time')};
+            off = covs{strcmp(names, 'offset time')};
+            if did2.convert.timeModel()
+                % re-pointed at the epoch's time on dev_local_time, start 5
+                epochDoc = findEntity(result.destination, 'epoch');
+                verifyNotEmpty(testCase, epochDoc, resultDiag(result));
+                if isempty(epochDoc); return; end
+                ref = findById(result.destination, depValue(manip, 'time_reference_id'));
+                verifyNotEmpty(testCase, ref, resultDiag(result));
+                if isempty(ref); return; end
+                verifyEpochTime(testCase, ref, epochDoc.base.id, 'dev_local_time', result);
+                verifyEqual(testCase, ndi.v2.timeClock(ref).t0, 5, resultDiag(result));
+                verifyEqual(testCase, o.shifted, 1, resultDiag(result));
+                verifyEqual(testCase, on.numeric(:)', [1 2], resultDiag(result));
+                verifyEqual(testCase, off.numeric(:)', [1.5 2.5], resultDiag(result));
+            else
+                % today's shape: the anchor itself is moved and names no
+                % start, so the values are left and counted
+                verifyEqual(testCase, o.unshifted_not_repointed, 1, resultDiag(result));
+                verifyEqual(testCase, on.numeric(:)', [6 7]);
+                verifyEqual(testCase, off.numeric(:)', [6.5 7.5]);
+            end
+            verifyEqual(testCase, result.references.orphan_count, 0, resultDiag(result));
+        end
+
         function testAPresentationTakesItsClockFromItsPresentationTimeFile(testCase)
             % Decided by Jess Haley, 2026-11-26 ("Build it that way", on
             % VH-Lab/NDI-matlab#1309): with no element_epoch or
