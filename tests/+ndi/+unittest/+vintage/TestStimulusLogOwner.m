@@ -57,7 +57,7 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function writeSession(testCase)
-            testCase.assumeTrue(~isempty(which('did2.build.relativeTimeReference')), ...
+            testCase.assumeTrue(~isempty(which('did2.build.timeReference')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             testCase.assumeTrue(~isempty(which('did2.convert.registeredTerm')), ...
                 'did2.convert (DID-matlab V2) is not on the path');
@@ -110,27 +110,17 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
                 lid = e{1};
                 epoch = did2.build.document('entity', ...
                     struct('type', epochType, 'local_identifier', lid), S{:});
-                if did2.convert.timeModel()
-                    % THE TIME MODEL (did-schema #449): the epoch's during
-                    % time and one time per (clock, system), each owned by
-                    % its system's device (T7 [every epoch clock time names
-                    % its system's device]); a statement names one time, the
-                    % during time ([an interaction has one time])
-                    during = did2.convert.epochDuringTime(epoch.base.id, sid);
-                    stimClock = did2.convert.epochTime(epoch.base.id, 'dev_local_time', ...
-                        P.StimT(1), P.StimT(2), 'Owner', stimRig{1}.base.id, 'SessionId', sid);
-                    intanClock = did2.convert.epochTime(epoch.base.id, 'dev_local_time', ...
-                        P.IntanT(1), P.IntanT(2), 'Owner', intanRig{1}.base.id, 'SessionId', sid);
-                    named = @(clock) {during.base.id};
-                else
-                    during = did2.build.relativeTimeReference(epoch.base.id, ...
-                        'Relation', 'intervalDuring', S{:});
-                    stimClock = did2.build.relativeTimeReference(epoch.base.id, ...
-                        'Clock', 'dev_local_time', 'Start', P.StimT(1), 'End', P.StimT(2), S{:});
-                    intanClock = did2.build.relativeTimeReference(epoch.base.id, ...
-                        'Clock', 'dev_local_time', 'Start', P.IntanT(1), 'End', P.IntanT(2), S{:});
-                    named = @(clock) {during.base.id, clock.base.id};
-                end
+                % THE TIME MODEL (did-schema #449): the epoch's during
+                % time and one time per (clock, system), each owned by
+                % its system's device (T7 [every epoch clock time names
+                % its system's device]); a statement names one time, the
+                % during time ([an interaction has one time])
+                during = did2.convert.epochDuringTime(epoch.base.id, sid);
+                stimClock = did2.convert.epochTime(epoch.base.id, 'dev_local_time', ...
+                    P.StimT(1), P.StimT(2), 'Owner', stimRig{1}.base.id, 'SessionId', sid);
+                intanClock = did2.convert.epochTime(epoch.base.id, 'dev_local_time', ...
+                    P.IntanT(1), P.IntanT(2), 'Owner', intanRig{1}.base.id, 'SessionId', sid);
+                named = @(clock) {during.base.id};
                 % the Intan system's recording, naming its own clock
                 rec = did2.build.statement('observation', 'subject_test', T('PATO:0000008'), [], ...
                     'DataBody', true, 'AcquisitionSystemId', intanSys.base.id, ...

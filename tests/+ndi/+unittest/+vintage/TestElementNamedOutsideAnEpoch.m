@@ -18,10 +18,9 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
 %   stimulator class) and `idle_1` (type stimulator). It is migrated with
 %   ndi.migrate.local and reopened: both become device entities named by no
 %   statement and no wiring, so neither is an element (the control). Then
-%   ONE session-level manipulation is added, timed "during the session" (a
-%   relative_time_reference onto the session entity, relation
-%   intervalDuring: on no epoch; the schema requires a manipulation to have
-%   a time reference), whose instrument is `syringe_1` and whose entity is
+%   ONE session-level manipulation is added, timed "during the session" (the
+%   session's one shared time, did2.convert.sessionTime: on no epoch; the
+%   schema requires a manipulation to have a time reference), whose instrument is `syringe_1` and whose entity is
 %   the animal (a bath manipulation's shape, value kind `formulation`, as
 %   ndi.migrate.internal.stimulusBathToBath writes it; added unvalidated,
 %   as ndi.unittest.vintage.TestStimulatorRowFromWiring adds its
@@ -92,15 +91,10 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                 clear S subjects
                 % ---- one session-level manipulation made with the syringe
                 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-                % "during the session": relative to the session entity, not an epoch
-                % (on a schema with the time model, did-schema #449: the
-                % session's one shared time, did2.convert.sessionTime)
-                if did2.convert.timeModel()
-                    during = did2.convert.sessionTime(sid);
-                else
-                    during = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', ...
-                        'SessionId', sid, 'Validate', false);
-                end
+                % "during the session", not an epoch: the time model's
+                % (did-schema #449) session's one shared time,
+                % did2.convert.sessionTime
+                during = did2.convert.sessionTime(sid);
                 m = did2.build.statement('manipulation', subjectId, 'bath solution', [], ...
                     'ValueKind', 'formulation', 'ValueId', char(ndi.ido.unique_id()), ...
                     'TimeReferenceIds', {during.base.id}, ...

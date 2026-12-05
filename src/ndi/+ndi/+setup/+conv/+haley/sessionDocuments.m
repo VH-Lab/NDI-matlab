@@ -13,9 +13,9 @@ function out = sessionDocuments(dataParentDir, session, S, R, options)
 %   Documents, all with base.session_id = SESSION.session_id:
 %     subject                 one per S row (local_identifier, name, description,
 %                             and type when the schema has subject.type)
-%     absolute_time_reference the session's UTC extent (first recording start
-%                             to last recording end); OUT.timeReferenceId, for
-%                             session.time_reference_id
+%     time_reference          the session's extent (first recording start
+%                             to last recording end), framed by the session
+%                             (THE TIME MODEL, below)
 %     software                the three NDI classes an acquisition system is
 %                             rebuilt from (decision #29): ndi.daq.system.image,
 %                             ndi.file.navigator.bodies, ndi.daq.reader.image.ndr
@@ -36,9 +36,9 @@ function out = sessionDocuments(dataParentDir, session, S, R, options)
 %   and per recording (R row):
 %     epoch                   local_identifier = R.epoch, which is also NDI's
 %                             epoch id (the navigator reads it from here)
-%     relative_time_reference dev_local_time from 0 for the recording's
-%                             duration, referent the SESSION document (videos)
-%     absolute_time_reference its UTC start (and duration when known)
+%     time_reference          its start (and end when known), framed by the
+%                             epoch; and the epoch's own time (THE TIME
+%                             MODEL, below)
 %     intensity observation   the recording: variable image intensity
 %                             (NCIT:C221750); subject = the plate, instrument =
 %                             the dataset-level camera / microscope subject
@@ -47,10 +47,8 @@ function out = sessionDocuments(dataParentDir, session, S, R, options)
 %                             straight (did-schema, Jess Haley 2026-11-01
 %                             [probe wiring is a relation]; a camera has no
 %                             numbered channels, so no wiring relation);
-%                             times = a
-%                             relative reference to the EPOCH (videos: the
-%                             same extent; images: time:intervalDuring) + the
-%                             UTC one; method = the imaging method, its node
+%                             time = the epoch's own time (THE TIME
+%                             MODEL, below); method = the imaging method, its node
 %                             decided (brightfield imaging EMPTY:0000300,
 %                             fluorescence microscopy NCIT:C16856), named as
 %                             the term registry names it; the navigator maps
@@ -73,8 +71,9 @@ function out = sessionDocuments(dataParentDir, session, S, R, options)
 %                             location_type 'file', ingest 0) -- the bytes
 %                             stay where they are until ingestion
 %
-%   THE TIME MODEL (did-schema #306; did2.convert.timeModel): on a schema that
-%   declares it, the times are `time_reference`s that name what they belong
+%   THE TIME MODEL (did-schema #306), which did-schema main declares; the old
+%   absolute/relative_time_reference shapes are no longer written
+%   (VH-Lab/DID-matlab#608). The times are `time_reference`s that name what they belong
 %   to by frame_id, and no entity names a time ([times are linked from the
 %   time, not the epoch]; Jess Haley, 2026-12-02 and 2026-12-03):
 %     the session's UTC extent  a datetime start and end (the first start, the
@@ -88,7 +87,7 @@ function out = sessionDocuments(dataParentDir, session, S, R, options)
 %     a video epoch's own clock seconds 0 to its duration, origin and frame the
 %                               epoch, clock owner the acquisition system's
 %                               device (did2.convert.epochTime; [epoch
-%                               device-clock reading]); today's second
+%                               device-clock reading]); the old second
 %                               dev_local_time reference onto the SESSION is not
 %                               written ([session- and interaction-relative
 %                               times have no v1 clock])
@@ -171,13 +170,8 @@ if height(R) > 0
     z0 = t0; z1 = t1;                    % elapsed time in the zone (daylight saving)
     if isempty(z0.TimeZone), z0.TimeZone = tz; end
     if isempty(z1.TimeZone), z1.TimeZone = tz; end
-    if did2.convert.timeModel()
-        d = ndi.setup.V2.utcReference(t0, tz, sid, 'Duration', seconds(z1 - z0), ...
-            'Frame', sessionDocId);
-    else
-        d = utcReference(t0, seconds(z1 - z0), tz, sid);
-        out.timeReferenceId = did2.document.idOf(d);
-    end
+    d = ndi.setup.V2.utcReference(t0, tz, sid, 'Duration', seconds(z1 - z0), ...
+        'Frame', sessionDocId);
     docs{end+1} = d;
 end
 
@@ -260,46 +254,24 @@ for k = 1:height(R)
         dur = [];
     end
 
-    if did2.convert.timeModel()
-        % the time model: the epoch names no time; its times are framed by it
-        ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', r.epoch{1}), ...
-            struct(), 'SessionId', sid);
-        ep = ep{1};
-        absRef = ndi.setup.V2.utcReference(r.local_start, tz, sid, 'Duration', dur, ...
-            'Frame', did2.document.idOf(ep));
-        if isImage || isempty(dur)
-            relEpoch = did2.convert.epochDuringTime(did2.document.idOf(ep), sid);
-        else
-            relEpoch = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, dur, ...
-                'Owner', deviceIds(r.system{1}), 'SessionId', sid);
-            if isempty(relEpoch)
-                out.skipped{end+1} = sprintf('%s: duration %g s is not a time on its clock', ...
-                    r.epoch{1}, dur); %#ok<AGROW>
-                continue;
-            end
-        end
-        recordingTimes = {did2.document.idOf(relEpoch)};
+    % the epoch names no time; its times are framed by it (the time model)
+    ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', r.epoch{1}), ...
+        struct(), 'SessionId', sid);
+    ep = ep{1};
+    absRef = ndi.setup.V2.utcReference(r.local_start, tz, sid, 'Duration', dur, ...
+        'Frame', did2.document.idOf(ep));
+    if isImage || isempty(dur)
+        relEpoch = did2.convert.epochDuringTime(did2.document.idOf(ep), sid);
     else
-        absRef = utcReference(r.local_start, dur, tz, sid);
-        epochRefs = {did2.document.idOf(absRef)};
-        if ~isImage
-            relSession = did2.build.relativeTimeReference(sessionDocId, 'Clock', 'dev_local_time', ...
-                'Start', 0, 'Duration', dur, 'SessionId', sid);
-            epochRefs{end+1} = did2.document.idOf(relSession); %#ok<AGROW>
-            docs{end+1} = relSession; %#ok<AGROW>
+        relEpoch = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, dur, ...
+            'Owner', deviceIds(r.system{1}), 'SessionId', sid);
+        if isempty(relEpoch)
+            out.skipped{end+1} = sprintf('%s: duration %g s is not a time on its clock', ...
+                r.epoch{1}, dur); %#ok<AGROW>
+            continue;
         end
-        ep = ndi.setup.V2.entityDocuments('epoch', struct('local_identifier', r.epoch{1}), ...
-            struct('time_reference_id', {epochRefs}), 'SessionId', sid);
-        ep = ep{1};
-        if isImage
-            relEpoch = did2.build.relativeTimeReference(did2.document.idOf(ep), 'Relation', haleyTerm('intervalDuring'), ...
-                'SessionId', sid);
-        else
-            relEpoch = did2.build.relativeTimeReference(did2.document.idOf(ep), 'Clock', 'dev_local_time', ...
-                'Start', 0, 'Duration', dur, 'SessionId', sid);
-        end
-        recordingTimes = {did2.document.idOf(relEpoch), did2.document.idOf(absRef)};
     end
+    recordingTimes = {did2.document.idOf(relEpoch)};
 
     instrumentKey = instrumentFor(r.system{1});
     instrumentId = '';
@@ -509,22 +481,6 @@ switch lower(ext)
     otherwise
         error('ndi:setup:conv:haley:unknownFormat', 'No media type for "%s".', ext);
 end
-end
-
-function d = utcReference(localStart, dur, tz, sid)
-arguments
-    localStart
-    dur
-    tz {mustBeText}
-    sid {mustBeText}
-end
-t = localStart;
-t.TimeZone = tz;
-u = t;
-u.TimeZone = 'UTC';
-d = did2.build.absoluteTimeReference(char(u, 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z'''), ...
-    'SourceValue', char(t, 'yyyy-MM-dd''T''HH:mm:ss'), 'SourceTimezone', tz, ...
-    'Duration', dur, 'SessionId', sid);
 end
 
 function s = isoUtc(t)

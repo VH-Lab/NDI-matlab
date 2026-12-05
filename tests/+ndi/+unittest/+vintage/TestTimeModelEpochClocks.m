@@ -1,7 +1,7 @@
 classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
 %TESTTIMEMODELEPOCHCLOCKS A migrated epoch's clocks, read from the time model's times.
 %
-%   The time model's counterpart of TestEpochClockOrder (did-schema #449,
+%   The time model's counterpart of the removed TestEpochClockOrder (did-schema #449,
 %   #306). An epoch names no time ([times are linked from the time, not the
 %   epoch]) and a recording names one, the epoch's "during" time ([an
 %   interaction has one time]), so NDI reads an epoch's clocks from the

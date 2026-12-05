@@ -247,8 +247,9 @@ worm = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'worm1
     'type', did2.build.term('', 'organism')), struct(), S{:});
 isa_ = did2.build.directedRelation(worm{1}.base.id, strain{1}.base.id, 'instance_of', S{:});
 
-% when: an interval after the start of the session
-ref = did2.build.relativeTimeReference(sid, 'Clock', 'dev_local_time', 'Start', 0, 'Duration', 2, S{:});
+% when: 0 to 2 s within the session, framed by it (the time model, did-schema #449)
+ref = did2.build.timeReference('Frame', sid, 'StartSeconds', 0, 'EndSeconds', 2, ...
+    'OriginRelation', did2.convert.originRelation('within'), S{:});
 
 % an observation whose value is a series in a body: one dimension (time, 5
 % positions) and a covariate along it giving each position's time
@@ -435,7 +436,7 @@ not copy them (the Haley import and the template both do):
 | function | what it does |
 |---|---|
 | `checkTerms(fn, ...)` | runs `fn` collecting every unregistered term; returns the list, or with `'Raise'` throws after listing; restores the registry switches even on error |
-| `utcReference(t0, tz, sid, ...)` | an `absolute_time_reference` from a wall-clock time in an IANA time zone: `'Format'` (the precision the source wrote) or `'SourceText'`, `'Tolerance'` ([60 60] for a hand-written minute, `'estimated'` for no known bound), `'End'` (a window; its duration counts a daylight-saving change), `'Duration'` |
+| `utcReference(t0, tz, sid, ...)` | a `time_reference` from a wall-clock time in an IANA time zone: `'Format'` (the precision the source wrote) or `'SourceText'`, `'Tolerance'` ([60 60] for a hand-written minute, `'estimated'` for no known bound), `'End'` (a window), `'Duration'` (an end rounded outward), `'Frame'` (the entity the time belongs to) |
 | `applyCorrection(x, have, where)` | THE correction function: applies a spec correction only while the source still reads its `was`, and returns the note the document carries ("Corrected from <was>: <reason> (correction <key>)") and the report line |
 | `sourceUnit(spelling)` | a `source_unit` as its registered term, by abbreviation, label or CURIE |
 | `registeredTerm(node, name)` | any term as the registry spells it |

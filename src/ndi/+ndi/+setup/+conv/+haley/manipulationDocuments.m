@@ -17,10 +17,9 @@ function out = manipulationDocuments(session, S, subjectIds, options)
 %                  the recipe's formulation type (nematode growth medium
 %                  EMPTY:0000262, or without peptone EMPTY:0000263).
 %                  When: E. coli `timePoured`; a C. elegans plate, which has no
-%                  pour time, a relative_time_reference `intervalBefore` its
-%                  seeding (an unseeded food deprivation plate: before the
-%                  worms went on); on the time model, a time whose origin is
-%                  that time and which "precedes" it (beforeTime below). No
+%                  pour time, a time whose origin is its seeding time (an
+%                  unseeded food deprivation plate: the time the worms went
+%                  on) and which "precedes" it (beforeTime below). No
 %                  time, no pour.
 %     seeding      dose manipulation per patch at the patch's volume (assay
 %                  and E. coli plates), and on each acclimation plate's one
@@ -557,9 +556,8 @@ out.documents = docs;
 end
 
 function d = beforeTime(anchor, sid)
-% a time known only to be before ANCHOR (a time): today's relative_time_reference
-% `intervalBefore` its anchor; on a schema that declares the time model
-% (did-schema #306; did2.convert.timeModel), a `time_reference` with the
+% a time known only to be before ANCHOR (a time): in the time model
+% (did-schema #306, which did-schema main declares), a `time_reference` with the
 % anchor as its origin and origin_relation BFO:0000063 "precedes" (it ends at
 % or before the origin starts) and no number ([a time states its relation to
 % its origin]: "the term alone states 'after epoch 3' when no quantity is
@@ -568,13 +566,8 @@ arguments
     anchor (1,:) char
     sid (1,:) char
 end
-if did2.convert.timeModel()
-    d = did2.build.timeReference('Origin', anchor, ...
-        'OriginRelation', did2.convert.originRelation('before'), 'SessionId', sid);
-else
-    d = did2.build.relativeTimeReference(anchor, 'Relation', 'intervalBefore', ...
-        'SessionId', sid);
-end
+d = did2.build.timeReference('Origin', anchor, ...
+    'OriginRelation', did2.convert.originRelation('before'), 'SessionId', sid);
 end
 
 function v = getOr(s, name, default)
