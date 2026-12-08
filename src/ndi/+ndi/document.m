@@ -369,7 +369,7 @@ classdef document < did.document
             % (Found at NDI_DOCUMENT_OBJ.documentproperties.base.id)
             %
             warning('depricated..use ID() instead')
-            uid = ndi_document_obj.document_properties.base.id;
+            uid = ndi_document_obj.id();
         end % doc_unique_id()
 
 
@@ -567,6 +567,58 @@ classdef document < did.document
 
     methods (Static)
 
+        function uid = idOf(doc)
+            % IDOF - the id of a document, in either document layout
+            %
+            % UID = ndi.document.idOf(DOC)
+            %
+            % DOC is an ndi.document, a did.document, a did2.document or a
+            % document property struct. UID (char) is:
+            %   - DOC's top-level `id`, when it has one and no `base` block
+            %     (a FLAT v2 document: did-schema
+            %     docs/plans/did_v2_go_forward_class_audit.md, Decided by
+            %     Jess Haley, 2026-11-30 [flat document layout is the
+            %     target]);
+            %   - else DOC's `base.id` (a NESTED document: every did_v1
+            %     document, and every v2 document until did-schema switches
+            %     layout; [no nested v2; layout switch is temporary],
+            %     2026-12-01: "documents will either be v1 nested or v2
+            %     flat");
+            %   - else '' (neither).
+            %
+            % It reads the document's own shape, never the schema, so a
+            % did_v1 document carried beside flat v2 documents is read where
+            % it keeps its id. It is the same rule as DID-matlab's
+            % did2.document.idOf (VH-Lab/DID-matlab#576), kept here so that
+            % NDI code outside the v2 layer (the daq, time, file, cloud and
+            % gui readers) reads an id in either layout without needing
+            % DID-matlab's did2 package on the path.
+            %
+            % It is the one reader of a document's id for code that holds a
+            % property struct; code that holds an ndi.document calls
+            % ndi.document/id. It replaces the struct read `X.base.id`
+            % ([base.id read through the switch window], Jess Haley,
+            % 2026-12-02, Waltham-Data-Science/did-schema#414).
+            %
+            % See also ndi.document/id, did2.document.idOf,
+            % ndi.v2.isFlatDocument, ndi.v2.sessionIdOf.
+            if isa(doc, 'did.document')
+                doc = doc.document_properties;
+            elseif isa(doc, 'did2.document')
+                doc = doc.documentProperties;
+            end
+            uid = '';
+            if ~isstruct(doc) || ~isscalar(doc)
+                return;
+            end
+            if ~isfield(doc, 'base') && isfield(doc, 'id')
+                uid = char(doc.id);
+            elseif isfield(doc, 'base') && isstruct(doc.base) && isscalar(doc.base) ...
+                    && isfield(doc.base, 'id')
+                uid = char(doc.base.id);
+            end
+        end % idOf()
+
         function [d,i] = find_doc_by_id(docArray, id)
             % FIND_DOC_BY_ID - find a doc in an array by ID
             %
@@ -582,7 +634,7 @@ classdef document < did.document
             if ~iscell(docArray), keyboard; end
 
             for i=1:numel(docArray)
-                if strcmp(id,docArray{i}.document_properties.base.id)
+                if strcmp(id,ndi.document.idOf(docArray{i}))
                     d = docArray{i};
                     foundIt = 1;
                     break;

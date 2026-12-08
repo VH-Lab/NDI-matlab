@@ -231,12 +231,12 @@ for k = 1:height(R)
         nb = did2.build.document('opaque_body', struct('format', fileFormat('EDAM:format_3591', 'TIFF'), ...
             'filename', sprintf('%04d.tiff', n), 'size_bytes', info.bytes, ...
             'notes', 'The background-normalized image, from ecoli/images.'), ...
-            'SessionId', sid, 'Edges', struct('owner_id', nm.base.id), 'Files', {'body_data_0'});
+            'SessionId', sid, 'Edges', struct('owner_id', ndi.document.idOf(nm)), 'Files', {'body_data_0'});
         nb.files.file_info = struct('name', 'body_data_0', 'locations', struct( ...
             'delete_original', 0, 'uid', ndi.ido.unique_id(), 'location', normFile, ...
             'parameters', '', 'location_type', 'file', 'ingest', 0));
         docs = [docs, {nm, nb}]; %#ok<AGROW>
-        srcId = nm.base.id;
+        srcId = ndi.document.idOf(nm);
         out.counts.normalized_image = out.counts.normalized_image + 1;
     end
 
@@ -352,7 +352,7 @@ for k = 1:height(R)
             if numel(pIds) > 255, dt = 'uint16'; end
             np = did2.build.statement('calculation', subjectIds(plate), ...
                 haleyTerm('nearest bacterial patch'), [], 'DataBody', true, 'DatumType', dt, ...
-                keys.args{:}, 'InputIds', {ms.base.id}, ...
+                keys.args{:}, 'InputIds', {ndi.document.idOf(ms)}, ...
                 'Edges', struct('item_id', {pIds}), calc{:}, match{:}, 'ValueKind', 'item');
             docs = [docs, {np, ingestedBody(np, v, dt, keys, sid, ...
                 'Each pixel''s nearest patch: a 0-based index into item_id.')}]; %#ok<AGROW>
@@ -364,7 +364,7 @@ for k = 1:height(R)
     end
 
     % the per-patch values: one variable, told apart by method and conditions
-    in = {'InputIds', {srcId, ms.base.id}};
+    in = {'InputIds', {srcId, ndi.document.idOf(ms)}};
     for j = 1:nDetected
         patch = pIds{slot(j)};
         r = rows(j, :);
@@ -383,7 +383,7 @@ for k = 1:height(R)
                 ['Mean background-normalized intensity at each distance from the patch edge ' ...
                 '(lawnProfiles pixelValuesNormalized); NaN where the patch has no pixels.'], 'NaN')}]; %#ok<AGROW>
             out.counts.profiles = out.counts.profiles + 1;
-            fromCurve = {'InputIds', {srcId, ms.base.id, pc.base.id}};
+            fromCurve = {'InputIds', {srcId, ndi.document.idOf(ms), ndi.document.idOf(pc)}};
         end
         for q = 1:size(intensityValues, 1)
             col = intensityValues{q, 1};
@@ -394,7 +394,7 @@ for k = 1:height(R)
             out.counts.patch_values = out.counts.patch_values + 1;
             if strcmp(col, 'borderAmplitude')
                 out.borderValues(end+1) = struct('imageNum', n, 'row', j, 'patchId', patch, ...
-                    'statementId', docs{end}.base.id);
+                    'statementId', ndi.document.idOf(docs{end}));
             end
         end
         if ismember('xPeak', r.Properties.VariableNames) && ~isnan(r.xPeak)

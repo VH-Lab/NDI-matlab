@@ -49,7 +49,7 @@ for k = 1:numel(v1Bodies)
         end
     end
     if ~isstruct(b) || ~isscalar(b) || ~strcmp(S.className(b), 'element') ...
-            || ~isfield(b, 'base') || ~isfield(b.base, 'id') || isempty(b.base.id)
+            || isempty(ndi.document.idOf(b))
         continue;
     end
     if isfield(b, 'depends_on') && iscell(b.depends_on)
@@ -60,7 +60,7 @@ for k = 1:numel(v1Bodies)
         end
     end
     report.elements = report.elements + 1;
-    id = char(b.base.id);
+    id = char(ndi.document.idOf(b));
     if ~isempty(S.edge(b, 'underlying_element_id'))
         report.with_underlying = report.with_underlying + 1;
         continue;

@@ -163,8 +163,8 @@ end
 function id = idOf(p)
 % base.id (nested) or id (a flat v2 document, ndi.v2.isFlatDocument)
 id = '';
-if isfield(p, 'base') && isstruct(p.base) && isfield(p.base, 'id')
-    id = char(p.base.id);
+if ~isempty(ndi.document.idOf(p))
+    id = char(ndi.document.idOf(p));
 elseif isfield(p, 'id')
     id = char(p.id);
 end

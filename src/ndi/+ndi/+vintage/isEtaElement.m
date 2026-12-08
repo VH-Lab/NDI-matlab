@@ -40,7 +40,7 @@ if ~(isfield(p, 'document_class') && strcmp(p.document_class.class_name, 'entity
 end
 % the call's cache (ndi.vintage.prefetchElementFields), when it holds them
 [c, hit] = ndi.vintage.elementFieldsScope('get', ...
-    ['c|' char(ndi_session_obj.id()) '|' char(p.base.id)]);
+    ['c|' char(ndi_session_obj.id()) '|' char(ndi.document.idOf(p))]);
 if hit && c.count > 0
     tf = true;
     return;
@@ -51,7 +51,7 @@ if ~hit
     % term or, since [fixture terms F17-F20] F19 (Jess Haley, 2026-12-01),
     % a text (ndi.vintage.elementClassStatementQuery)
     q = ndi.vintage.elementClassStatementQuery() & ...
-        ndi.v2.entityQuery(p.base.id);
+        ndi.v2.entityQuery(ndi.document.idOf(p));
     tf = ~isempty(ndi_session_obj.database_search(q));
     if tf
         return;

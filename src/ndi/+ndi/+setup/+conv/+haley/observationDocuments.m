@@ -113,7 +113,7 @@ out.documents = docs;
         if ~hasEnd, t1 = NaT; end
         d = ndi.setup.V2.utcReference(t0, tz, sid, 'Format', secondFmt, 'End', t1);
         docs{end+1} = d;
-        id = d.base.id;
+        id = ndi.document.idOf(d);
     end
 
     function statement(kind, plate, variable, value, timeId, counter)

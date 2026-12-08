@@ -35,8 +35,8 @@ function docsOut = dropDuplicateDocsFromJsonDecode(docsIn)
             doc = docsIn(i);
         end
 
-        if isfield(doc, 'base') && isfield(doc.base, 'id')
-             ids{i} = doc.base.id;
+        if ~isempty(ndi.document.idOf(doc))
+             ids{i} = ndi.document.idOf(doc);
         else
             % Handle case where structure might not be completely formed or lacks ID
             % This shouldn't happen for valid NDI documents but good for robustness

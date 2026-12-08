@@ -53,7 +53,7 @@ for s = 1:n
                 struct('local_identifier', localId, 'name', rowId), struct(), ...
                 'SessionId', sid, 'Type', char(cfg.entities.type));
             docs{s} = [docs{s}, d];
-            ids(end+1, :) = {ref, rowId, localId, d{1}.base.id}; %#ok<AGROW>
+            ids(end+1, :) = {ref, rowId, localId, ndi.document.idOf(d{1})}; %#ok<AGROW>
             r.written = r.written + 1;
             r.documents = r.documents + numel(d);
         catch err

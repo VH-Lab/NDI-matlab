@@ -56,7 +56,7 @@ for k = 1:numel(docs)
         if isKey(membersOf, f{1}); members = [members, membersOf(f{1})]; end %#ok<AGROW>
     end
     if isempty(members); continue; end
-    id = char(p.base.id);
+    id = char(ndi.document.idOf(p));
     m(id) = epochIds(ismember(epochIds, members));
 end
 end

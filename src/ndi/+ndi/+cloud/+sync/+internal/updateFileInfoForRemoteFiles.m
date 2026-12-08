@@ -121,7 +121,7 @@ function document = updateFileInfoForRemoteFiles(document, cloudDatasetId, optio
         if needsReconstruction(seriesInfo)
             documentId = "";
             try
-                documentId = string(document.document_properties.base.id);
+                documentId = string(ndi.document.idOf(document.document_properties));
             catch
             end
             seriesInfo = reconstructFromCloud(seriesInfo, updatedFileInfo, ...

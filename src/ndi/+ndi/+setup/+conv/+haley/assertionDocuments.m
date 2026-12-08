@@ -229,7 +229,7 @@ end
         if numel(out.documents) > n
             ids = {};
             if isKey(out.targetIds, plate), ids = out.targetIds(plate); end
-            out.targetIds(plate) = [ids, {out.documents{end}.base.id}];
+            out.targetIds(plate) = [ids, {ndi.document.idOf(out.documents{end})}];
         end
     end
 

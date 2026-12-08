@@ -59,7 +59,7 @@ end
 
 sid = char(session.id());
 term = did2.build.document('term', struct('data_body', true), 'SessionId', sid);
-id = term.base.id;
+id = ndi.document.idOf(term);
 
 bodyOpts = {'SessionId', sid, 'Dimensions', ...
     did2.build.dimension(ndi.setup.V2.registeredTerm('NCIT:C16612', 'Gene'), nGenes)};
@@ -106,11 +106,11 @@ for k = 1:size(steps, 1)
         'SessionId', sid);
     param = did2.build.parameter(ndi.setup.V2.registeredTerm(steps{k, 2}, steps{k, 3}), ...
         'Text', v);
-    rel = did2.build.directedRelation(child, ent.base.id, ...
+    rel = did2.build.directedRelation(child, ndi.document.idOf(ent), ...
         ndi.setup.V2.registeredTerm('prov:wasDerivedFrom', 'wasDerivedFrom'), ...
         'MethodParameters', param, 'SessionId', sid);
     structs = [structs, {ent, rel}]; %#ok<AGROW>
-    child = ent.base.id;
+    child = ndi.document.idOf(ent);
 end
 docs = cellfun(@(x) ndi.document(x), structs, 'UniformOutput', false);
 end

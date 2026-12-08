@@ -101,7 +101,7 @@ function [docs,target_path] = extract_docs_files(ndi_session_obj, target_path, o
         if docs{i}.has_files()
             file_info = did.datastructures.emptystruct('file_name','fullpathfilename');
             fl = docs{i}.current_file_list();
-            doc_id_here = d{i}.document_properties.base.id;
+            doc_id_here = ndi.document.idOf(d{i}.document_properties);
 
             % reset_file_info clears files.series_info along with file_info --
             % see did.document/reset_file_info, "A series' per-instance record
@@ -140,7 +140,7 @@ function [docs,target_path] = extract_docs_files(ndi_session_obj, target_path, o
             for f = 1:numel(fl)
                 file_info_here = [];
                 file_info_here.file_name = fl{f};
-                doc_id = d{i}.document_properties.base.id;
+                doc_id = ndi.document.idOf(d{i}.document_properties);
 
                 % Is the file's bytes on the local filesystem? database_existbinarydoc
                 % answers from local state only -- it never goes to the network --

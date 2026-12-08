@@ -167,8 +167,8 @@ entityIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(structs)
     s = structs{k};
     if S.isEntity(s)
-        if isfield(s, 'base') && isfield(s.base, 'id') && ~isempty(s.base.id)
-            entityIds(char(s.base.id)) = true;
+        if ~isempty(ndi.document.idOf(s))
+            entityIds(char(ndi.document.idOf(s))) = true;
         end
         continue;
     end
@@ -177,8 +177,8 @@ for k = 1:numel(structs)
         instrument = S.edge(s, 'instrument_id');
         if ~isempty(instrument)
             report.observations_with_instrument = report.observations_with_instrument + 1;
-            if isfield(s, 'base') && isfield(s.base, 'id') ...
-                    && any(strcmp(options.AttributedViaSubject, char(s.base.id)))
+            if ~isempty(ndi.document.idOf(s)) ...
+                    && any(strcmp(options.AttributedViaSubject, char(ndi.document.idOf(s))))
                 % its entity came from the element's v1 subject itself
                 report.observations_attributed_via_subject = ...
                     report.observations_attributed_via_subject + 1;
@@ -275,8 +275,8 @@ for k = 1:numel(structs)
     report.observes_seen = report.observes_seen + 1;
     child = S.relationEnds(s);
     id = '';
-    if isfield(s, 'base') && isfield(s.base, 'id')
-        id = char(s.base.id);
+    if ~isempty(ndi.document.idOf(s))
+        id = char(ndi.document.idOf(s));
     end
     if isempty(id) || isempty(child) || ~isKey(subjects, char(child))
         report.observes_without_v1_subject = report.observes_without_v1_subject + 1;

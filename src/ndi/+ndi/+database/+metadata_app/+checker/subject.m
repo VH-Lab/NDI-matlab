@@ -9,7 +9,7 @@ function [score,valid,errmsg] = subject(S)
     for (i = 1:numel(subjects))
         look_up = subjects{i}.document_properties.subject.local_identifier;
         doc = S.database_search(ndi.query('openminds.fields.lookupLabel', 'exact_string', look_up));
-        id = subjects{i}.document_properties.base.id;
+        id = ndi.document.idOf(subjects{i}.document_properties);
         if (numel(doc) == 0)
             errmsg = sprintf('%s\n%s', errmsg, ['Subject ' look_up '. id: ' id ' is not converted to OpenMinds document']);
             valid = 0;
