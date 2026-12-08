@@ -141,14 +141,14 @@ for i = 1:numel(memberRels)
     end
     nLinkRels = nLinkRels + 1;
     if isempty(link.child_id)
-        problems{end+1} = sprintf('linking relation %s names no session entity', p.base.id); %#ok<AGROW>
+        problems{end+1} = sprintf('linking relation %s names no session entity', ndi.document.idOf(p)); %#ok<AGROW>
         continue;
     end
     if ismember(link.child_id, linkedEntities)
         continue;   % linked once already
     end
     if isempty(link.path)
-        problems{end+1} = sprintf('linking relation %s names no Pathname', p.base.id); %#ok<AGROW>
+        problems{end+1} = sprintf('linking relation %s names no Pathname', ndi.document.idOf(p)); %#ok<AGROW>
         continue;
     end
     folder = ndi.v2.resolveLinkPath(link.path, datasetPath);

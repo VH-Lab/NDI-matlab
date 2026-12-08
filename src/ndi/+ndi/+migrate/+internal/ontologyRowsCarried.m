@@ -97,9 +97,8 @@ end
 
 function id = baseId(s)
 id = '';
-if isstruct(s) && isscalar(s) && isfield(s, 'base') && isstruct(s.base) ...
-        && isfield(s.base, 'id')
-    id = charOf(s.base.id);
+if isstruct(s) && isscalar(s) && ~isempty(ndi.document.idOf(s))
+    id = charOf(ndi.document.idOf(s));
 end
 end
 

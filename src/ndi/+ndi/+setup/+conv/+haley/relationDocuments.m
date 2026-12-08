@@ -225,8 +225,8 @@ for k = 1:height(cohorts)
             d = ndi.setup.V2.utcReference(seq(i).start, tz, sid, 'Tolerance', seq(i).tol, ...
                 'Format', seq(i).fmt, 'End', stopAt, 'EndTolerance', stopTol, 'EndFormat', stopFmt);
             docs{end+1} = d; %#ok<AGROW>
-            refOf(key) = d.base.id;
-            times = {d.base.id};
+            refOf(key) = ndi.document.idOf(d);
+            times = {ndi.document.idOf(d)};
         end
         [docs, out] = relate(docs, out, subjectIds, w.local_identifier{1}, seq(i).id, ...
             'contained_in', times, sid, seq(i).counter, eachMember);
@@ -280,7 +280,7 @@ out.assaySpans = spanOf;
         d = ndi.setup.V2.utcReference(t0, tz, sid, 'Tolerance', tol, 'Format', minuteFmt, ...
             'End', stopAt, 'EndTolerance', stopTol, 'EndFormat', stopFmt);
         docs{end+1} = d;
-        id = d.base.id;
+        id = ndi.document.idOf(d);
     end
 
     function [t, tol, fmt] = lastMoveOff(accId)

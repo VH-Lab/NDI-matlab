@@ -211,7 +211,7 @@ for k = 1:height(R)
             'pixels from the upper-left corner.'], strjoin(kept, ', ')), ...
             'NaN')}]; %#ok<AGROW>
         out.counts.position = out.counts.position + 1;
-        ids = struct('position', pos.base.id, 'speed', '', 'patch_edge_distance', '', ...
+        ids = struct('position', ndi.document.idOf(pos), 'speed', '', 'patch_edge_distance', '', ...
             'nearest_patch', '');
 
         % speed
@@ -222,12 +222,12 @@ for k = 1:height(R)
                 haleyTerm('speed'), [], 'DataBody', true, ...
                 'DatumType', 'float64', keys.args{:}, ...
                 'Method', haleyTerm('moving average'), 'MethodParameters', speedParams, ...
-                'InputIds', {pos.base.id}, calc{:}, 'ValueKind', 'velocity');
+                'InputIds', {ndi.document.idOf(pos)}, calc{:}, 'ValueKind', 'velocity');
             docs = [docs, {sp, ingestedBody(sp, a * 1e-6, 'float64', keys, sid, ...
                 'Speed per video frame and body part, m/s (the source''s velocitySmooth, um/s).', ...
                 'NaN')}]; %#ok<AGROW>
             out.counts.speed = out.counts.speed + 1;
-            ids.speed = sp.base.id;
+            ids.speed = ndi.document.idOf(sp);
         end
 
         % distance to the nearest patch edge
@@ -239,12 +239,12 @@ for k = 1:height(R)
                 'Conditions', did2.build.list(regionCondition()), ...
                 'DataBody', true, 'DatumType', 'float64', keys.args{:}, ...
                 'Method', haleyTerm('distance transform'), ...
-                'InputIds', {pos.base.id, geo.lawn_mask}, calc{:}, 'ValueKind', 'length');
+                'InputIds', {ndi.document.idOf(pos), geo.lawn_mask}, calc{:}, 'ValueKind', 'length');
             docs = [docs, {de, ingestedBody(de, a * geo.pixel, 'float64', keys, sid, ...
                 ['Signed distance to the nearest patch edge per video frame and body part, m ' ...
                 '(the source''s distanceLawnEdge, pixels).'], 'NaN')}]; %#ok<AGROW>
             out.counts.patch_edge_distance = out.counts.patch_edge_distance + 1;
-            ids.patch_edge_distance = de.base.id;
+            ids.patch_edge_distance = ndi.document.idOf(de);
         end
 
         % nearest patch
@@ -265,7 +265,7 @@ for k = 1:height(R)
                 if numel(pIds) >= 255, dt = 'uint16'; fill = 65535; end
                 v = id - 1;
                 v(isnan(v)) = fill;
-                inputs = {pos.base.id};
+                inputs = {ndi.document.idOf(pos)};
                 if ~isempty(geo.nearest_patch)
                     inputs{end+1} = geo.nearest_patch; %#ok<AGROW>
                 elseif ~isempty(geo.lawn_mask)
@@ -281,7 +281,7 @@ for k = 1:height(R)
                     'into item_id; %d where the source did not track the worm.'], fill), ...
                     num2str(fill))}]; %#ok<AGROW>
                 out.counts.nearest_patch = out.counts.nearest_patch + 1;
-                ids.nearest_patch = np.base.id;
+                ids.nearest_patch = ndi.document.idOf(np);
             end
         end
         out.byWorm([epoch '|' worm]) = ids;

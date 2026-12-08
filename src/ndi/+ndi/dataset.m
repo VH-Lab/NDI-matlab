@@ -723,7 +723,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             entityId = info.session_doc_in_dataset_id;
             docs = ndi.v2.sessionDocuments(ndi_dataset_obj.session.database, session_id);
             stay = ndi_dataset_obj.v2MembershipIds(entityId);
-            move = docs(~ismember(cellfun(@(d) d.base.id, docs, 'UniformOutput', false), stay));
+            move = docs(~ismember(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), stay));
 
             if ~isfolder(ndiDir), mkdir(ndiDir); end
             target = did2.database.sqlitedb(fullfile(ndiDir, ...
@@ -742,7 +742,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             end
 
             parentId = ndi_dataset_obj.v2LinkParent(entityId, '');
-            ndi_dataset_obj.v2Remove([cellfun(@(d) d.base.id, move, 'UniformOutput', false), ...
+            ndi_dataset_obj.v2Remove([cellfun(@(d) ndi.document.idOf(d), move, 'UniformOutput', false), ...
                 ndi_dataset_obj.v2LinkIds(entityId)]);
             link = ndi.v2.sessionLinkRelation(entityId, parentId, true, class(S), ...
                 ndi.v2.linkPath(folder, ndi_dataset_obj.getpath()), ndi_dataset_obj.id());
@@ -1678,7 +1678,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             for k = 1:numel(rels)
                 p = rels{k}.document_properties;
                 if ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'directed_relation', 'relation', ''), member)
-                    ids{end+1} = p.base.id; %#ok<AGROW>
+                    ids{end+1} = ndi.document.idOf(p); %#ok<AGROW>
                 end
             end
         end % v2MembershipIds()
@@ -1855,7 +1855,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             db = ndi_dataset_obj.v2Db();
             if ~linked
                 docs = ndi.v2.sessionDocuments(ndi_session_obj.database, ndi_session_obj.id());
-                here = cellfun(@(x) db.has(x.base.id), docs);
+                here = cellfun(@(x) db.has(ndi.document.idOf(x)), docs);
                 if any(here)
                     error('ndi:dataset:documentsPresent', ['%d of the %d documents of session %s ' ...
                         'are already in the dataset.'], sum(here), numel(docs), ndi_session_obj.reference);
@@ -1948,7 +1948,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 d = did2.build.undirectedRelation({a, b}, ndi.v2.vocabTerm('relation', 'same_as'), ...
                     'SessionId', dsid);
                 add{end+1} = d; %#ok<AGROW>
-                report.matches.relation_id(k) = string(d.base.id);
+                report.matches.relation_id(k) = string(ndi.document.idOf(d));
                 joined(b) = [joined(b), {a}];
             end
             if ~isempty(add)
@@ -2012,7 +2012,7 @@ for a = 1:numel(fi)
             continue;
         end
         if ~isfile(char(L.location))
-            missing{end+1} = sprintf('%s of document %s (%s)', char(fi(a).name), d.base.id, ...
+            missing{end+1} = sprintf('%s of document %s (%s)', char(fi(a).name), ndi.document.idOf(d), ...
                 char(L.location)); %#ok<AGROW>
             continue;
         end

@@ -85,8 +85,8 @@ function st = stepOf(doc)
 st = struct('term', [], 'parameters', [], 'name', '', 'id', '');
 q = ndi.v2.props(doc);
 b = ndi.v2.blockStruct(q, 'method');   % either layout
-if isfield(q, 'base') && isfield(q.base, 'id')
-    st.id = char(q.base.id);
+if ~isempty(ndi.document.idOf(q))
+    st.id = char(ndi.document.idOf(q));
 elseif isfield(q, 'id')
     st.id = char(q.id);
 end

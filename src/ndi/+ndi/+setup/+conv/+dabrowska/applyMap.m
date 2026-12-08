@@ -132,7 +132,7 @@ removeIds = keys(removeSet);
 replacedById = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(plan.replaced)
     s = plan.replaced{k};
-    id = s.base.id;
+    id = ndi.document.idOf(s);
     if isKey(removeSet, id) || ~isKey(present, id) || ~movedTargetMinted(s, minted)
         continue;
     end
@@ -209,7 +209,7 @@ for k = 1:numel(structs)
         keyCount(key) = 1;
     end
     rows(end+1) = struct('session_id', sid, 'local_identifier', lid, ...
-        'epoch_document_id', char(b.base.id)); %#ok<AGROW>
+        'epoch_document_id', char(ndi.document.idOf(b))); %#ok<AGROW>
 end
 for k = 1:numel(rows)
     if keyCount([rows(k).session_id '|' rows(k).local_identifier]) == 1

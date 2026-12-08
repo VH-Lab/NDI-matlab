@@ -25,7 +25,7 @@ classdef reader < ndi.ido & ndi.documentservice
             loadfromfile = 0;
 
             if nargin==2 & isa(varargin{1},'ndi.session') & isa(varargin{2},'ndi.document')
-                obj.identifier = varargin{2}.document_properties.base.id;
+                obj.identifier = ndi.document.idOf(varargin{2}.document_properties);
             elseif nargin>=2
                 if ischar(varargin{2}) % it is a command
                     loadfromfile = 1;
@@ -405,7 +405,7 @@ classdef reader < ndi.ido & ndi.documentservice
                 f.reader_string = char(reader_string);
             end
             r = did2.build.document('acquisition_reader', f, ...
-                'Edges', struct('software_id', sw{1}.base.id), ...
+                'Edges', struct('software_id', ndi.document.idOf(sw{1})), ...
                 'Id', ndi_daqreader_obj.id(), 'SessionId', sid);
             docs = [{ndi.document(r)}, ...
                 cellfun(@(x) ndi.document(x), sw, 'UniformOutput', false)];

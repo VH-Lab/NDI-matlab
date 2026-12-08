@@ -10,7 +10,7 @@ function [documents, documentIds] = listLocalDocuments(ndiDataset)
 
     documents = ndiDataset.database_search( ndi.query('','isa','base') );
     if nargout == 2
-        documentIds = string( cellfun(@(doc) doc.document_properties.base.id, ...
+        documentIds = string( cellfun(@(doc) ndi.document.idOf(doc.document_properties), ...
             documents, 'UniformOutput', false) );
     end
 end

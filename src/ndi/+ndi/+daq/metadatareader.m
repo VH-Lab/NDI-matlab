@@ -31,7 +31,7 @@ classdef metadatareader < ndi.ido & ndi.documentservice
             end
 
             if (nargin==2) & (isa(varargin{1},'ndi.session')) & (isa(varargin{2},'ndi.document'))
-                obj.identifier = varargin{2}.document_properties.base.id;
+                obj.identifier = ndi.document.idOf(varargin{2}.document_properties);
                 % BOTH VINTAGES. V_eta renames the class
                 % (daqmetadatareader -> acquisition_metadata_reader) and the
                 % field (tab_separated_file_parameter ->
@@ -252,7 +252,7 @@ classdef metadatareader < ndi.ido & ndi.documentservice
                     f.file_regex = char(ndi_daqmetadatareader_obj.tab_separated_file_parameter);
                 end
                 r = did2.build.document('epoch_parameter_reader', f, ...
-                    'Edges', struct('software_id', sw{1}.base.id), ...
+                    'Edges', struct('software_id', ndi.document.idOf(sw{1})), ...
                     'Id', ndi_daqmetadatareader_obj.id(), 'SessionId', sid);
                 ndi_document_obj = [{ndi.document(r)}, ...
                     cellfun(@(x) ndi.document(x), sw, 'UniformOutput', false)];

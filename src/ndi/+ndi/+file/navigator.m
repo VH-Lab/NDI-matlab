@@ -67,7 +67,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                 epochprobemap_fileparameters_ = ndi.file.navigator.patternFromDocument( ...
                     filenavdoc, 'epochprobemap_fileparameters', isEta);
                 epochprobemap_class_ = ndi.vintage.field(filenavdoc, 'epochprobemap_class');
-                obj.identifier = filenavdoc.document_properties.base.id;
+                obj.identifier = ndi.document.idOf(filenavdoc.document_properties);
             else
                 if nargin<4
                     epochprobemap_fileparameters_ = [];
@@ -936,7 +936,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                 efp.epoch_map_format = ndi_filenavigator_obj.epochprobemap_class;
             end
             efpDoc = did2.build.document('epoch_file_pattern', efp, ...
-                'Edges', struct('software_id', sw{1}.base.id), ...
+                'Edges', struct('software_id', ndi.document.idOf(sw{1})), ...
                 'Id', ndi_filenavigator_obj.id(), 'SessionId', sid);
             docs = [{ndi.document(efpDoc)}, ...
                 cellfun(@(x) ndi.document(x), sw, 'UniformOutput', false)];

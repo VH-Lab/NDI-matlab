@@ -236,7 +236,7 @@ for g = 1:max(G)
         if isnan(dur(k1)), t1 = NaT; end
         w = ndi.setup.V2.utcReference(wallClock(t0, tz), tz, sid, 'Format', secondFmt, 'End', t1);
         docs{end+1} = w; %#ok<AGROW>
-        timeId = w.base.id;
+        timeId = ndi.document.idOf(w);
     end
     secondsAt = @(idx) arrayfun(@(i) rowSeconds(W, i, vids, start, rate, t0, ft), idx);
 
@@ -292,7 +292,7 @@ for g = 1:max(G)
         detection{:}, 'InputIds', inputs, calc{:}, 'ValueKind', 'time');
     docs{end+1} = list; %#ok<AGROW>
     encKey = {haleyTerm('encounter'), n, 'Key', 0};   % [covariate key]
-    keyIds = {'KeyIds', {list.base.id}};
+    keyIds = {'KeyIds', {ndi.document.idOf(list)}};
     % the axes of a per-encounter value: the encounter (its covariate takes
     % its positions from the list, `key` 0), then any other dimension
     % (its values in column-major order, the encounter fastest, which
@@ -300,8 +300,8 @@ for g = 1:max(G)
     axesWith = @(varargin) haleyAxes(encKey, varargin{:});
     keysWith = @(varargin) [getfield(axesWith(varargin{:}), 'args'), keyIds]; %#ok<GFLD>
     keyed = keysWith();
-    per = [{'InputIds', [{list.base.id}, inputs]}, calc];
-    out.byWorm(worm) = struct('wormId', wormId, 'listId', list.base.id, 'plate', plate, ...
+    per = [{'InputIds', [{ndi.document.idOf(list)}, inputs]}, calc];
+    out.byWorm(worm) = struct('wormId', wormId, 'listId', ndi.document.idOf(list), 'plate', plate, ...
         'onset', onset(:), 'timeId', timeId, 'calc', {calc}, 'rows', enc);
 
     % which patch
@@ -316,7 +316,7 @@ for g = 1:max(G)
         docs{end+1} = did2.build.statement('calculation', wormId, ...
             haleyTerm('entity in contact'), v, 'Edges', struct('item_id', {pIds}), ...
             detection{:}, exitAxes.args{:}, keyIds{:}, ...
-            'InputIds', [{list.base.id}, inputs, nearest], calc{:}, 'ValueKind', 'item'); %#ok<AGROW>
+            'InputIds', [{ndi.document.idOf(list)}, inputs, nearest], calc{:}, 'ValueKind', 'item'); %#ok<AGROW>
     else
         out.skipped{end+1} = sprintf('%s: an encounter names a patch %s does not have; no patch list', ...
             worm, plate);

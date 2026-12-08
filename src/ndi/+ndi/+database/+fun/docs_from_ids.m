@@ -34,7 +34,7 @@ function docs = docs_from_ids(DorS,document_ids)
 
     for i=1:numel(document_ids)
         for j=1:numel(docs_here)
-            if strcmp(document_ids{i},docs_here{j}.document_properties.base.id)
+            if strcmp(document_ids{i},ndi.document.idOf(docs_here{j}.document_properties))
                 docs{i} = docs_here{j};
                 break; % stop when we found it
             end

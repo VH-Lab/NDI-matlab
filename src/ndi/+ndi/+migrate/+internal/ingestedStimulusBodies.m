@@ -72,10 +72,10 @@ for k = 1:numel(v1Bodies)
     b = v1Bodies{k};
     if ~isstruct(b) || ~isfield(b, 'daqmetadatareader') || ~isstruct(b.daqmetadatareader) ...
             || ~isfield(b.daqmetadatareader, 'ndi_daqmetadatareader_class') ...
-            || ~isfield(b, 'base') || ~isfield(b.base, 'id')
+            || isempty(ndi.document.idOf(b))
         continue;
     end
-    readerClass(char(b.base.id)) = char(b.daqmetadatareader.ndi_daqmetadatareader_class);
+    readerClass(char(ndi.document.idOf(b))) = char(b.daqmetadatareader.ndi_daqmetadatareader_class);
 end
 
 for k = 1:numel(structs)

@@ -15,7 +15,7 @@ function [G,nodes,mdigraph] = docs2graph(ndi_document_obj)
     nodes = {};
 
     for i=1:numel(ndi_document_obj)
-        nodes{i} = ndi_document_obj{i}.document_properties.base.id;
+        nodes{i} = ndi.document.idOf(ndi_document_obj{i}.document_properties);
     end
 
     % now we have all the nodes, build adjacency matrix

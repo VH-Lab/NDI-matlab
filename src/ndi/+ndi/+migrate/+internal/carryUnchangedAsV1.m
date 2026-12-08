@@ -222,9 +222,8 @@ id = '';
 if isa(d, 'did2.document')
     d = d.toStruct();
 end
-if isstruct(d) && isscalar(d) && isfield(d, 'base') && isstruct(d.base) ...
-        && isscalar(d.base) && isfield(d.base, 'id')
-    v = d.base.id;
+if isstruct(d) && isscalar(d) && ~isempty(ndi.document.idOf(d))
+    v = ndi.document.idOf(d);
     if isstring(v) && isscalar(v), v = char(v); end
     if ischar(v), id = v; end
 end

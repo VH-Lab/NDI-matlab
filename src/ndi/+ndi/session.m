@@ -1175,7 +1175,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             subjectlist = containers.Map('KeyType','char','ValueType','any');
             for i=1:numel(existing_subjects)
                 p = ndi.v2.props(existing_subjects{i});
-                subjectlist(char(p.base.id)) = char(ndi.v2.blockOf(p,'subject','local_identifier',''));
+                subjectlist(char(ndi.document.idOf(p))) = char(ndi.v2.blockOf(p,'subject','local_identifier',''));
             end
             existing_fields = cellfun(@(d) probeFields(d, ndi_session_obj), existing_probes, ...
                 'UniformOutput', false);
@@ -1549,7 +1549,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 else
                     doc_list{i} = [];
                     for k=1:numel(docs_to_fetch)
-                        if strcmp(docs_to_fetch{k}.document_properties.base.id,...
+                        if strcmp(ndi.document.idOf(docs_to_fetch{k}.document_properties),...
                                 doc_input{i})
                             doc_list{i} = docs_to_fetch{k};
                             break;

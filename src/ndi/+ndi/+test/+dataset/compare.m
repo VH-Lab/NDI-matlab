@@ -23,10 +23,10 @@ function [b,msg] = compare(D1,D2)
     d1_id = {};
     d2_id = {};
     for i=1:numel(d1)
-        d1_id{i} = d1{i}.document_properties.base.id;
+        d1_id{i} = ndi.document.idOf(d1{i}.document_properties);
     end
     for i=1:numel(d2)
-        d2_id{i} = d2{i}.document_properties.base.id;
+        d2_id{i} = ndi.document.idOf(d2{i}.document_properties);
     end
 
     [d1_in_d2,d1_in_d2_indexes] = ismember(d1_id,d2_id);

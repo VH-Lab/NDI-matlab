@@ -101,7 +101,7 @@ function document = updateFileInfoForLocalFiles(document, fileDirectory, cloudDa
                 end
             else
                 warning('Local file does not exist for document "%s"', ...
-                    document.document_properties.base.id)
+                    ndi.document.idOf(document.document_properties))
             end
         end
 

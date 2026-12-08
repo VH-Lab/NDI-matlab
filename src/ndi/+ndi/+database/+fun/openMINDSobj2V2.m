@@ -188,7 +188,7 @@ function d = openMINDSobj2V2(openmindsObj, session, subjectId, varargin)
             return;
         end
         e = did2.build.document('entity', ent, common{:});
-        eid = e.base.id;
+        eid = ndi.document.idOf(e);
         docs{end+1} = e;
         for j = 1:size(stmts, 1)
             docs{end+1} = did2.build.statement('assertion', eid, stmts{j, 1}, stmts{j, 2}, ...

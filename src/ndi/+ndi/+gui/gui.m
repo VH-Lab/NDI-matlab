@@ -208,7 +208,7 @@ function gui(varargin)
                 name_here = ndi.vintage.objectName(doc_list{i});
                 if ~(ischar(name_here) || isstring(name_here)), name_here = ''; end
                 name_list{i} = [doc_list{i}.document_properties.document_class.class_name ' | ' char(name_here)];
-                doc_ref{i} = [doc_list{i}.document_properties.base.id()];
+                doc_ref{i} = ndi.document.idOf(doc_list{i});
             end
             name_list;
             set(findobj(fig,'tag','DBList'),'string',name_list,'value',[],'userdata',doc_ref);

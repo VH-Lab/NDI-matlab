@@ -58,6 +58,6 @@ for k = 1:numel(structs)
     b.data_body.hash_algorithm = 'MD5';
     structs{k} = b;
     report.files_present = report.files_present + 1;
-    report.changed_ids{end+1} = char(b.base.id);
+    report.changed_ids{end+1} = char(ndi.document.idOf(b));
 end
 end

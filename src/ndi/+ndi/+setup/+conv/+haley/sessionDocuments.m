@@ -157,7 +157,7 @@ for k = 1:height(S)
         f.type = did2.build.term('', S.type{k});
     end
     built = ndi.setup.V2.entityDocuments('subject', f, struct(), 'SessionId', sid);
-    subjectIds(S.local_identifier{k}) = built{1}.base.id;
+    subjectIds(S.local_identifier{k}) = ndi.document.idOf(built{1});
     docs = [docs, built]; %#ok<AGROW>
 end
 
@@ -192,21 +192,21 @@ for k = 1:numel(systems)
     [readerString, filePattern] = systemFiles(sys);
     if ~isKey(readers, readerString)
         d = did2.build.document('acquisition_reader', struct('reader_string', readerString), ...
-            'SessionId', sid, 'Edges', struct('software_id', sw.reader.base.id));
-        readers(readerString) = d.base.id;
+            'SessionId', sid, 'Edges', struct('software_id', ndi.document.idOf(sw.reader)));
+        readers(readerString) = ndi.document.idOf(d);
         docs{end+1} = d; %#ok<AGROW>
     end
     pat = did2.build.document('epoch_file_pattern', struct( ...
         'file_pattern', {{filePattern}}, ...
         'epoch_map_format', 'ndi.epoch.epochprobemap_daqsystem'), ...
-        'SessionId', sid, 'Edges', struct('software_id', sw.navigator.base.id));
+        'SessionId', sid, 'Edges', struct('software_id', ndi.document.idOf(sw.navigator)));
     % reader_id and epoch_file_pattern_id are REQUIRED (did-schema [required
     % acquisition edges], Jess Haley 2026-10-22); device_id is the camera or
     % microscope entity that produced the files, when stage 2 made it (did-schema
     % [epoch to system link] and [instrument and device]: the same entity as
     % the recording's instrument, because one device does both)
-    sysEdges = struct('software_id', sw.system.base.id, 'reader_id', readers(readerString), ...
-        'epoch_file_pattern_id', pat.base.id);
+    sysEdges = struct('software_id', ndi.document.idOf(sw.system), 'reader_id', readers(readerString), ...
+        'epoch_file_pattern_id', ndi.document.idOf(pat));
     asysId = did.ido.unique_id();
     rig = {};
     if isKey(options.InstrumentIds, instrumentFor(sys))
@@ -219,14 +219,14 @@ for k = 1:numel(systems)
         % did-schema did_v2_standing_wiring_plan.md [device id required and
         % named by the rig], [local identifier required only where looked up])
         rig = ndi.setup.V2.rigDevice(sys, asysId, sid);
-        sysEdges.device_id = rig{1}.base.id;
+        sysEdges.device_id = ndi.document.idOf(rig{1});
     end
     % the class the loaded schema holds ([acquisition configuration renamed],
     % Jess Haley, 2026-11-19: `acquisition_configuration` once did-schema
     % renames `acquisition_system`)
     asys = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), struct('name', sys), 'SessionId', sid, ...
         'Edges', sysEdges, 'Id', asysId);
-    systemIds(sys) = asys.base.id;
+    systemIds(sys) = ndi.document.idOf(asys);
     deviceIds(sys) = sysEdges.device_id;
     docs = [docs, {pat, asys}, rig]; %#ok<AGROW>
 end
@@ -299,14 +299,14 @@ for k = 1:height(R)
         f.hash_algorithm = 'MD5';
     end
     body = did2.build.document('opaque_body', f, 'SessionId', sid, ...
-        'Edges', struct('owner_id', st.base.id), 'Files', {'body_data_0'});
+        'Edges', struct('owner_id', ndi.document.idOf(st)), 'Files', {'body_data_0'});
     % recorded BY LOCATION, not ingested (as ndi.document/add_file writes it)
     body.files.file_info = struct('name', 'body_data_0', 'locations', struct( ...
         'delete_original', 0, 'uid', ndi.ido.unique_id(), 'location', src, ...
         'parameters', '', 'location_type', 'file', 'ingest', 0));
     docs = [docs, {absRef, ep, relEpoch, st, body}]; %#ok<AGROW>
-    out.recordingRefs(r.epoch{1}) = absRef.base.id;
-    out.recordingStatements(r.epoch{1}) = st.base.id;
+    out.recordingRefs(r.epoch{1}) = ndi.document.idOf(absRef);
+    out.recordingStatements(r.epoch{1}) = ndi.document.idOf(st);
 
 end
 out.documents = docs;

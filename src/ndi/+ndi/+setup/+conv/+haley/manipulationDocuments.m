@@ -212,7 +212,7 @@ for k = find(ismember(S.kind, plateKinds))'
         if ~isempty(anchor)
             d = beforeTime(anchor, sid);
             docs{end+1} = d; %#ok<AGROW>
-            pourRef = d.base.id;
+            pourRef = ndi.document.idOf(d);
         end
     end
     if isempty(pourRef)
@@ -274,7 +274,7 @@ out.documents = docs;
         % a hand-written instant: when something was done
         d = ndi.setup.V2.utcReference(wallClock(t, tz), tz, sid, 'Tolerance', tol, 'Format', fmtOf(tol));
         docs{end+1} = d;
-        id = d.base.id;
+        id = ndi.document.idOf(d);
     end
 
     function refId = temperature(subject, t0, tol0, t1, tol1, fmt1, celsius, note, method)
@@ -297,7 +297,7 @@ out.documents = docs;
         d = ndi.setup.V2.utcReference(t0, tz, sid, 'Tolerance', tol0, 'Format', fmtOf(tol0), ...
             'End', t1, 'EndTolerance', tol1, 'EndFormat', fmt1);
         docs{end+1} = d;
-        refId = d.base.id;
+        refId = ndi.document.idOf(d);
         v = did2.build.composite('temperature', 'value', struct('celsius', celsius, ...
             did2.build.sourceNumericField(), celsius, 'source_unit', ndi.setup.V2.sourceUnit('C'), 'approximate', true));
         statement('manipulation', 'temperature', subject, haleyTerm(cfg.temperature.variable), v, refId, ...
@@ -363,7 +363,7 @@ out.documents = docs;
         n0 = numel(docs);
         statement('manipulation', 'dose', subject, variable, v, timeId, x, counter);
         if numel(docs) > n0 && startsWith(counter, 'seed')
-            out.seedIds(subjectIds(subject)) = docs{end}.base.id;
+            out.seedIds(subjectIds(subject)) = ndi.document.idOf(docs{end});
         end
     end
 
@@ -476,7 +476,7 @@ out.documents = docs;
             if ~isempty(next)
                 d = beforeTime(refs(next{1}), sid);
                 docs{end+1} = d;
-                when = d.base.id;
+                when = ndi.document.idOf(d);
             end
         end
         if isempty(when)

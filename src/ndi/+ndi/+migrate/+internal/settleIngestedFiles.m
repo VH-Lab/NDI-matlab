@@ -75,8 +75,8 @@ for k = 1:numel(docs)
     end
     report.documentsWithFiles = report.documentsWithFiles + 1;
     docId = '';
-    if isfield(s, 'base') && isstruct(s.base) && isfield(s.base, 'id')
-        docId = char(s.base.id);
+    if ~isempty(ndi.document.idOf(s))
+        docId = char(ndi.document.idOf(s));
     end
     fi = s.files.file_info;
     changed = false;

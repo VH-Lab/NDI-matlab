@@ -903,7 +903,7 @@ classdef syncgraph < ndi.ido
             cls = class(ndi_syncgraph_obj);
             sw = ndi.setup.V2.entityDocuments('software', ...
                 struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
-            edges = struct('software_id', sw{1}.base.id);
+            edges = struct('software_id', ndi.document.idOf(sw{1}));
             if ~isempty(ruleIds)
                 edges.clock_alignment_configuration_id = ruleIds;
             end

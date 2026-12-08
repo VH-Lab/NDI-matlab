@@ -47,7 +47,7 @@ if isfield(doc, 'files') && isfield(doc.files, 'file_list')
 end
 if ~any(strcmp(declared, name))
     error('ndi:setup:V2:undeclaredFile', ['Document %s declares no file "%s" ' ...
-        '(it declares: %s).'], char(doc.base.id), name, strjoin(declared, ', '));
+        '(it declares: %s).'], char(ndi.document.idOf(doc)), name, strjoin(declared, ', '));
 end
 if ~isfile(location)
     error('ndi:setup:V2:noFile', 'There is no file %s to attach as "%s".', location, name);

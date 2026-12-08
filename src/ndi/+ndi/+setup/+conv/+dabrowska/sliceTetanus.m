@@ -723,10 +723,10 @@ for r = 1:numel(runKeys)
         end
     end
     m = S.statement('manipulation', 'term', sliceId(sk), ACT, ACT, ...
-        'InstrumentId', s, 'TimeReferenceIds', {ref.base.id}, ...
+        'InstrumentId', s, 'TimeReferenceIds', {ndi.document.idOf(ref)}, ...
         'Method', ACT, 'MethodParameters', params, 'Conditions', conds, ...
         'SessionId', sid, 'Datestamp', ds);
-    tetanusIds{end+1} = m.base.id; %#ok<AGROW>
+    tetanusIds{end+1} = ndi.document.idOf(m); %#ok<AGROW>
 
     % ---- the labels, rebuilt from what is EMITTED ------------------------
     % Read back from the bodies just built, not from lb/fa: the window start
@@ -1003,7 +1003,7 @@ if isKey(slicePartOf, ids.key)
     return;
 end
 p = ndi.migrate.internal.regionPartBodies(sliceDocId, area, side, oldBody, ids);
-partId = p.entity.base.id;
+partId = ndi.document.idOf(p.entity);
 slicePartOf(ids.key) = partId;
 bodies = {p.entity, p.assertion};
 if ~isempty(p.laterality); bodies{end+1} = p.laterality; end

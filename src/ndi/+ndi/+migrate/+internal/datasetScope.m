@@ -59,8 +59,8 @@ for i = 1:numel(structs)
         continue;
     end
     id = '';
-    if isfield(s, 'base') && isstruct(s.base) && isfield(s.base, 'id')
-        id = char(s.base.id);
+    if ~isempty(ndi.document.idOf(s))
+        id = char(ndi.document.idOf(s));
     end
     if ~isempty(id) && ~any(strcmp(ids, id)) && ~any(strcmp(reference, id))
         ids{end+1} = id; %#ok<AGROW>

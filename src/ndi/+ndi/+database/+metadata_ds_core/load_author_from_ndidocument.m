@@ -17,7 +17,7 @@ function author = load_author_from_ndidocument(author_doc, otherContribution_doc
     type_ids = cellfun(@(x) x{1}.document_properties.openminds.fields.type{1}(7:end), otherContribution_docs, 'UniformOutput', false);
     type_doc = cellfun(@(x) D.database_search(ndi.query('base.id', 'exact_string', x)), type_ids, 'UniformOutput', false);
     author_openminds_ids = cellfun(@(x) x{1}.document_properties.openminds.openminds_id, author_doc, 'UniformOutput', false);
-    author_ids = cellfun(@(x) x{1}.document_properties.base.id, author_doc, 'UniformOutput', false);
+    author_ids = cellfun(@(x) ndi.document.idOf(x{1}.document_properties), author_doc, 'UniformOutput', false);
     custodian_openminds_ids = cellfun(@(x) x{1}.document_properties.openminds.openminds_id, custodian_docs, 'UniformOutput', false);
     if ~iscell(custodian_openminds_ids)
         custodian_openminds_ids = {custodian_openminds_ids};
@@ -44,7 +44,7 @@ function author = load_author_from_ndidocument(author_doc, otherContribution_doc
         %     author_role{end+1} = 'custodian';
         % end
         author(i).authorRole = author_role;
-        author(i).id = author_doc{i}{1}.document_properties.base.id;
+        author(i).id = ndi.document.idOf(author_doc{i}{1}.document_properties);
     end
 
     for i = 1:numel(otherContribution_docs)

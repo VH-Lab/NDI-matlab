@@ -100,8 +100,8 @@ end
 
 function id = manipulationId(b)
 id = '';
-if isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id')
-    id = char(b.base.id);
+if isstruct(b) && ~isempty(ndi.document.idOf(b))
+    id = char(ndi.document.idOf(b));
 end
 end
 

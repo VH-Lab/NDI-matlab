@@ -618,9 +618,8 @@ end
 
 function id = baseId(body)
 id = '';
-if isstruct(body) && isfield(body, 'base') && isstruct(body.base) ...
-        && isfield(body.base, 'id')
-    id = char(body.base.id);
+if isstruct(body) && ~isempty(ndi.document.idOf(body))
+    id = char(ndi.document.idOf(body));
 end
 end
 
