@@ -1,48 +1,142 @@
 function results = importLi2008Study(parentDir, options)
-% IMPORTLI2008STUDY - Import all two-photon experiments of Li et al. (2008) into NDI
+% IMPORTLI2008STUDY - Import two-photon experiments of Li et al. (2008) into NDI
 %
 % RESULTS = IMPORTLI2008STUDY(PARENTDIR, ...)
 %
-% Calls ndi.setup.conv.vhlab.importLi2008Experiment for each experiment of
+% Calls ndi.setup.conv.vhlab.importLi2008Experiment for experiments of
 % ndi.setup.conv.vhlab.li2008ExperimentTable, looking for the experiment
 % directories (for example, '2006-11-30') in PARENTDIR. An error in one
 % experiment does not stop the others.
 %
-% RESULTS is a table with the variables 'experimentDate', 'status' ("imported",
-% "missing", or "error"), and 'message'.
+% RESULTS is a table with one row per experiment and the variables:
 %
-% Name/value pairs are passed to importLi2008Experiment:
-% 'ImportROIs' (true), 'Overwrite' (false).
+%   experimentDate    : the name of the experiment directory
+%   status            : "imported", "missing" (no directory), "skipped", or
+%                     :    "error"
+%   message           : the error message, if any
+%   numSyncProblems   : the number of recordings whose frame synchronization
+%                     :    file could not be written or whose number of frame
+%                     :    triggers differs from the number of frames
+%   maxSyncResidual   : the largest residual (s) of the frame time fits
+%   numROIs           : the number of ROI elements in the session
+%   maxTimeDifference : from ndi.setup.conv.vhlab.twophoton.checkStackROISync:
+%                     :    the largest difference (s) between ROI times read
+%                     :    through NDI and those saved by analyzetpstack
+%   maxDataDifference : the same for the ROI data
+%   numNotCompared    : the number of ROI/recording pairs checkStackROISync
+%                     :    could not compare
+%   ingestionSame     : from ndi.setup.conv.vhlab.twophoton.checkIngestion:
+%                     :    1 if everything read the same after ingestion, 0
+%                     :    if not, NaN if not checked
+%
+% This function takes name/value pairs that modify its behavior:
+% |--------------------------|----------------------------------------------------|
+% | 'Experiments' ([])       | A string array of the experiments to import (e.g., |
+% |                          | ["2007-02-21" "2007-03-01"]). Default is all.      |
+% | 'Skip' ([])              | A string array of experiments to leave alone, for  |
+% |                          | example those that were already imported.          |
+% | 'ImportROIs' (true)      | Passed to importLi2008Experiment.                  |
+% | 'Overwrite' (false)      | Passed to importLi2008Experiment.                  |
+% | 'ForceUpdate' (false)    | Passed to importLi2008Experiment.                  |
+% | 'CheckSync' (true)       | Run checkStackROISync after each import.           |
+% | 'CheckIngestion' (false) | Ingest each session and run checkIngestion on its  |
+% |                          | first recording before training. This takes a long |
+% |                          | time and several gigabytes per experiment.         |
+% |--------------------------|----------------------------------------------------|
+%
+% Example:
+%   results = ndi.setup.conv.vhlab.importLi2008Study('/data/2008NaturePaper', ...
+%       'Skip', ["2006-11-30" "2007-02-01"]);
 %
 % See also: ndi.setup.conv.vhlab.importLi2008Experiment
 
     arguments
         parentDir (1,:) char {mustBeFolder}
+        options.Experiments (1,:) string = string.empty(1,0)
+        options.Skip (1,:) string = string.empty(1,0)
         options.ImportROIs (1,1) logical = true
         options.Overwrite (1,1) logical = false
+        options.ForceUpdate (1,1) logical = false
+        options.CheckSync (1,1) logical = true
+        options.CheckIngestion (1,1) logical = false
     end
 
-    T = ndi.setup.conv.vhlab.li2008ExperimentTable();
-    experimentDate = T.experimentDate;
-    status = strings(height(T), 1);
-    message = strings(height(T), 1);
+    [T, epochT] = ndi.setup.conv.vhlab.li2008ExperimentTable();
+    if ~isempty(options.Experiments)
+        unknown = setdiff(options.Experiments, T.experimentDate);
+        if ~isempty(unknown)
+            error('ndi:setup:conv:vhlab:importLi2008Study:UnknownExperiment', ...
+                'Not in li2008ExperimentTable: %s', strjoin(unknown, ', '));
+        end
+        T = T(ismember(T.experimentDate, options.Experiments), :);
+    end
 
-    for i = 1:height(T)
-        dirname = fullfile(parentDir, char(experimentDate(i)));
+    n = height(T);
+    experimentDate = T.experimentDate;
+    status = strings(n, 1);
+    message = strings(n, 1);
+    numSyncProblems = NaN(n, 1);
+    maxSyncResidual = NaN(n, 1);
+    numROIs = NaN(n, 1);
+    maxTimeDifference = NaN(n, 1);
+    maxDataDifference = NaN(n, 1);
+    numNotCompared = NaN(n, 1);
+    ingestionSame = NaN(n, 1);
+
+    for i = 1:n
+        expName = char(experimentDate(i));
+        dirname = fullfile(parentDir, expName);
+        if ismember(experimentDate(i), options.Skip)
+            status(i) = "skipped";
+            continue;
+        end
         if ~isfolder(dirname)
             status(i) = "missing";
             continue;
         end
+        fprintf('\n===== %s =====\n', expName);
         try
-            ndi.setup.conv.vhlab.importLi2008Experiment(dirname, ...
-                'ImportROIs', options.ImportROIs, 'Overwrite', options.Overwrite);
+            [S, report] = ndi.setup.conv.vhlab.importLi2008Experiment(dirname, ...
+                'ImportROIs', options.ImportROIs, 'Overwrite', options.Overwrite, ...
+                'ForceUpdate', options.ForceUpdate);
             status(i) = "imported";
+
+            sync = report.sync;
+            good = ismember(sync.status, ["written" "exists"]);
+            mismatch = good & ~isnan(sync.numFrames) & sync.numTriggers ~= sync.numFrames;
+            numSyncProblems(i) = sum(~good) + sum(mismatch);
+            maxSyncResidual(i) = max([sync.maxResidual(good); NaN], [], 'omitnan');
+            numROIs(i) = numel(S.getelements('element.type', 'roi'));
+
+            if options.CheckSync && options.ImportROIs
+                stackFile = fullfile(dirname, 'analysis', 'scratch', char(T.stackName(i) + ".stack"));
+                c = ndi.setup.conv.vhlab.twophoton.checkStackROISync(S, stackFile, 'Verbose', false);
+                ok = c.message == "";
+                numNotCompared(i) = sum(~ok);
+                maxTimeDifference(i) = max([c.maxTimeDifference(ok); NaN], [], 'omitnan');
+                maxDataDifference(i) = max([c.maxDataDifference(ok); NaN], [], 'omitnan');
+            end
+
+            if options.CheckIngestion
+                pre = epochT(epochT.experimentDate == experimentDate(i) & epochT.epochType == "preDir", :);
+                r = ndi.setup.conv.vhlab.twophoton.checkIngestion(S, char(pre.epochid(1)));
+                ingestionSame(i) = double(all(r.same) && all(r.message == ""));
+            end
         catch ME
-            status(i) = "error";
-            message(i) = string(ME.message);
+            if status(i) == "imported"
+                message(i) = "imported, but a check failed: " + string(ME.message);
+            else
+                status(i) = "error";
+                message(i) = string(ME.message);
+            end
             warning('ndi:setup:conv:vhlab:importLi2008Study:ExperimentFailed', ...
-                'Experiment %s failed: %s', experimentDate(i), ME.message);
+                'Experiment %s: %s', expName, ME.message);
         end
+        clear S;
     end
-    results = table(experimentDate, status, message);
+
+    results = table(experimentDate, status, message, numSyncProblems, maxSyncResidual, numROIs, ...
+        maxTimeDifference, maxDataDifference, numNotCompared, ingestionSame);
+    fprintf('\n');
+    disp(results);
 end
