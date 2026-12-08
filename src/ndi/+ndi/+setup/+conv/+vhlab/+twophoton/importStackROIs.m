@@ -46,6 +46,11 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
 % | 'Epochs' ({})         | Only import recordings (test directories) with     |
 % |                       | these names. Default is all of the stack. Cells    |
 % |                       | with no recording among them are not imported.     |
+% | 'FillMissingFrameTimes' (false) | The saved analysis can have frames with  |
+% |                       | no time (NaN), for example if part of a recording  |
+% |                       | was not analyzed. If false, those frames are left  |
+% |                       | out, as in the original analysis. If true, their   |
+% |                       | times are computed from the recording.             |
 % | 'Verbose' (true)      | Report progress on the command line.               |
 % |-----------------------|----------------------------------------------------|
 %
@@ -56,6 +61,7 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
         stackFile (1,:) char {mustBeFile}
         options.ImageSize double = []
         options.Epochs cell = {}
+        options.FillMissingFrameTimes (1,1) logical = false
         options.Verbose (1,1) logical = true
     end
 
@@ -114,6 +120,7 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
     specs = struct('name', {}, 'reference', {}, 'type', {}, 'epochs', {}, 'extra_documents', {}, 'probe_id', {});
 
     frameTimeCache = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    reportedNaN = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 
     existingDocs = S.database_search(ndi.query('', 'isa', 'element') & ...
         ndi.query('element.type', 'exact_string', 'roi'));
@@ -145,7 +152,12 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
                     end
                     t = (rec(k).raw.t{index}(:) - rec(k).shift) / rec(k).scale; % microscope clock
                     d = rec(k).raw.data{index}(:);
-                    if any(isnan(t))
+                    if any(isnan(t)) && ~options.FillMissingFrameTimes && options.Verbose && ~isKey(reportedNaN, r.dirname)
+                        reportedNaN(r.dirname) = true;
+                        fprintf('%s: %d of %d frames have no time in the raw data and are left out.\n', ...
+                            r.dirname, sum(isnan(t)), numel(t));
+                    end
+                    if any(isnan(t)) && options.FillMissingFrameTimes
                         % The saved analysis has frames with no time. Fill them in
                         % from the frame times of the recording, if they can be read.
                         if ~isKey(frameTimeCache, r.dirname)
