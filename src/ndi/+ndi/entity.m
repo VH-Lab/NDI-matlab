@@ -1125,6 +1125,12 @@ classdef entity
             %   INFO.coverage            e.g. 'searched 2,172 v2 documents;
             %                            not searched: 1,605 carried v1
             %                            stimulus_bath'
+            %   INFO.matched             the entities returned
+            %   INFO.counts              e.g. '3 v2 matched, 1,605 carried v1
+            %                            not searched' ([search counts by
+            %                            layout built in NDI search], Jess
+            %                            Haley, 2026-12-02;
+            %                            ndi.v2.matchedCounts)
             %
             % A value is compared by its kind:
             % numbers and dates take '>', '>=', '<', '<=' ('>=0.02',
@@ -1203,6 +1209,11 @@ classdef entity
                 info = struct('searched', C.searched, 'not_searched', C.not_searched, ...
                     'not_searched_total', C.not_searched_total, 'coverage', C.report, ...
                     'terms', {ndi.entity.termReport(spec, '')});
+                % [search counts by layout built in NDI search] (Jess
+                % Haley, 2026-12-02, did-schema #414): "N v2 matched, M
+                % carried v1 not searched"
+                info.matched = numel(s);
+                info.counts = ndi.v2.matchedCounts(info.matched, C);
                 info.report = [{C.report}, reshape({info.terms.report}, 1, [])];
             end
         end % search()

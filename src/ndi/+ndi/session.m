@@ -438,7 +438,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
         end % database_rm
 
-        function ndi_document_obj = database_search(ndi_session_obj, searchparameters)
+        function [ndi_document_obj, counts] = database_search(ndi_session_obj, searchparameters)
             % DATABASE_SEARCH - Search for an ndi.document in a database of an ndi.session object
             %
             % NDI_DOCUMENT_OBJ = DATABASE_SEARCH(NDI_SESSION_OBJ, SEARCHPARAMETERS)
@@ -448,12 +448,26 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             %
             % Matches are returned in a cell list NDI_DOCUMENT_OBJ.
             %
+            % [NDI_DOCUMENT_OBJ, COUNTS] = DATABASE_SEARCH(...) also returns
+            % the matches counted by the layout each is stored in
+            % (ndi.v2.layoutCounts: total first, then did_v2 flat, did_v2
+            % nested, did_v1 nested, other, and a one-line report). A query
+            % may match v1 and v2 documents together (did-schema #414,
+            % Decided by Jess Haley, 2026-12-02 [a query may join v1 and v2
+            % documents]); the counts say how many of each it returned
+            % (2026-11-30 [flat document layout is the target]: "one
+            % translation layer for both layouts with counts by layout").
+            % Nothing is counted unless COUNTS is asked for.
+            %
             arguments
                 ndi_session_obj (1,1) ndi.session
                 searchparameters {mustBeA(searchparameters,{'ndi.query','did.query'})}
             end
             inSession = ndi.query('base.session_id','exact_string',ndi_session_obj.id());
             ndi_document_obj = ndi_session_obj.database.search(searchparameters&inSession);
+            if nargout > 1
+                counts = ndi.v2.layoutCounts(ndi_document_obj);
+            end
         end % database_search();
 
         function doc = database_read_id(ndi_session_obj, id, options)

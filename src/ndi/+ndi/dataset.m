@@ -1087,7 +1087,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             end
         end % database_rm
 
-        function ndi_document_obj = database_search(ndi_dataset_obj, searchparameters)
+        function [ndi_document_obj, counts] = database_search(ndi_dataset_obj, searchparameters)
             % DATABASE_SEARCH - Search for an ndi.document in a database of an ndi.dataset object
             %
             % NDI_DOCUMENT_OBJ = DATABASE_SEARCH(NDI_DATASET_OBJ, SEARCHPARAMETERS)T
@@ -1097,6 +1097,10 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             %
             % Matches are returned in a cell list NDI_DOCUMENT_OBJ.
             %
+            % [NDI_DOCUMENT_OBJ, COUNTS] = DATABASE_SEARCH(...) also returns
+            % the matches counted by layout (ndi.v2.layoutCounts), as
+            % ndi.session/database_search does.
+            %
             % See also: ndi.dataset/database_add(), ndi.dataset/database_rm()
             ndi_document_obj = ndi_dataset_obj.session.database.search(searchparameters);
             open_linked_sessions(ndi_dataset_obj);
@@ -1105,6 +1109,9 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 ndi_document_obj = cat(2,ndi_document_obj,...
                     ndi_dataset_obj.session_array(match(i)).session.database_search(searchparameters));
                 mksqlite('close'); % TODO: update ndi.session with a close database files method
+            end
+            if nargout > 1
+                counts = ndi.v2.layoutCounts(ndi_document_obj);
             end
         end % database_search();
 
