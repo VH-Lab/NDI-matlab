@@ -574,7 +574,7 @@ seenRel = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(minted)
     b = minted{k};
     if S.isEntity(b)
-        about = b.base.id;
+        about = ndi.document.idOf(b);
     elseif strcmp(S.className(b), 'directed_relation')
         [about, par] = S.relationEnds(b);
     else

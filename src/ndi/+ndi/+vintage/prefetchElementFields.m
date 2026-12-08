@@ -50,7 +50,7 @@ for k = 1:numel(docs)
     if ~isfield(p, 'document_class') || ~strcmp(char(p.document_class.class_name), 'entity')
         continue;
     end
-    id = char(p.base.id);
+    id = char(ndi.document.idOf(p));
     [~, hit] = ndi.vintage.elementFieldsScope('get', ['f|' sid '|' id]);
     if hit || any(strcmp(ids, id))
         continue;

@@ -140,8 +140,8 @@ classdef recordingObservation
             for k = 1:numel(structs)
                 e = structs{k};
                 if ndi.migrate.internal.recordingObservation.isUnitEntity(e) ...
-                        && isfield(e, 'base') && isfield(e.base, 'id') && ~isempty(e.base.id)
-                    m(char(e.base.id)) = true;
+                        && ~isempty(ndi.document.idOf(e))
+                    m(char(ndi.document.idOf(e))) = true;
                 end
             end
         end
@@ -168,8 +168,8 @@ classdef recordingObservation
             end
             for k = 1:numel(found)
                 p = ndi.v2.props(found{k});
-                if R.isUnitEntity(p) && isfield(p, 'base') && isfield(p.base, 'id')
-                    id = char(p.base.id);
+                if R.isUnitEntity(p) && ~isempty(ndi.document.idOf(p))
+                    id = char(ndi.document.idOf(p));
                     if isKey(want, id)
                         m(id) = true;
                     end

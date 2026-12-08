@@ -903,7 +903,7 @@ else
     p = ndi.migrate.internal.regionPartBodies(parentId, areaTerm, sideTerm, source, ...
         did2.convert.regionPartIds(parentId, areaTerm, sideTerm));
 end
-partId = p.entity.base.id;
+partId = ndi.document.idOf(p.entity);
 idx.parts(key) = partId;
 idx.byId(partId) = p.entity;
 idx.parentOf(partId) = parentId;

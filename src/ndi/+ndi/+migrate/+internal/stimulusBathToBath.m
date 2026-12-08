@@ -284,8 +284,8 @@ if ~isempty(epochId) && ~strcmp(epochClock, 'no_time')
         anchor = S.relativeTimeReference(sessionId, struct('relation', ...
             S.term('time:intervalDuring', 'intervalDuring')), common{:});
     end
-    trIds = {anchor.base.id};
-    anchorInfo = struct('anchor_id', anchor.base.id, 'session_id', sessionId, ...
+    trIds = {ndi.document.idOf(anchor)};
+    anchorInfo = struct('anchor_id', ndi.document.idOf(anchor), 'session_id', sessionId, ...
         'epoch_string', epochId, 'epoch_clock', epochClock, 'document_ids', {{}}, ...
         'v1_body', v1Body);
 end
@@ -350,7 +350,7 @@ for i = 1:numel(mixture)
     c = S.classBlocks(c);
     c = ndi.migrate.internal.withSessionId(c, sessionId);
     extra{end+1} = c; %#ok<AGROW>
-    ids{end+1} = c.base.id; %#ok<AGROW>
+    ids{end+1} = ndi.document.idOf(c); %#ok<AGROW>
     e = struct();
     if isfinite(a.source_value)
         conc = struct(did2.build.sourceNumericField(), a.source_value, 'approximate', false);
@@ -400,7 +400,7 @@ extra{end+1} = f;
 % ([gap accepted when the report lists it]), as did2.build.document's 'Gaps'
 % option lists them for DID-matlab's assembler
 for k = 1:numel(gaps)
-    did2.convert.migrationReport('gap', f.base.id, 'formulation', ...
+    did2.convert.migrationReport('gap', ndi.document.idOf(f), 'formulation', ...
         gaps(k).field, gaps(k).reason);
 end
 
@@ -420,7 +420,7 @@ end
 % changed is the dataset map's separate manipulation, not this one.
 dose = S.statement('manipulation', 'formulation', subjectId, bathSolutionVariable(), [], ...
     'Id', bathId, 'InstrumentId', stimulatorId, 'TimeReferenceIds', trIds, ...
-    'Edges', {'value_id', f.base.id}, common{:});
+    'Edges', {'value_id', ndi.document.idOf(f)}, common{:});
 
 % an anatomical bath location: the site observation pathSPromotion promotes
 loc = locationTerm(v1Body);
@@ -435,10 +435,10 @@ if ~isempty(anchorInfo)
     % anchor, or, in the time model with no epoch time on the bath's clock,
     % carries the bath whole as v1 in their place (carry-157); v1_body is
     % the v1 document it carries
-    ids = {char(dose.base.id)};
+    ids = {char(ndi.document.idOf(dose))};
     for k = 1:numel(extra)
         if isstruct(extra{k}) && isfield(extra{k}, 'base')
-            ids{end+1} = char(extra{k}.base.id); %#ok<AGROW>
+            ids{end+1} = char(ndi.document.idOf(extra{k})); %#ok<AGROW>
         end
     end
     anchorInfo.document_ids = ids;

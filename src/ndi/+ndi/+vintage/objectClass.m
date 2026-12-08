@@ -55,7 +55,7 @@ if isempty(entry) && strcmp(className, 'entity')
              'rebuilt from its entity type and device kind (type "%s"), and ' ...
              'no "ndi element class" assertion is about it. Bring it to the ' ...
              'team ([ndi element class not kept]).'], ...
-            char(props.base.id), char(f.type));
+            char(ndi.document.idOf(props)), char(f.type));
     end
     if ~isempty(elementEntry) && ~isempty(elementEntry.object_assertion)
         objClass = assertionValue(ndi_document_obj, ndi_session_obj, ...
@@ -123,7 +123,7 @@ if isempty(swId)
          'The migrator leaves this edge empty only when the source named ' ...
          'no class (+migrators_j/daqsystem.m: jSoftware returns [] for an ' ...
          'empty name).'], ...
-        className, props.base.id, entry.object_edge, entry.object_field);
+        className, ndi.document.idOf(props), entry.object_edge, entry.object_field);
 end
 
 % The software entity may be DATASET-level: identical software is one entity
@@ -179,7 +179,7 @@ function v = assertionValue(ndi_document_obj, ndi_session_obj, label)
 %   `subject_statement.variable.name = <label>` and the answer in
 %   `term.value.name`, with `subject_id` pointing back at the subject
 %   (DID-matlab +migrators_j/element.m, kindAssertion).
-docId = ndi_document_obj.document_properties.base.id;
+docId = ndi.document.idOf(ndi_document_obj.document_properties);
 % the call's cache (ndi.vintage.prefetchElementFields) holds the element
 % class assertions it read; exactly one is the answer, anything else is
 % asked again below so the same error is raised

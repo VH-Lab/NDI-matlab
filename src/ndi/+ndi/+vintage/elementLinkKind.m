@@ -42,7 +42,7 @@ if isstruct(doc) && isfield(doc, 'document_properties')
 else
     p = ndi.v2.props(doc);
 end
-if ~isfield(p, 'base') || ~isfield(p.base, 'id')
+if isempty(ndi.document.idOf(p))
     return;
 end
 id = did2.document.idOf(p);

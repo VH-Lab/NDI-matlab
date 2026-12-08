@@ -617,7 +617,7 @@ methodBodies = cell(1, numel(distinct));
 itemIds = cell(1, numel(distinct));
 for d = 1:numel(distinct)
     methodBodies{d} = ndi.migrate.internal.stimulusMethod(distinct{d}, sessionId, datestamp);
-    itemIds{d} = methodBodies{d}.base.id;
+    itemIds{d} = ndi.document.idOf(methodBodies{d});
 end
 
 value = struct('item', mapToDistinct(order) - 1);   % 0-based (T14)
@@ -1021,8 +1021,8 @@ records = asCell(records);
 for r = 1:numel(records)
     rec = records{r};
     recId = '';
-    if isstruct(rec) && isfield(rec, 'base') && isfield(rec.base, 'id')
-        recId = char(rec.base.id);
+    if isstruct(rec) && ~isempty(ndi.document.idOf(rec))
+        recId = char(ndi.document.idOf(rec));
     end
     why = controlUnplaced(rec, nTrials, positionsAreTrials, report.standalone);
     if isempty(why) && isempty(recId)

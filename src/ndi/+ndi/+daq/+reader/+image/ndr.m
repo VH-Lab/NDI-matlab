@@ -130,7 +130,7 @@ classdef ndr < ndi.daq.reader.image
                     error('READER_STRING must be not empty.');
                 end
             elseif nargin==2 & isa(varargin{1},'ndi.session') & isa(varargin{2},'ndi.document')
-                obj.identifier = varargin{2}.document_properties.base.id;
+                obj.identifier = ndi.document.idOf(varargin{2}.document_properties);
                 % BOTH VINTAGES, as in ndi.daq.reader.mfdaq.ndr: a v2
                 % document carries the reader string as
                 % acquisition_reader.reader_string, not in a daqreader_ndr block.
@@ -141,7 +141,7 @@ classdef ndr < ndi.daq.reader.image
                          'either spelling (v1 ' ...
                          'daqreader_ndr.ndr_reader_string, v2 ' ...
                          'acquisition_reader.reader_string)'], ...
-                        varargin{2}.document_properties.base.id);
+                        ndi.document.idOf(varargin{2}.document_properties));
                 end
                 obj.ndr_reader_string = v;
                 finished = 1;

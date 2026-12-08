@@ -80,8 +80,8 @@ for k = 1:numel(v1Bodies)
     report.control_records_v1 = report.control_records_v1 + 1;
     if checkHandedOn
         id = '';
-        if isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id')
-            id = char(b.base.id);
+        if ~isempty(ndi.document.idOf(b))
+            id = char(ndi.document.idOf(b));
         end
         if isempty(id) || ~isKey(handed, id)
             report.control_not_handed_on = report.control_not_handed_on + 1;

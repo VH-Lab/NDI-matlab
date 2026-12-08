@@ -2179,7 +2179,7 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
                     end
                     convertResult.migrated{end+1} = did2.document(v1Body);
                     report.baths_carried_unread_unit = report.baths_carried_unread_unit + 1;
-                    report.carry_rows(end+1) = struct('id', char(v1Body.base.id), ...
+                    report.carry_rows(end+1) = struct('id', char(ndi.document.idOf(v1Body)), ...
                         'row', 'carry-155', 'dependency', '');
                     keep(k) = false;   % carried -> drop the original deferral
                     continue;
@@ -2192,7 +2192,7 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
                     end
                     convertResult.migrated{end+1} = did2.document(v1Body);
                     report.baths_carried_no_clock = report.baths_carried_no_clock + 1;
-                    report.carry_rows(end+1) = struct('id', char(v1Body.base.id), ...
+                    report.carry_rows(end+1) = struct('id', char(ndi.document.idOf(v1Body)), ...
                         'row', 'carry-157', 'dependency', '');
                     keep(k) = false;   % carried -> drop the original deferral
                     continue;
@@ -2212,10 +2212,10 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
                     convertResult.migrated{end+1} = did2.document(v1Body);
                     report.baths_carried_unmapped_chemical = ...
                         report.baths_carried_unmapped_chemical + 1;
-                    report.carry_rows(end+1) = struct('id', char(v1Body.base.id), ...
+                    report.carry_rows(end+1) = struct('id', char(ndi.document.idOf(v1Body)), ...
                         'row', 'carry-180', 'dependency', '');
                     % (concatenated, not sprintf'd: the chemical names are data)
-                    did2.convert.migrationReport('carried', char(v1Body.base.id), ...
+                    did2.convert.migrationReport('carried', char(ndi.document.idOf(v1Body)), ...
                         'stimulus_bath', 'carry-180', ['[carry-180] needs_mapping: ' ...
                         'mixture chemical(s) in neither of did2.convert.bathTermCorrections'' ' ...
                         'tables and not in the term registry: ' strjoin(unmapped, '; ') ...
@@ -3999,7 +3999,7 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
         return;
     end
     for g = 1:numel(hartleyMethods)
-        if isKey(usedShared, hartleyMethods{g}.base.id)
+        if isKey(usedShared, ndi.document.idOf(hartleyMethods{g}))
             minted{end+1} = hartleyMethods{g}; %#ok<AGROW>
             report.shared_methods_minted = report.shared_methods_minted + 1;
         end
@@ -4164,7 +4164,7 @@ function [report, folded] = tallyControl(report, rep, controls, folded)
                 report.control_covariates_all_false + 1;
         end
         for c = 1:numel(controls)
-            folded{end+1} = char(controls{c}.base.id); %#ok<AGROW>
+            folded{end+1} = char(ndi.document.idOf(controls{c})); %#ok<AGROW>
         end
         return;
     end
@@ -4209,11 +4209,11 @@ function [convertResult, rep] = describeEpochSeriesBodies(convertResult, ndiDir,
     end
     idxById = containers.Map('KeyType', 'char', 'ValueType', 'double');
     for k = 1:numel(structs)
-        idxById(char(structs{k}.base.id)) = k;
+        idxById(char(ndi.document.idOf(structs{k}))) = k;
     end
     addedById = containers.Map('KeyType', 'char', 'ValueType', 'any');
     for k = 1:numel(added)
-        addedById(char(added{k}.base.id)) = added{k};
+        addedById(char(ndi.document.idOf(added{k}))) = added{k};
     end
     appendDocs = {};
     for g = 1:numel(rep.changed_groups)
@@ -4272,7 +4272,7 @@ function [convertResult, rep] = describeIngestedArchiveBodies(convertResult, ndi
     end
     idxById = containers.Map('KeyType', 'char', 'ValueType', 'double');
     for k = 1:numel(structs)
-        idxById(char(structs{k}.base.id)) = k;
+        idxById(char(ndi.document.idOf(structs{k}))) = k;
     end
     drop = false(1, numel(docs));
     nDocs = numel(docs);
@@ -4343,7 +4343,7 @@ function [convertResult, rep] = fillLocatedFileFacts(convertResult, options)
     [structs, rep] = ndi.migrate.internal.locatedFileFacts(structs);
     rep.reverted = 0;
     for k = 1:numel(docs)
-        if ~any(strcmp(char(structs{k}.base.id), rep.changed_ids)); continue; end
+        if ~any(strcmp(char(ndi.document.idOf(structs{k})), rep.changed_ids)); continue; end
         try
             sub = did2.convert.v1_to_v2({structs{k}}, ...
                 'Validate', options.Validate, 'SchemaCache', options.SchemaCache, ...
@@ -4533,8 +4533,8 @@ end
 
 function id = bodyBaseId(b)
     id = '';
-    if isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id')
-        id = b.base.id;
+    if ~isempty(ndi.document.idOf(b))
+        id = ndi.document.idOf(b);
     end
 end
 
@@ -4607,7 +4607,7 @@ function loadStoredMigrationReport(db, bodies)
     for k = 1:numel(bodies)
         b = bodies{k};
         if isfield(b, 'document_class') && strcmp(char(b.document_class.class_name), 'migration')
-            migrationIds{end+1} = char(b.base.id); %#ok<AGROW>
+            migrationIds{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
         end
     end
     if isempty(migrationIds)
@@ -4625,7 +4625,7 @@ function loadStoredMigrationReport(db, bodies)
         end
         % every record's report: one per dataset ([one migration document
         % per dataset], Jess Haley, 2026-11-03)
-        report = jsondecode(fileread(db.filePath(b.base.id, 'body_data_0')));
+        report = jsondecode(fileread(db.filePath(ndi.document.idOf(b), 'body_data_0')));
         did2.convert.migrationReport('load', report);
     end
 end

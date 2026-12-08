@@ -520,7 +520,10 @@ classdef statement
             % (struct array: class, count of documents carried whole as v1),
             % not_searched_total, coverage (the line, e.g. 'searched 12 v2
             % documents; not searched: 0 carried v1 documents (none in this
-            % session)').
+            % session)'), matched (the statements returned) and counts
+            % ('4 v2 matched, 0 carried v1 not searched'; [search counts by
+            % layout built in NDI search], Jess Haley, 2026-12-02;
+            % ndi.v2.matchedCounts).
             arguments
                 container
                 options.Subject = []
@@ -557,11 +560,11 @@ classdef statement
             info = struct('read', numel(docs), 'containers', NaN, 'kept', numel(docs), ...
                 'dropped', 0, 'undecided', 0, 'terms', {[Rv, Rm]});
             if nargout > 1
-                C = ndi.v2.carriedV1Census(container);
-                info.searched = C.searched;
-                info.not_searched = C.not_searched;
-                info.not_searched_total = C.not_searched_total;
-                info.coverage = C.report;
+                C1 = ndi.v2.carriedV1Census(container);
+                info.searched = C1.searched;
+                info.not_searched = C1.not_searched;
+                info.not_searched_total = C1.not_searched_total;
+                info.coverage = C1.report;
             end
             desc = options.ContainerAssertion;
             if isempty(desc), desc = options.NotContainerAssertion; end
@@ -584,6 +587,12 @@ classdef statement
             s = cell(1, numel(docs));
             for i = 1:numel(docs)
                 s{i} = ndi.statement.fromDocument(container, docs{i});
+            end
+            if nargout > 1
+                % [search counts by layout built in NDI search] (Jess
+                % Haley, 2026-12-02, did-schema #414)
+                info.matched = numel(s);
+                info.counts = ndi.v2.matchedCounts(info.matched, C1);
             end
         end
     end

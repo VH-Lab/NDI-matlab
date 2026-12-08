@@ -194,7 +194,7 @@ for k = 1:height(R)
     end
     [docs, n, lawnMaskId] = mask(docs, d, 'lawnMask', 'bacterial patch', lawnArgs);
     out.counts.lawn = out.counts.lawn + n;
-    ids = struct('coordinate_system', cs.base.id, 'lawn_mask', lawnMaskId, ...
+    ids = struct('coordinate_system', ndi.document.idOf(cs), 'lawn_mask', lawnMaskId, ...
         'nearest_patch', '', 'pixel', pixel);
 
     % ---- nearest patch ---------------------------------------------------------
@@ -219,12 +219,12 @@ for k = 1:height(R)
             docs = [docs, {st, ingestedBody(st, closest - 1, dt, pk, sid, ...
                 'Each pixel''s nearest patch: a 0-based index into item_id.')}]; %#ok<AGROW>
             out.counts.nearest_patch = out.counts.nearest_patch + 1;
-            ids.nearest_patch = st.base.id;
+            ids.nearest_patch = ndi.document.idOf(st);
         end
     end
 
     % ---- each patch's center, radius and circularity ---------------------------
-    docs = patchGeometry(docs, d, plate, cs.base.id, pixel, calc);
+    docs = patchGeometry(docs, d, plate, ndi.document.idOf(cs), pixel, calc);
 
     % ---- lawn clip registration ------------------------------------------------
     fit = colOr(d, 'lawnRegistration', NaN);
@@ -307,7 +307,7 @@ out.documents = docs;
             pk.args{:}, 'Conditions', roi, args{:}, 'ValueKind', 'label');
         docs = [docs, {st, ingestedBody(st, logical(m), 'bool', pk, sid, ...
             sprintf('The %s mask (1 = inside), from the source''s `%s`.', region, column))}];
-        n = 1; id = st.base.id;
+        n = 1; id = ndi.document.idOf(st);
     end
 end
 

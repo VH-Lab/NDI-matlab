@@ -33,7 +33,7 @@ classdef syncrule < ndi.ido & ndi.documentservice
                 % set that subclass's `isvalidparameters` demands.
                 parameters = ndi.vintage.syncruleParameters(varargin{2}, ...
                     varargin{1}, class(ndi_syncrule_obj));
-                ndi_syncrule_obj.identifier = varargin{2}.document_properties.base.id;
+                ndi_syncrule_obj.identifier = ndi.document.idOf(varargin{2}.document_properties);
             elseif nargin >0
                 parameters = varargin{1};
             end
@@ -369,7 +369,7 @@ classdef syncrule < ndi.ido & ndi.documentservice
                         'UniformOutput', false);
                     f.method = struct('parameters', did2.build.list(built{:}));
                 end
-                edges = struct('software_id', sw{1}.base.id);
+                edges = struct('software_id', ndi.document.idOf(sw{1}));
                 if ~isempty(systemIds)
                     edges.(names.inputEdge) = systemIds{1};
                     edges.(names.outputEdge) = systemIds{2};

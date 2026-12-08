@@ -272,7 +272,7 @@ for p = 1:numel(presIds)
             gratingBodies{g} = ndi.migrate.internal.withMintSource( ...
                 'hartleyBasisGratings', key, ...
                 @() ndi.migrate.internal.stimulusMethod(recipe, sessionId, datestamp)); %#ok<AGROW>
-            ids{g} = gratingBodies{g}.base.id;  %#ok<AGROW>
+            ids{g} = ndi.document.idOf(gratingBodies{g});  %#ok<AGROW>
         end
         if isKey(localIndex, g)
             local = localIndex(g);

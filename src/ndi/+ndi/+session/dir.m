@@ -553,7 +553,7 @@ classdef dir < ndi.session
                 end
                 try
                     rels = search(ndi.query('', 'isa', 'directed_relation', '') & ...
-                        ndi.query('', 'depends_on', 'parent_id', p.base.id));
+                        ndi.query('', 'depends_on', 'parent_id', ndi.document.idOf(p)));
                 catch
                     rels = {};
                 end

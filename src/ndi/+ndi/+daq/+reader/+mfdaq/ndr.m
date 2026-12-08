@@ -37,7 +37,7 @@ classdef ndr < ndi.daq.reader.mfdaq
                     error(['READER_STRING must be not empty.']);
                 end
             elseif nargin==2 & isa(varargin{1},'ndi.session') & isa(varargin{2},'ndi.document')
-                obj.identifier = varargin{2}.document_properties.base.id;
+                obj.identifier = ndi.document.idOf(varargin{2}.document_properties);
                 % BOTH VINTAGES. The v1 class `daqreader_ndr` does not
                 % survive: it dissolves into `daqreader`, which V_eta then
                 % emits as `acquisition_reader`, and the field travels with
@@ -52,7 +52,7 @@ classdef ndr < ndi.daq.reader.mfdaq
                          'either spelling (v1 ' ...
                          'daqreader_ndr.ndr_reader_string, V_eta ' ...
                          'acquisition_reader.reader_string)'], ...
-                        varargin{2}.document_properties.base.id);
+                        ndi.document.idOf(varargin{2}.document_properties));
                 end
                 obj.ndr_reader_string = v;
                 finished = 1;

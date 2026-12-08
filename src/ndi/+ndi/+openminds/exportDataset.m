@@ -220,7 +220,7 @@ ctx.about = repmat({''}, 1, n);   % a statement's entity_id
 ctx.child = repmat({''}, 1, n);   % a relation's child_id
 for k = 1:n
     p = ctx.P{k};
-    ctx.ids{k} = char(p.base.id);
+    ctx.ids{k} = char(ndi.document.idOf(p));
     cls = '';
     if isfield(p, 'document_class') && isfield(p.document_class, 'class_name')
         cls = char(p.document_class.class_name);
@@ -430,7 +430,7 @@ arguments
     statements cell
 end
 for k = 1:numel(statements)
-    markRead(ctx, char(statements{k}.base.id));
+    markRead(ctx, char(ndi.document.idOf(statements{k})));
 end
 end
 
@@ -450,7 +450,7 @@ arguments
     rows (1,1) struct
 end
 notBuilt = {};
-id = char(p.base.id);
+id = char(ndi.document.idOf(p));
 [scheme, local, idText] = identifiers(p);
 names = fieldnames(rows);
 for k = 1:numel(names)

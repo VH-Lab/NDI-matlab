@@ -155,7 +155,7 @@ function f = elementFields(subjectDoc, ndi_session_obj, pieces)
 %             ndi.element.
 
 props = subjectDoc.document_properties;
-docId = props.base.id;
+docId = ndi.document.idOf(props);
 
 % ONE CALL'S CACHE (ndi.vintage.elementFieldsScope): inside a getelements /
 % getprobes / epoch-table read, the fields read once (batched by

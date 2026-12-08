@@ -85,7 +85,7 @@ function file_manifest = list_binary_files(ndi_dataset, database_documents, verb
 
     for i = 1:num_documents
 
-        ndi_document_id = database_documents{i}.document_properties.base.id;
+        ndi_document_id = ndi.document.idOf(database_documents{i}.document_properties);
 
         if isfield(database_documents{i}.document_properties, 'files')
             % The names that were actually added, not the patterns that

@@ -31,7 +31,7 @@ if ~isempty(url)
 end
 opts = {'SessionId', sessionId, 'CreationTimestamp', char(datestamp), 'Validate', false};
 e = did2.build.document('entity', ent, opts{:});
-swId = e.base.id;
+swId = ndi.document.idOf(e);
 key = ent.local_identifier;
 docs = {e};
 if ~isempty(version)

@@ -92,8 +92,8 @@ function ids = bodyIds(chunk)
     ids = cell(1, numel(chunk));
     for k = 1:numel(chunk)
         body = chunk{k};
-        if isstruct(body) && isfield(body, 'base') && isfield(body.base, 'id')
-            ids{k} = char(body.base.id);
+        if isstruct(body) && ~isempty(ndi.document.idOf(body))
+            ids{k} = char(ndi.document.idOf(body));
         else
             ids{k} = '';
         end

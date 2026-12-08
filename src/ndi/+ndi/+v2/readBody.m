@@ -29,7 +29,7 @@ p = ndi.v2.props(bodyDoc);
 fi = [];
 if isfield(p, 'files') && isfield(p.files, 'file_info'), fi = p.files.file_info; end
 if isempty(fi)
-    error('ndi:v2:noBodyFile', 'Body %s records no file.', char(p.base.id));
+    error('ndi:v2:noBodyFile', 'Body %s records no file.', char(ndi.document.idOf(p)));
 end
 if numel(fi) > 1
     error('ndi:v2:chunkedBody', ['Body %s is chunked (%d files); reading chunked ' ...

@@ -70,7 +70,7 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 % v1 and older V_eta: base.name. did-schema #73 item 54:
                 % `acquisition_system.name`. ndi.vintage.objectName reads both.
                 obj.name = ndi.vintage.objectName(daqsystem_doc);
-                obj.identifier = daqsystem_doc.document_properties.base.id;
+                obj.identifier = ndi.document.idOf(daqsystem_doc.document_properties);
                 obj = obj.set_daqmetadatareader(thedaqmetadatareader);
             else
                 if nargin==0 % undocumented 0 argument creator
@@ -638,7 +638,7 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             cls = class(ndi_daqsystem_obj);
             sw = ndi.setup.V2.entityDocuments('software', ...
                 struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
-            edges = struct('software_id', sw{1}.base.id, ...
+            edges = struct('software_id', ndi.document.idOf(sw{1}), ...
                 'reader_id', ndi_daqsystem_obj.daqreader.id(), ...
                 'epoch_file_pattern_id', ndi_daqsystem_obj.filenavigator.id());
             if ~isempty(ndi_daqsystem_obj.daqmetadatareader)
@@ -663,7 +663,7 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             % as in the migration.
             dev = ndi.setup.V2.rigDevice(ndi_daqsystem_obj.name, ndi_daqsystem_obj.id(), sid);
             if ~isempty(dev)
-                edges.device_id = dev{1}.base.id;
+                edges.device_id = ndi.document.idOf(dev{1});
             end
             % the class the loaded schema holds: `acquisition_configuration`
             % once did-schema renames `acquisition_system` ([acquisition

@@ -315,7 +315,7 @@ classdef SessionWriter < handle
                      'subject to session %s first.'], subjectId, ...
                     obj.cloudDatasetId, obj.sessionReference);
             end
-            where = char(docs{1}.base.session_id);
+            where = char(ndi.v2.sessionIdOf(docs{1}));
             if ~strcmp(where, obj.sessionId)
                 error('NDI:cloud:SessionWriter:subjectInOtherSession', ...
                     ['Subject %s belongs to session %s, not to session %s ' ...
@@ -617,7 +617,7 @@ classdef SessionWriter < handle
         function doc = ownSession(obj, doc)
         % As ndi.session/database_add: no session id gets this one,
         % another session's is refused.
-            sid = char(doc.document_properties.base.session_id);
+            sid = char(ndi.v2.sessionIdOf(doc));
             if isempty(sid) || strcmp(sid, ndi.session.empty_id())
                 doc = doc.set_session_id(obj.sessionId);
             elseif ~strcmp(sid, obj.sessionId)
@@ -1281,7 +1281,7 @@ classdef SessionWriter < handle
             docs = api.findDocuments(cloudDatasetId, q);
             subjects = struct('id', {}, 'local_identifier', {});
             for i = 1:numel(docs)
-                subjects(end+1) = struct('id', char(docs{i}.base.id), ...
+                subjects(end+1) = struct('id', char(ndi.document.idOf(docs{i})), ...
                     'local_identifier', char(docs{i}.subject.local_identifier)); %#ok<AGROW>
             end
         end
@@ -1547,7 +1547,7 @@ function [ok, answer] = retryAdd(raw, d, json, seconds)
     wait = 2;
     id = '';
     try
-        id = char(jsondecode(char(json)).base.id);
+        id = char(ndi.document.idOf(jsondecode(char(json))));
     catch
     end
     while true
