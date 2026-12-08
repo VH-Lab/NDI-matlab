@@ -35,6 +35,8 @@ function [S, report] = importLi2008Experiment(dirname, options)
 % | 'ImageSize' ([512 512])  | The size of the frames, for the ROI documents.     |
 % | 'Overwrite' (false)      | Replace existing 'stimulus_approach' documents and |
 % |                          | sync files.                                        |
+% | 'ForceUpdate' (false)    | Remove and re-create the DAQ systems of the        |
+% |                          | session (needed if their definitions changed).     |
 % |--------------------------|----------------------------------------------------|
 %
 % Example:
@@ -48,6 +50,7 @@ function [S, report] = importLi2008Experiment(dirname, options)
         options.ImportROIs (1,1) logical = true
         options.ImageSize double = [512 512]
         options.Overwrite (1,1) logical = false
+        options.ForceUpdate (1,1) logical = false
     end
 
     [~, expName] = fileparts(dirname);
@@ -98,7 +101,7 @@ function [S, report] = importLi2008Experiment(dirname, options)
 
     % --- Step 3: session ---
 
-    S = ndi.setup.fitzpatricklab(expName, dirname);
+    S = ndi.setup.fitzpatricklab(expName, dirname, 'forceUpdate', options.ForceUpdate);
     S.getprobes(); % make sure the probes exist
 
     % --- Step 4: subject ---

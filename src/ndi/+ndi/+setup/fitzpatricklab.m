@@ -15,7 +15,9 @@ function S = fitzpatricklab(ref, dirname, options)
     %
     %    - There is no 'verticalblanking.txt' and 'spike2data.smr' may be an
     %      empty stub, so the stimulus system 'vhvis_spike2' is defined here
-    %      with only 'reference.txt', 'stimtimes.txt' and 'stims.mat'.
+    %      with only 'reference.txt', 'stimtimes.txt' and 'stims.mat', and it
+    %      uses a reader that does not open the Spike2 file
+    %      (ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2nosmr).
     %    - The time of each two-photon frame, in the units of the stimulus
     %      clock, is in 'twophotontimes.txt' rather than 'frametrigger.txt'.
     %      ndi.setup.conv.vhlab.twophoton.writeFrameSyncFiles converts it to the
