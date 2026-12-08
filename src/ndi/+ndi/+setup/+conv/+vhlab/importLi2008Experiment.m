@@ -29,8 +29,8 @@ function [S, report] = importLi2008Experiment(dirname, options)
 %      recording (ndi.app.markgarbage).
 %
 % S is the ndi.session.dir object. REPORT is a structure with the fields
-% 'sync' (the table from writeFrameSyncFiles) and 'roi' (the table from
-% importStackROIs).
+% 'sync' (the table from writeFrameSyncFiles), 'stimMapping' (the table from
+% writeStimTimesMappings) and 'roi' (the table from importStackROIs).
 %
 % This function takes name/value pairs that modify its behavior:
 % |--------------------------|----------------------------------------------------|
@@ -104,6 +104,12 @@ function [S, report] = importLi2008Experiment(dirname, options)
     report.sync = ndi.setup.conv.vhlab.twophoton.writeFrameSyncFiles(dirname, 'Overwrite', options.Overwrite);
     report.roi = table();
     disp(report.sync);
+
+    % recordings where Spike2 has more stimulus entries than the stimulus script
+    report.stimMapping = ndi.setup.conv.vhlab.twophoton.writeStimTimesMappings(dirname, 'Overwrite', options.Overwrite);
+    if ~isempty(report.stimMapping)
+        disp(report.stimMapping);
+    end
 
     % --- Step 3: session ---
 

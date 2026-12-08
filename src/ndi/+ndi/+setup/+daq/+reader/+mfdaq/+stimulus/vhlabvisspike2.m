@@ -123,6 +123,15 @@ classdef vhlabvisspike2 < ndi.daq.reader.mfdaq.cedspike2
             stimofftimes = [];
             stimsetuptimes = [];
             stimcleartimes = [];
+            if isempty(stimtimes) && ~isempty(mti)
+                % Spike2 recorded no stimulus triggers for this epoch (the run
+                % was not recorded), so the epoch has no stimulus events.
+                warning('ndi:setup:daq:reader:mfdaq:stimulus:vhlabvisspike2:NoStimTriggers', ...
+                    'No stimulus triggers in stimtimes.txt in %s; the epoch has no stimulus events.', pathname{1});
+                mti = {};
+                stimid = [];
+                frametimes = {};
+            end
             if numel(mti)~=numel(stimtimes)
                 error(['Error: The number of stim triggers present in the stimtimes.txt file (' ...
                     int2str(numel(stimtimes)) ') differs from what is expected from the content of stims.mat file (' ...
