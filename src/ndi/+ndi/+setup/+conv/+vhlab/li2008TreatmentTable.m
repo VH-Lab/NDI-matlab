@@ -9,7 +9,8 @@ function T = li2008TreatmentTable(S, row)
 % variables 'sessionPath', 'subjectIdentifier', 'treatmentType', 'treatment',
 % 'stringValue', and 'numericValue'. The rows are:
 %
-%   1. The visual training. For "motion" training, the string value holds the
+%   1. The visual training (none for experienced animals that were not
+%      trained). For "motion" training, the string value holds the
 %      two directions of motion of the grating. The numeric value (hours of
 %      training) is NaN because it was not recorded for each experiment.
 %
@@ -25,10 +26,9 @@ function T = li2008TreatmentTable(S, row)
 %   2. The date of birth (the experiment date minus the recorded age).
 %   3. The date of the (non-survival) experiment.
 %   4. Eye opening. If the eyes were closed and opened by the experimenters,
-%      premature opening of the left and right eyes on the experiment date. If
-%      both eyes had opened naturally, natural opening of the left and right
-%      eyes (the date is not known). If only one eye had opened naturally, no
-%      row is made because the records do not say which eye.
+%      premature opening of the left and right eyes on the experiment date
+%      (eyesOpen is -1). Otherwise, natural opening of the left and right eyes
+%      on the date that is eyesOpen days before the experiment date.
 %
 % See also: ndi.setup.conv.vhlab.li2008ExperimentTable, ndi.setup.conv.vhlab.treatmentTable
 
@@ -37,20 +37,23 @@ function T = li2008TreatmentTable(S, row)
         row (1,:) table
     end
 
+    rows = cell(0, 4);
     if row.trainingType == "motion"
-        rows = {'treatment', 'EMPTY:Treatment: Grating direction-of-motion visual stimulation', ...
+        rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Grating direction-of-motion visual stimulation', ...
             "directions of motion (compass degrees): " + row.trainingDirection, NaN};
-    else
-        rows = {'treatment', 'EMPTY:Treatment: Flashed grating visual stimulation', "", NaN};
+    elseif row.trainingType == "flash"
+        rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Flashed grating visual stimulation', "", NaN};
     end
     rows(end+1,:) = {'measurement', 'EMPTY:date of birth', row.dateOfBirth, NaN};
     rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Non-survival experiment time', row.experimentDate, NaN};
     if row.eyesOpen == -1
         rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Left eye premature eye opening', row.experimentDate, NaN};
         rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Right eye premature eye opening', row.experimentDate, NaN};
-    elseif row.eyesOpen == 2
-        rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Natural left eye opening', "", NaN};
-        rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Natural right eye opening', "", NaN};
+    elseif row.eyesOpen > 0
+        eyeOpeningDate = string(datetime(row.experimentDate, 'InputFormat', 'yyyy-MM-dd') - ...
+            days(row.eyesOpen), 'yyyy-MM-dd');
+        rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Natural left eye opening', eyeOpeningDate, NaN};
+        rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Natural right eye opening', eyeOpeningDate, NaN};
     end
 
     T = cell2table(rows, 'VariableNames', {'treatmentType', 'treatment', 'stringValue', 'numericValue'});

@@ -7,6 +7,9 @@
         { "name": "prePhase",  "value": "EMPTY:purpose: assessing spatial phase tuning" },
         { "name": "prePhase",  "value": "EMPTY:approach: before artificial visual stimulation" },
         { "name": "postPhase", "value": "EMPTY:purpose: assessing spatial phase tuning" },
-        { "name": "postPhase", "value": "EMPTY:approach: after artificial visual stimulation" }
+        { "name": "postPhase", "value": "EMPTY:approach: after artificial visual stimulation" },
+        { "name": "dir",       "value": "EMPTY:purpose: assessing direction of motion tuning" },
+        { "name": "sf",        "value": "EMPTY:purpose: assessing spatial frequency tuning" },
+        { "name": "tf",        "value": "EMPTY:purpose: assessing temporal frequency tuning" }
     ]
 }

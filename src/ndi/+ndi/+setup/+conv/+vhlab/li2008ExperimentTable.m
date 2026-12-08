@@ -13,7 +13,8 @@ function [T, epochT] = li2008ExperimentTable()
 % of training with a drifting grating that moved back and forth along one axis
 % ("motion" training) or with a grating that was flashed and did not move
 % ("flash" training). The flash training experiments were repeated in 2010
-% because the original data were lost.
+% because the original data were lost. The table also has the visually
+% experienced ferrets that were imaged without training (trainingType "none").
 %
 % T is a table with one row per experiment and the variables:
 %
@@ -23,10 +24,10 @@ function [T, epochT] = li2008ExperimentTable()
 %   dateOfBirth       : experimentDate minus ageDays (YYYY-MM-DD)
 %   eyesOpen          : the 'Eyes open' value recorded with the experiment:
 %                     :   -1 means the eyes were closed and were opened by the
-%                     :      experimenters;
-%                     :    1 means one eye had opened naturally;
-%                     :    2 means both eyes had opened naturally
-%   trainingType      : "motion" or "flash"
+%                     :      experimenters on the day of the experiment;
+%                     :    a positive number is the number of days since the
+%                     :      eyes opened naturally
+%   trainingType      : "motion", "flash", or "none" (experienced animals)
 %   trainingDirection : the two directions of motion of the training grating
 %                     :    in compass degrees (e.g. "90 270"); "" for flash
 %   stackName         : the name of the analyzetpstack file in
@@ -46,11 +47,17 @@ function [T, epochT] = li2008ExperimentTable()
 %   postDir   : direction tuning test after training
 %   prePhase  : counterphase grating (spatial phase) test before training
 %   postPhase : counterphase grating (spatial phase) test after training
+%   dir       : direction tuning test (no training)
+%   sf        : spatial frequency tuning test (no training)
+%   tf        : temporal frequency tuning test (no training)
 %
 % The recordings and their types are from the 'Best orientation test', 'Best
 % OT recovery test', 'Best Flash OT recovery test' and 'Best phase test'
 % associates of the cells in the original analysis, and from the recordings at
-% the same reference location in the analyzetpstack files.
+% the same reference location in the analyzetpstack files. For the
+% experienced animals they are the direction, spatial frequency and temporal
+% frequency tests of the stack; tests of orientation alone and tests with
+% iontophoresis are not included.
 %
 % See also: ndi.setup.conv.vhlab.importLi2008Experiment
 
@@ -62,6 +69,10 @@ function [T, epochT] = li2008ExperimentTable()
         "2007-03-07", "f607", 32,  1, "motion", "45 225",  "site3"; ...
         "2010-03-04", "f816", 31, -1, "flash",  "",        "RightHem"; ...
         "2010-03-05", "f817", 32, -1, "flash",  "",        "Stack 1"; ...
+        "2006-08-17", "f571", 37,  7, "none",   "",        "Site1"; ...
+        "2007-05-01", "f625", 60, 30, "none",   "",        "Site 1"; ...
+        ... % 2007-05-29 (age 54, eyes open 19, stack "site1") has no ferret number in
+        ... % its records; add its row here when the number is known.
         };
 
     T = cell2table(data, 'VariableNames', {'experimentDate', 'subjectIdentifier', ...
@@ -88,6 +99,10 @@ function [T, epochT] = li2008ExperimentTable()
         "2010-03-04", "postPhase", "t00007"; ...
         "2010-03-05", "preDir",    "t00001"; ...
         "2010-03-05", "postDir",   "t00002"; ...
+        "2006-08-17", "dir",       "t0000" + string(1:9); ...
+        "2007-05-01", "dir",       ["t00002" "t00003" "t00004"]; ...
+        "2007-05-29", "dir",       ["t00001" "t00002" "t00003"]; ...
+        "2007-05-29", "sf",        ["t00005" "t00008" "t00010"]; ... % t00008, t00010 at 2 angles
         };
 
     experimentDate = strings(0,1); epochid = strings(0,1); epochType = strings(0,1);

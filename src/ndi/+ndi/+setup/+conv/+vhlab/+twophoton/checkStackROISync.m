@@ -118,12 +118,15 @@ function report = checkStackROISync(S, stackFile, options)
                     continue;
                 end
                 numSamples(end) = numel(t);
-                if numel(t) ~= numel(raw.t{k})
-                    message(end) = "number of samples differs from the raw data file (" + numel(raw.t{k}) + ")";
+                good = ~isnan(raw.t{k}(:)); % frames without a time are not imported
+                rawT = raw.t{k}(good);
+                rawD = raw.data{k}(good);
+                if numel(t) ~= numel(rawT)
+                    message(end) = "number of samples differs from the raw data file (" + numel(rawT) + ")";
                     continue;
                 end
-                maxTimeDifference(end) = max(abs(tStim(:) - raw.t{k}(:)));
-                maxDataDifference(end) = max(abs(d(:) - raw.data{k}(:)));
+                maxTimeDifference(end) = max(abs(tStim(:) - rawT(:)));
+                maxDataDifference(end) = max(abs(d(:) - rawD(:)));
             catch ME
                 message(end) = "error: " + string(ME.message);
             end

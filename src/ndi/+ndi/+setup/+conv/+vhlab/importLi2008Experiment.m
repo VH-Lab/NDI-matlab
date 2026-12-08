@@ -13,14 +13,16 @@ function [S, report] = importLi2008Experiment(dirname, options)
 %   3. Open (or create) the session with ndi.setup.fitzpatricklab, using the
 %      directory name as the session reference.
 %   4. Make the subject document.
-%   5. Mark each recording of the study as a test before or after training
-%      ('stimulus_approach' documents; see 'Li2008ApproachMappings.json').
-%   6. Add the treatments of the subject: the motion or flash training, the
-%      date of birth, the experiment date, and eye opening
+%   5. Mark each recording of the study with its purpose and, for trained
+%      animals, as a test before or after training ('stimulus_approach'
+%      documents; see 'Li2008ApproachMappings.json').
+%   6. Add the treatments of the subject: the motion or flash training (if
+%      any), the date of birth, the experiment date, and eye opening
 %      (ndi.setup.conv.vhlab.li2008TreatmentTable).
 %   7. Import the cells of the analyzetpstack file as ROI elements with their
 %      raw fluorescence and their outline in each recording
-%      (ndi.setup.conv.vhlab.twophoton.importStackROIs).
+%      (ndi.setup.conv.vhlab.twophoton.importStackROIs). For animals that
+%      were not trained, only the recordings of the study are imported.
 %
 % S is the ndi.session.dir object. REPORT is a structure with the fields
 % 'sync' (the table from writeFrameSyncFiles) and 'roi' (the table from
@@ -155,7 +157,11 @@ function [S, report] = importLi2008Experiment(dirname, options)
     % --- Step 7: cells ---
 
     if options.ImportROIs
+        roiEpochs = {};
+        if row.trainingType == "none"
+            roiEpochs = cellstr(epochT.epochid)';
+        end
         [~, report.roi] = ndi.setup.conv.vhlab.twophoton.importStackROIs(S, stackFile, ...
-            'ImageSize', options.ImageSize);
+            'ImageSize', options.ImageSize, 'Epochs', roiEpochs);
     end
 end

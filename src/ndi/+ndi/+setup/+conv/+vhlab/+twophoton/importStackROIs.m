@@ -44,7 +44,8 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
 % | 'ImageSize' ([])      | The size [rows columns] of the frames, recorded in |
 % |                       | the 'imageROI' documents.                          |
 % | 'Epochs' ({})         | Only import recordings (test directories) with     |
-% |                       | these names. Default is all of the stack.          |
+% |                       | these names. Default is all of the stack. Cells    |
+% |                       | with no recording among them are not imported.     |
 % | 'Verbose' (true)      | Report progress on the command line.               |
 % |-----------------------|----------------------------------------------------|
 %
@@ -141,10 +142,16 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
                             ['No ' syncFilename ' for ' r.dirname '; run ndi.setup.conv.vhlab.twophoton.writeFrameSyncFiles first.']);
                     end
                     t = (rec(k).raw.t{index}(:) - rec(k).shift) / rec(k).scale; % microscope clock
-                    epochs(end+1) = struct('epoch_id', r.dirname, 'epoch_clock', 'dev_local_time', ...
-                        't0_t1', [min(t) max(t)], 'timepoints', t, ...
-                        'datapoints', rec(k).raw.data{index}(:)); %#ok<AGROW>
-                    hasData = true;
+                    d = rec(k).raw.data{index}(:);
+                    good = ~isnan(t); % frames without a time cannot be placed
+                    t = t(good);
+                    d = d(good);
+                    if ~isempty(t)
+                        epochs(end+1) = struct('epoch_id', r.dirname, 'epoch_clock', 'dev_local_time', ...
+                            't0_t1', [min(t) max(t)], 'timepoints', t, ...
+                            'datapoints', d); %#ok<AGROW>
+                        hasData = true;
+                    end
                 end
             end
             roiDoc = S.newdocument('imageROI', ...
@@ -164,6 +171,9 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
             rEpoch(end+1,1) = string(r.dirname); %#ok<AGROW>
             rPresent(end+1,1) = r.present; %#ok<AGROW>
             rHasData(end+1,1) = hasData; %#ok<AGROW>
+        end
+        if isempty(docs)
+            isNew(i) = false; % no recording of this cell was requested
         end
         specs(i).name = elementNames{i};
         specs(i).reference = cells(i).index;
