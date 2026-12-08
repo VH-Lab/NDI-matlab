@@ -39,6 +39,10 @@ function [T, epochT] = li2008ExperimentTable()
 % experiment keeps the number and the animal of the later experiment has the
 % number incremented by one (f593, f607).
 %
+% The age and days of eye opening are those of the original analysis. For
+% 2007-06-05 the experiment log is less certain ("53-55" days old, eyes open
+% "20?" days).
+%
 % EPOCHT is a table with one row for each recording (test directory) that is
 % part of the study, with the variables 'experimentDate', 'epochid', and
 % 'epochType'. 'epochType' is a name in 'Li2008ApproachMappings.json':
@@ -72,10 +76,10 @@ function [T, epochT] = li2008ExperimentTable()
         "2006-08-17", "f571", 37,  7, "none",   "",        "Site1"; ...
         "2006-09-11", "f576", 49, 16, "none",   "",        "Site2"; ...
         "2007-05-01", "f625", 60, 30, "none",   "",        "Site 1"; ...
-        ... % The ferret numbers of two experienced animals are not in the analysis
-        ... % records; add their rows here when the numbers are known:
+        "2007-06-05", "f636", 57, 22, "none",   "",        "site1"; ... % number from the experiment log
+        ... % The ferret number of one experienced animal is not in its records; add
+        ... % its row here when the number is known:
         ... %   2007-05-29: age 54, eyes open 19, stack "site1"
-        ... %   2007-06-05: age 57, eyes open 22, stack "site1"
         };
 
     T = cell2table(data, 'VariableNames', {'experimentDate', 'subjectIdentifier', ...
