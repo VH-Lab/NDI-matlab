@@ -189,6 +189,13 @@ pairs = {
     'prediction from a fitted model',          'EMPTY:0000304',           'prediction from a fitted model'
     'linear regression',                       'STATO:0000108',           'linear regression for analysis of continuous dependent variable'
     'regression coefficient',                  'STATO:0000565',           'regression coefficient'
+    % the border amplitude fits' coefficients, by meaning (did-schema
+    % did_v2_go_forward_class_audit.md [Haley border amplitude fit terms],
+    % Jess Haley 2026-12-07); slope, intercept and regression coefficient
+    % above stay registered (Q4)
+    'rate of change',                          'SIO:001365',              'rate of change'
+    'initial value',                           'EMPTY:0000489',           'initial value'
+    'initial value per unit target seeding OD600', 'EMPTY:0000490',       'initial value per unit target seeding OD600'
     'relative cell density',                   'EMPTY:0000322',           'relative cell density'
     'normalization data transformation',       'OBI:0200169',             'normalization data transformation'
     'normalization reference value',           'EMPTY:0000323',           'normalization reference value'
