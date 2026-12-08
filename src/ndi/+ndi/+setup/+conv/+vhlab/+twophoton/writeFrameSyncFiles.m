@@ -15,20 +15,29 @@ function report = writeFrameSyncFiles(dirname, options)
 %
 %    stimulus_clock_time = SHIFT + SCALE * microscope_clock_time
 %
-% They are found by a linear fit of the two sets of frame times. The file is
+% They are found by a linear fit of the two sets of frame times.
+%
+% The microscope did not always send one trigger per frame; in some recordings
+% there is one trigger per cycle. If vhlab-TwoPhoton-matlab is on the path, its
+% function TPCORRECTTPTIMES (which analyzetpstack used) gives the time of each
+% frame on the stimulus clock for all of these arrangements. Otherwise, the
+% number of triggers must equal the number of frames. The file is
 % read by the ndi.time.syncrule.filefind rule that ndi.setup.fitzpatricklab
 % adds to a session (DAQ system 'vhprairieview' to DAQ system 'vhvis_spike2').
 %
 % REPORT is a table with one row per test directory and the variables
-% 'epochid', 'status', 'numTriggers' (the number of times in
-% 'twophotontimes.txt'), 'numFrames' (the number of frame times in the
-% PrairieView configuration), 'shift', 'scale', and 'maxResidual' (the largest
-% disagreement, in seconds, between the fit and 'twophotontimes.txt').
+% 'epochid', 'status', 'method' ("tpcorrecttptimes" or "one trigger per
+% frame"), 'numTriggers' (the number of times in 'twophotontimes.txt'),
+% 'numFrames' (the number of frame times in the PrairieView configuration),
+% 'shift', 'scale', and 'maxResidual' (the largest disagreement, in seconds,
+% between the fit and the frame times on the stimulus clock).
 % 'status' is "written", "exists", or the reason the directory was skipped.
 %
 % This function takes name/value pairs that modify its behavior:
 % |-----------------------|----------------------------------------------------|
 % | 'Overwrite' (false)   | Write the file even if it already exists.          |
+% | 'UseTwoPhotonToolbox' | Use TPCORRECTTPTIMES if it is on the path.         |
+% |   (true)              |                                                    |
 % |-----------------------|----------------------------------------------------|
 %
 % See also: ndi.setup.fitzpatricklab, ndi.time.syncrule.filefind
@@ -36,6 +45,7 @@ function report = writeFrameSyncFiles(dirname, options)
     arguments
         dirname (1,:) char {mustBeFolder}
         options.Overwrite (1,1) logical = false
+        options.UseTwoPhotonToolbox (1,1) logical = true
     end
 
     syncFilename = 'vhprairieview2vhvis_spike2time.txt';
@@ -46,6 +56,9 @@ function report = writeFrameSyncFiles(dirname, options)
 
     epochid = strings(0,1); status = strings(0,1);
     numTriggers = []; numFrames = []; shift = []; scale = []; maxResidual = [];
+    method = strings(0,1);
+    useLegacy = options.UseTwoPhotonToolbox && ~isempty(which('tpcorrecttptimes')) && ...
+        ~isempty(which('tpreadconfig')) && ~isempty(which('tpdirnames'));
 
     for k = 1:numel(names)
         testDir = fullfile(dirname, names{k});
@@ -56,6 +69,7 @@ function report = writeFrameSyncFiles(dirname, options)
         epochid(end+1,1) = string(names{k}); %#ok<AGROW>
         numTriggers(end+1,1) = NaN; numFrames(end+1,1) = NaN; %#ok<AGROW>
         shift(end+1,1) = NaN; scale(end+1,1) = NaN; maxResidual(end+1,1) = NaN; %#ok<AGROW>
+        method(end+1,1) = ""; %#ok<AGROW>
 
         % acquisition directories are named TESTDIR-NNN
         pat = ['^' regexptranslate('escape', names{k}) '-\d+$'];
@@ -98,11 +112,45 @@ function report = writeFrameSyncFiles(dirname, options)
             continue;
         end
         tImage = tImage(:);
-        tStim = load(triggerFile, '-ascii');
-        tStim = tStim(:);
-        numTriggers(end) = numel(tStim);
+        tTrigger = load(triggerFile, '-ascii');
+        numTriggers(end) = numel(tTrigger);
         numFrames(end) = numel(tImage);
-        n = min(numel(tStim), numel(tImage));
+
+        % The time of each frame on the stimulus clock. If vhlab-TwoPhoton-matlab
+        % is on the path, use its function, which also understands recordings
+        % with one trigger per cycle (instead of one per frame) and the other
+        % trigger arrangements of the PrairieView microscope. Otherwise, the
+        % triggers must be one per frame.
+        tStim = [];
+        legacyMessage = "";
+        if useLegacy
+            try
+                acqPaths = tpdirnames(testDir);
+                params = cell(1, numel(acqPaths));
+                for a = 1:numel(acqPaths)
+                    params{a} = tpreadconfig(acqPaths{a});
+                end
+                tStim = tpcorrecttptimes(params, testDir);
+                tStim = tStim(:);
+                if numel(tStim) ~= numel(tImage)
+                    legacyMessage = "tpcorrecttptimes gave " + numel(tStim) + " frame times";
+                    tStim = [];
+                end
+            catch ME
+                legacyMessage = "tpcorrecttptimes failed: " + string(ME.message);
+            end
+        end
+        methodHere = "tpcorrecttptimes";
+        if isempty(tStim)
+            if numel(tTrigger) ~= numel(tImage)
+                status(end+1,1) = strtrim("number of triggers differs from number of frames. " + legacyMessage); %#ok<AGROW>
+                continue;
+            end
+            tStim = tTrigger(:);
+            methodHere = "one trigger per frame";
+        end
+        method(end) = methodHere;
+        n = numel(tImage);
         if n < 2
             status(end+1,1) = "fewer than 2 frame times"; %#ok<AGROW>
             continue;
@@ -122,5 +170,5 @@ function report = writeFrameSyncFiles(dirname, options)
         status(end+1,1) = "written"; %#ok<AGROW>
     end
 
-    report = table(epochid, status, numTriggers, numFrames, shift, scale, maxResidual);
+    report = table(epochid, status, method, numTriggers, numFrames, shift, scale, maxResidual);
 end

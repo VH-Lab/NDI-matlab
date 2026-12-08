@@ -15,8 +15,7 @@ function results = importLi2008Study(parentDir, options)
 %                     :    "error"
 %   message           : the error message, if any
 %   numSyncProblems   : the number of recordings whose frame synchronization
-%                     :    file could not be written or whose number of frame
-%                     :    triggers differs from the number of frames
+%                     :    file could not be written
 %   maxSyncResidual   : the largest residual (s) of the frame time fits
 %   numROIs           : the number of ROI elements in the session
 %   maxTimeDifference : from ndi.setup.conv.vhlab.twophoton.checkStackROISync:
@@ -119,8 +118,7 @@ function results = importLi2008Study(parentDir, options)
 
             sync = report.sync;
             good = ismember(sync.status, ["written" "exists"]);
-            mismatch = good & ~isnan(sync.numFrames) & sync.numTriggers ~= sync.numFrames;
-            numSyncProblems(i) = sum(~good) + sum(mismatch);
+            numSyncProblems(i) = sum(~good);
             maxSyncResidual(i) = max([sync.maxResidual(good); NaN], [], 'omitnan');
             numROIs(i) = numel(S.getelements('element.type', 'roi'));
 
