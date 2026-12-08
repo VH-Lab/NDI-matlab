@@ -60,6 +60,8 @@ function report = writeFrameSyncFiles(dirname, options)
     useLegacy = options.UseTwoPhotonToolbox && ~isempty(which('tpcorrecttptimes')) && ...
         ~isempty(which('tpreadconfig')) && ~isempty(which('tpdirnames'));
 
+    pending = struct('row', {}, 'syncFile', {}, 'tTrigger', {}, 'tCycle', {});
+
     for k = 1:numel(names)
         testDir = fullfile(dirname, names{k});
         triggerFile = fullfile(testDir, 'twophotontimes.txt');
@@ -123,12 +125,27 @@ function report = writeFrameSyncFiles(dirname, options)
         % triggers must be one per frame.
         tStim = [];
         legacyMessage = "";
+        cycleStart = []; % the frame number of the first image of each cycle
         if useLegacy
             try
                 acqPaths = tpdirnames(testDir);
                 params = cell(1, numel(acqPaths));
                 for a = 1:numel(acqPaths)
                     params{a} = tpreadconfig(acqPaths{a});
+                end
+                try
+                    frameCount = 0;
+                    for a = 1:numel(params)
+                        for j = 1:params{a}.Main.Total_cycles
+                            cycleStart(end+1) = frameCount + 1; %#ok<AGROW>
+                            frameCount = frameCount + params{a}.(['Cycle_' int2str(j)]).Number_of_images;
+                        end
+                    end
+                    if frameCount ~= numel(tImage)
+                        cycleStart = [];
+                    end
+                catch
+                    cycleStart = [];
                 end
                 tStim = tpcorrecttptimes(params, testDir);
                 tStim = tStim(:);
@@ -158,6 +175,12 @@ function report = writeFrameSyncFiles(dirname, options)
             end
             if isempty(tStim)
                 status(end+1,1) = strtrim("number of triggers differs from number of frames. " + legacyMessage); %#ok<AGROW>
+                if numel(tTrigger) >= 2 && numel(tTrigger) < numel(cycleStart)
+                    % one trigger per cycle with a trigger missing; try after the
+                    % other recordings are done, because it needs their clock rate
+                    pending(end+1) = struct('row', numel(status), 'syncFile', syncFile, ...
+                        'tTrigger', tTrigger(:), 'tCycle', tImage(cycleStart)); %#ok<AGROW>
+                end
                 continue;
             end
         end
@@ -187,6 +210,44 @@ function report = writeFrameSyncFiles(dirname, options)
         fprintf(fid, '%.10f %.10f\n', shift(end), scale(end));
         fclose(fid);
         status(end+1,1) = "written"; %#ok<AGROW>
+    end
+
+    % Recordings with one trigger per cycle and fewer triggers than cycles. Find
+    % which cycles the triggers belong to from the time between them, and use
+    % the clock rate of the other recordings of the experiment.
+    scaleHere = median(scale(~isnan(scale)));
+    if isempty(scaleHere) || isnan(scaleHere)
+        scaleHere = 1;
+    end
+    for q = 1:numel(pending)
+        nT = numel(pending(q).tTrigger);
+        nC = numel(pending(q).tCycle);
+        best = Inf; bestOffset = NaN;
+        for o = 0:(nC - nT)
+            tc = pending(q).tCycle(o + (1:nT));
+            err = max(abs(diff(pending(q).tTrigger(:)) - scaleHere * diff(tc(:))));
+            if err < best
+                best = err; bestOffset = o;
+            end
+        end
+        if ~(best < 0.050) % the triggers must fit the cycles to within 50 ms
+            continue;
+        end
+        tc = pending(q).tCycle(bestOffset + (1:nT));
+        r = pending(q).row;
+        scale(r) = scaleHere;
+        shift(r) = mean(pending(q).tTrigger(:) - scaleHere * tc(:));
+        maxResidual(r) = max(abs(scaleHere * tc(:) + shift(r) - pending(q).tTrigger(:)));
+        method(r) = "one trigger per cycle (" + nT + " of " + nC + " triggers, for cycles " + ...
+            (bestOffset + 1) + " to " + (bestOffset + nT) + "; clock rate from the other recordings)";
+        fid = fopen(pending(q).syncFile, 'w');
+        if fid < 0
+            error('ndi:setup:conv:vhlab:twophoton:writeFrameSyncFiles:WriteFailed', ...
+                'Could not open %s for writing.', pending(q).syncFile);
+        end
+        fprintf(fid, '%.10f %.10f\n', shift(r), scale(r));
+        fclose(fid);
+        status(r) = "written";
     end
 
     report = table(epochid, status, method, numTriggers, numFrames, shift, scale, maxResidual);
