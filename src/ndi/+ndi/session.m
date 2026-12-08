@@ -431,8 +431,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                         continue;
                     end
                     removed_ids{end+1} = id_here; %#ok<AGROW>
-                    ndi_session_obj.database.remove(remove_list{i}, 'OnMissing', onMissing);
                 end
+                % One batch, dependents first: a backend that removes a
+                % batch at once does so (ndi.database/remove; did-schema
+                % #414, Decided by Jess Haley, 2026-12-03 [the session index
+                % has a batch remove]).
+                ndi_session_obj.database.remove(removed_ids, 'OnMissing', onMissing);
             else
                 error(['Did not think we could get here..notify steve.']);
             end

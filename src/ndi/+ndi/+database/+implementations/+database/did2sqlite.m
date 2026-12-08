@@ -113,6 +113,72 @@ classdef did2sqlite < ndi.database
             docids = obj.db.allIds();
         end % alldocids()
 
+        % ---- the session index ------------------------------------------
+        %
+        % did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by
+        % Jess Haley: 2026-11-30 [session membership is stated, not stored];
+        % 2026-12-01 [session membership is its own table], [a relation's
+        % sessions]; 2026-12-02 [the session index is updated
+        % incrementally]; 2026-12-03 [the session index has a batch remove],
+        % [the session index rebuilds past 1% of an add], [a batch remove
+        % rebuilds past 1% or 200 documents]. Waltham-Data-Science/did-schema#414.
+        %
+        % The index is the table `session_membership (session_id,
+        % document_id, via)` that DID-matlab's did2.database.sqlitedb keeps
+        % on add and remove (incrementally, or by one rebuild past the
+        % decided thresholds) and rebuilds from the stated links. NDI does
+        % not keep a second copy: these methods read it, or ask DID to
+        % rebuild or check it, through the open did2 database. Each errors
+        % with NDI:did2sqlite:noSessionIndex on a DID-matlab without it.
+
+        function sids = sessionsOf(obj, idOrDoc)
+            % SESSIONSOF - the sessions a document is a member of (sorted cellstr)
+            %
+            % SIDS = SESSIONSOF(OBJ, ID_OR_DOC). ID_OR_DOC is an id or an
+            % ndi.document. {} when it is a member of none.
+            obj.requireSessionIndex('sessionsOf');
+            if isa(idOrDoc, 'ndi.document')
+                idOrDoc = idOrDoc.id();
+            end
+            sids = obj.db.sessionsOf(char(idOrDoc));
+        end % sessionsOf()
+
+        function ids = sessionMembers(obj, sessionId)
+            % SESSIONMEMBERS - the ids of the documents that are members of a session (sorted cellstr)
+            obj.requireSessionIndex('sessionMembers');
+            ids = obj.db.sessionMembers(char(sessionId));
+        end % sessionMembers()
+
+        function rows = sessionMembership(obj)
+            % SESSIONMEMBERSHIP - every (session_id, document_id, via) row of the session index
+            obj.requireSessionIndex('sessionMembership');
+            rows = obj.db.sessionMembership();
+        end % sessionMembership()
+
+        function mode = sessionMembershipMode(obj)
+            % SESSIONMEMBERSHIPMODE - what the index is built from: 'session_id' or 'stated'
+            obj.requireSessionIndex('sessionMembershipMode');
+            mode = obj.db.sessionMembershipMode();
+        end % sessionMembershipMode()
+
+        function report = rebuildSessionMembership(obj)
+            % REBUILDSESSIONMEMBERSHIP - rebuild the session index from the documents (repair)
+            %
+            % REPORT is did2.database.sqlitedb/rebuildSessionMembership's
+            % report, the denominator (documents) first.
+            obj.requireSessionIndex('rebuildSessionMembership');
+            report = obj.db.rebuildSessionMembership();
+        end % rebuildSessionMembership()
+
+        function report = verifySessionMembership(obj, varargin)
+            % VERIFYSESSIONMEMBERSHIP - REPORT ONLY: the stored index against a full rebuild
+            %
+            % REPORT = VERIFYSESSIONMEMBERSHIP(OBJ, 'Quiet', TF) writes
+            % nothing; see did2.database.sqlitedb/verifySessionMembership.
+            obj.requireSessionIndex('verifySessionMembership');
+            report = obj.db.verifySessionMembership(varargin{:});
+        end % verifySessionMembership()
+
     end
 
     methods (Static)
@@ -243,6 +309,17 @@ classdef did2sqlite < ndi.database
 
     methods (Access=protected)
 
+        function requireSessionIndex(obj, what)
+            % the open did2 database keeps the session index
+            % (DID-matlab's sqlitedb with sessionMembers), or an error
+            % naming what was asked for
+            if ~ismethod(obj.db, 'sessionMembers')
+                error('NDI:did2sqlite:noSessionIndex', ...
+                    ['%s needs the session index of did2.database.sqlitedb ' ...
+                     '(DID-matlab V2, did-schema #414); this DID-matlab has none.'], what);
+            end
+        end % requireSessionIndex
+
         function [hCleanup, filename] = do_open_database(obj)
             % DO_OPEN_DATABASE - report the open connection
             %
@@ -317,6 +394,54 @@ classdef did2sqlite < ndi.database
             end
             obj.db.remove(ndi_document_id);
         end % do_remove
+
+        function do_remove_batch(obj, ndi_document_ids, options)
+            % DO_REMOVE_BATCH - remove a list of ids as ONE did2 batch
+            %
+            % The ids not stored are handled by OnMissing first, exactly as
+            % DO_REMOVE handles one ('ignore' skips it, 'warn' warns,
+            % 'error' raises NDI:did2sqlite:missingDocument before anything
+            % is removed). The stored ids are then removed with a single
+            % did2.database.sqlitedb/remove call: one transaction, all or
+            % none, and one session-index upkeep at the end of the batch,
+            % which rebuilds the index once when the batch removes more than
+            % min(1% of the database, 200) documents and updates it
+            % incrementally otherwise (did-schema #414; Decided by Jess
+            % Haley, 2026-12-03 [the session index has a batch remove], [a
+            % batch remove rebuilds past 1% or 200 documents]; built in
+            % DID-matlab's sqlitedb). Before this, ndi.database/remove
+            % removed a list one id at a time, so every document paid the
+            % per-document upkeep and the decided batch rule never applied.
+            arguments
+                obj
+                ndi_document_ids cell
+                options.OnMissing {mustBeMember(options.OnMissing,{'ignore','warn','error'})} = 'ignore'
+            end
+            ids = cellfun(@char, reshape(ndi_document_ids, 1, []), 'UniformOutput', false);
+            ids = unique(ids(~cellfun(@isempty, ids)), 'stable');
+            present = true(1, numel(ids));
+            for k = 1:numel(ids)
+                present(k) = obj.db.has(ids{k});
+            end
+            missing = ids(~present);
+            if ~isempty(missing)
+                switch options.OnMissing
+                    case 'error'
+                        error('NDI:did2sqlite:missingDocument', ...
+                            'No document with id %s is stored in %s.', ...
+                            missing{1}, obj.database_filename);
+                    case 'warn'
+                        for k = 1:numel(missing)
+                            warning('NDI:did2sqlite:missingDocument', ...
+                                'No document with id %s is stored in %s.', ...
+                                missing{k}, obj.database_filename);
+                        end
+                end
+            end
+            if any(present)
+                obj.db.remove(ids(present));
+            end
+        end % do_remove_batch
 
         function [ndi_document_objs] = do_search(obj, searchoptions, searchparams) %#ok<INUSL>
             q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...

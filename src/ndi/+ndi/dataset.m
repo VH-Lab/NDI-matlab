@@ -1661,10 +1661,15 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 ids cell
             end
             db = ndi_dataset_obj.v2Db();
+            keep = false(1, numel(ids));
             for k = 1:numel(ids)
-                if ~isempty(ids{k}) && db.has(ids{k})
-                    db.remove(ids{k});
-                end
+                keep(k) = ~isempty(ids{k}) && db.has(ids{k});
+            end
+            % one did2 batch, so its session-index upkeep runs once
+            % (did-schema #414; Decided by Jess Haley, 2026-12-03 [the
+            % session index has a batch remove])
+            if any(keep)
+                db.remove(reshape(ids(keep), 1, []));
             end
         end % v2Remove()
 

@@ -204,9 +204,16 @@ classdef database
                 end
             end
 
-            for i=1:numel(ndi_document_id_list)
-                do_remove(ndi_database_obj, ndi_document_id_list{i}, 'OnMissing', options.OnMissing);
-            end
+            % The whole list goes to the backend in one call
+            % (do_remove_batch). A backend that can remove a batch at once
+            % does so: did2sqlite hands it to did2.database.sqlitedb/remove
+            % as one batch, whose session-index upkeep waits for the end of
+            % the batch and then rebuilds past min(1% of the database, 200)
+            % documents (did-schema #414; Decided by Jess Haley, 2026-12-03
+            % [the session index has a batch remove], [a batch remove
+            % rebuilds past 1% or 200 documents]). Every other backend
+            % removes the ids one at a time, as before.
+            do_remove_batch(ndi_database_obj, ndi_document_id_list, 'OnMissing', options.OnMissing);
         end % remove()
 
         function docids = alldocids(ndi_database_obj)
@@ -237,8 +244,10 @@ classdef database
             end
             if strcmpi(areyousure,'Yes')
                 ids = ndi_database_obj.alldocids;
-                for i=1:numel(ids)
-                    ndi_database_obj.remove(ids{i}); % remove the entry
+                % one batch (see REMOVE): a backend that removes a batch at
+                % once does so
+                if ~isempty(ids)
+                    ndi_database_obj.remove(reshape(cellstr(ids), 1, []));
                 end
             else
                 disp('Not clearing because user did not indicate they are sure.');
@@ -282,6 +291,17 @@ classdef database
             % change to them is beyond what this PR is about.
             ndi_document_obj = [];
         end % do_remove
+        function do_remove_batch(ndi_database_obj, ndi_document_ids, varargin)
+            % DO_REMOVE_BATCH - remove a list of document ids
+            %
+            % DO_REMOVE_BATCH(NDI_DATABASE_OBJ, IDS, 'OnMissing', ONMISSING)
+            % removes each id of the cellstr IDS with DO_REMOVE, in order,
+            % passing ONMISSING on. A backend that can remove a batch in one
+            % step overrides this (did2sqlite).
+            for i = 1:numel(ndi_document_ids)
+                do_remove(ndi_database_obj, ndi_document_ids{i}, varargin{:});
+            end
+        end % do_remove_batch
         function [ndi_document_objs] = do_search(ndi_database_obj, searchoptions, searchparams)
         end % do_search()
         function [ndi_binarydoc_obj] = do_openbinarydoc(ndi_database_obj, ndi_document_id)
