@@ -55,10 +55,10 @@
 			"default_value": [],
 			"parameters": [
 				NaN,
-				1
+				NaN
 			],
 			"queryable": 0,
-			"documentation": "Outline x coordinates (image columns) in COORD_SPACE as a column vector whose length equals n_vertices."
+			"documentation": "Outline x coordinates (image columns) in COORD_SPACE as a column vector whose length equals n_vertices. Empty if there is no outline."
 		},
 		{
 			"name": "vertices_y",
@@ -66,7 +66,7 @@
 			"default_value": [],
 			"parameters": [
 				NaN,
-				1
+				NaN
 			],
 			"queryable": 0,
 			"documentation": "Outline y coordinates (image rows) in COORD_SPACE as a column vector, same length as vertices_x."
@@ -93,17 +93,17 @@
 			"default_value": [],
 			"parameters": [
 				NaN,
-				1
+				NaN
 			],
 			"queryable": 0,
-			"documentation": "The pixels that belong to the region, as a column vector of 1-based, column-major linear indexes into a single image of size IMAGE_SIZE (as returned by the Matlab function sub2ind). Empty if only the outline describes the region."
+			"documentation": "The pixels that belong to the region, as a column vector of 1-based, column-major linear indexes into a single image of size IMAGE_SIZE (as returned by the Matlab function sub2ind). Empty if only the outline describes the region or if the region has no pixels in the image."
 		},
 		{
 			"name": "image_size",
 			"type": "matrix",
 			"default_value": [],
 			"parameters": [
-				1,
+				NaN,
 				NaN
 			],
 			"queryable": 0,
