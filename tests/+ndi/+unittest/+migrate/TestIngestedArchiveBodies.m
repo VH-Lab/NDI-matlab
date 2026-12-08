@@ -59,7 +59,14 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             t = covs(strcmp(vars, 'time'));
             testCase.verifyEqual(double(t.origin), 0);
             testCase.verifyEqual(double(t.spacing), 1/10000, 'AbsTol', 1e-15);
-            ch = covs(strcmp(vars, 'channel number'));
+            % [ingested block terms confirmed]: the channel-number covariate's
+            % variable is the group's channel-type term, here an ai group's
+            nodes = arrayfun(@(c) char(c.variable.node), covs, 'UniformOutput', false);
+            testCase.verifyFalse(any(strcmp(vars, 'channel number')), ...
+                'no name-only "channel number" variable is written');
+            ch = covs(strcmp(nodes, 'EMPTY:0000370'));
+            testCase.verifyEqual(numel(ch), 1);
+            testCase.verifyEqual(char(ch.variable.name), 'analog input channel');
             testCase.verifyEqual(double(ch.count(:))', [1 2 3]);
             sc = covs(strcmp(vars, 'Unit Conversion Factor'));
             testCase.verifyEqual(double(sc.numeric(:))', [0.195 0.195 0.195]);

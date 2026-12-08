@@ -1259,8 +1259,8 @@ files.file_info = [out{:}];
 end
 
 function [body, scaleGap, scaleField, nameCounts] = sampledFromOpaque(b, rows, ci, type, types, abbrev, sr, n, seg, timeId, reader)
-% the channel number variable is a label no registry row carries yet, as the
-% other second-pass builders' labels (ndi.migrate.internal.termRegistryOff)
+% second-pass builders still write labels no registry row carries
+% (ndi.migrate.internal.termRegistryOff)
 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
 ab = abbrev{strcmp(types, type)};
 [node, label] = channelTypeTerm(ab);
@@ -1305,7 +1305,8 @@ for r = 1:numel(rows)
     if isscalar(v); tc(r) = v; end
 end
 covList = {timeCov, ...
-    did2.build.covariate(CHANNEL_NUMBER(), 1, 'Count', double([ci(rows).number])), ...
+    did2.build.covariate(struct('node', node, 'name', label), 1, 'Count', ...
+        double([ci(rows).number])), ...   % [ingested block terms confirmed]
     did2.build.covariate(OFFSET(), 1, 'Value', double([ci(rows).offset])), ...
     scaleCov, ...
     did2.build.covariate(TIME_CHANNEL(), 1, 'Value', tc)};
@@ -1841,12 +1842,6 @@ fi = struct('name', 'body_data_0', 'locations', struct('delete_original', 0, 'ui
 end
 
 % ---- terms ----------------------------------------------------------
-
-function t = CHANNEL_NUMBER()
-% No existing ontology term found (OLS4, 2026-11-01); a label until one is
-% registered (T19: report candidates rather than mint).
-t = struct('node', '', 'name', 'channel number');
-end
 
 function t = OFFSET()
 % v1 `offset`: the stored value is (raw + offset) * scale, so the offset is
