@@ -22,11 +22,11 @@ function [S, report] = importLi2008Experiment(dirname, options)
 %   7. Import the cells of the analyzetpstack file as ROI elements with their
 %      raw fluorescence and their outline in each recording
 %      (ndi.setup.conv.vhlab.twophoton.importStackROIs). For animals that
-%      were not trained, only the recordings of the study are imported. If
-%      part of a recording was left out of the original analysis (its frames
-%      have no time in the saved data), the whole trace is imported and the
-%      part that was analyzed is marked as the valid interval of the
-%      recording (ndi.app.markgarbage).
+%      were not trained, only the recordings of the study are imported.
+%      Frames of a cell that have no time in the saved data are left out of
+%      that cell's trace, as in the original analysis. If some frames have
+%      no time in any cell, the part of the recording that does is marked as
+%      its valid interval (ndi.app.markgarbage).
 %
 % S is the ndi.session.dir object. REPORT is a structure with the fields
 % 'sync' (the table from writeFrameSyncFiles), 'stimMapping' (the table from
@@ -173,6 +173,6 @@ function [S, report] = importLi2008Experiment(dirname, options)
         end
         [~, report.roi] = ndi.setup.conv.vhlab.twophoton.importStackROIs(S, stackFile, ...
             'ImageSize', options.ImageSize, 'Epochs', roiEpochs, ...
-            'FillMissingFrameTimes', true, 'MarkValidIntervals', true);
+            'FillMissingFrameTimes', false, 'MarkValidIntervals', true);
     end
 end
