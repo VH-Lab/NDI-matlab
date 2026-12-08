@@ -101,7 +101,18 @@ function [S, report] = importLi2008Experiment(dirname, options)
 
     % --- Step 3: session ---
 
-    S = ndi.setup.fitzpatricklab(expName, dirname, 'forceUpdate', options.ForceUpdate);
+    S = [];
+    if isfolder(fullfile(dirname, '.ndi')) && ~options.ForceUpdate
+        % The session exists; open it without setting up its DAQ systems and
+        % synchronization rules again.
+        S = ndi.session.dir(expName, dirname);
+        if isempty(S.daqsystem_load('name', '(.*)'))
+            S = [];
+        end
+    end
+    if isempty(S)
+        S = ndi.setup.fitzpatricklab(expName, dirname, 'forceUpdate', options.ForceUpdate);
+    end
     S.getprobes(); % make sure the probes exist
 
     % --- Step 4: subject ---

@@ -529,7 +529,15 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % Adds the ndi.time.syncrule RULE to the ndi.time.syncgraph of the ndi.session
             % object NDI_SESSION_OBJ.
             %
+            numRulesBefore = numel(ndi_session_obj.syncgraph.rules);
             ndi_session_obj.syncgraph = ndi_session_obj.syncgraph.addrule(rule);
+            if numel(ndi_session_obj.syncgraph.rules) == numRulesBefore
+                % The rule was already part of the syncgraph, so there is nothing
+                % to store. Rewriting the syncgraph document here would delete the
+                % documents that depend on it, including the synchronization
+                % mappings of an ingested session.
+                return;
+            end
             ndi_session_obj.syncgraph = update_syncgraph_in_db(ndi_session_obj);
         end % syncgraph_addrule
 
