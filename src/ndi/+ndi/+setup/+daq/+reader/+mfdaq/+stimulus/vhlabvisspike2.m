@@ -176,7 +176,12 @@ classdef vhlabvisspike2 < ndi.daq.reader.mfdaq.cedspike2
                             timestamps{end+1} = [allframetimes(:)];
                             data{end+1} = [ones(size(allframetimes(:)))];
                         elseif channel(i)==2 % vertical refresh
-                            vr = load(epochfiles{find(strcmp('verticalblanking',fname))},'-ascii');
+                            vrindex = find(strcmp('verticalblanking',fname),1);
+                            if isempty(vrindex)
+                                vr = []; % epoch has no record of the vertical refresh (older experiments)
+                            else
+                                vr = load(epochfiles{vrindex},'-ascii');
+                            end
                             timestamps{end+1} = [vr(:)];
                             data{end+1} = [ones(size(vr(:)))];
                         elseif channel(i)==3 % background trigger, simulated
