@@ -51,6 +51,12 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
 % |                       | was not analyzed. If false, those frames are left  |
 % |                       | out, as in the original analysis. If true, their   |
 % |                       | times are computed from the recording.             |
+% | 'MarkValidIntervals' (false) | For each recording that has frames with no |
+% |                       | time in the saved analysis, mark the stretch that  |
+% |                       | does have times as the valid interval of that      |
+% |                       | recording on its imaging probe (a 'valid_interval' |
+% |                       | document of ndi.app.markgarbage). ROI elements     |
+% |                       | inherit it from the probe.                         |
 % | 'Verbose' (true)      | Report progress on the command line.               |
 % |-----------------------|----------------------------------------------------|
 %
@@ -62,6 +68,7 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
         options.ImageSize double = []
         options.Epochs cell = {}
         options.FillMissingFrameTimes (1,1) logical = false
+        options.MarkValidIntervals (1,1) logical = false
         options.Verbose (1,1) logical = true
     end
 
@@ -121,6 +128,7 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
 
     frameTimeCache = containers.Map('KeyType', 'char', 'ValueType', 'any');
     reportedNaN = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+    validRange = containers.Map('KeyType', 'char', 'ValueType', 'any'); % recording -> [t0 t1], microscope clock
 
     existingDocs = S.database_search(ndi.query('', 'isa', 'element') & ...
         ndi.query('element.type', 'exact_string', 'roi'));
@@ -152,6 +160,14 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
                     end
                     t = (rec(k).raw.t{index}(:) - rec(k).shift) / rec(k).scale; % microscope clock
                     d = rec(k).raw.data{index}(:);
+                    if any(isnan(t)) && any(~isnan(t))
+                        rangeHere = [min(t) max(t)]; % the part the original analysis used
+                        if isKey(validRange, r.dirname)
+                            v = validRange(r.dirname);
+                            rangeHere = [min(v(1), rangeHere(1)) max(v(2), rangeHere(2))];
+                        end
+                        validRange(r.dirname) = rangeHere;
+                    end
                     if any(isnan(t)) && ~options.FillMissingFrameTimes && options.Verbose && ~isKey(reportedNaN, r.dirname)
                         reportedNaN(r.dirname) = true;
                         fprintf('%s: %d of %d frames have no time in the raw data and are left out.\n', ...
@@ -220,6 +236,21 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
 
     report = table(rElement, rEpoch, rPresent, rHasData, ...
         'VariableNames', {'elementName', 'epochid', 'present', 'hasData'});
+
+    if options.MarkValidIntervals
+        garbageApp = ndi.app.markgarbage(S);
+        marked = keys(validRange);
+        for m = 1:numel(marked)
+            probeHere = rec(recMap(marked{m})).probe;
+            v = validRange(marked{m});
+            timeref = ndi.time.timereference(probeHere, ndi.time.clocktype('dev_local_time'), marked{m}, 0);
+            garbageApp.markvalidinterval(probeHere, v(1), timeref, v(2), timeref); % does nothing if already marked
+            if options.Verbose
+                fprintf('%s: marked %.3f to %.3f s (microscope clock) as the valid interval on %s.\n', ...
+                    marked{m}, v(1), v(2), probeHere.elementstring());
+            end
+        end
+    end
 
     specs = specs(isNew);
     homeRec = homeRec(isNew);
