@@ -1682,12 +1682,25 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(lin.statement.variable.node, 'NCIT:C184706');
             testCase.verifyEqual(methodOf(lin), 'ordinary least squares estimation');
             testCase.verifyEqual(lin.model_fit.value.dependent_variable.unit.node, 'EMPTY:0000261');
+            % each coefficient's term names its meaning, the writer's letter is
+            % its symbol (did-schema [Haley border amplitude fit terms], Jess
+            % Haley 2026-12-07): slope is a rate of change, intercept the
+            % initial value
             co = entries(lin.model_fit.value.coefficients);
-            testCase.verifyEqual(co{1}.variable.node, 'STATO:0000656');
+            testCase.verifyEqual(co{1}.variable.node, 'SIO:001365');
+            testCase.verifyEqual(co{1}.variable.name, 'rate of change');
+            testCase.verifyEqual(co{1}.symbol, 'slope');
             testCase.verifyEqual(co{1}.numeric, 1 / 3000, 'AbsTol', 1e-15);
             testCase.verifyFalse(isfield(co{1}, 'value'), 'a coefficient is written in the new numeric shape');
-            testCase.verifyEqual(co{2}.variable.node, 'STATO:0000657');
+            testCase.verifyEqual(co{2}.variable.node, 'EMPTY:0000489');
+            testCase.verifyEqual(co{2}.variable.name, 'initial value');
+            testCase.verifyEqual(co{2}.symbol, 'intercept');
             testCase.verifyEqual(co{2}.numeric, 94 / 300, 'AbsTol', 1e-15);
+            % the variables carry the equation's letters too ([a fit with an
+            % equation names every symbol] S2)
+            testCase.verifyEqual(lin.model_fit.value.dependent_variable.symbol, 'f');
+            xl = entries(lin.model_fit.value.independent_variables);
+            testCase.verifyEqual(xl{1}.symbol, 't');
             testCase.verifyEqual(conditionTerms(lin), {'nematode growth medium'});
             % the growth group is the PLANNED one, exact, and is not a bin: no
             % bin width (decision #125)
@@ -1705,10 +1718,25 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyTrue(ismember('EMPTY:0000105', cv), 'the one-OD600 fit''s target OD600');
             testCase.verifyFalse(ismember('MCO:0000059', cv), 'no measured OD600 is claimed');
             jt = fits(cellfun(@(d) strcmp(d.model_fit.value.equation, 'f = a*OD600 + b*t'), fits));
+            testCase.verifyNumElements(jt, 1, 'the joint low-OD fit');
             if ~isempty(jt)
-                xv = entries(newNames(jt{1}).model_fit.value.independent_variables);
+                jv = newNames(jt{1}).model_fit.value;
+                xv = entries(jv.independent_variables);
                 testCase.verifyEqual(xv{1}.variable.node, 'EMPTY:0000105');
                 testCase.verifyEqual(xv{1}.variable.name, 'target seeding OD600');
+                testCase.verifyEqual(cellfun(@(e) e.symbol, xv, 'UniformOutput', false), {'OD600', 't'});
+                testCase.verifyEqual(jv.dependent_variable.symbol, 'f');
+                % a is the initial value per unit target seeding OD600; b, like
+                % the single fit's slope, a rate of change ([Haley border
+                % amplitude fit terms] Q1, Q3)
+                jc = entries(jv.coefficients);
+                testCase.verifyNumElements(jc, 2);
+                testCase.verifyEqual(jc{1}.variable.node, 'EMPTY:0000490');
+                testCase.verifyEqual(jc{1}.variable.name, 'initial value per unit target seeding OD600');
+                testCase.verifyEqual(jc{1}.symbol, 'a');
+                testCase.verifyEqual(jc{2}.variable.node, 'SIO:001365');
+                testCase.verifyEqual(jc{2}.variable.name, 'rate of change');
+                testCase.verifyEqual(jc{2}.symbol, 'b');
             end
             testCase.verifyNumElements(edgeAll(lin, 'input_id'), 11, 'row 12 is excluded');
 

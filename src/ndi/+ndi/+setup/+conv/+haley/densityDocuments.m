@@ -41,7 +41,8 @@ function out = densityDocuments(dataParentDir, sessions, built, options)
 %                         (model `linear`, a label), its independent variables
 %                         (`bacteria growth duration after seeding`, min; and
 %                         `target seeding OD600` for a joint fit, #110), coefficients (`slope` /
-%                         `intercept`; the joint fit's `a` / `b`, labels) and
+%                         `intercept`; the joint fit's `a` / `b`, each a term
+%                         for its meaning with the letter in `symbol`) and
 %                         goodness (r2, sse, sse per point); conditions the
 %                         seeding condition (`culture medium` = `nematode
 %                         growth medium` [without peptone], `bacterial patch
@@ -717,39 +718,43 @@ function v = fitValue(q)
 arguments
     q (1,1) struct
 end
+% every variable and coefficient carries its letter in `equation` as
+% `symbol` (did-schema did_v2_go_forward_class_audit.md [a fit with an
+% equation names every symbol], Jess Haley 2026-12-03)
 t = struct('variable', haleyTerm('bacteria growth duration after seeding'), ...
-    'unit', haleyTerm('minute'));
+    'unit', haleyTerm('minute'), 'symbol', 't');
 y = struct('variable', haleyTerm('fluorescence intensity'), ...
-    'unit', haleyTerm('arbitrary unit per millisecond'));
+    'unit', haleyTerm('arbitrary unit per millisecond'), 'symbol', 'f');
+% a coefficient's term names what it means, the writer's letter is its
+% `symbol` (did-schema did_v2_go_forward_class_audit.md [Haley border
+% amplitude fit terms], Jess Haley 2026-12-07): the border fluorescence
+% gained per minute of growth (the single fit's `slope`, the joint fit's
+% `b`) is `rate of change`; the value at growth duration 0 is `initial
+% value`, and the joint fit's `a` the `initial value per unit target
+% seeding OD600`. A coefficient is a list item, its number `numeric`
+% (did-schema did_v2_numeric_shape_plan.md [one shape for measured
+% numbers], section 8 answer 5; `value` was the old shape, removed by
+% did-schema #373)
 if strcmp(q.kind, 'joint')
     eq = 'f = a*OD600 + b*t';
     % the planned OD600 the patches were seeded at (decision #110, T19)
-    x = did2.build.list(struct('variable', haleyTerm('target seeding OD600')), t);
-    % each coefficient named by its symbol in the equation; a coefficient is
-    % a list item, its number `numeric` (did-schema
-    % did_v2_numeric_shape_plan.md [one shape for measured numbers], section
-    % 8 answer 5; `value` was the old shape, removed by did-schema #373)
-    co = did2.build.list(struct('variable', coefficient('a'), 'numeric', q.coef(1)), ...
-        struct('variable', coefficient('b'), 'numeric', q.coef(2)));
+    x = did2.build.list(struct('variable', haleyTerm('target seeding OD600'), ...
+        'symbol', 'OD600'), t);
+    co = did2.build.list( ...
+        struct('variable', haleyTerm('initial value per unit target seeding OD600'), ...
+            'symbol', 'a', 'numeric', q.coef(1)), ...
+        struct('variable', haleyTerm('rate of change'), 'symbol', 'b', 'numeric', q.coef(2)));
 else
     eq = 'f = slope*t + intercept';
     x = did2.build.list(t);
-    co = did2.build.list(struct('variable', haleyTerm('slope'), 'numeric', q.coef(1)), ...
-        struct('variable', haleyTerm('intercept'), 'numeric', q.coef(2)));
+    co = did2.build.list( ...
+        struct('variable', haleyTerm('rate of change'), 'symbol', 'slope', 'numeric', q.coef(1)), ...
+        struct('variable', haleyTerm('initial value'), 'symbol', 'intercept', 'numeric', q.coef(2)));
 end
 v = struct('model', haleyTerm('linear regression'), 'equation', eq, ...
     'independent_variables', x, 'dependent_variable', y, 'coefficients', co, ...
     'goodness', struct('r2', q.goodness(1), 'sse', q.goodness(2), ...
         'sse_per_point', q.goodness(2) / q.n));
-end
-
-function t = coefficient(symbol)
-% a regression coefficient (STATO:0000565), named by its symbol in the equation
-arguments
-    symbol {mustBeText}
-end
-r = haleyTerm('regression coefficient');
-t = did2.build.term(r.node, symbol);
 end
 
 function [rd, why] = densityReference(dataParentDir)
