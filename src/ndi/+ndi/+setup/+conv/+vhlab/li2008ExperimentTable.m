@@ -39,6 +39,10 @@ function [T, epochT] = li2008ExperimentTable()
 % experiment keeps the number and the animal of the later experiment has the
 % number incremented by one (f593, f607).
 %
+% The ferret number of the animal of 2007-05-29 was not recorded. It was
+% between f625 (2007-05-01) and f636 (2007-06-05), and it is given the
+% invented identifier 'f635approx'.
+%
 % The age and days of eye opening are those of the original analysis. For
 % 2007-06-05 the experiment log is less certain ("53-55" days old, eyes open
 % "20?" days).
@@ -77,9 +81,7 @@ function [T, epochT] = li2008ExperimentTable()
         "2006-09-11", "f576", 49, 16, "none",   "",        "Site2"; ...
         "2007-05-01", "f625", 60, 30, "none",   "",        "Site 1"; ...
         "2007-06-05", "f636", 57, 22, "none",   "",        "site1"; ... % number from the experiment log
-        ... % The ferret number of one experienced animal is not in its records; add
-        ... % its row here when the number is known:
-        ... %   2007-05-29: age 54, eyes open 19, stack "site1"
+        "2007-05-29", "f635approx", 54, 19, "none", "",    "site1"; ... % number not recorded; see help
         };
 
     T = cell2table(data, 'VariableNames', {'experimentDate', 'subjectIdentifier', ...
