@@ -1,0 +1,198 @@
+function [elementNames, report] = importStackROIs(S, stackFile, options)
+% IMPORTSTACKROIS - Import the cells of an analyzetpstack stack as ROI elements
+%
+% [ELEMENTNAMES, REPORT] = IMPORTSTACKROIS(S, STACKFILE, ...)
+%
+% Imports the cells of the analyzetpstack file STACKFILE (for example
+% '/data/2006-11-30/analysis/scratch/site1.stack') into the ndi.session.dir S.
+% The session must have been set up with ndi.setup.fitzpatricklab or
+% ndi.setup.vhlab, so that it has a two-photon imaging probe for each
+% reference location (the name and reference in the 'reference.txt' file of
+% each test directory).
+%
+% For each cell of the stack this function creates:
+%
+%   1. One ndi.element.timeseries of type 'roi' named 'cell_INDEX_ref_DIRNAME'
+%      (the analyzetpstack name 'cell INDEX ref DIRNAME' with underscores),
+%      with reference INDEX, built on the imaging probe where the cell was
+%      drawn.
+%   2. One epoch of that element for each recording (test directory) in which
+%      the cell is present and for which raw data were saved by analyzetpstack
+%      (the file STACK_DIRNAME_raw). The data are the raw fluorescence of the
+%      cell. The saved times are in the units of the stimulus clock; they are
+%      converted to the units of the microscope's clock with the file
+%      'vhprairieview2vhvis_spike2time.txt' written by
+%      ndi.setup.conv.vhlab.twophoton.writeFrameSyncFiles.
+%   3. One 'imageROI' document for each recording at the reference location of
+%      the cell, with the outline, pixel indexes and presence of the cell in
+%      that recording. A cell that the user moved or marked as not present in a
+%      later recording therefore has a different 'imageROI' document for each
+%      recording.
+%
+% Cells that already have an element of type 'roi' with the same name in the
+% session are skipped, so the function can be run again safely.
+%
+% ELEMENTNAMES is a cell array of the names of the elements that were made.
+% REPORT is a table with one row per cell and recording, with the variables
+% 'elementName', 'epochid', 'present', and 'hasData'.
+%
+% This function requires vhlab-TwoPhoton-matlab (tpStackCellInfo,
+% tpStackSavedFilenames) on the Matlab path.
+%
+% This function takes name/value pairs that modify its behavior:
+% |-----------------------|----------------------------------------------------|
+% | 'ImageSize' ([])      | The size [rows columns] of the frames, recorded in |
+% |                       | the 'imageROI' documents.                          |
+% | 'Epochs' ({})         | Only import recordings (test directories) with     |
+% |                       | these names. Default is all of the stack.          |
+% | 'Verbose' (true)      | Report progress on the command line.               |
+% |-----------------------|----------------------------------------------------|
+%
+% See also: ndi.setup.conv.vhlab.twophoton.writeFrameSyncFiles, tpStackCellInfo
+
+    arguments
+        S (1,1) ndi.session.dir
+        stackFile (1,:) char {mustBeFile}
+        options.ImageSize double = []
+        options.Epochs cell = {}
+        options.Verbose (1,1) logical = true
+    end
+
+    if isempty(which('tpStackCellInfo')) || isempty(which('tpStackSavedFilenames'))
+        error('ndi:setup:conv:vhlab:twophoton:importStackROIs:MissingTwoPhoton', ...
+            'tpStackCellInfo and tpStackSavedFilenames (vhlab-TwoPhoton-matlab) must be on the path.');
+    end
+
+    syncFilename = 'vhprairieview2vhvis_spike2time.txt';
+    sessionPath = S.getpath();
+
+    cells = tpStackCellInfo(stackFile, sessionPath);
+
+    % --- information about each recording: probe, time conversion, raw data ---
+
+    recNames = {};
+    for i = 1:numel(cells)
+        recNames = union(recNames, {cells(i).recordings.dirname});
+    end
+    recNames = union(recNames, {cells.dirname});
+    rec = struct('probe', {}, 'shift', {}, 'scale', {}, 'raw', {});
+    recMap = containers.Map('KeyType', 'char', 'ValueType', 'double');
+    for k = 1:numel(recNames)
+        recMap(recNames{k}) = k;
+        refStruct = vlt.file.loadStructArray(fullfile(sessionPath, recNames{k}, 'reference.txt'));
+        p = S.getprobes('name', refStruct(1).name, 'reference', refStruct(1).ref);
+        if numel(p) ~= 1
+            error('ndi:setup:conv:vhlab:twophoton:importStackROIs:NoProbe', ...
+                'Expected 1 probe named %s with reference %d for %s but found %d.', ...
+                refStruct(1).name, refStruct(1).ref, recNames{k}, numel(p));
+        end
+        rec(k).probe = p{1};
+        rec(k).shift = NaN;
+        rec(k).scale = NaN;
+        acq = dir(fullfile(sessionPath, [recNames{k} '-*']));
+        acq = sort({acq([acq.isdir]).name});
+        if ~isempty(acq) && isfile(fullfile(sessionPath, acq{1}, syncFilename))
+            v = load(fullfile(sessionPath, acq{1}, syncFilename), '-ascii');
+            rec(k).shift = v(1);
+            rec(k).scale = v(2);
+        end
+        rec(k).raw = [];
+        if isempty(options.Epochs) || any(strcmp(recNames{k}, options.Epochs))
+            [~, rawFile] = tpStackSavedFilenames(stackFile, recNames{k}, sessionPath);
+            if ~isempty(rawFile)
+                rec(k).raw = load(rawFile, '-mat');
+            end
+        end
+    end
+
+    % --- build the specifications of the elements, grouped by imaging probe ---
+
+    elementNames = cell(1, numel(cells));
+    rElement = strings(0,1); rEpoch = strings(0,1); rPresent = []; rHasData = [];
+    homeRec = zeros(1, numel(cells));
+    specs = struct('name', {}, 'reference', {}, 'type', {}, 'epochs', {}, 'extra_documents', {}, 'probe_id', {});
+
+    existingDocs = S.database_search(ndi.query('', 'isa', 'element') & ...
+        ndi.query('element.type', 'exact_string', 'roi'));
+    existingNames = cellfun(@(d) d.document_properties.element.name, existingDocs, 'UniformOutput', false);
+    isNew = true(1, numel(cells));
+
+    for i = 1:numel(cells)
+        elementNames{i} = strrep(cells(i).name, ' ', '_');
+        homeRec(i) = recMap(cells(i).dirname);
+        if any(strcmp(elementNames{i}, existingNames))
+            isNew(i) = false; % already imported; do not make it again
+        end
+        probeHere = rec(homeRec(i)).probe;
+        epochs = struct('epoch_id', {}, 'epoch_clock', {}, 't0_t1', {}, 'timepoints', {}, 'datapoints', {});
+        docs = {};
+        for j = 1:numel(cells(i).recordings)
+            r = cells(i).recordings(j);
+            if ~isempty(options.Epochs) && ~any(strcmp(r.dirname, options.Epochs))
+                continue;
+            end
+            k = recMap(r.dirname);
+            hasData = false;
+            if r.present && ~isempty(rec(k).raw)
+                index = find(strcmp(cells(i).name, rec(k).raw.listofcellnames), 1);
+                if ~isempty(index)
+                    if isnan(rec(k).scale)
+                        error('ndi:setup:conv:vhlab:twophoton:importStackROIs:NoSync', ...
+                            ['No ' syncFilename ' for ' r.dirname '; run ndi.setup.conv.vhlab.twophoton.writeFrameSyncFiles first.']);
+                    end
+                    t = (rec(k).raw.t{index}(:) - rec(k).shift) / rec(k).scale; % microscope clock
+                    epochs(end+1) = struct('epoch_id', r.dirname, 'epoch_clock', 'dev_local_time', ...
+                        't0_t1', [min(t) max(t)], 'timepoints', t, ...
+                        'datapoints', rec(k).raw.data{index}(:)); %#ok<AGROW>
+                    hasData = true;
+                end
+            end
+            roiDoc = S.newdocument('imageROI', ...
+                'imageROI.label', cells(i).name, ...
+                'imageROI.present', double(r.present), ...
+                'imageROI.n_vertices', numel(r.xi), ...
+                'imageROI.vertices_x', r.xi(:), ...
+                'imageROI.vertices_y', r.yi(:), ...
+                'imageROI.centroid_x', r.x, ...
+                'imageROI.centroid_y', r.y, ...
+                'imageROI.pixel_indexes', r.pixelinds(:), ...
+                'imageROI.image_size', options.ImageSize, ...
+                'epochid.epochid', r.dirname);
+            roiDoc = roiDoc.set_dependency_value('image_element_id', rec(k).probe.id());
+            docs{end+1} = roiDoc; %#ok<AGROW>
+            rElement(end+1,1) = string(elementNames{i}); %#ok<AGROW>
+            rEpoch(end+1,1) = string(r.dirname); %#ok<AGROW>
+            rPresent(end+1,1) = r.present; %#ok<AGROW>
+            rHasData(end+1,1) = hasData; %#ok<AGROW>
+        end
+        specs(i).name = elementNames{i};
+        specs(i).reference = cells(i).index;
+        specs(i).type = 'roi';
+        specs(i).epochs = epochs;
+        specs(i).extra_documents = docs;
+        specs(i).probe_id = probeHere.id();
+    end
+
+    report = table(rElement, rEpoch, rPresent, rHasData, ...
+        'VariableNames', {'elementName', 'epochid', 'present', 'hasData'});
+
+    specs = specs(isNew);
+    homeRec = homeRec(isNew);
+    elementNames = elementNames(isNew);
+    if isempty(specs)
+        return;
+    end
+
+    probeIds = {specs.probe_id};
+    [uniqueProbeIds, ~, group] = unique(probeIds);
+    specs = rmfield(specs, 'probe_id');
+    for g = 1:numel(uniqueProbeIds)
+        members = find(group == g);
+        probeHere = rec(homeRec(members(1))).probe;
+        if options.Verbose
+            fprintf('Adding %d ROI elements to probe %s...\n', numel(members), probeHere.elementstring());
+        end
+        ndi.element.timeseries.addMultiple(S, probeHere, specs(members), ...
+            'element_class', 'ndi.element.timeseries');
+    end
+end

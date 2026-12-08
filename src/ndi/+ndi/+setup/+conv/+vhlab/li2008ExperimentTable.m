@@ -1,0 +1,101 @@
+function [T, epochT] = li2008ExperimentTable()
+% LI2008EXPERIMENTTABLE - The two-photon experiments of Li, Van Hooser, Mazurek, White and Fitzpatrick (2008)
+%
+% [T, EPOCHT] = LI2008EXPERIMENTTABLE()
+%
+% Returns the two-photon experiments of
+%
+%   Li Y, Van Hooser SD, Mazurek M, White LE, Fitzpatrick D (2008) Experience
+%   with moving visual stimuli drives the early development of cortical
+%   direction selectivity. Nature 456:952-956.
+%
+% in which visually naive ferrets were imaged before and after several hours
+% of training with a drifting grating that moved back and forth along one axis
+% ("motion" training) or with a grating that was flashed and did not move
+% ("flash" training). The flash training experiments were repeated in 2010
+% because the original data were lost.
+%
+% T is a table with one row per experiment and the variables:
+%
+%   experimentDate    : the name of the experiment directory (YYYY-MM-DD)
+%   subjectIdentifier : the subject identifier (e.g., 'f592@fitzpatricklab.org')
+%   ageDays           : the postnatal age of the animal on experimentDate
+%   dateOfBirth       : experimentDate minus ageDays (YYYY-MM-DD)
+%   eyesOpen          : the 'Eyes open' value recorded with the experiment:
+%                     :   -1 means the eyes were closed and were opened by the
+%                     :      experimenters;
+%                     :    1 means one eye had opened naturally;
+%                     :    2 means both eyes had opened naturally
+%   trainingType      : "motion" or "flash"
+%   trainingDirection : the two directions of motion of the training grating
+%                     :    in compass degrees (e.g. "90 270"); "" for flash
+%   stackName         : the name of the analyzetpstack file in
+%                     :    'analysis/scratch' (without the extension .stack)
+%
+% Two ferret numbers were recorded twice in the original records with
+% different ages (f592 on 2006-11-30 and 2007-02-21; f606 on 2007-03-01 and
+% 2007-03-07). These cannot be the same animals, so the animal of the earlier
+% experiment keeps the number and the animal of the later experiment has the
+% number incremented by one (f593, f607).
+%
+% EPOCHT is a table with one row for each recording (test directory) that is
+% part of the study, with the variables 'experimentDate', 'epochid', and
+% 'epochType'. 'epochType' is a name in 'Li2008ApproachMappings.json':
+%
+%   preDir    : direction tuning test before training
+%   postDir   : direction tuning test after training
+%   prePhase  : counterphase grating (spatial phase) test before training
+%   postPhase : counterphase grating (spatial phase) test after training
+%
+% The recordings and their types are from the 'Best orientation test', 'Best
+% OT recovery test', 'Best Flash OT recovery test' and 'Best phase test'
+% associates of the cells in the original analysis, and from the recordings at
+% the same reference location in the analyzetpstack files.
+%
+% See also: ndi.setup.conv.vhlab.importLi2008Experiment
+
+    data = { ...
+        "2006-11-30", "f592", 34,  1, "motion", "90 270",  "site1"; ...
+        "2007-02-01", "f600", 33,  1, "motion", "135 315", "site1"; ...
+        "2007-02-21", "f593", 35,  2, "motion", "0 180",   "Site1"; ...
+        "2007-03-01", "f606", 33,  1, "motion", "90 270",  "site1"; ...
+        "2007-03-07", "f607", 32,  1, "motion", "45 225",  "site3"; ...
+        "2010-03-04", "f816", 31, -1, "flash",  "",        "RightHem"; ...
+        "2010-03-05", "f817", 32, -1, "flash",  "",        "Stack 1"; ...
+        };
+
+    T = cell2table(data, 'VariableNames', {'experimentDate', 'subjectIdentifier', ...
+        'ageDays', 'eyesOpen', 'trainingType', 'trainingDirection', 'stackName'});
+    T.subjectIdentifier = T.subjectIdentifier + "@fitzpatricklab.org";
+    T.dateOfBirth = string(datetime(T.experimentDate, 'InputFormat', 'yyyy-MM-dd') - days(T.ageDays), 'yyyy-MM-dd');
+    T = T(:, {'experimentDate', 'subjectIdentifier', 'ageDays', 'dateOfBirth', 'eyesOpen', ...
+        'trainingType', 'trainingDirection', 'stackName'});
+
+    epochs = { ...
+        "2006-11-30", "preDir",    ["t00003" "t00004"]; ...
+        "2006-11-30", "postDir",   ["t00007" "t00008" "t00009"]; ... % t00009 repeats t00008
+        "2007-02-01", "preDir",    ["t00001" "t00002" "t00003"]; ...
+        "2007-02-01", "postDir",   ["t00011" "t00013" "t00014"]; ...
+        "2007-02-21", "preDir",    ["t00001" "t00002" "t00003" "t00004" "t00005"]; ... % t00005 has no after test
+        "2007-02-21", "postDir",   ["t00006" "t00007" "t00008" "t00009"]; ...
+        "2007-03-01", "preDir",    ["t00002" "t00003" "t00004" "t00005"]; ...
+        "2007-03-01", "postDir",   ["t00007" "t00008" "t00009" "t00010"]; ...
+        "2007-03-07", "preDir",    ["t00001" "t00011"]; ...
+        "2007-03-07", "postDir",   ["t00010" "t00021"]; ...
+        "2010-03-04", "preDir",    "t00004"; ...
+        "2010-03-04", "postDir",   ["t00009" "t00010"]; ... % t00010 repeats t00009 at full contrast
+        "2010-03-04", "prePhase",  "t00005"; ...
+        "2010-03-04", "postPhase", "t00007"; ...
+        "2010-03-05", "preDir",    "t00001"; ...
+        "2010-03-05", "postDir",   "t00002"; ...
+        };
+
+    experimentDate = strings(0,1); epochid = strings(0,1); epochType = strings(0,1);
+    for i = 1:size(epochs, 1)
+        n = numel(epochs{i,3});
+        experimentDate = [experimentDate; repmat(epochs{i,1}, n, 1)]; %#ok<AGROW>
+        epochType = [epochType; repmat(epochs{i,2}, n, 1)]; %#ok<AGROW>
+        epochid = [epochid; epochs{i,3}(:)]; %#ok<AGROW>
+    end
+    epochT = table(experimentDate, epochid, epochType);
+end

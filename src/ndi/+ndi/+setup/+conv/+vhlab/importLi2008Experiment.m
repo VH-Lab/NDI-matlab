@@ -1,0 +1,147 @@
+function [S, report] = importLi2008Experiment(dirname, options)
+% IMPORTLI2008EXPERIMENT - Import one two-photon experiment of Li et al. (2008) into NDI
+%
+% [S, REPORT] = IMPORTLI2008EXPERIMENT(DIRNAME, ...)
+%
+% Imports the experiment directory DIRNAME (for example,
+% '/data/2008NaturePaper/2006-11-30') into an NDI session. The experiment
+% must be listed in ndi.setup.conv.vhlab.li2008ExperimentTable. The steps are:
+%
+%   1. Write 'subject.txt' in DIRNAME if it is not already there.
+%   2. Write the files that synchronize the two-photon frames with the
+%      stimulus clock (ndi.setup.conv.vhlab.twophoton.writeFrameSyncFiles).
+%   3. Open (or create) the session with ndi.setup.fitzpatricklab, using the
+%      directory name as the session reference.
+%   4. Make the subject document.
+%   5. Mark each recording of the study as a test before or after training
+%      ('stimulus_approach' documents; see 'Li2008ApproachMappings.json').
+%   6. Add the treatments of the subject: the motion or flash training, the
+%      date of birth, the experiment date, and eye opening
+%      (ndi.setup.conv.vhlab.li2008TreatmentTable).
+%   7. Import the cells of the analyzetpstack file as ROI elements with their
+%      raw fluorescence and their outline in each recording
+%      (ndi.setup.conv.vhlab.twophoton.importStackROIs).
+%
+% S is the ndi.session.dir object. REPORT is a structure with the fields
+% 'sync' (the table from writeFrameSyncFiles) and 'roi' (the table from
+% importStackROIs).
+%
+% This function takes name/value pairs that modify its behavior:
+% |--------------------------|----------------------------------------------------|
+% | 'BiologicalSex' ("")     | The sex of the animal ("female" or "male"). It was |
+% |                          | not recorded with the experiment; if it is "", the |
+% |                          | subject has no sex.                                |
+% | 'ImportROIs' (true)      | Perform step 7.                                    |
+% | 'ImageSize' ([512 512])  | The size of the frames, for the ROI documents.     |
+% | 'Overwrite' (false)      | Replace existing 'stimulus_approach' documents and |
+% |                          | sync files.                                        |
+% |--------------------------|----------------------------------------------------|
+%
+% Example:
+%   S = ndi.setup.conv.vhlab.importLi2008Experiment('/data/2008NaturePaper/2006-11-30');
+%
+% See also: ndi.setup.conv.vhlab.importLi2008Study, ndi.setup.conv.vhlab.li2008ExperimentTable
+
+    arguments
+        dirname (1,:) char {mustBeFolder}
+        options.BiologicalSex (1,1) string = ""
+        options.ImportROIs (1,1) logical = true
+        options.ImageSize double = [512 512]
+        options.Overwrite (1,1) logical = false
+    end
+
+    [~, expName] = fileparts(dirname);
+    [T, epochT] = ndi.setup.conv.vhlab.li2008ExperimentTable();
+    row = T(T.experimentDate == expName, :);
+    if isempty(row)
+        error('ndi:setup:conv:vhlab:importLi2008Experiment:UnknownExperiment', ...
+            'Experiment ''%s'' is not in li2008ExperimentTable.', expName);
+    end
+    epochT = epochT(epochT.experimentDate == expName, :);
+
+    stackFile = fullfile(dirname, 'analysis', 'scratch', char(row.stackName + ".stack"));
+    for i = 1:height(epochT)
+        if ~isfile(fullfile(dirname, char(epochT.epochid(i)), 'stimtimes.txt'))
+            error('ndi:setup:conv:vhlab:importLi2008Experiment:MissingEpoch', ...
+                'Test directory %s of %s has no stimtimes.txt.', epochT.epochid(i), dirname);
+        end
+    end
+    if options.ImportROIs && ~isfile(stackFile)
+        error('ndi:setup:conv:vhlab:importLi2008Experiment:MissingStack', ...
+            'Stack file %s not found.', stackFile);
+    end
+
+    % --- Step 1: subject file ---
+
+    subjectFile = fullfile(dirname, 'subject.txt');
+    if isfile(subjectFile)
+        existing = strtrim(fileread(subjectFile));
+        if ~strcmp(existing, row.subjectIdentifier)
+            error('ndi:setup:conv:vhlab:importLi2008Experiment:SubjectFileMismatch', ...
+                '%s holds ''%s'' but ''%s'' was expected.', subjectFile, existing, row.subjectIdentifier);
+        end
+    else
+        fid = fopen(subjectFile, 'w');
+        if fid < 0
+            error('ndi:setup:conv:vhlab:importLi2008Experiment:WriteFailed', ...
+                'Could not open %s for writing.', subjectFile);
+        end
+        fprintf(fid, '%s\n', row.subjectIdentifier);
+        fclose(fid);
+    end
+
+    % --- Step 2: frame synchronization files ---
+
+    report.sync = ndi.setup.conv.vhlab.twophoton.writeFrameSyncFiles(dirname, 'Overwrite', options.Overwrite);
+    report.roi = table();
+    disp(report.sync);
+
+    % --- Step 3: session ---
+
+    S = ndi.setup.fitzpatricklab(expName, dirname);
+    S.getprobes(); % make sure the probes exist
+
+    % --- Step 4: subject ---
+
+    subjectTable = table(string(S.getpath()), string(S.id()), row.subjectIdentifier, ...
+        options.BiologicalSex, "Mustela putorius furo", ...
+        'VariableNames', {'sessionPath', 'sessionID', 'subjectIdentifier', 'BiologicalSex', 'species'});
+    existingSubjectDocs = S.database_search(ndi.query('', 'isa', 'subject'));
+    subM = ndi.setup.NDIMaker.subjectMaker();
+    subjectInfo = subM.getSubjectInfoFromTable(subjectTable, ...
+        ndi.setup.conv.vhlab.SubjectInformationCreator());
+    subDocStruct = subM.makeSubjectDocuments(subjectInfo, 'existingSubjectDocs', existingSubjectDocs);
+    subM.addSubjectsToSessions({S}, subDocStruct.documents);
+
+    % --- Step 5: before/after training approaches ---
+
+    mappingFile = fullfile(ndi.toolboxdir, '+ndi', '+setup', '+conv', '+vhlab', 'Li2008ApproachMappings.json');
+    mappings = jsondecode(fileread(mappingFile));
+    mappings = mappings.approachMappings;
+    epochid = {}; approachMapping = {};
+    for i = 1:height(epochT)
+        for j = 1:numel(mappings)
+            if strcmp(mappings(j).name, epochT.epochType(i))
+                epochid{end+1,1} = char(epochT.epochid(i)); %#ok<AGROW>
+                approachMapping{end+1,1} = mappings(j).value; %#ok<AGROW>
+            end
+        end
+    end
+    approachT = table(epochid, approachMapping);
+    stimMaker = ndi.setup.NDIMaker.stimulusDocMaker(S, 'vhlab');
+    stimMaker.table2approachDocs(approachT, 'approachMapping', ...
+        'FilenameVariable', 'epochid', 'Overwrite', options.Overwrite);
+
+    % --- Step 6: treatments ---
+
+    treatmentT = ndi.setup.conv.vhlab.li2008TreatmentTable(S, row);
+    treatM = ndi.setup.NDIMaker.treatmentMaker();
+    treatM.addTreatmentsFromTable(S, treatmentT, 'doAdd', true);
+
+    % --- Step 7: cells ---
+
+    if options.ImportROIs
+        [~, report.roi] = ndi.setup.conv.vhlab.twophoton.importStackROIs(S, stackFile, ...
+            'ImageSize', options.ImageSize);
+    end
+end

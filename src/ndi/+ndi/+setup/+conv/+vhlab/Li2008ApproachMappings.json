@@ -1,0 +1,12 @@
+{
+    "approachMappings": [
+        { "name": "preDir",    "value": "EMPTY:purpose: assessing direction of motion tuning" },
+        { "name": "preDir",    "value": "EMPTY:approach: before artificial visual stimulation" },
+        { "name": "postDir",   "value": "EMPTY:purpose: assessing direction of motion tuning" },
+        { "name": "postDir",   "value": "EMPTY:approach: after artificial visual stimulation" },
+        { "name": "prePhase",  "value": "EMPTY:purpose: assessing spatial phase tuning" },
+        { "name": "prePhase",  "value": "EMPTY:approach: before artificial visual stimulation" },
+        { "name": "postPhase", "value": "EMPTY:purpose: assessing spatial phase tuning" },
+        { "name": "postPhase", "value": "EMPTY:approach: after artificial visual stimulation" }
+    ]
+}
