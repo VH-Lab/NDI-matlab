@@ -28,6 +28,9 @@ function results = importLi2008Study(parentDir, options)
 %   ingestionSame     : from ndi.setup.conv.vhlab.twophoton.checkIngestion:
 %                     :    1 if everything read the same after ingestion, 0
 %                     :    if not, NaN if not checked
+%   inDataset         : 1 if the session was added to (or was already in)
+%                     :    'Dataset', 0 if adding it failed, NaN if no
+%                     :    dataset was given
 %
 % This function takes name/value pairs that modify its behavior:
 % |--------------------------|----------------------------------------------------|
@@ -42,6 +45,12 @@ function results = importLi2008Study(parentDir, options)
 % | 'CheckIngestion' (false) | Ingest each session and run checkIngestion on its  |
 % |                          | first recording before training. This takes a long |
 % |                          | time and several gigabytes per experiment.         |
+% | 'Dataset' ([])           | An ndi.dataset. Each session is ingested (if it is |
+% |                          | not) and then added to the dataset with            |
+% |                          | ndi.dataset/add_ingested_session, after the import |
+% |                          | and the checks. A session that is already in the   |
+% |                          | dataset is left as it is. The dataset holds a copy |
+% |                          | of the session as it is when it is added.          |
 % |--------------------------|----------------------------------------------------|
 %
 % Example:
@@ -59,6 +68,12 @@ function results = importLi2008Study(parentDir, options)
         options.ForceUpdate (1,1) logical = false
         options.CheckSync (1,1) logical = true
         options.CheckIngestion (1,1) logical = false
+        options.Dataset = []
+    end
+
+    if ~isempty(options.Dataset) && ~isa(options.Dataset, 'ndi.dataset')
+        error('ndi:setup:conv:vhlab:importLi2008Study:NotADataset', ...
+            '''Dataset'' must be an ndi.dataset object.');
     end
 
     [T, epochT] = ndi.setup.conv.vhlab.li2008ExperimentTable();
@@ -82,6 +97,7 @@ function results = importLi2008Study(parentDir, options)
     maxDataDifference = NaN(n, 1);
     numNotCompared = NaN(n, 1);
     ingestionSame = NaN(n, 1);
+    inDataset = NaN(n, 1);
 
     for i = 1:n
         expName = char(experimentDate(i));
@@ -122,9 +138,27 @@ function results = importLi2008Study(parentDir, options)
                 r = ndi.setup.conv.vhlab.twophoton.checkIngestion(S, char(pre.epochid(1)));
                 ingestionSame(i) = double(all(r.same) && all(r.message == ""));
             end
+
+            if ~isempty(options.Dataset)
+                inDataset(i) = 0;
+                [~, idList] = options.Dataset.session_list();
+                if any(strcmp(S.id(), idList))
+                    inDataset(i) = 1;
+                else
+                    if ~S.isIngested()
+                        disp('Ingesting the session (this can take a long time)...');
+                        [b, errmsg] = S.ingest();
+                        if ~b
+                            error('Ingestion failed: %s', errmsg);
+                        end
+                    end
+                    options.Dataset.add_ingested_session(S);
+                    inDataset(i) = 1;
+                end
+            end
         catch ME
             if status(i) == "imported"
-                message(i) = "imported, but a check failed: " + string(ME.message);
+                message(i) = "imported, but a later step failed: " + string(ME.message);
             else
                 status(i) = "error";
                 message(i) = string(ME.message);
@@ -136,7 +170,7 @@ function results = importLi2008Study(parentDir, options)
     end
 
     results = table(experimentDate, status, message, numSyncProblems, maxSyncResidual, numROIs, ...
-        maxTimeDifference, maxDataDifference, numNotCompared, ingestionSame);
+        maxTimeDifference, maxDataDifference, numNotCompared, ingestionSame, inDataset);
     fprintf('\n');
     disp(results);
 end
