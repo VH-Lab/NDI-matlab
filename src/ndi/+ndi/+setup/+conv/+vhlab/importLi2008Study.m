@@ -132,7 +132,8 @@ function results = importLi2008Study(parentDir, options)
             end
 
             if options.CheckIngestion
-                pre = epochT(epochT.experimentDate == experimentDate(i) & epochT.epochType == "preDir", :);
+                pre = epochT(epochT.experimentDate == experimentDate(i) & ...
+                    ismember(epochT.epochType, ["preDir" "dir"]), :);
                 r = ndi.setup.conv.vhlab.twophoton.checkIngestion(S, char(pre.epochid(1)));
                 ingestionSame(i) = double(all(r.same) && all(r.message == ""));
             end

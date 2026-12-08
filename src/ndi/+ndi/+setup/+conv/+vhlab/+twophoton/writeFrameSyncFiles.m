@@ -142,12 +142,24 @@ function report = writeFrameSyncFiles(dirname, options)
         end
         methodHere = "tpcorrecttptimes";
         if isempty(tStim)
-            if numel(tTrigger) ~= numel(tImage)
+            if numel(tTrigger) == numel(tImage)
+                tStim = tTrigger(:);
+                methodHere = "one trigger per frame";
+            elseif numel(tTrigger) > numel(tImage) && numel(tImage) >= 2
+                % Fewer frames than triggers (for example, image files are
+                % missing). If the first triggers line up with the frames that
+                % are there to within 10 ms, they are one trigger per frame.
+                tTry = tTrigger(1:numel(tImage));
+                pTry = polyfit(tImage(:), tTry(:), 1);
+                if max(abs(polyval(pTry, tImage(:)) - tTry(:))) < 0.010
+                    tStim = tTry(:);
+                    methodHere = "one trigger per frame (first " + numel(tImage) + " of " + numel(tTrigger) + " triggers)";
+                end
+            end
+            if isempty(tStim)
                 status(end+1,1) = strtrim("number of triggers differs from number of frames. " + legacyMessage); %#ok<AGROW>
                 continue;
             end
-            tStim = tTrigger(:);
-            methodHere = "one trigger per frame";
         end
         method(end) = methodHere;
         n = numel(tImage);

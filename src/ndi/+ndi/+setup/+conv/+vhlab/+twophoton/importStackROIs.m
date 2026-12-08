@@ -56,7 +56,9 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
 % |                       | does have times as the valid interval of that      |
 % |                       | recording on its imaging probe (a 'valid_interval' |
 % |                       | document of ndi.app.markgarbage). ROI elements     |
-% |                       | inherit it from the probe.                         |
+% |                       | inherit it from the probe. Only frames that have   |
+% |                       | no time in any cell count. Valid intervals that    |
+% |                       | are already on those probes are removed first.     |
 % | 'Verbose' (true)      | Report progress on the command line.               |
 % |-----------------------|----------------------------------------------------|
 %
@@ -90,6 +92,7 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
     end
     recNames = union(recNames, {cells.dirname});
     rec = struct('probe', {}, 'shift', {}, 'scale', {}, 'raw', {});
+    validRange = containers.Map('KeyType', 'char', 'ValueType', 'any'); % recording -> [t0 t1], microscope clock
     recMap = containers.Map('KeyType', 'char', 'ValueType', 'double');
     for k = 1:numel(recNames)
         recMap(recNames{k}) = k;
@@ -115,6 +118,25 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
             [~, rawFile] = tpStackSavedFilenames(stackFile, recNames{k}, sessionPath);
             if ~isempty(rawFile)
                 rec(k).raw = load(rawFile, '-mat');
+                % Was part of the recording left out of the analysis? Then there
+                % are frames that have no time in any cell. (Single cells can
+                % also lack times for some frames; that is not an exclusion.)
+                numSamples = cellfun(@numel, rec(k).raw.t);
+                if ~isempty(numSamples) && all(numSamples == numSamples(1)) && ~isnan(rec(k).scale)
+                    allT = NaN(numSamples(1), numel(rec(k).raw.t));
+                    for c = 1:numel(rec(k).raw.t)
+                        allT(:,c) = rec(k).raw.t{c}(:);
+                    end
+                    frameKnown = any(~isnan(allT), 2);
+                    if any(frameKnown) && any(~frameKnown)
+                        v = [min(allT(:), [], 'omitnan') max(allT(:), [], 'omitnan')];
+                        validRange(recNames{k}) = (v - rec(k).shift) / rec(k).scale;
+                        if options.Verbose
+                            fprintf('%s: %d of %d frames have no time in any cell (left out of the original analysis).\n', ...
+                                recNames{k}, sum(~frameKnown), numel(frameKnown));
+                        end
+                    end
+                end
             end
         end
     end
@@ -128,7 +150,6 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
 
     frameTimeCache = containers.Map('KeyType', 'char', 'ValueType', 'any');
     reportedNaN = containers.Map('KeyType', 'char', 'ValueType', 'logical');
-    validRange = containers.Map('KeyType', 'char', 'ValueType', 'any'); % recording -> [t0 t1], microscope clock
 
     existingDocs = S.database_search(ndi.query('', 'isa', 'element') & ...
         ndi.query('element.type', 'exact_string', 'roi'));
@@ -160,14 +181,6 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
                     end
                     t = (rec(k).raw.t{index}(:) - rec(k).shift) / rec(k).scale; % microscope clock
                     d = rec(k).raw.data{index}(:);
-                    if any(isnan(t)) && any(~isnan(t))
-                        rangeHere = [min(t) max(t)]; % the part the original analysis used
-                        if isKey(validRange, r.dirname)
-                            v = validRange(r.dirname);
-                            rangeHere = [min(v(1), rangeHere(1)) max(v(2), rangeHere(2))];
-                        end
-                        validRange(r.dirname) = rangeHere;
-                    end
                     if any(isnan(t)) && ~options.FillMissingFrameTimes && options.Verbose && ~isKey(reportedNaN, r.dirname)
                         reportedNaN(r.dirname) = true;
                         fprintf('%s: %d of %d frames have no time in the raw data and are left out.\n', ...
@@ -182,7 +195,7 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
                                 if isempty(frameTimeCache(r.dirname))
                                     fprintf('%s: frames with no time in the raw data are left out.\n', r.dirname);
                                 else
-                                    fprintf('%s: filling in frame times that are missing in the raw data.\n', r.dirname);
+                                    fprintf('%s: some cells have frames with no time in the raw data; filling them in.\n', r.dirname);
                                 end
                             end
                         end
@@ -239,6 +252,14 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
 
     if options.MarkValidIntervals
         garbageApp = ndi.app.markgarbage(S);
+        % start from a clean slate on the probes of the recordings that were read
+        clearedIds = {};
+        for k = 1:numel(rec)
+            if ~isempty(rec(k).raw) && ~any(strcmp(rec(k).probe.id(), clearedIds))
+                garbageApp.clearvalidinterval(rec(k).probe);
+                clearedIds{end+1} = rec(k).probe.id(); %#ok<AGROW>
+            end
+        end
         marked = keys(validRange);
         for m = 1:numel(marked)
             probeHere = rec(recMap(marked{m})).probe;
