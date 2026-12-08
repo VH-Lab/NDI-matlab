@@ -667,7 +667,9 @@ classdef epochset
                ginfo_big = ginfo_small; % no compression
                return;
            end
-           ginfo_big.nodes = ginfo_small.nodes;
+           if isfield(ginfo_small,'nodes') % an epoch graph has only cost and mapping
+               ginfo_big.nodes = ginfo_small.nodes;
+           end
            cost = full(ginfo_small.cost_sparse);
            cost(cost==0) = Inf;
            ginfo_big.cost = cost;
