@@ -18,7 +18,8 @@ methods
         %                         the following columns:
         %                         - 'subjectIdentifier' (string/char)
         %                         - 'species' (string/char, e.g., 'Mustela putorius furo')
-        %                         - 'BiologicalSex' (string/char, e.g., 'female')
+        %                         - 'BiologicalSex' (string/char, e.g., 'female'; '' or
+        %                           'unknown' if it was not recorded)
         %
         %   Outputs:
         %       subjectIdentifier (char): The local identifier for the subject. Returns NaN
@@ -80,6 +81,8 @@ methods
                 biologicalSex = openminds.controlledterms.BiologicalSex(...
                     'name', 'male', ...
                     'preferredOntologyIdentifier', 'PATO:0000384');
+            elseif ismissing(sex_val) || strlength(sex_val) == 0 || strcmpi(sex_val, 'unknown')
+                % the sex was not recorded; biologicalSex remains NaN
             else
                 warning('createSubjectInformation:UnknownSex', 'BiologicalSex ''%s'' is not currently handled.', sex_val);
                 % biologicalSex remains NaN
