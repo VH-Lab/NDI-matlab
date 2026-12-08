@@ -155,10 +155,17 @@ function report = writeFrameSyncFiles(dirname, options)
             status(end+1,1) = "fewer than 2 frame times"; %#ok<AGROW>
             continue;
         end
-        p = polyfit(tImage(1:n), tStim(1:n), 1);
+        tImage = tImage(:);
+        tStim = tStim(:);
+        good = ~isnan(tImage(1:n)) & ~isnan(tStim(1:n)); % frames with a time on both clocks
+        if sum(good) < 2
+            status(end+1,1) = "fewer than 2 frames have a time on both clocks"; %#ok<AGROW>
+            continue;
+        end
+        p = polyfit(tImage(good), tStim(good), 1);
         shift(end) = p(2);
         scale(end) = p(1);
-        maxResidual(end) = max(abs(polyval(p, tImage(1:n)) - tStim(1:n)));
+        maxResidual(end) = max(abs(polyval(p, tImage(good)) - tStim(good)));
 
         fid = fopen(syncFile, 'w');
         if fid < 0
