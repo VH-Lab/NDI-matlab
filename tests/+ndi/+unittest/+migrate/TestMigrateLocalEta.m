@@ -910,8 +910,10 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 p = methods{k}.method.parameters;
                 if isstruct(p); p = num2cell(p); end
                 names = cellfun(@variableName, p, 'UniformOutput', false);
-                if any(strcmp(names, 'orientation')) && any(strcmp(names, 'animation type')) ...
-                        && any(strcmp(names, 'high colour'))
+                % the setting terms of did-schema #89 (Orientation, pattern
+                % high color); animType keeps its label (row T25 is open)
+                if any(strcmp(names, 'Orientation')) && any(strcmp(names, 'animation type')) ...
+                        && any(strcmp(names, 'pattern high color'))
                     withUnread = withUnread + 1;
                 end
             end
