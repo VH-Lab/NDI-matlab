@@ -94,11 +94,11 @@ classdef TestHartleyBasisGratings < matlab.unittest.TestCase
                 - methodParam(gratings{1}, 'spatial phase'), 180);
 
             % everything else about the pair IS the same, which is the point
-            testCase.verifyEqual(methodParam(gratings{1}, 'orientation'), ...
-                methodParam(gratings{2}, 'orientation'));
+            testCase.verifyEqual(methodParam(gratings{1}, 'Orientation'), ...
+                methodParam(gratings{2}, 'Orientation'));
             testCase.verifyEqual( ...
-                methodParam(gratings{1}, 'spatial frequency'), ...
-                methodParam(gratings{2}, 'spatial frequency'));
+                methodParam(gratings{1}, 'Spatial Frequency'), ...
+                methodParam(gratings{2}, 'Spatial Frequency'));
 
             e = byPres('pres_a');
             testCase.verifyEqual(numel(e.item_ids), 2);
@@ -116,10 +116,10 @@ classdef TestHartleyBasisGratings < matlab.unittest.TestCase
             bodies = presentationAndCalcs('pres_a', basis, [0 1 2 3]);
             gratings = ndi.migrate.internal.hartleyBasisGratings(bodies);
             testCase.verifyEqual(numel(gratings), 4);
-            testCase.verifyEqual(methodParam(gratings{1}, 'orientation'), 0);
-            testCase.verifyEqual(methodParam(gratings{2}, 'orientation'), 90);
-            testCase.verifyEqual(methodParam(gratings{3}, 'orientation'), 180);
-            testCase.verifyEqual(methodParam(gratings{4}, 'orientation'), 270);
+            testCase.verifyEqual(methodParam(gratings{1}, 'Orientation'), 0);
+            testCase.verifyEqual(methodParam(gratings{2}, 'Orientation'), 90);
+            testCase.verifyEqual(methodParam(gratings{3}, 'Orientation'), 180);
+            testCase.verifyEqual(methodParam(gratings{4}, 'Orientation'), 270);
         end
 
         function testTheSpatialFrequencyIsStatedInCyclesPerPixel(testCase)
@@ -134,13 +134,13 @@ classdef TestHartleyBasisGratings < matlab.unittest.TestCase
             bodies = presentationAndCalcs('pres_a', basis, 0);
             gratings = ndi.migrate.internal.hartleyBasisGratings(bodies);
             g = gratings{1};
-            testCase.verifyEqual(methodParam(g, 'spatial frequency'), 5/200, ...
+            testCase.verifyEqual(methodParam(g, 'Spatial Frequency'), 5/200, ...
                 'AbsTol', 1e-12);   % hypot(3,4)/M, M = 200
-            testCase.verifyEqual(methodUnit(g, 'spatial frequency'), 'cycles per pixel');
+            testCase.verifyEqual(methodUnit(g, 'Spatial Frequency'), 'cycles per pixel');
             % size, position and a drift rate are ABSENT, not zero
             testCase.verifyEmpty(methodParam(g, 'size'));
             testCase.verifyEmpty(methodParam(g, 'position'));
-            testCase.verifyEmpty(methodParam(g, 'temporal frequency'));
+            testCase.verifyEmpty(methodParam(g, 'Temporal Frequency'));
         end
 
         function testDurationIsOneOverFps(testCase)
@@ -148,10 +148,27 @@ classdef TestHartleyBasisGratings < matlab.unittest.TestCase
             bodies = presentationAndCalcs('pres_a', basis, 0);
             [gratings, byPres] = ndi.migrate.internal.hartleyBasisGratings(bodies);
             g = gratings{1};
-            testCase.verifyEqual(methodParam(g, 'duration'), 0.1);      % fps = 10
-            testCase.verifyEqual(methodUnit(g, 'duration'), 'second');
-            testCase.verifyEqual(methodParam(g, 'contrast'), 1);
+            testCase.verifyEqual(methodParam(g, 'Duration'), 0.1);      % fps = 10
+            testCase.verifyEqual(methodUnit(g, 'Duration'), 'second');
+            testCase.verifyEqual(methodParam(g, 'Contrast'), 1);
             testCase.verifyEqual(byPres('pres_a').duration, 0.1);
+        end
+
+        function testTheBasisVariablesAreRegisteredTerms(testCase)
+            % [stimulus parameter terms batch 1] (T1: "Duration NCIT:C25330
+            % ... each Hartley basis grating") and [distance, phase, smoothing
+            % and background time rows] (T20), Jess Haley, 2026-12-04 and
+            % 2026-12-07; Waltham-Data-Science/did-schema#89
+            basis = struct('kx', 3, 'ky', 4, 's', 1, 'order', 1);
+            bodies = presentationAndCalcs('pres_a', basis, 0);
+            gratings = ndi.migrate.internal.hartleyBasisGratings(bodies);
+            p = gratings{1}.method.parameters;
+            if isstruct(p); p = num2cell(p); end
+            got = cellfun(@(e) [char(e.variable.name) ' ' char(e.variable.node)], p, ...
+                'UniformOutput', false);
+            testCase.verifyEqual(sort(got(:))', sort({'Orientation NCIT:C165680', ...
+                'spatial phase EMPTY:0000497', 'Spatial Frequency NCIT:C75389', ...
+                'Contrast NCIT:C70754', 'Duration NCIT:C25330'}));
         end
 
         function testTheMintedDocumentIsAStandaloneMethod(testCase)
@@ -189,9 +206,9 @@ classdef TestHartleyBasisGratings < matlab.unittest.TestCase
                 ndi.migrate.internal.hartleyBasisGratings(bodies);
             e = byPres('pres_a');
             testCase.verifyEqual(e.order, [1 2 3]);
-            testCase.verifyEqual(methodParam(gratings{e.order(1)}, 'orientation'), 0);
-            testCase.verifyEqual(methodParam(gratings{e.order(2)}, 'orientation'), 90);
-            testCase.verifyEqual(methodParam(gratings{e.order(3)}, 'orientation'), 180);
+            testCase.verifyEqual(methodParam(gratings{e.order(1)}, 'Orientation'), 0);
+            testCase.verifyEqual(methodParam(gratings{e.order(2)}, 'Orientation'), 90);
+            testCase.verifyEqual(methodParam(gratings{e.order(3)}, 'Orientation'), 180);
         end
 
         function testFrameTimesAreCarriedThrough(testCase)

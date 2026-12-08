@@ -318,21 +318,27 @@ function recipe = basisRecipe(kx, ky, s, M, contrast, duration)
 %                        own unit rather than written into cycles per degree.
 %     contrast           from the generator spec.
 %     duration           1/fps, unit second -- omitted when fps is absent.
+%   The variables are registered terms ([stimulus parameter terms batch 1]
+%   (T1) and [distance, phase, smoothing and background time rows], Jess
+%   Haley, 2026-12-04 and 2026-12-07; ndi.migrate.internal.stimulusSettingTerm;
+%   Waltham-Data-Science/did-schema#89): Orientation NCIT:C165680, spatial
+%   phase EMPTY:0000497, Spatial Frequency NCIT:C75389, Contrast
+%   NCIT:C70754, Duration NCIT:C25330. The units stay names, as before.
 entries = struct('variable', {}, 'unit', {}, 'form', {}, 'value', {});
-entries(end+1) = struct('variable', 'orientation', 'unit', 'degree', ...
+entries(end+1) = struct('variable', settingTerm('Orientation'), 'unit', 'degree', ...
     'form', 'quantity', 'value', mod(atan2d(double(ky), double(kx)), 360));
 phase = -45;
 if s < 0
     phase = 135;
 end
-entries(end+1) = struct('variable', 'spatial phase', 'unit', 'degree', ...
+entries(end+1) = struct('variable', settingTerm('spatial phase'), 'unit', 'degree', ...
     'form', 'quantity', 'value', phase);
-entries(end+1) = struct('variable', 'spatial frequency', 'unit', 'cycles per pixel', ...
+entries(end+1) = struct('variable', settingTerm('Spatial Frequency'), 'unit', 'cycles per pixel', ...
     'form', 'quantity', 'value', hypot(double(kx), double(ky)) / double(M));
-entries(end+1) = struct('variable', 'contrast', 'unit', '', ...
+entries(end+1) = struct('variable', settingTerm('Contrast'), 'unit', '', ...
     'form', 'quantity', 'value', contrast);
 if duration > 0
-    entries(end+1) = struct('variable', 'duration', 'unit', 'second', ...
+    entries(end+1) = struct('variable', settingTerm('Duration'), 'unit', 'second', ...
         'form', 'quantity', 'value', duration);
 end
 recipe = struct('term', 'Hartley basis grating', 'parameters', entries);
@@ -344,9 +350,15 @@ function k = recipeKey(recipe)
 parts = {recipe.term};
 for i = 1:numel(recipe.parameters)
     p = recipe.parameters(i);
-    parts{end+1} = sprintf('%s=%.17g%s', p.variable, p.value, p.unit); %#ok<AGROW>
+    v = p.variable;
+    if isstruct(v); v = v.name; end
+    parts{end+1} = sprintf('%s=%.17g%s', v, p.value, p.unit); %#ok<AGROW>
 end
 k = strjoin(parts, ';');
+end
+
+function t = settingTerm(name)
+t = ndi.migrate.internal.stimulusSettingTerm(name);
 end
 
 % ===================== v1 readers =========================================

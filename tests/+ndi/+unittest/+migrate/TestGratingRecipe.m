@@ -3,6 +3,10 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
 %   set -> the term and parameter entries of a `method` document (did-schema
 %   #88). Pure struct mapping: no database, no schema.
 %
+%   The variables and the waveform values are registered terms ([stimulus
+%   parameter terms batch 1] (T1) and [waveform values from Wikidata], Jess
+%   Haley, 2026-12-04 and 2026-12-07; Waltham-Data-Science/did-schema#89).
+%
 %   Run with:  runtests('ndi.unittest.migrate.TestGratingRecipe')
 
     methods (Test)
@@ -11,33 +15,39 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
             r = ndi.migrate.internal.gratingRecipe(struct('imageType', 2, ...
                 'angle', 45, 'sFrequency', 0.5, 'tFrequency', 2, 'contrast', 1));
             testCase.verifyEqual(r.term, 'drifting sinusoidal grating');
-            testCase.verifyEqual(param(r, 'orientation'), 45);
-            testCase.verifyEqual(unit(r, 'orientation'), 'degree');
-            testCase.verifyEqual(param(r, 'spatial frequency'), 0.5);
-            testCase.verifyEqual(unit(r, 'spatial frequency'), 'cycles per degree');
-            testCase.verifyEqual(param(r, 'temporal frequency'), 2);
-            testCase.verifyEqual(unit(r, 'temporal frequency'), 'hertz');
-            testCase.verifyEqual(param(r, 'contrast'), 1);
-            testCase.verifyEqual(param(r, 'waveform'), 'sinusoid');
+            testCase.verifyEqual(param(r, 'Orientation'), 45);
+            testCase.verifyEqual(unit(r, 'Orientation'), 'degree');
+            testCase.verifyEqual(param(r, 'Spatial Frequency'), 0.5);
+            testCase.verifyEqual(unit(r, 'Spatial Frequency'), 'cycles per degree');
+            testCase.verifyEqual(param(r, 'Temporal Frequency'), 2);
+            testCase.verifyEqual(unit(r, 'Temporal Frequency'), 'hertz');
+            testCase.verifyEqual(param(r, 'Contrast'), 1);
+            testCase.verifyEqual(param(r, 'spatial waveform'), ...
+                struct('node', 'wikidata:Q207527', 'name', 'sine wave'));
+            % each variable is the registered term
+            nodes = arrayfun(@(e) e.variable.node, r.parameters, 'UniformOutput', false);
+            testCase.verifyEqual(nodes, {'NCIT:C165680', 'NCIT:C75389', 'NCIT:C25515', ...
+                'NCIT:C70754', 'EMPTY:0000502'});
         end
 
         function testImageType1IsASquareWave(testCase)
             r = ndi.migrate.internal.gratingRecipe(struct('imageType', 1, 'angle', 0));
             testCase.verifyEqual(r.term, 'drifting square-wave grating');
-            testCase.verifyEqual(param(r, 'waveform'), 'square wave');
+            testCase.verifyEqual(param(r, 'spatial waveform'), ...
+                struct('node', 'wikidata:Q1136640', 'name', 'square wave'));
         end
 
         function testAnAbsentFieldIsLeftOutNotZero(testCase)
             % The deleted visual_grating value wrote 0 for every absent field,
             % which reads as a measurement.
             r = ndi.migrate.internal.gratingRecipe(struct('angle', 90));
-            testCase.verifyEqual({r.parameters.variable}, {'orientation'});
+            testCase.verifyEqual(names(r), {'Orientation'});
             testCase.verifyEqual(r.term, 'drifting grating');
         end
 
         function testAStaticGratingKeepsItsZeroTemporalFrequency(testCase)
             r = ndi.migrate.internal.gratingRecipe(struct('angle', 90, 'tFrequency', 0));
-            testCase.verifyEqual(param(r, 'temporal frequency'), 0);
+            testCase.verifyEqual(param(r, 'Temporal Frequency'), 0);
         end
 
         function testABlankIsABlankScreenWithNoParameters(testCase)
@@ -49,9 +59,9 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
         function testSnakeCaseFallback(testCase)
             r = ndi.migrate.internal.gratingRecipe(struct('orientation', 135, ...
                 'spatial_frequency', 0.4, 'temporal_frequency', 4));
-            testCase.verifyEqual(param(r, 'orientation'), 135);
-            testCase.verifyEqual(param(r, 'spatial frequency'), 0.4);
-            testCase.verifyEqual(param(r, 'temporal frequency'), 4);
+            testCase.verifyEqual(param(r, 'Orientation'), 135);
+            testCase.verifyEqual(param(r, 'Spatial Frequency'), 0.4);
+            testCase.verifyEqual(param(r, 'Temporal Frequency'), 4);
         end
 
         function testTwoEqualParameterSetsAreEqualRecipes(testCase)
@@ -67,12 +77,17 @@ end
 
 function v = param(r, name)
 v = [];
-k = find(strcmp({r.parameters.variable}, name), 1);
+k = find(strcmp(names(r), name), 1);
 if ~isempty(k); v = r.parameters(k).value; end
 end
 
 function u = unit(r, name)
 u = '';
-k = find(strcmp({r.parameters.variable}, name), 1);
+k = find(strcmp(names(r), name), 1);
 if ~isempty(k); u = r.parameters(k).unit; end
+end
+
+function n = names(r)
+% the variables' names (each variable is a {node, name} term)
+n = arrayfun(@(e) e.variable.name, r.parameters, 'UniformOutput', false);
 end

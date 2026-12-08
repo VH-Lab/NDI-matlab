@@ -60,16 +60,25 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEmpty(report.unplaced_fields);
             testCase.verifyNumElements(methods, 2);
             % the grating: the five it read, and the keys it did not
-            testCase.verifyEqual(methodParam(methods{1}, 'orientation'), 0);
-            testCase.verifyEqual(methodParam(methods{1}, 'high colour'), [255 255 255]);
+            testCase.verifyEqual(methodParam(methods{1}, 'Orientation'), 0);
+            testCase.verifyEqual(methodParam(methods{1}, 'pattern high color'), [255 255 255]);
             testCase.verifyEqual(methodParam(methods{1}, 'animation type'), 4);
             testCase.verifyEqual(methodParam(methods{1}, 'viewing distance'), 57);
-            testCase.verifyEqual(methodParam(methods{1}, 'bit depth'), 8);
+            testCase.verifyEqual(methodParam(methods{1}, 'color depth'), 8);
             testCase.verifyNotEmpty(paramEntry(methods{1}, 'background duration after stimulus'));
-            % the blank: still 'blank screen', its keys as labels
+            % the registered terms reach the built document (did-schema #89)
+            testCase.verifyEqual(paramEntry(methods{1}, 'Orientation').variable.node, 'NCIT:C165680');
+            testCase.verifyEqual(paramEntry(methods{1}, 'spatial waveform').term.node, 'wikidata:Q207527');
+            testCase.verifyEqual(paramEntry(methods{1}, 'profile smoothing width').variable.node, ...
+                'EMPTY:0000498');
+            % the blank: still 'blank screen'; what was shown through the grid
+            % rows ([stimulus parameter terms batch 1] T3), its other keys as labels
             testCase.verifyEqual(methods{2}.method.term.name, 'blank screen');
-            testCase.verifyEqual(methodParam(methods{2}, 'BG'), [127.5 127.5 127.5]);
+            testCase.verifyEqual(methodParam(methods{2}, 'stimulus background color'), [127.5 127.5 127.5]);
+            testCase.verifyEqual(paramEntry(methods{2}, 'stimulus background color').variable.node, ...
+                'EMPTY:0000492');
             testCase.verifyEqual(methodParam(methods{2}, 'N'), 1);
+            testCase.verifyEqual(methodParam(methods{2}, 'angle'), 0);
             testCase.verifyNotEmpty(paramEntry(methods{2}, 'Random Seed'));
             testCase.verifyEmpty(paramEntry(methods{2}, 'isblank'), ...
                 'the blank flag is the kind, not an entry');
@@ -107,10 +116,10 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 testCase.verifyEqual(methods{k}.document_class.class_name, 'method');
             end
             testCase.verifyEqual(methods{2}.method.term.name, 'drifting sinusoidal grating');
-            testCase.verifyEqual(methodParam(methods{2}, 'orientation'), 45);
-            testCase.verifyEqual(methodParam(methods{2}, 'spatial frequency'), 0.04);
-            testCase.verifyEqual(methodParam(methods{2}, 'temporal frequency'), 0.5);
-            testCase.verifyEqual(methodParam(methods{2}, 'contrast'), 1);
+            testCase.verifyEqual(methodParam(methods{2}, 'Orientation'), 45);
+            testCase.verifyEqual(methodParam(methods{2}, 'Spatial Frequency'), 0.04);
+            testCase.verifyEqual(methodParam(methods{2}, 'Temporal Frequency'), 0.5);
+            testCase.verifyEqual(methodParam(methods{2}, 'Contrast'), 1);
             testCase.verifyEqual(methods{4}.method.term.name, 'blank screen');
 
             % item_id names the distinct methods, in order
@@ -182,8 +191,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             [m, methods, report] = emit(testCase, pres);
             testCase.verifyEqual(report.distinct_stimuli, 2);
             testCase.verifyEqual(numel(methods), 2);
-            testCase.verifyEqual(methodParam(methods{1}, 'cycle count'), 1);
-            testCase.verifyEqual(methodParam(methods{2}, 'cycle count'), 64);
+            testCase.verifyEqual(methodParam(methods{1}, 'temporal cycle count'), 1);
+            testCase.verifyEqual(methodParam(methods{2}, 'temporal cycle count'), 64);
             testCase.verifyEqual(m.item.value.item(:)', [0 1]);
         end
 
@@ -239,9 +248,10 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.hartley_own_parameters, 10);
             testCase.verifyEqual(methodParam(own, 'stimulus rectangle'), [-7 -138 793 662]);
             testCase.verifyEqual(methodParam(own, 'viewing distance'), 30);
-            testCase.verifyEqual(methodParam(own, 'high colour'), [255 255 255]);
-            testCase.verifyEqual(methodParam(own, 'low colour'), [0 0 0]);
-            testCase.verifyEqual(methodParam(own, 'repetitions'), 1);
+            testCase.verifyEqual(methodParam(own, 'pattern high color'), [255 255 255]);
+            testCase.verifyEqual(methodParam(own, 'pattern low color'), [0 0 0]);
+            testCase.verifyEqual(methodParam(own, 'repetition count'), 1);
+            testCase.verifyEqual(paramEntry(own, 'repetition count').variable.node, 'EMPTY:0000514');
             testCase.verifyEqual(methodParam(own, 'window shape'), 0);
             testCase.verifyEqual(methodParam(own, 'background duration after stimulus'), 3);
             seed = paramEntry(own, 'Random Seed');
@@ -260,8 +270,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             seq = struct('item_ids', {{'g_a', 'g_b'}}, 'order', [1 2 1]);
             m = emit(testCase, pres, seq);
             own = struct('method', m.interaction.method);
-            for v = {'M', 'K_absmax', 'L_absmax', 'fps', 'frame rate', 'contrast', ...
-                    'sfmax', 'orientation', 'spatial phase', 'spatial frequency', 'duration'}
+            for v = {'M', 'K_absmax', 'L_absmax', 'fps', 'frame rate', 'Contrast', ...
+                    'sfmax', 'Orientation', 'spatial phase', 'Spatial Frequency', 'Duration'}
                 testCase.verifyEmpty(paramEntry(own, v{1}), v{1});
             end
         end
@@ -666,7 +676,9 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.uniform_fields_kept, 0);
             testCase.verifyEqual(methodParam(methods{1}, 'line offset'), -196);
             testCase.verifyEqual(methodParam(methods{2}, 'line offset'), -189);
-            testCase.verifyEqual(methodParam(methods{1}, 'image type'), 0);
+            testCase.verifyEqual(methodParam(methods{1}, 'spatial waveform'), 'Uniform');
+            testCase.verifyEqual(paramEntry(methods{1}, 'spatial waveform').term.node, 'NCIT:C73944');
+            testCase.verifyEqual(methodParam(methods{1}, 'Ordinal Position'), 1);
             testCase.verifyEqual(methodParam(methods{1}, 'window shape'), 2);
             testCase.verifyEqual(methodParam(methods{1}, 'stimulus rectangle'), ...
                 [-57 336 743 343]);
@@ -717,18 +729,20 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(numel(methods), 3, 'only randState differs: 3 distinct');
             d = methods{1};
             testCase.verifyEqual(d.method.term.name, 'dense noise');
-            testCase.verifyEqual(methodParam(d, 'colour palette'), [0 0 0; 255 255 255]);
-            testCase.verifyEqual(methodParam(d, 'colour weights'), [1 1]);
-            testCase.verifyEqual(methodParam(d, 'background colour'), [128 128 128]);
+            testCase.verifyEqual(methodParam(d, 'grid color set'), [0 0 0; 255 255 255]);
+            testCase.verifyEqual(methodParam(d, 'grid color weights'), [1 1]);
+            testCase.verifyEqual(methodParam(d, 'stimulus background color'), [128 128 128]);
             testCase.verifyEqual(methodParam(d, 'grid square size'), [50 50]);
-            testCase.verifyEqual(methodParam(d, 'frame count'), 100);
+            testCase.verifyEqual(methodParam(d, 'Number of Frames'), 100);
             testCase.verifyEqual(methodParam(d, 'frame rate'), 15);
+            testCase.verifyEqual(paramEntry(d, 'frame rate').variable.node, 'wikidata:Q119565');
             testCase.verifyEqual(methodParam(d, 'grid rotation'), 0);
-            testCase.verifyEqual(methodParam(d, 'bit depth'), 8);
+            testCase.verifyEqual(methodParam(d, 'color depth'), 8);
+            testCase.verifyEqual(paramEntry(d, 'color depth').variable.node, 'wikidata:Q690110');
             seed = paramEntry(d, 'Random Seed');
             testCase.verifyEqual(seed.variable.node, 'NCIT:C64220');
             testCase.verifyEqual(size(seed.numeric), [3 1], 'randState is a column');
-            testCase.verifyEqual(paramEntry(d, 'colour palette').unit.node, 'NCIT:C75765');
+            testCase.verifyEqual(paramEntry(d, 'grid color set').unit.node, 'NCIT:C75765');
             testCase.verifyEqual(paramEntry(d, 'frame rate').unit.node, 'om:hertz');
             testCase.verifyNotEmpty(paramEntry(d, 'background duration before stimulus'));
             testCase.verifyEqual(m.item.value.item(:)', [0 1 2 0]);
@@ -742,11 +756,12 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(numel(methods), 1);
             d = methods{1};
             testCase.verifyEqual(d.method.term.name, 'sparse noise');
-            testCase.verifyEqual(methodParam(d, 'square colour'), [0 0 0]);
-            testCase.verifyEqual(methodParam(d, 'random order'), 1);
-            testCase.verifyEqual(methodParam(d, 'repetitions'), 30);
-            testCase.verifyEqual(methodParam(d, 'background pause'), 0);
-            testCase.verifyEqual(paramEntry(d, 'background pause').unit.node, 'EMPTY:0000260');
+            testCase.verifyEqual(methodParam(d, 'flashed square color'), [0 0 0]);
+            testCase.verifyEqual(methodParam(d, 'presentation order'), 'Random');
+            testCase.verifyEqual(paramEntry(d, 'presentation order').term.node, 'NCIT:C60702');
+            testCase.verifyEqual(methodParam(d, 'repetition count'), 30);
+            testCase.verifyEqual(methodParam(d, 'inter-flash background duration'), 0);
+            testCase.verifyEqual(paramEntry(d, 'inter-flash background duration').unit.node, 'EMPTY:0000260');
             testCase.verifyEqual(methodParam(d, 'stimulus rectangle'), [200 100 600 500]);
         end
 
@@ -758,11 +773,11 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.stimulus_kinds.shapemoviestim, 2);
             testCase.verifyEqual(numel(methods), 3);
             testCase.verifyEqual(methods{1}.method.term.name, 'shape movie');
-            testCase.verifyEqual(methodParam(methods{1}, 'angle'), 0);
+            testCase.verifyEqual(methodParam(methods{1}, 'Orientation'), 0);
             testCase.verifyEqual(methodParam(methods{2}, 'disparity'), -40);
-            testCase.verifyEmpty(paramEntry(methods{2}, 'angle'));
-            testCase.verifyEqual(methodParam(methods{2}, 'frame count'), 160);
-            testCase.verifyEqual(methodParam(methods{2}, 'inter-stimulus interval'), 0.01);
+            testCase.verifyEmpty(paramEntry(methods{2}, 'Orientation'));
+            testCase.verifyEqual(methodParam(methods{2}, 'Number of Frames'), 160);
+            testCase.verifyEqual(methodParam(methods{2}, 'interstimulus interval'), 0.01);
             testCase.verifyEqual(methodParam(methods{2}, 'stimulus rectangle'), [0 0 800 600]);
             testCase.verifyFalse(isfield(m.item.value, 'control_item'));
             testCase.verifyEmpty(covariateOf(m, 'control condition'), ...
@@ -967,7 +982,9 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % recipe. Their parameter sets are the NewStim writers' defaults
             % through NDI's JSON store (newStimDefault below). ROUND TRIP:
             % each method document gives back every v1 parameter, value for
-            % value, and nothing else but the bit depth; and validates.
+            % value (a code from its value term; polygonstim `units` from the
+            % offsets' unit, [center-surround and polygon rows]), and nothing
+            % else but the colour depth; and validates.
             stims = {newStimDefault('centersurroundstim'), ...
                 newStimDefault('glidergridstim'), newStimDefault('polygonstim'), blankStim()};
             pres = presentationBody('pres_gen', [1 2 3 4 3 2 1], stims);
@@ -993,10 +1010,18 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 for f = 1:numel(fn)
                     v = p.(fn{f});
                     if isempty(v); continue; end
+                    if strcmp(fn{f}, 'units')
+                        % no entry: the offsets' unit says it (0 degrees, 1 pixels)
+                        u = paramEntry(methods{k}, 'figure offset').unit;
+                        testCase.verifyEqual(double(isstruct(u) && strcmp(u.node, 'om:pixel')), ...
+                            double(v), 'polygonstim: units does not read back from the offset unit');
+                        testCase.verifyEmpty(paramEntry(methods{k}, 'offset units'));
+                        continue;
+                    end
                     row = find(strcmp(map(:, 1), fn{f}), 1);
                     testCase.verifyNotEmpty(row, ['no expected variable for ' fn{f}]);
                     if isempty(row); continue; end
-                    got = methodParam(methods{k}, map{row, 2});
+                    got = codeOf(methodParam(methods{k}, map{row, 2}));
                     testCase.verifyNotEmpty(got, sprintf('%s: %s not written', terms{k}, fn{f}));
                     testCase.verifyEqual(double(got(:)), double(v(:)), ...
                         sprintf('%s: %s does not read back', terms{k}, fn{f}));
@@ -1004,8 +1029,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 end
                 prm = methods{k}.method.parameters;
                 testCase.verifyEqual(numel(prm), carried + 1, ...
-                    sprintf('%s: every v1 parameter and the bit depth, nothing else', terms{k}));
-                testCase.verifyEqual(methodParam(methods{k}, 'bit depth'), 8);
+                    sprintf('%s: every v1 parameter and the colour depth, nothing else', terms{k}));
+                testCase.verifyEqual(methodParam(methods{k}, 'color depth'), 8);
             end
             cache = did2.schema.cache.shared();
             restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
@@ -1044,17 +1069,19 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'flashed image sequence', 'buffered image sequence', 'movie', ...
                 'combined movie'});
             % the file names are text entries
-            testCase.verifyEqual(methodParam(methods{1}, 'sound file name'), 'tone.wav');
-            testCase.verifyEqual(methodParam(methods{2}, 'image directory name'), 'images/seq');
-            testCase.verifyEqual(methodParam(methods{3}, 'image directory name'), 'images/flash');
-            testCase.verifyEqual(methodParam(methods{4}, 'image directory name'), ...
+            testCase.verifyEqual(methodParam(methods{1}, 'File name'), 'tone.wav');
+            testCase.verifyEqual(methodParam(methods{2}, 'Directory name'), 'images/seq');
+            testCase.verifyEqual(methodParam(methods{3}, 'Directory name'), 'images/flash');
+            testCase.verifyEqual(methodParam(methods{4}, 'Directory name'), ...
                 '/Users/vhlab/Documents/depackaged');
-            testCase.verifyEqual(methodParam(methods{4}, 'image file name prefix'), 'frame');
-            testCase.verifyEqual(methodParam(methods{5}, 'movie file name'), 'clip.mov');
-            testCase.verifyNotEmpty(paramEntry(methods{1}, 'sound file name').text);
+            testCase.verifyEqual(methodParam(methods{4}, 'File name'), 'frame');
+            testCase.verifyEqual(methodParam(methods{5}, 'File name'), 'clip.mov');
+            testCase.verifyNotEmpty(paramEntry(methods{1}, 'File name').text);
+            testCase.verifyEqual(paramEntry(methods{1}, 'File name').variable.node, 'EDAM:data_1050');
+            testCase.verifyEqual(paramEntry(methods{2}, 'Directory name').variable.node, 'EDAM:data_1049');
             % settings as entries, with their units
-            testCase.verifyEqual(flat(methodParam(methods{3}, 'image onset times')), [0 0.0167]);
-            testCase.verifyEqual(paramEntry(methods{4}, 'image duration').unit.node, ...
+            testCase.verifyEqual(flat(methodParam(methods{3}, 'onset time')), [0 0.0167]);
+            testCase.verifyEqual(paramEntry(methods{4}, 'element duration').unit.node, ...
                 'om:millisecond-Time');
             testCase.verifyEqual(methodParam(methods{4}, 'Random Seed'), 1);
             testCase.verifyNotEmpty(paramEntry(methods{6}, 'script'), ...
@@ -1095,12 +1122,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(numel(methods), 1);
             d = methods{1};
             testCase.verifyEqual(d.method.term.name, 'reverse-correlation grating');
-            testCase.verifyEqual(flat(methodParam(d, 'orientations')), 0:22.5:180-22.5);
-            testCase.verifyEqual(flat(methodParam(d, 'spatial frequencies')), ...
+            testCase.verifyEqual(flat(methodParam(d, 'Orientation')), 0:22.5:180-22.5);
+            testCase.verifyEqual(flat(methodParam(d, 'Spatial Frequency')), ...
                 [0.025 0.05 0.1 0.2 0.4 0.8]);
-            testCase.verifyEqual(flat(methodParam(d, 'spatial phases')), 0:pi/4:2*pi-pi/4, ...
+            testCase.verifyEqual(flat(methodParam(d, 'spatial phase')), 0:pi/4:2*pi-pi/4, ...
                 'AbsTol', 1e-12);
-            testCase.verifyEqual(methodParam(d, 'flash duration'), 0.1);
+            testCase.verifyEqual(methodParam(d, 'element duration'), 0.1);
+            testCase.verifyEqual(methodParam(d, 'presentation order'), 'Random');
             testCase.verifyEqual(methodParam(d, 'base grating spatial frequency'), 0.1);
             testCase.verifyEqual(methodParam(d, 'base grating image type'), 2);
             testCase.verifyEmpty(paramEntry(d, 'baseps'), ...
@@ -1610,35 +1638,48 @@ end
 
 function t = centreSurroundVariables()
 % v1 field -> method variable, for the defaults' values (-1 sentinels)
-t = {'center', 'centre position'; 'BG', 'background colour'; ...
-     'FGc', 'centre colour'; 'FGs', 'surround colour'; 'contrast', 'contrast'; ...
-     'lagon', 'centre onset lag'; ...
+t = {'center', 'stimulus center position'; 'BG', 'stimulus background color'; ...
+     'FGc', 'center color'; 'FGs', 'surround colour'; 'contrast', 'Contrast'; ...
+     'lagon', 'center onset lag'; ...
      'lagoff', 'centre offset lag (0 or below: never)'; ...
      'surrlagon', 'surround onset lag'; ...
      'surrlagoff', 'surround offset lag (0 or below: never)'; ...
-     'radius', 'centre radius'; ...
+     'radius', 'center radius'; ...
      'surrradius', 'surround radius (below 0: no surround)'; ...
-     'stimduration', 'stimulus duration'};
+     'stimduration', 'Duration'};
 end
 
 function t = gliderVariables()
 t = {'rect', 'stimulus rectangle'; 'angle', 'grid rotation'; ...
-     'BG', 'background colour'; 'FG1', 'colour 1 (grid value -1)'; ...
-     'FG2', 'colour 2 (grid value 1)'; 'correlator', 'glider correlator'; ...
-     'correlator_sign', 'correlator sign'; 'pixSize', 'grid square size'; ...
-     'N', 'frame count'; 'fps', 'frame rate'; 'randState', 'Random Seed'; ...
+     'BG', 'stimulus background color'; 'FG1', 'glider grid color for value -1'; ...
+     'FG2', 'glider grid color for value +1'; 'correlator', 'glider correlator'; ...
+     'correlator_sign', 'glider correlator sign'; 'pixSize', 'grid square size'; ...
+     'N', 'Number of Frames'; 'fps', 'frame rate'; 'randState', 'Random Seed'; ...
      'correlator_version', 'correlator version'};
 end
 
 function t = polygonVariables()
-t = {'rect', 'stimulus rectangle'; 'shape', 'polygon shape'; ...
-     'points', 'polygon points'; 'distance', 'viewing distance'; ...
-     'units', 'offset units'; 'orientation', 'orientation'; ...
-     'howlong', 'stimulus duration'; 'backdrop', 'backdrop colour'; ...
-     'background', 'background colour'; 'foreground', 'foreground colour'; ...
-     'contrast', 'contrast'; 'remove', 'removed points'; ...
-     'offsetxy', 'offset'; 'offsettheta', 'orthogonal offset'; ...
-     'smooth', 'smoothing width'};
+% `units` has no entry ([center-surround and polygon rows]): the test reads
+% it back from the offsets' unit
+t = {'rect', 'stimulus rectangle'; 'shape', 'polygon figure type'; ...
+     'points', 'polygon figure points'; 'distance', 'viewing distance'; ...
+     'orientation', 'Orientation'; ...
+     'howlong', 'Duration'; 'backdrop', 'stimulus backdrop color'; ...
+     'background', 'stimulus background color'; 'foreground', 'foreground colour'; ...
+     'contrast', 'Contrast'; 'remove', 'removed figure points'; ...
+     'offsetxy', 'figure offset'; 'offsettheta', 'figure offset across orientation'; ...
+     'smooth', 'image smoothing width'};
+end
+
+function v = codeOf(v)
+% a value term read back as the NewStim code it stands for ([glider, order,
+% figure and bar profile values]); any other value as it is
+codes = {'negative correlation', -1; 'positive correlation', 1; ...
+         'Rectangle', 0; 'Polygon', 1};
+if ischar(v)
+    k = find(strcmp(codes(:, 1), v), 1);
+    if ~isempty(k); v = codes{k, 2}; end
+end
 end
 
 function t = trialTime(onset, offset)

@@ -11,7 +11,7 @@ function params = recipeParameterList(entries)
 %   and for a manipulation's own inline method parameters
 %   (ndi.migrate.internal.stimulusPresentationToItem, [Hartley settings on
 %   the inline method]). The caller turns the term registry off while it
-%   builds (most variables are labels).
+%   builds (some variables are still labels).
 
 out = {};
 for k = 1:numel(entries)
@@ -23,6 +23,10 @@ for k = 1:numel(entries)
             args = {'Count', p.value};
         case 'text'
             args = {'Text', p.value};
+        case 'logical'
+            % a yes/no setting ([a yes/no setting is logical, a version is a
+            % term], did-schema #89)
+            args = {'Logical', p.value};
         case 'matrix'
             % data_body AMENDMENT 4 (did-schema #88): one numeric array is ONE value
             args = {'Matrix', p.value};
