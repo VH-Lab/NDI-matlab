@@ -1012,9 +1012,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                     if isempty(v); continue; end
                     if strcmp(fn{f}, 'units')
                         % no entry: the offsets' unit says it (0 degrees, 1 pixels)
+                        % (a built unit is a {node, name} term, or a {name}
+                        % label such as 'degree')
                         u = paramEntry(methods{k}, 'figure offset').unit;
-                        testCase.verifyEqual(double(isstruct(u) && strcmp(u.node, 'om:pixel')), ...
-                            double(v), 'polygonstim: units does not read back from the offset unit');
+                        inPixels = isstruct(u) && isfield(u, 'node') && strcmp(u.node, 'om:pixel');
+                        testCase.verifyEqual(double(inPixels), double(v), ...
+                            'polygonstim: units does not read back from the offset unit');
+                        testCase.verifyEqual(char(u.name), 'degree', 'units 0: degrees');
                         testCase.verifyEmpty(paramEntry(methods{k}, 'offset units'));
                         continue;
                     end
