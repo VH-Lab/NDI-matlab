@@ -113,6 +113,8 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
     homeRec = zeros(1, numel(cells));
     specs = struct('name', {}, 'reference', {}, 'type', {}, 'epochs', {}, 'extra_documents', {}, 'probe_id', {});
 
+    frameTimeCache = containers.Map('KeyType', 'char', 'ValueType', 'any');
+
     existingDocs = S.database_search(ndi.query('', 'isa', 'element') & ...
         ndi.query('element.type', 'exact_string', 'roi'));
     existingNames = cellfun(@(d) d.document_properties.element.name, existingDocs, 'UniformOutput', false);
@@ -143,6 +145,27 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
                     end
                     t = (rec(k).raw.t{index}(:) - rec(k).shift) / rec(k).scale; % microscope clock
                     d = rec(k).raw.data{index}(:);
+                    if any(isnan(t))
+                        % The saved analysis has frames with no time. Fill them in
+                        % from the frame times of the recording, if they can be read.
+                        if ~isKey(frameTimeCache, r.dirname)
+                            frameTimeCache(r.dirname) = frameTimesOnStimulusClock(fullfile(sessionPath, r.dirname));
+                            if options.Verbose
+                                if isempty(frameTimeCache(r.dirname))
+                                    fprintf('%s: frames with no time in the raw data are left out.\n', r.dirname);
+                                else
+                                    fprintf('%s: filling in frame times that are missing in the raw data.\n', r.dirname);
+                                end
+                            end
+                        end
+                        tFrame = (frameTimeCache(r.dirname) - rec(k).shift) / rec(k).scale;
+                        known = ~isnan(t);
+                        if numel(tFrame) == numel(t) && any(known)
+                            % each cell is sampled at a fixed delay after the frame starts
+                            delay = median(t(known) - tFrame(known));
+                            t(~known) = tFrame(~known) + delay;
+                        end
+                    end
                     good = ~isnan(t); % frames without a time cannot be placed
                     t = t(good);
                     d = d(good);
@@ -204,5 +227,24 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
         end
         ndi.element.timeseries.addMultiple(S, probeHere, specs(members), ...
             'element_class', 'ndi.element.timeseries');
+    end
+end
+
+function t = frameTimesOnStimulusClock(testDir)
+% FRAMETIMESONSTIMULUSCLOCK - the time of each frame of a recording, or [] if not available
+    t = [];
+    if isempty(which('tpcorrecttptimes')) || isempty(which('tpdirnames')) || isempty(which('tpreadconfig'))
+        return;
+    end
+    try
+        acqPaths = tpdirnames(testDir);
+        params = cell(1, numel(acqPaths));
+        for a = 1:numel(acqPaths)
+            params{a} = tpreadconfig(acqPaths{a});
+        end
+        t = tpcorrecttptimes(params, testDir);
+        t = t(:);
+    catch
+        t = [];
     end
 end
