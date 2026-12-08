@@ -141,7 +141,11 @@ for k = 1:numel(groups)
             % the spacing is stored as 1/rate: an integer rate comes back
             % as that integer, not one bit off it
             if abs(sr - round(sr)) <= 1e-9 * abs(sr); sr = round(sr); end
-        elseif strcmp(nm, 'channel number')
+        elseif isChannelNumber(node, nm, ab, cv)
+            % [ingested block terms confirmed] (Jess Haley, 2026-11-17): the
+            % channel-number covariate's variable is the group's channel-type
+            % term, by node; the second pass wrote the label "channel number"
+            % before, which is still read
             nums = double(cv.count(:)');
         elseif strcmp(node, 'AFO:AFQ_0000202')
             off = numbersOf(cv, 'numeric');
@@ -306,4 +310,19 @@ end
 
 function c = asCell(x)
 if iscell(x); c = x; elseif isstruct(x); c = num2cell(x); else; c = {}; end
+end
+
+function tf = isChannelNumber(node, nm, ab, cv)
+% the channel-number covariate of a group of type AB: a `count` covariate whose
+% variable is AB's channel-type term (ndi.vintage.channelTypes, now or
+% earlier), or one named 'channel number' with no node
+tf = false;
+if ~isfield(cv, 'count'); return; end
+if isempty(node)
+    tf = strcmp(nm, 'channel number');
+    return;
+end
+[T, earlier] = ndi.vintage.channelTypes();
+nodes = [T(strcmp(T(:, 1), ab), 2); earlier(strcmp(earlier(:, 1), ab), 2)];
+tf = any(strcmp(node, nodes));
 end

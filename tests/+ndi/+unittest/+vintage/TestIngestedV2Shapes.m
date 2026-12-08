@@ -55,6 +55,19 @@ classdef TestIngestedV2Shapes < matlab.unittest.TestCase
             testCase.verifyTrue(isequaln(got, want), describe(got, want));
         end
 
+        function testTheOldChannelNumberLabelIsRead(testCase)
+            % [ingested block terms confirmed]: the channel-number covariate's
+            % variable is the group's channel-type term; a body the second
+            % pass wrote before, with the label "channel number" and no node,
+            % still rebuilds the same channel list
+            ch = v1Rows('ai', 'analog_in', 1:3, NaN(1, 3), 20000, 32768, 0.195);
+            want = ndi.file.type.mfdaq_epoch_channel(ch).channel_information;
+            b = groupBody('ai', 1, ch, false);
+            b = labelChannelNumber(b);
+            got = ndi.vintage.ingestedChannelList({b});
+            testCase.verifyTrue(isequaln(got, want), describe(got, want));
+        end
+
         function testTheTimeChannelCovariateIsRead(testCase)
             % Intan: analog and digital inputs on time channel 1, auxiliary
             % on 2 (a time channel the ingest never writes, VH-Lab/NDI-matlab#1249);
@@ -228,7 +241,7 @@ for k = 1:numel(ch)
 end
 covs = {did2.build.covariate(timeTerm, 0, 'Origin', 0, 'Spacing', 1 / ch(1).sample_rate, ...
         'Unit', struct('node', 'om:second-Time', 'name', 'second')), ...
-    did2.build.covariate(struct('node', '', 'name', 'channel number'), 1, 'Count', nums), ...
+    did2.build.covariate(struct('node', nodes.(prefix), 'name', prefix), 1, 'Count', nums), ...   % [ingested block terms confirmed]
     did2.build.covariate(struct('node', 'AFO:AFQ_0000202', 'name', 'signal offset configuration'), ...
         1, 'Value', [ch.offset]), ...
     did2.build.covariate(struct('node', 'NCIT:C70774', 'name', 'Unit Conversion Factor'), ...
@@ -247,6 +260,19 @@ b = did2.build.sampledBody({'obs_1'}, did2.build.list( ...
         struct('node', nodes.(prefix), 'name', prefix)), ...
     'DatumOrder', 'F', 'Fields', struct('filename', sprintf('%s_group%d_seg.nbf_#', prefix, g)), ...
     'Id', sprintf('b_%s%d', prefix, g), 'SessionId', 'sess_1', 'Validate', false);
+end
+
+function b = labelChannelNumber(b)
+% the channel-number covariate as the second pass wrote it before [ingested
+% block terms confirmed] was built: the label "channel number", no node
+covs = b.data.covariates;
+if ~iscell(covs); covs = num2cell(covs); end
+for k = 1:numel(covs)
+    if isfield(covs{k}, 'count') && ~isempty(covs{k}.count)
+        covs{k}.variable = struct('node', '', 'name', 'channel number');
+    end
+end
+b.data.covariates = covs;
 end
 
 function b = oldShapeBody(b)
