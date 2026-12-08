@@ -118,7 +118,8 @@ function results = importLi2008Study(parentDir, options)
 
             sync = report.sync;
             good = ismember(sync.status, ["written" "exists"]);
-            numSyncProblems(i) = sum(~good);
+            % a test directory with no images has nothing to synchronize
+            numSyncProblems(i) = sum(~good & sync.status ~= "no acquisition directory");
             maxSyncResidual(i) = max([sync.maxResidual(good); NaN], [], 'omitnan');
             numROIs(i) = numel(S.getelements('element.type', 'roi'));
 
