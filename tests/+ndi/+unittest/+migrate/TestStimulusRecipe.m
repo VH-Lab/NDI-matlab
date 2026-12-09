@@ -19,9 +19,13 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
 %   THE STIMULUS SETTING TERMS (Waltham-Data-Science/did-schema#89): every
 %   (kind, v1 field) row the decisions map is listed in wiredRows below and
 %   asserted to carry its registered node; the rows still open and the
-%   carried fields are asserted to be written as before; and every v1 field
-%   of every kind is read back through the inverse of the mapping
-%   (testTheWiredRowsRoundTripToV1).
+%   fields decided to be carried are asserted to be CARRIED (recipe.carried,
+%   carry-201, [stimulus parameters by a closed mapping], Jess Haley,
+%   2026-12-04), never written as a name-only variable
+%   (testNoRecipeWritesANameOnlyVariable counts it over every kind's
+%   fixtures); and every v1 field of every kind is read back through the
+%   inverse of the mapping and the carried fields
+%   (testTheWiredRowsRoundTripToV1, testCarriedKeysRoundTripThroughTheMigrationReport).
 %
 %   The parameter sets are the Dab / B corpus key sets (census of the corpus
 %   zips, 2026-10-21), values transcribed from real documents
@@ -59,13 +63,18 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(e.unit.node, 'om:hertz');
         end
 
-        function testAFractionalPixSizeTakesNoPixelUnit(testCase)
+        function testAFractionalPixSizeIsCarried(testCase)
+            % INVERTED 2026-12-09 from testAFractionalPixSizeTakesNoPixelUnit,
+            % which pinned the label 'grid square size (fraction of the
+            % rectangle)'. [stimulus parameters by a closed mapping] (Jess Haley, 2026-12-04, did-schema
+            % did_v2_go_forward_class_audit.md): a sentinel ([stimulus parameter terms
+            % batch 2] V3) is carried, not written under a label
             p = noise();
             p.pixSize = [0.1 0.1];
             r = ndi.migrate.internal.stimulusRecipe(p, 'stochasticgridstim');
-            e = entryOf(r, 'grid square size (fraction of the rectangle)');
-            testCase.verifyNotEmpty(e);
-            testCase.verifyEmpty(e.unit);
+            testCase.verifyEmpty(entryOf(r, 'grid square size (fraction of the rectangle)'));
+            testCase.verifyEmpty(entryOf(r, 'grid square size'));
+            verifyCarried(testCase, r, 'pixSize', [0.1 0.1]);
         end
 
         function testSparseNoiseIsBlinkingstimWithRandomOrder(testCase)
@@ -100,22 +109,29 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual([e.value, double(strcmp(e.unit.node, 'om:second-Time'))], [0.5 1]);
             testCase.verifyEmpty(entryOf(r, 'background pause'));
             verifyUniqueVariables(testCase, r);
-            % a case no decision covers keeps the old label and unit: fps < 0
-            % with one number, and fps 0
+            % INVERTED 2026-12-09 (the label 'background pause' was pinned):
+            % a case no decision covers -- fps < 0 with one number, and fps
+            % 0 -- is carried ([stimulus parameters by a closed mapping]),
+            % not written under a label
             p.bgpause = 0.25;
             r = ndi.migrate.internal.stimulusRecipe(p, 'blinkingstim');
-            testCase.verifyEqual(entryOf(r, 'background pause').unit.node, 'om:second-Time');
+            testCase.verifyEmpty(entryOf(r, 'background pause'));
             testCase.verifyEmpty(entryOf(r, 'element duration'));
+            verifyCarried(testCase, r, 'bgpause', 0.25);
             p.fps = 0;
             r = ndi.migrate.internal.stimulusRecipe(p, 'blinkingstim');
-            testCase.verifyEqual(entryOf(r, 'background pause').unit.node, 'EMPTY:0000260');
+            testCase.verifyEmpty(entryOf(r, 'background pause'));
+            verifyCarried(testCase, r, 'bgpause', 0.25);
         end
 
-        function testShapeMovieKeepsItsLabel(testCase)
+        function testShapeMovieCarriesItsDisparity(testCase)
+            % INVERTED 2026-12-09 from testShapeMovieKeepsItsLabel.
             r = ndi.migrate.internal.stimulusRecipe(shape('disparity', -40), 'shapemoviestim');
             testCase.verifyEqual(r.term, 'shape movie');
-            % `disparity` keeps its label: row T73 is still open in #89
-            testCase.verifyEqual(entryOf(r, 'disparity').value, -40);
+            % `disparity`: row T73 is still open in #89, so it is carried
+            % ([stimulus parameters by a closed mapping]), not a label
+            testCase.verifyEmpty(entryOf(r, 'disparity'));
+            verifyCarried(testCase, r, 'disparity', -40);
             testCase.verifyEqual(entryOf(r, 'interstimulus interval').unit.node, 'om:second-Time');
             testCase.verifyEqual(entryOf(r, 'interstimulus interval').variable.node, 'wikidata:Q16944465');
             testCase.verifyEqual(entryOf(r, 'Number of Frames').value, 160);
@@ -134,8 +150,10 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             % [flashed bar] (Jess Haley, 2026-10-22): a 7-px oriented rectangle
             r = ndi.migrate.internal.stimulusRecipe(bar(), 'periodicstim_bars');
             testCase.verifyEqual(r.term, struct('node', 'EMPTY:0000366', 'name', 'flashed bar'));
-            testCase.verifyEqual(entryOf(r, 'fixed duration').unit, ...
-                struct('node', 'EMPTY:0000260', 'name', 'frame'));
+            % `fixedDur` is carried in every case ([animation and flicker
+            % values]; INVERTED 2026-12-09: its label 'fixed duration' was pinned)
+            testCase.verifyEmpty(entryOf(r, 'fixed duration'));
+            verifyCarried(testCase, r, 'fixedDur', 0);
             testCase.verifyEqual(entryOf(r, 'viewing distance').unit, ...
                 struct('node', 'om:centimetre', 'name', 'centimetre'));
             testCase.verifyEqual(entryOf(r, 'viewing distance').variable.node, 'EMPTY:0000496');
@@ -155,22 +173,35 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 struct('node', 'NCIT:C73944', 'name', 'Uniform'));
             testCase.verifyEqual(entryOf(r, 'spatial waveform').form, 'term');
             testCase.verifyEqual(entryOf(r, 'Orientation').value, 180);
-            % lineoffset keeps its label: row T72 is held with T73 in #89
-            testCase.verifyEqual(entryOf(r, 'line offset').value, -196);
+            % lineoffset: row T72 is held with T73 in #89, so it is carried
+            % (INVERTED 2026-12-09: its label 'line offset' was pinned)
+            testCase.verifyEmpty(entryOf(r, 'line offset'));
+            verifyCarried(testCase, r, 'lineoffset', -196);
             testCase.verifyEqual(entryOf(r, 'Ordinal Position').value, 1);
             testCase.verifyEqual(entryOf(r, 'pattern high color').value, [255 255 255]);
             testCase.verifyEqual(entryOf(r, 'stimulus rectangle').value, [20 108 820 115]);
-            % 22 fields + 2 extras - dispprefs (1 pair) + 1 bit depth
-            testCase.verifyEqual(numel(r.parameters), 24 - 1 + 1 + 1);
+            % 22 fields + 2 extras - dispprefs (1 pair) + 1 color depth, less
+            % the 5 carried (animType, flickerType, fixedDur, windowShape,
+            % lineoffset)
+            testCase.verifyEqual(numel(r.parameters), 24 - 1 + 1 + 1 - 5);
+            testCase.verifyEqual(sort({r.carried.field}), sort({'animType', ...
+                'flickerType', 'fixedDur', 'windowShape', 'lineoffset'}));
         end
 
-        function testAnUnmappedFieldIsStillAnEntryUnderItsV1Name(testCase)
+        function testAnUnmappedFieldIsCarriedNotWritten(testCase)
+            % INVERTED 2026-12-09 from testAnUnmappedFieldIsStillAnEntryUnderItsV1Name.
+            % [stimulus parameters by a closed mapping] (Jess Haley, 2026-12-04, did-schema
+            % did_v2_go_forward_class_audit.md):
+            % "a v1 field outside the table is not written as a variable but
+            % kept on the stimulus as a carried v1 field and counted"
             p = shape('angle', 0);
             p.xposition = 400;
             p.note = 'left eye';
             r = ndi.migrate.internal.stimulusRecipe(p, 'shapemoviestim');
-            testCase.verifyEqual(entryOf(r, 'xposition').value, 400);
-            testCase.verifyEqual(entryOf(r, 'note').form, 'text');
+            testCase.verifyEmpty(entryOf(r, 'xposition'));
+            testCase.verifyEmpty(entryOf(r, 'note'));
+            verifyCarried(testCase, r, 'xposition', 400);
+            verifyCarried(testCase, r, 'note', 'left eye');
         end
 
         function testGratingAndBlankAreGratingRecipePlusTheUnreadKeys(testCase)
@@ -203,7 +234,10 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'pattern high color').unit.node, 'NCIT:C75765');
             testCase.verifyEqual(entryOf(r, 'temporal cycle count').form, 'count');
             testCase.verifyEqual(entryOf(r, 'temporal cycle count').value, 3);
-            testCase.verifyEqual(entryOf(r, 'mystery').form, 'text');
+            % a key no row maps is carried (INVERTED 2026-12-09: 'mystery' was
+            % pinned as a text entry; [stimulus parameters by a closed mapping])
+            testCase.verifyEmpty(entryOf(r, 'mystery'));
+            verifyCarried(testCase, r, 'mystery', 'x');
             testCase.verifyEqual(entryOf(r, 'color depth').value, 8);
             % a blank: still 'blank screen'; randState the registered Random
             % Seed, the blank flag no entry
@@ -232,12 +266,13 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             r = ndi.migrate.internal.stimulusRecipe(b, 'blank');
             testCase.verifyEqual(entryOf(r, 'stimulus rectangle').variable.node, 'EMPTY:0000491');
             testCase.verifyEqual(entryOf(r, 'frame rate').variable.node, 'wikidata:Q119565');
+            % INVERTED 2026-12-09: the grid-only keys were pinned as entries
+            % under their v1 names; [stimulus parameter terms batch 1] (T3)
+            % and [stimulus parameters by a closed mapping] carry them
             for carried = {'N', 'angle', 'dist', 'pixSize', 'values'}
-                testCase.verifyNotEmpty(entryOf(r, carried{1}), [carried{1} ' keeps its v1 name']);
+                testCase.verifyEmpty(entryOf(r, carried{1}), [carried{1} ' is written']);
+                verifyCarried(testCase, r, carried{1}, b.(carried{1}));
             end
-            % a blank's `angle` is written (before #89 it was skipped as a key
-            % gratingRecipe reads, and written nowhere)
-            testCase.verifyEqual(entryOf(r, 'angle').value, 30);
             verifyUniqueVariables(testCase, r);
         end
 
@@ -270,14 +305,19 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(prm(k).source_unit.node, 'om:radian');
         end
 
-        function testAHartleyStimulusKeepsItsRawParameters(testCase)
-            % [Hartley without enumeration] (Jess Haley, 2026-10-22)
+        function testAHartleyStimulusCarriesItsRawParameters(testCase)
+            % [Hartley without enumeration] (Jess Haley, 2026-10-22).
+            % INVERTED 2026-12-09 from testAHartleyStimulusKeepsItsRawParameters:
+            % [stimulus parameter terms batch 2] V4 and [stimulus parameters
+            % by a closed mapping] carry a Hartley stimulus with no
+            % enumeration's settings; none is written as a label
             r = ndi.migrate.internal.stimulusRecipe(struct('M', 200, 'K_absmax', 20, ...
                 'sfmax', 5), 'hartleystim');
             testCase.verifyEqual(r.term, 'Hartley stimulus');
-            testCase.verifyEqual(entryOf(r, 'M').value, 200);
-            testCase.verifyEqual(entryOf(r, 'K_absmax').value, 20);
-            testCase.verifyEqual(entryOf(r, 'sfmax').value, 5);
+            testCase.verifyEmpty(r.parameters);
+            verifyCarried(testCase, r, 'M', 200);
+            verifyCarried(testCase, r, 'K_absmax', 20);
+            verifyCarried(testCase, r, 'sfmax', 5);
         end
 
         function testHartleyGeneratorSettingsTakeTheDisplayVariables(testCase)
@@ -299,8 +339,10 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             seed = entryOf(r, 'Random Seed');
             testCase.verifyEqual(seed.variable.node, 'NCIT:C64220');
             testCase.verifyEqual(size(seed.value), [3 1], 'randState is a column');
-            % a key no row names is still an entry, its v1 name a label
-            testCase.verifyEqual(entryOf(r, 'mystery').value, 4);
+            % a key no row names is carried (INVERTED 2026-12-09: it was
+            % pinned as an entry under its v1 name)
+            testCase.verifyEmpty(entryOf(r, 'mystery'));
+            verifyCarried(testCase, r, 'mystery', 4);
         end
 
         % ======== NewStim generators with no corpus document (2026-11-25) ====
@@ -322,22 +364,27 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'center radius').value, 50);
             testCase.verifyEqual(entryOf(r, 'center color').value, [255 255 255]);
             testCase.verifyEqual(entryOf(r, 'center color').unit.node, 'NCIT:C75765');
-            % FGs keeps its label: row T59 "surround color" is still open
-            testCase.verifyEqual(entryOf(r, 'surround colour').value, [0 0 0]);
+            % FGs: row T59 "surround color" is still open, so it is carried
+            % (INVERTED 2026-12-09: the label 'surround colour' was pinned)
+            testCase.verifyEmpty(entryOf(r, 'surround colour'));
+            verifyCarried(testCase, r, 'FGs', [0 0 0]);
             testCase.verifyEqual(entryOf(r, 'Duration').value, 0.5);
             testCase.verifyEqual(entryOf(r, 'Duration').unit.node, 'om:second-Time');
             testCase.verifyEqual(entryOf(r, 'center onset lag').unit.node, 'om:second-Time');
             testCase.verifyEqual(entryOf(r, 'color depth').value, 8);
             % the writer's sentinels (loadstim.m): -1 is "no surround" and
-            % "never"; the number is kept, with no unit and its meaning named
-            e = entryOf(r, 'surround radius (below 0: no surround)');
-            testCase.verifyEqual([e.value, double(isempty(e.unit))], [-1 1]);
-            e = entryOf(r, 'centre offset lag (0 or below: never)');
-            testCase.verifyEqual([e.value, double(isempty(e.unit))], [-1 1]);
-            testCase.verifyNotEmpty(entryOf(r, 'surround offset lag (0 or below: never)'));
+            % "never"; a sentinel is carried ([stimulus parameter terms batch
+            % 2] V3; INVERTED 2026-12-09: their labels were pinned)
+            testCase.verifyEmpty(entryOf(r, 'surround radius (below 0: no surround)'));
+            testCase.verifyEmpty(entryOf(r, 'centre offset lag (0 or below: never)'));
+            testCase.verifyEmpty(entryOf(r, 'surround offset lag (0 or below: never)'));
             testCase.verifyEmpty(entryOf(r, 'surround radius'));
-            % 12 fields + color depth (dispprefs empty: no entry)
-            testCase.verifyEqual(numel(r.parameters), 13);
+            verifyCarried(testCase, r, 'surrradius', -1);
+            verifyCarried(testCase, r, 'lagoff', -1);
+            verifyCarried(testCase, r, 'surrlagoff', -1);
+            % 12 fields + color depth (dispprefs empty: no entry), less the 4
+            % carried (FGs and the three sentinels)
+            testCase.verifyEqual(numel(r.parameters), 13 - 4);
             % a real surround and a real offset lag take their units and terms
             p.surrradius = 80; p.lagoff = 0.25; p.surrlagoff = 0.3;
             r = ndi.migrate.internal.stimulusRecipe(p, 'centersurroundstim');
@@ -361,16 +408,19 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'glider correlator').variable.node, 'EMPTY:0000518');
             testCase.verifyEqual(entryOf(r, 'glider correlator sign').value, ...
                 struct('node', 'EMPTY:0000543', 'name', 'positive correlation'));
-            % correlator_version keeps its label: row T45 is still open
-            testCase.verifyEqual(entryOf(r, 'correlator version').value, 1);
+            % correlator_version: row T45 is still open, so it is carried
+            % (INVERTED 2026-12-09: the label 'correlator version' was pinned)
+            testCase.verifyEmpty(entryOf(r, 'correlator version'));
+            verifyCarried(testCase, r, 'correlator_version', 1);
             testCase.verifyEqual(entryOf(r, 'grid square size').value, [50 50]);
             testCase.verifyEqual(entryOf(r, 'stimulus rectangle').value, [0 0 500 100]);
             testCase.verifyEqual(entryOf(r, 'frame rate').unit.node, 'om:hertz');
             seed = entryOf(r, 'Random Seed');
             testCase.verifyEqual(seed.variable.node, 'NCIT:C64220');
             testCase.verifyEqual(size(seed.value), [35 1], 'rand(''state'') is 35 x 1');
-            % 12 fields + bit depth (dispprefs empty: no entry)
-            testCase.verifyEqual(numel(r.parameters), 13);
+            % 12 fields + color depth (dispprefs empty: no entry), less the
+            % carried correlator_version
+            testCase.verifyEqual(numel(r.parameters), 13 - 1);
             p.correlator_sign = -1;
             testCase.verifyEqual(entryOf(ndi.migrate.internal.stimulusRecipe(p, ...
                 'glidergridstim'), 'glider correlator sign').value, ...
@@ -388,16 +438,18 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'figure offset across orientation').unit, 'degree');
             testCase.verifyEqual(entryOf(r, 'viewing distance').unit.node, 'om:centimetre');
             testCase.verifyEqual(entryOf(r, 'Duration').value, 5);
-            % foreground keeps its label: row T64 is still open
-            testCase.verifyEqual(entryOf(r, 'foreground colour').value, [255 255 255]);
+            % foreground: row T64 is still open, so it is carried (INVERTED
+            % 2026-12-09: the label 'foreground colour' was pinned)
+            testCase.verifyEmpty(entryOf(r, 'foreground colour'));
+            verifyCarried(testCase, r, 'foreground', [255 255 255]);
             testCase.verifyEqual(entryOf(r, 'polygon figure type').value, ...
                 struct('node', 'NCIT:C48347', 'name', 'Rectangle'));
             % [center-surround and polygon rows]: `units` is not its own entry;
             % the offsets' unit says it
             testCase.verifyEmpty(entryOf(r, 'offset units'));
             testCase.verifyEmpty(entryOf(r, 'units'));
-            % 15 fields - units + color depth
-            testCase.verifyEqual(numel(r.parameters), 15);
+            % 15 fields - units + color depth - the carried foreground
+            testCase.verifyEqual(numel(r.parameters), 15 - 1);
             p.units = 1;
             r = ndi.migrate.internal.stimulusRecipe(p, 'polygonstim');
             testCase.verifyEqual(entryOf(r, 'figure offset').unit.node, 'om:pixel', 'units 1: pixels');
@@ -408,11 +460,13 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'polygon figure points').value, [0 0; 10 0; 0 10]);
             testCase.verifyEqual(entryOf(r, 'polygon figure type').value, ...
                 struct('node', 'NCIT:C73492', 'name', 'Polygon'));
-            % with no offset to carry the unit, `units` keeps its entry, so
-            % the v1 value is not lost
+            % with no offset to carry the unit, `units` is carried, so the v1
+            % value is not lost (INVERTED 2026-12-09: the label 'offset
+            % units' was pinned)
             q = rmfield(p, {'offsetxy', 'offsettheta'});
             r = ndi.migrate.internal.stimulusRecipe(q, 'polygonstim');
-            testCase.verifyEqual(entryOf(r, 'offset units').value, 1);
+            testCase.verifyEmpty(entryOf(r, 'offset units'));
+            verifyCarried(testCase, r, 'units', 1);
         end
 
         function testSoundIsAMethodWithItsFileNameAsText(testCase)
@@ -458,10 +512,12 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             % 13 fields + color depth (dispprefs empty: no entry)
             testCase.verifyEqual(numel(r.parameters), 14);
             verifyUniqueVariables(testCase, r);
-            % a field the table does not name keeps its v1 name
+            % a field the table does not name is carried (INVERTED
+            % 2026-12-09: it was pinned as an entry under its v1 name)
             p.distance = 57;
             r = ndi.migrate.internal.stimulusRecipe(p, 'imagebufferstim');
-            testCase.verifyEqual(entryOf(r, 'distance').value, 57);
+            testCase.verifyEmpty(entryOf(r, 'distance'));
+            verifyCarried(testCase, r, 'distance', 57);
 
             q = viaJson(struct('repeat', 5, 'repeat_interval', 0.2, 'BG', [0 0 0], ...
                 'dirname', 'images/flash', 'onsets', [0 0.0167], ...
@@ -495,13 +551,20 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 'dispprefs', {{}}));
             r = ndi.migrate.internal.stimulusRecipe(q, 'combinemoviestim');
             testCase.verifyEqual(r.term, 'combined movie');
-            testCase.verifyEqual(entryOf(r, 'script').form, 'text', ...
-                'a struct value with no row is kept as its JSON text');
+            % INVERTED 2026-12-09 (it was pinned as a JSON text entry): the
+            % script has no row, so it is carried with its v1 value
+            testCase.verifyEmpty(entryOf(r, 'script'));
+            verifyCarried(testCase, r, 'script', struct('stimscript', 'periodicscript'));
         end
 
-        function testRcgratingCarriesTheListsAndThePrefixedBaseGrating(testCase)
+        function testRcgratingWritesTheListsAndCarriesTheBaseGrating(testCase)
             % [rcgrating follows Hartley without enumeration] (Jess Haley,
-            % 2026-11-30): the base grating's settings and the three lists
+            % 2026-11-30): the base grating's settings and the three lists.
+            % INVERTED 2026-12-09 from
+            % testRcgratingCarriesTheListsAndThePrefixedBaseGrating, which
+            % pinned 'base grating <name>' labels: [stimulus parameter terms
+            % batch 2] V4 and [stimulus parameters by a closed mapping] carry
+            % the base grating (`baseps`) whole
             p = viaJson(struct('baseps', bar(), 'reps', 2, 'order', 1, ...
                 'pausebetweenreps', 1, 'dur', 0.1, ...
                 'orientations', 0:22.5:180-22.5, ...
@@ -520,20 +583,16 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'presentation order').value, ...
                 struct('node', 'NCIT:C60702', 'name', 'Random'));
             testCase.verifyEqual(entryOf(r, 'pause between repetitions').variable.node, 'EMPTY:0000520');
-            % the base grating is carried with its old labels ([stimulus
-            % parameter terms batch 2] V4): periodicstim's old rows, prefixed
-            testCase.verifyEqual(entryOf(r, 'base grating orientation').value, 180);
-            testCase.verifyEqual(entryOf(r, 'base grating spatial frequency').value, 1);
-            testCase.verifyEqual(entryOf(r, 'base grating line offset').value, -196);
-            testCase.verifyEqual(entryOf(r, 'base grating spatial phase').unit.node, 'om:degree');
-            testCase.verifyEmpty(entryOf(r, 'baseps'));
-            testCase.verifyEqual(entryOf(r, 'base grating image type').value, 0);
-            testCase.verifyEqual(entryOf(r, 'base grating smoothing width').value, 2);
-            testCase.verifyEmpty(entryOf(r, 'orientation'), 'the base orientation is prefixed');
-            testCase.verifyNotEmpty(entryOf(r, 'bit depth'), 'the base grating''s colour depth keeps its label');
+            % the base grating is carried whole, its v1 value unchanged
+            for v = {'base grating orientation', 'base grating spatial frequency', ...
+                    'base grating line offset', 'baseps', 'bit depth'}
+                testCase.verifyEmpty(entryOf(r, v{1}), [v{1} ' is written']);
+            end
+            verifyCarried(testCase, r, 'baseps', p.baseps);
+            testCase.verifyNumElements(r.carried, 1);
             verifyUniqueVariables(testCase, r);
-            % 8 own fields + 23 base fields + 1 base display preference + bit depth
-            testCase.verifyEqual(numel(r.parameters), 8 + 23 + 1 + 1);
+            % 8 own fields (dispprefs empty: no entry; no colour: no depth)
+            testCase.verifyEqual(numel(r.parameters), 8);
         end
 
         % ======== the stimulus setting terms (did-schema #89) ===============
@@ -579,10 +638,13 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 testCase.verifyEqual(e.form, 'term');
                 testCase.verifyEqual(e.value.node, want{k, 2}, sprintf('imageType %d', want{k, 1}));
             end
+            % a code no decision names is carried (INVERTED 2026-12-09: the
+            % label 'image type' was pinned)
             p.imageType = 9;
             r = ndi.migrate.internal.stimulusRecipe(p, 'periodicstim_other');
             testCase.verifyEmpty(entryOf(r, 'spatial waveform'));
-            testCase.verifyEqual(entryOf(r, 'image type').value, 9);
+            testCase.verifyEmpty(entryOf(r, 'image type'));
+            verifyCarried(testCase, r, 'imageType', 9);
             % the grating's waveform (gratingRecipe): sine and square wave
             g = ndi.migrate.internal.stimulusRecipe(struct('imageType', 1, 'angle', 0), 'grating');
             testCase.verifyEqual(entryOf(g, 'spatial waveform').value, ...
@@ -598,12 +660,19 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(e.variable.node, 'EMPTY:0000527');
             q.order = 2; q.test = 3;
             r = ndi.migrate.internal.stimulusRecipe(q, 'rcgratingstim');
-            testCase.verifyEqual(entryOf(r, 'random order').value, 2, 'an unknown code as before');
-            testCase.verifyEqual(entryOf(r, 'test mode').value, 3, 'not yes/no: as before');
-            % glider sign: an unknown sign as before
+            % an unknown code, and a yes/no setting that is not 0 or 1, are
+            % carried (INVERTED 2026-12-09: 'random order' and 'test mode'
+            % were pinned as labels)
+            testCase.verifyEmpty(entryOf(r, 'random order'));
+            testCase.verifyEmpty(entryOf(r, 'test mode'));
+            verifyCarried(testCase, r, 'order', 2);
+            verifyCarried(testCase, r, 'test', 3);
+            % glider sign: an unknown sign is carried (the label 'correlator
+            % sign' was pinned)
             gl = glider(); gl.correlator_sign = 0;
             r = ndi.migrate.internal.stimulusRecipe(gl, 'glidergridstim');
-            testCase.verifyEqual(entryOf(r, 'correlator sign').value, 0);
+            testCase.verifyEmpty(entryOf(r, 'correlator sign'));
+            verifyCarried(testCase, r, 'correlator_sign', 0);
         end
 
         function testProfileSmoothingIsAFractionOfTheCycle(testCase)
@@ -624,49 +693,99 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual([e.value, double(strcmp(e.unit.node, 'om:pixel'))], [2 1]);
         end
 
-        function testOpenAndCarriedRowsAreWrittenAsBefore(testCase)
-            % Rows still open in #89 (T25, T26, T27's split, T45, T59, T64, T72,
-            % T73, the glider values, the low-to-high unit) and the fields
-            % decided to be carried keep the variable, unit and form they had
+        function testOpenAndCarriedRowsAreCarried(testCase)
+            % INVERTED 2026-12-09 from testOpenAndCarriedRowsAreWrittenAsBefore,
+            % which pinned each of these as a name-only (label) variable.
+            % Decided by Jess Haley, 2026-12-04 [stimulus parameters by a
+            % closed mapping] (did-schema did_v2_go_forward_class_audit.md):
+            % "a v1 field outside the table is not written as a variable but
+            % kept on the stimulus as a carried v1 field and counted, so
+            % nothing is lost and no unregistered name is written". Rows still
+            % open in #89 (T25, T26, T27's split, T45, T59, T64, T72, T73) and
+            % the fields decided to be carried are in recipe.carried (carry-201)
             p = bar(); p.stimnum = 7;
             r = ndi.migrate.internal.stimulusRecipe(p, 'periodicstim_bars');
-            for v = {'animation type', 'flicker type', 'window shape', 'fixed duration', 'line offset'}
-                e = entryOf(r, v{1});
-                testCase.verifyNotEmpty(e, v{1});
-                testCase.verifyTrue(ischar(e.variable), [v{1} ' is still a label']);
+            for v = {'animation type', 'flicker type', 'window shape', 'fixed duration', ...
+                    'line offset', 'stimulus number'}
+                testCase.verifyEmpty(entryOf(r, v{1}), [v{1} ' is written as a label']);
             end
-            testCase.verifyEqual(entryOf(r, 'fixed duration').unit.node, 'EMPTY:0000260');
+            for f = {'animType', 'flickerType', 'windowShape', 'fixedDur', 'lineoffset'}
+                verifyCarried(testCase, r, f{1}, p.(f{1}));
+            end
+            % the low-to-high unit is open: the variables are registered, the
+            % number is kept with no unit
             for v = {'stimulus background color', 'stimulus backdrop color', 'bar color'}
                 testCase.verifyEmpty(entryOf(r, v{1}).unit, [v{1} ': its unit is still open']);
             end
             % linenumber and stimnum both mean Ordinal Position ([B stimulus
-            % labels mapped] U3); on one stimulus the second keeps its label
+            % labels mapped] U3); on one stimulus the second is carried
             testCase.verifyEqual(entryOf(r, 'Ordinal Position').value, 1);
-            testCase.verifyEqual(entryOf(r, 'stimulus number').value, 7);
+            verifyCarried(testCase, r, 'stimnum', 7);
             verifyUniqueVariables(testCase, r);
-            % the sentinels keep their labels ([stimulus parameter terms batch 2] V3)
-            n = noise(); n.pixSize = [0.1 0.1];
-            testCase.verifyNotEmpty(entryOf(ndi.migrate.internal.stimulusRecipe(n, ...
-                'stochasticgridstim'), 'grid square size (fraction of the rectangle)'));
-            % B's xposition / yposition keep their v1 names ([B stimulus labels mapped] U2)
+            % B's xposition / yposition ([B stimulus labels mapped] U2)
             g = struct('imageType', 2, 'angle', 0, 'xposition', 400, 'yposition', 300);
             r = ndi.migrate.internal.stimulusRecipe(g, 'grating');
-            testCase.verifyEqual([entryOf(r, 'xposition').value, entryOf(r, 'yposition').value], [400 300]);
-            % shapemoviestim disparity, glider correlator_version, FGs, foreground
-            testCase.verifyTrue(ischar(entryOf(ndi.migrate.internal.stimulusRecipe( ...
-                shape('disparity', 1), 'shapemoviestim'), 'disparity').variable));
-            testCase.verifyTrue(ischar(entryOf(ndi.migrate.internal.stimulusRecipe( ...
-                glider(), 'glidergridstim'), 'correlator version').variable));
-            testCase.verifyTrue(ischar(entryOf(ndi.migrate.internal.stimulusRecipe( ...
-                centreSurround(), 'centersurroundstim'), 'surround colour').variable));
-            testCase.verifyTrue(ischar(entryOf(ndi.migrate.internal.stimulusRecipe( ...
-                polygon(), 'polygonstim'), 'foreground colour').variable));
-            % a display preference other than BGpretime / BGposttime keeps its name
+            testCase.verifyEmpty(entryOf(r, 'xposition'));
+            verifyCarried(testCase, r, 'xposition', 400);
+            verifyCarried(testCase, r, 'yposition', 300);
+            % a display preference other than BGpretime / BGposttime is carried
+            % as 'dispprefs.<name>' (the label 'display preference custom' was
+            % pinned); BGpretime keeps its registered term
             s = noise(); s.dispprefs = {'BGpretime'; 1; 'custom'; 2};
             r = ndi.migrate.internal.stimulusRecipe(s, 'stochasticgridstim');
-            testCase.verifyEqual(entryOf(r, 'display preference custom').value, 2);
+            testCase.verifyEmpty(entryOf(r, 'display preference custom'));
+            verifyCarried(testCase, r, 'dispprefs.custom', 2);
             testCase.verifyEqual(entryOf(r, 'background duration before stimulus').variable.node, ...
                 'EMPTY:0000500');
+            % a display preference list that is not {name, value, ...} with
+            % distinct text names is carried whole, as v1 held it
+            s.dispprefs = {'BGpretime'; 1; 'BGpretime'; 2};
+            r = ndi.migrate.internal.stimulusRecipe(s, 'stochasticgridstim');
+            testCase.verifyEmpty(entryOf(r, 'background duration before stimulus'));
+            verifyCarried(testCase, r, 'dispprefs', s.dispprefs);
+            s.dispprefs = {'BGpretime'; 1; 'custom'};
+            r = ndi.migrate.internal.stimulusRecipe(s, 'stochasticgridstim');
+            verifyCarried(testCase, r, 'dispprefs', s.dispprefs);
+        end
+
+        function testNoRecipeWritesANameOnlyVariable(testCase)
+            % [stimulus parameters by a closed mapping] (Jess Haley,
+            % 2026-12-04) and [every variable binding required]: no recipe
+            % output has a parameter whose variable lacks a node. Over every
+            % kind's fixtures (kindFixtures), the extra cases of the round
+            % trip, and the cases that exercise each carry path (open rows,
+            % sentinels, unknown codes, unmapped keys, display preferences,
+            % the base grating, a Hartley stimulus with no enumeration).
+            % DENOMINATOR first: recipes, parameters and carried keys.
+            cases = carryCases();
+            nRecipes = 0; nParams = 0; nCarried = 0;
+            nameOnly = {};
+            keys = {};
+            for c = 1:size(cases, 1)
+                r = ndi.migrate.internal.stimulusRecipe(cases{c, 2}, cases{c, 1});
+                nRecipes = nRecipes + 1;
+                for k = 1:numel(r.parameters)
+                    nParams = nParams + 1;
+                    v = r.parameters(k).variable;
+                    if ~(isstruct(v) && isfield(v, 'node') && ~isempty(v.node))
+                        nameOnly{end+1} = sprintf('%s: %s', cases{c, 1}, nameOf(v)); %#ok<AGROW>
+                    end
+                end
+                nCarried = nCarried + numel(r.carried);
+                keys = [keys, cellfun(@(f) [cases{c, 1} '.' f], {r.carried.field}, ...
+                    'UniformOutput', false)]; %#ok<AGROW>
+            end
+            distinctKeys = unique(cellfun(@(k) k(find(k == '.', 1) + 1:end), keys, ...
+                'UniformOutput', false));
+            fprintf(['NAME-ONLY VARIABLES: %d recipe(s) over %d kind(s), %d parameter(s), ' ...
+                '%d name-only; %d key(s) carried (%d distinct (kind, key), %d distinct ' ...
+                'key): %s\n'], nRecipes, numel(unique(cases(:, 1))), nParams, ...
+                numel(nameOnly), nCarried, numel(unique(keys)), numel(distinctKeys), ...
+                strjoin(distinctKeys, ', '));
+            testCase.verifyGreaterThan(nParams, 200, 'the denominator: parameters were read');
+            testCase.verifyTrue(all(ismember(fieldnames(kindFixtures()), cases(:, 1))), ...
+                'every kind is covered');
+            testCase.verifyEmpty(nameOnly, strjoin(nameOnly, newline));
         end
 
         function testTheWiredRowsRoundTripToV1(testCase)
@@ -674,26 +793,35 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             % kind is recovered from the recipe's entries, through the inverse
             % of the decided mapping (the codes, the fraction's source, the
             % bgpause split, polygonstim `units` from the offsets' unit, the
-            % radians' source). The one many-to-one inside a kind is Ordinal
-            % Position (linenumber or stimnum, [B stimulus labels mapped] U3):
-            % its value is recovered, and the v1 field is one of the two.
-            fx = kindFixtures();
-            kinds = fieldnames(fx);
-            extra = {'blinkingstim', negativeFps(); 'polygonstim', polygonInPixels(); ...
-                     'centersurroundstim', centreSurroundOn()};
-            cases = [kinds, cellfun(@(k) fx.(k), kinds, 'UniformOutput', false); extra];
+            % radians' source), and from the carried fields (carry-201,
+            % [stimulus parameters by a closed mapping]: an open row, a
+            % sentinel, an unmapped key, a display preference, the base
+            % grating), restored by ndi.migrate.internal.restoreCarriedFields
+            % from the fields as the migration report stores them (JSON).
+            % The one many-to-one inside a kind is Ordinal Position
+            % (linenumber or stimnum, [B stimulus labels mapped] U3): its
+            % value is recovered, and the v1 field is one of the two.
+            cases = carryCases();
+            nFields = 0;
             for c = 1:size(cases, 1)
                 kind = cases{c, 1};
                 p = cases{c, 2};
                 r = ndi.migrate.internal.stimulusRecipe(p, kind);
-                v1 = rebuildV1(r, kind);
+                v1 = rebuildV1(r, kind, reportFields(r.carried));
                 fn = fieldnames(p);
                 for k = 1:numel(fn)
                     f = fn{k};
-                    if any(strcmp(f, {'isblank', 'dispprefs', 'baseps'})) || isempty(p.(f))
+                    if strcmp(f, 'isblank') || isempty(p.(f))
                         continue;
                     end
-                    if any(strcmp(f, {'linenumber', 'stimnum'}))
+                    nFields = nFields + 1;
+                    if strcmp(f, 'dispprefs')
+                        testCase.verifyTrue(sameDispprefs(p.(f), v1.(f)), ...
+                            sprintf('%s.dispprefs: %s recovered as %s', kind, ...
+                            jsonencode(p.(f)), jsonencode(v1.(f))));
+                        continue;
+                    end
+                    if any(strcmp(f, {'linenumber', 'stimnum'})) && ~isfield(v1, f)
                         testCase.verifyEqual(v1.ordinal_position, double(p.(f)), ...
                             sprintf('%s.%s', kind, f));
                         continue;
@@ -705,6 +833,60 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                         jsonencode(p.(f)), jsonencode(v1.(f))));
                 end
             end
+            fprintf('ROUND TRIP: %d case(s), %d v1 field(s) compared\n', size(cases, 1), nFields);
+            testCase.verifyGreaterThan(nFields, 250, 'the denominator: fields were compared');
+        end
+
+        function testCarriedKeysRoundTripThroughTheMigrationReport(testCase)
+            % [one-field carry in the migration report] (Jess Haley,
+            % 2026-11-19): the carried keys are listed in the run's report
+            % (did2.convert.migrationReport 'carriedField', as
+            % ndi.migrate.local does through stimulusPresentationToItem's
+            % REPORT.carried_fields) and read back from it ('carriedFields'),
+            % then put back (restoreCarriedFields): every carried key returns
+            % exactly. Needs DID-matlab's carried-field API (DID-matlab #497).
+            testCase.assumeTrue(~isempty(which('did2.convert.migrationReport')), ...
+                'needs DID-matlab did2.convert.migrationReport');
+            % a fresh run (a migration earlier in the session leaves its run
+            % held; 'begin' forgets it, as every run writer's 'begin' does)
+            did2.convert.migrationReport('begin');
+            testCase.addTeardown(@() did2.convert.migrationReport('end'));
+            cases = carryCases();
+            n = 0;
+            for c = 1:size(cases, 1)
+                r = ndi.migrate.internal.stimulusRecipe(cases{c, 2}, cases{c, 1});
+                docId = sprintf('method_%03d', c);
+                for k = 1:numel(r.carried)
+                    did2.convert.migrationReport('carriedField', docId, ...
+                        'stimulus_presentation', ['stimuli.parameters.' r.carried(k).field], ...
+                        r.carried(k).value, 'carry-201', '[carry-201] test');
+                    n = n + 1;
+                end
+                got = did2.convert.migrationReport('carriedFields', docId);
+                testCase.verifyNumElements(got, numel(r.carried), cases{c, 1});
+                % as a stored report reads it back: JSON
+                got = jsondecode(jsonencode(got));
+                [v1, m] = ndi.migrate.internal.restoreCarriedFields(struct(), got, ...
+                    'stimuli.parameters.');
+                testCase.verifyEqual(m, numel(r.carried));
+                for k = 1:numel(r.carried)
+                    f = r.carried(k).field;
+                    if startsWith(f, 'dispprefs.')
+                        d = v1.dispprefs;
+                        hit = find(strcmp(d(1:2:end), f(11:end)), 1);
+                        testCase.verifyNotEmpty(hit, f);
+                        testCase.verifyTrue(sameValue(r.carried(k).value, d{2 * hit}), f);
+                    else
+                        testCase.verifyTrue(sameValue(viaJson(r.carried(k).value), v1.(f)), ...
+                            sprintf('%s.%s: %s recovered as %s', cases{c, 1}, f, ...
+                            jsonencode(r.carried(k).value), jsonencode(v1.(f))));
+                    end
+                    testCase.verifyEqual(got(k).carry, 'carry-201');
+                end
+            end
+            fprintf('CARRIED THROUGH THE REPORT: %d case(s), %d carried field(s)\n', ...
+                size(cases, 1), n);
+            testCase.verifyGreaterThan(n, 30, 'the denominator: fields were carried');
         end
 
         function testEveryStimulusSettingTermIsRegistered(testCase)
@@ -726,8 +908,9 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
         function testEveryTermTheRecipesWriteIsRegistered(testCase)
             % Every {node, name} a recipe writes, on a fixture of every kind
             % (the recipe's term, each variable, unit, source unit and term
-            % value) is registered; a name with no node is a label and is
-            % counted, not checked (open and carried rows keep labels)
+            % value) is registered; a variable with no node is counted, and
+            % since [stimulus parameters by a closed mapping] is carried
+            % instead, so the count is 0 (testNoRecipeWritesANameOnlyVariable)
             ix = registryOrSkip(testCase);
             fx = kindFixtures();
             kinds = fieldnames(fx);
@@ -753,9 +936,73 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             fprintf(['RECIPE TERMS: %d kind(s), %d term use(s), %d label variable(s), ' ...
                 '%d unregistered\n'], numel(kinds), numel(terms), labels, numel(bad));
             testCase.verifyGreaterThan(numel(terms), 100);
+            testCase.verifyEqual(labels, 0, 'a variable is written name-only');
             testCase.verifyEmpty(bad, strjoin(bad, newline));
         end
     end
+end
+
+function verifyCarried(testCase, r, field, value)
+% FIELD is in recipe.carried (carry-201) with its v1 VALUE, unchanged
+% (compared as the report stores it, JSON: a v1 vector is a column after
+% jsondecode, and the fixtures are read through JSON)
+hit = find(strcmp({r.carried.field}, field));
+testCase.verifyNumElements(hit, 1, [field ' is carried once']);
+if isscalar(hit)
+    testCase.verifyEqual(jsonencode(r.carried(hit).value), jsonencode(value), ...
+        [field ': the carried value']);
+end
+end
+
+function f = reportFields(carried)
+% recipe.carried as the migration report stores its carried fields (JSON)
+f = struct('field', cellfun(@(x) ['stimuli.parameters.' x], {carried.field}, ...
+    'UniformOutput', false), 'value', {carried.value});
+f = jsondecode(jsonencode(f));
+if isstruct(f); f = num2cell(f); end
+end
+
+function tf = sameDispprefs(a, b)
+% the same {name, value, ...} pairs (the order of pairs is not recorded)
+if isequal(a(:), b(:))
+    tf = true;   % a list carried whole comes back as it was
+    return;
+end
+tf = iscell(a) && iscell(b) && numel(a) == numel(b);
+if ~tf; return; end
+a = a(:); b = b(:);
+for k = 1:2:numel(a)
+    hit = find(strcmp(b(1:2:end), a{k}), 1);
+    if isempty(hit) || ~sameValue(a{k + 1}, b{2 * hit})
+        tf = false;
+        return;
+    end
+end
+end
+
+function cases = carryCases()
+% {kind, parameters}: every kind's fixture, the round trip's extra cases, and
+% a case for each carry path ([stimulus parameters by a closed mapping])
+fx = kindFixtures();
+kinds = fieldnames(fx);
+cases = [kinds, cellfun(@(k) fx.(k), kinds, 'UniformOutput', false)];
+b = bar(); b.stimnum = 7; b.xposition = 400; b.note = 'left eye';
+b.dispprefs = {'BGposttime'; 0; 'custom'; 2};
+n = noise(); n.pixSize = [0.1; 0.1];
+o = bar(); o.imageType = 9;
+q = rcgrating(); q.order = 2; q.test = 3;
+gl = glider(); gl.correlator_sign = 0;
+pu = polygon(); pu = rmfield(pu, {'offsetxy', 'offsettheta'}); pu.units = 1;
+bl = blinking(1); bl.fps = 0; bl.bgpause = 0.25;
+rc = rcgrating(); rc.baseps = viaJson(bar());
+cases = [cases; {'blinkingstim', negativeFps(); 'polygonstim', polygonInPixels(); ...
+    'centersurroundstim', centreSurroundOn(); 'centersurroundstim', centreSurround(); ...
+    'periodicstim_bars', b; 'stochasticgridstim', n; 'periodicstim_other', o; ...
+    'rcgratingstim', q; 'glidergridstim', gl; 'polygonstim', pu; 'blinkingstim', bl; ...
+    'rcgratingstim', rc; 'shapemoviestim', shape('disparity', -40); ...
+    'combinemoviestim', viaJson(struct('script', struct('stimscript', 'periodicscript'), ...
+        'dispprefs', {{}})); ...
+    'stochasticgridstim', setfield(noise(), 'dispprefs', {'BGpretime'; 1; 'BGpretime'; 2})}]; %#ok<SFLD>
 end
 
 function verifyUniqueVariables(testCase, r)
@@ -1070,25 +1317,16 @@ p.lagoff = 0.25;
 p.surrlagoff = 0.3;
 end
 
-function v1 = rebuildV1(r, kind)
+function v1 = rebuildV1(r, kind, carriedFields)
 %REBUILDV1 The v1 fields a recipe's entries hold, read back through the
 %   inverse of the decided mapping (test-side: NDI-matlab has no v1 rebuild
-%   of a stimulus presentation). Labels are the old variables: an open or
-%   carried row's label, or the v1 name itself.
+%   of a stimulus presentation), then the carried fields CARRIEDFIELDS (as
+%   the migration report stores them) put back by
+%   ndi.migrate.internal.restoreCarriedFields. Every variable is a
+%   registered term ([stimulus parameters by a closed mapping]): a label
+%   variable is an error here.
 rows = wiredRows();
 rows = rows(strcmp(rows(:, 1), kind) & ~strcmp(rows(:, 2), 'dispprefs'), :);
-old = {'animation type', 'animType'; 'flicker type', 'flickerType'; ...
-    'window shape', 'windowShape'; 'fixed duration', 'fixedDur'; ...
-    'line offset', 'lineoffset'; 'stimulus number', 'stimnum'; ...
-    'image type', 'imageType'; 'surround colour', 'FGs'; ...
-    'foreground colour', 'foreground'; 'correlator version', 'correlator_version'; ...
-    'offset units', 'units'; 'background pause', 'bgpause'; ...
-    'surround radius (below 0: no surround)', 'surrradius'; ...
-    'centre offset lag (0 or below: never)', 'lagoff'; ...
-    'surround offset lag (0 or below: never)', 'surrlagoff'; ...
-    'grid square size (fraction of the rectangle)', 'pixSize'; ...
-    'correlator sign', 'correlator_sign'; 'polygon shape', 'shape'; ...
-    'test mode', 'test'; 'smoothing width', 'nSmoothPixels'};
 codes = {'imageType', {'NCIT:C73944', 'wikidata:Q1136640', 'wikidata:Q207527', ...
             'wikidata:Q1257456', 'wikidata:Q141351330', 'wikidata:Q1742397', ...
             'EMPTY:0000545', 'EMPTY:0000546', 'EMPTY:0000547'}, 0:8; ...
@@ -1099,33 +1337,29 @@ codes = {'imageType', {'NCIT:C73944', 'wikidata:Q1136640', 'wikidata:Q207527', .
 v1 = struct();
 flashSeconds = [];
 offsetUnit = [];
+dispprefs = {};
 for k = 1:numel(r.parameters)
     e = r.parameters(k);
-    if isstruct(e.variable)
-        node = e.variable.node;
-        if any(strcmp(node, {'wikidata:Q690110', 'EMPTY:0000500', 'EMPTY:0000501'}))
-            continue;   % the colour depth (not a v1 field), the display preferences
-        end
-        if strcmp(node, 'NCIT:C46126')
+    assert(isstruct(e.variable), 'a name-only variable: %s', nameOf(e.variable));
+    node = e.variable.node;
+    switch node
+        case 'wikidata:Q690110'
+            continue;   % the colour depth (not a v1 field)
+        case 'EMPTY:0000500'
+            dispprefs = [dispprefs; {'BGpretime'}; {e.value}]; %#ok<AGROW>
+            continue;
+        case 'EMPTY:0000501'
+            dispprefs = [dispprefs; {'BGposttime'}; {e.value}]; %#ok<AGROW>
+            continue;
+        case 'NCIT:C46126'
             v1.ordinal_position = e.value;
             continue;
-        end
-        if strcmp(kind, 'blinkingstim') && strcmp(node, 'EMPTY:0000522')
-            flashSeconds = e.value;   % bgpause(1) when fps < 0
-            continue;
-        end
-        f = rows{strcmp(rows(:, 4), node), 2};
-    else
-        f = e.variable;
-        hit = strcmp(old(:, 1), f);
-        if any(hit); f = old{hit, 2}; end
-        if strcmp(kind, 'rcgratingstim') && strcmp(f, 'random order'); f = 'order'; end
-        if strcmp(kind, 'blinkingstim') && strcmp(f, 'random order'); f = 'random'; end
-        if any(strcmp(f, {'bit depth', 'background duration before stimulus', ...
-                'background duration after stimulus'}))
-            continue;
-        end
     end
+    if strcmp(kind, 'blinkingstim') && strcmp(node, 'EMPTY:0000522')
+        flashSeconds = e.value;   % bgpause(1) when fps < 0
+        continue;
+    end
+    f = rows{strcmp(rows(:, 4), node), 2};
     v = e.value;
     switch e.form
         case 'term'
@@ -1153,13 +1387,21 @@ if strcmp(kind, 'polygonstim') && ~isfield(v1, 'units') && ~isempty(offsetUnit)
     % [center-surround and polygon rows]: units 0 for degrees, 1 for pixels
     v1.units = double(isstruct(offsetUnit) && strcmp(offsetUnit.node, 'om:pixel'));
 end
+if ~isempty(dispprefs)
+    v1.dispprefs = dispprefs;
+end
+v1 = ndi.migrate.internal.restoreCarriedFields(v1, carriedFields, 'stimuli.parameters.');
 end
 
 function tf = sameValue(a, b)
 if ischar(a) || isstring(a)
     tf = strcmp(char(a), char(b));
-elseif isstruct(a)
-    tf = strcmp(jsonencode(a), b);
+elseif isstruct(a) || iscell(a)
+    if ischar(b)
+        tf = strcmp(jsonencode(a), b);
+    else
+        tf = strcmp(jsonencode(a), jsonencode(b));
+    end
 elseif isvector(a) || isscalar(a)
     tf = isequal(double(a(:)), double(b(:)));
 else

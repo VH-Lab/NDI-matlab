@@ -212,14 +212,22 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %     software_id      the record's `app` (ndi_app_tuning_response)
 %     operating_system_id / interpreter_id   the record's app OS and
 %                      interpreter, as software entities
-%     method           {term 'control stimulus pairing' (a label), parameters:
-%                      the rule's fields verbatim, each its v1 name as a label
-%                      variable -- method, controlid, controlid_value}
+%     method           {term 'control stimulus pairing' (a label)}, no
+%                      parameters: the rule's fields (method, controlid,
+%                      controlid_value) have no registered terms, so each is
+%                      CARRIED (decided 2026-12-09, option B on
+%                      Waltham-Data-Science/did-schema#500; carry register
+%                      row carry-202): REPORT.carried_fields lists it as the
+%                      field 'control_stimulus_ids.control_stimulus_id_method.
+%                      <key>' of the calculation, its v1 value verbatim (B's
+%                      "psuedorandom" included)
 %     value            kind `count`, one per trial along ONE dimension
 %                      'presentation of stimulus' (OBI:0000807, n = trials):
 %                      the 0-based position of that trial's control trial
 %                      (v1 writes 1-based trial numbers; T14). Variable
-%                      'control trial' (a label).
+%                      NCIT:C46126 "Ordinal Position" ([presentation and
+%                      control pairing variables], Jess Haley, 2026-12-09;
+%                      'control trial', a label, before).
 %   The record is converted only when ALL of it is placed ([generic stage is
 %   lossless]); otherwise it is left as it is (the end of ndi.migrate.local
 %   carries it as v1) and REPORT.control_carried says why: a standalone item
@@ -255,6 +263,21 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %   SEQUENCE path the dimension is FRAMES, not trials, so the per-trial file
 %   times do not index it; the supplied frame times are used and the file is
 %   not read ('not used: the dimension is frames').
+%
+%   CARRIED FIELDS. REPORT.carried_fields is a struct array {document_id,
+%   class, field, value, carry, reason}, one per v1 key this function writes
+%   no parameter for ([one-field carry in the migration report], Jess Haley,
+%   2026-11-19): a stimulus key its kind's decided table does not map to a
+%   registered term ([stimulus parameters by a closed mapping], Jess Haley,
+%   2026-12-04; carry-201), on the method document of its stimulus, or, for
+%   a Hartley generator key, on the presentation's manipulation; and a
+%   control rule field (carry-202) on its calculation. FIELD is
+%   'stimuli.parameters.<key>' ('stimuli.parameters.dispprefs.<name>' for a
+%   display preference) or 'control_stimulus_ids.control_stimulus_id_method.
+%   <key>'; VALUE the v1 value unchanged. ndi.migrate.local lists them in
+%   the run's migration report (did2.convert.migrationReport 'carriedField')
+%   when the presentation folds; ndi.migrate.internal.restoreCarriedFields
+%   puts them back.
 %
 %   Returns [] for MANIP and a REPORT carrying `reason` when nothing can be
 %   assembled; the caller leaves the presentation as v1.
@@ -500,8 +523,12 @@ if ~isempty(sequence)
     % [Hartley settings on the inline method] (Jess Haley, 2026-10-30)
     ownParams = [];
     if ~report.standalone
-        [ownParams, report.hartley_own_parameters] = ...
+        [ownParams, report.hartley_own_parameters, ownCarried] = ...
             hartleyOwnParameters(stimParameters(stimuli, 1));
+        % carry-201: a generator key with no registered term, on the
+        % presentation's manipulation (its id is the presentation's)
+        report = addStimulusCarries(report, presentationId, ownCarried, ...
+            'hartley_generator');
     end
     manipBody = itemBody(report.standalone, presentationId, sessionId, datestamp, ...
         entityId, stimulatorId, itemIds, value, dims, covs, report.distributive, ...
@@ -545,6 +572,7 @@ end
 
 % one recipe per stimulus, deduplicated by content
 distinct = {};
+distinctKinds = {};
 isBlank = false(1, 0);
 mapToDistinct = zeros(1, numel(stimuli));
 for i = 1:numel(stimuli)
@@ -555,6 +583,7 @@ for i = 1:numel(stimuli)
     end
     if hit == 0
         distinct{end+1} = r; %#ok<AGROW>
+        distinctKinds{end+1} = stimulusKinds{i}; %#ok<AGROW>
         isBlank(end+1) = strcmp(stimulusKinds{i}, 'blank'); %#ok<AGROW>
         hit = numel(distinct);
     end
@@ -618,6 +647,9 @@ itemIds = cell(1, numel(distinct));
 for d = 1:numel(distinct)
     methodBodies{d} = ndi.migrate.internal.stimulusMethod(distinct{d}, sessionId, datestamp);
     itemIds{d} = ndi.document.idOf(methodBodies{d});
+    % carry-201: the keys with no registered term, on their method document
+    report = addStimulusCarries(report, char(itemIds{d}), distinct{d}.carried, ...
+        distinctKinds{d});
 end
 
 value = struct('item', mapToDistinct(order) - 1);   % 0-based (T14)
@@ -764,7 +796,7 @@ else
 end
 end
 
-function [params, n] = hartleyOwnParameters(p)
+function [params, n, carried] = hartleyOwnParameters(p)
 %HARTLEYOWNPARAMETERS The generator settings of a Hartley presentation's one
 %   stimulus that the shared basis does not read, as inline method
 %   parameters ([Hartley settings on the inline method], Jess Haley,
@@ -774,6 +806,7 @@ function [params, n] = hartleyOwnParameters(p)
 %   duration), as [method shared plus own] requires.
 params = [];
 n = 0;
+carried = struct('field', {}, 'value', {});
 if ~isstruct(p) || ~isscalar(p)
     return;
 end
@@ -792,7 +825,8 @@ if n == 0
     return;
 end
 recipe = ndi.migrate.internal.stimulusRecipe(own, 'hartley_generator');
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>   % most variables are labels
+carried = recipe.carried;   % carry-201 (the caller records them)
+restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
 params = ndi.migrate.internal.recipeParameterList(recipe.parameters);
 end
 
@@ -869,7 +903,11 @@ end
 if distributive
     args = [args, {'Fields', struct('distributive', true)}];
 end
-m = did2.build.statement('manipulation', entityId, 'visual stimulus', ...
+% [presentation and control pairing variables] (Decided by Jess Haley,
+% 2026-12-09, did-schema did_v2_go_forward_class_audit.md, #89): the
+% registered NCIT:C41210 "Stimulus", true of every presentation (a sound as
+% much as a grating); the stimulus kind is the method's term
+m = did2.build.statement('manipulation', entityId, did2.build.term('NCIT:C41210', 'Stimulus'), ...
     value, 'ValueKind', 'item', args{:});
 m = removeEdge(m, 'time_reference_id');
 m = addEdge(m, did2.convert.mintSessionDuring('marker'), presentationId);
@@ -1033,8 +1071,18 @@ for r = 1:numel(records)
         report.control_carried{end+1} = struct('id', recId, 'reason', why);
         continue;
     end
-    [c, sw] = controlCalculation(rec, recId, presentationId, entityId, nTrials, ...
-        report.distributive);
+    [c, sw, ruleCarried] = controlCalculation(rec, recId, presentationId, entityId, ...
+        nTrials, report.distributive);
+    for k = 1:numel(ruleCarried)
+        % carry-register: carry-202
+        % a control rule field, on the calculation
+        report.carried_fields(end+1) = carriedField(recId, 'control_stimulus_ids', ...
+            ['control_stimulus_ids.control_stimulus_id_method.' ruleCarried(k).field], ...
+            ruleCarried(k).value, 'carry-202', ['[carry-202] needs_mapping: the ' ...
+            'control pairing rule''s field ' ruleCarried(k).field ' has no registered ' ...
+            'term, so it is carried with its v1 value (option B on ' ...
+            'Waltham-Data-Science/did-schema#500, 2026-12-09)']);
+    end
     calcs{end+1} = c; %#ok<AGROW>
     software = [software, sw]; %#ok<AGROW>
     report.control_converted_ids{end+1} = recId;
@@ -1184,9 +1232,11 @@ if isfield(rec, 'depends_on') && ~isempty(rec.depends_on)
 end
 end
 
-function [c, software] = controlCalculation(rec, recId, presentationId, entityId, ...
+function [c, software, carried] = controlCalculation(rec, recId, presentationId, entityId, ...
         nTrials, distributive)
 %CONTROLCALCULATION The calculation for one placeable record (CONTROL PAIRING).
+%   CARRIED is the rule's fields, {field, value}, each carried (carry-202)
+%   and written as no method parameter.
 sid = char(ndi.v2.sessionIdOf(rec));
 ts = '';
 if isfield(rec.base, 'datestamp'); ts = char(rec.base.datestamp); end
@@ -1204,15 +1254,16 @@ if isfield(env, 'interpreter')
     software = [software, d];
 end
 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-params = {};
+carried = struct('field', {}, 'value', {});
 blk = rec.control_stimulus_ids;
 if isfield(blk, 'control_stimulus_id_method') && isstruct(blk.control_stimulus_id_method)
     rule = blk.control_stimulus_id_method;
     fn = fieldnames(rule);
     for k = 1:numel(fn)
         if isempty(rule.(fn{k})); continue; end
-        % the rule verbatim: its v1 field name is the variable (a label)
-        params{end+1} = methodParameter(fn{k}, rule.(fn{k})); %#ok<AGROW>
+        % the rule's fields have no registered terms: each is carried with its
+        % v1 value verbatim, and no method parameter is written (carry-202)
+        carried(end+1) = struct('field', fn{k}, 'value', {rule.(fn{k})}); %#ok<AGROW>
     end
 end
 ids = double(blk.control_stimulus_ids(:)');
@@ -1225,34 +1276,20 @@ args = {'Method', 'control stimulus pairing', ...
         'presentation of stimulus dimension) of the control trial NDI''s ' ...
         'tuning_response paired it with (v1 control_stimulus_ids).'], ...
     'SessionId', sid, 'Id', recId, 'CreationTimestamp', ts, 'Validate', false};
-if ~isempty(params)
-    args = [args, {'MethodParameters', did2.build.list(params{:})}];
-end
 if ~isempty(swId);          args = [args, {'SoftwareId', swId}]; end
 if ~isempty(osId);          args = [args, {'OperatingSystemId', osId}]; end
 if ~isempty(interpreterId); args = [args, {'InterpreterId', interpreterId}]; end
 if distributive
     args = [args, {'Fields', struct('distributive', true)}];
 end
-c = did2.build.statement('calculation', entityId, 'control trial', ...
+% [presentation and control pairing variables] (Jess Haley, 2026-12-09):
+% the value is each trial's position of its control trial, so the variable
+% is the registered NCIT:C46126 "Ordinal Position"; the method and notes say
+% what the position is
+c = did2.build.statement('calculation', entityId, did2.build.term('NCIT:C46126', 'Ordinal Position'), ...
     did2.build.valueCell('count', ids - 1), 'ValueKind', 'count', args{:});
 c = removeEdge(c, 'time_reference_id');
 c = addEdge(c, did2.convert.mintSessionDuring('marker'), recId);
-end
-
-function p = methodParameter(label, v)
-% One value form, read from the value (stimulusRecipe's addAuto rule).
-if ischar(v) || (isstring(v) && isscalar(v))
-    p = did2.build.parameter(label, 'Text', char(v));
-elseif islogical(v)
-    p = did2.build.parameter(label, 'Count', double(v(1)));
-elseif isnumeric(v) && isscalar(v)
-    p = did2.build.parameter(label, 'Value', double(v));
-elseif isnumeric(v)
-    p = did2.build.parameter(label, 'Matrix', double(v(:)'));
-else
-    p = did2.build.parameter(label, 'Text', jsonencode(v));
-end
 end
 
 function v = fieldOr(s, name)
@@ -1607,7 +1644,34 @@ r = struct( ...
     'notes_not_written_standalone', false, ...
     'entity_id',           '', ...
     'unplaced_fields',     {{}}, ...
+    'carried_fields',      {emptyCarriedFields()}, ...
     'reason',              '');
+end
+
+function c = emptyCarriedFields()
+c = struct('document_id', {}, 'class', {}, 'field', {}, 'value', {}, ...
+    'carry', {}, 'reason', {});
+end
+
+function e = carriedField(docId, cls, field, value, carry, reason)
+% one carried field ([one-field carry in the migration report])
+e = struct('document_id', char(docId), 'class', cls, 'field', field, ...
+    'value', {value}, 'carry', carry, 'reason', reason);
+end
+
+function report = addStimulusCarries(report, docId, carried, kind)
+%ADDSTIMULUSCARRIES The stimulus keys a recipe carried (stimulusRecipe's
+%   recipe.carried), as carried fields of the document DOCID: [stimulus
+%   parameters by a closed mapping] (Jess Haley, 2026-12-04), carry register
+%   row carry-201.
+for k = 1:numel(carried)
+    % carry-register: carry-201
+    report.carried_fields(end+1) = carriedField(docId, 'stimulus_presentation', ...
+        ['stimuli.parameters.' carried(k).field], carried(k).value, 'carry-201', ...
+        ['[carry-201] needs_mapping: the ' kind ' recipe''s decided table maps this ' ...
+         'v1 key to no registered term, so it is carried with its v1 value ' ...
+         '([stimulus parameters by a closed mapping])']);
+end
 end
 
 % ===================== v1 readers =========================================
