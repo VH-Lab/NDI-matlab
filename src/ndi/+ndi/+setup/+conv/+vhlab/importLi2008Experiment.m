@@ -37,12 +37,20 @@ function [S, report] = importLi2008Experiment(dirname, options)
 %      documents (ndi.setup.conv.vhlab.twophoton.importStackResponses).
 %      Direction tuning curves are given relative to the animal (the angle
 %      on the monitor minus the head roll of li2008ExperimentTable).
+%  11. Import the vector analysis, double-Gaussian fit and bootstrap fits of
+%      the original analysis of each cell as 'oridirtuning_calc' and
+%      'orientation_direction_tuning_bootstrap' documents, with angles
+%      relative to the animal
+%      (ndi.setup.conv.vhlab.twophoton.importLegacyOriDirFits; needs
+%      NDIcalc-vis-matlab). If this fails, a warning is given and the rest
+%      of the import stands.
 %
 % S is the ndi.session.dir object. REPORT is a structure with the fields
 % 'sync' (the table from writeFrameSyncFiles), 'stimMapping' (the table from
 % writeStimTimesMappings), 'roi' (the table from importStackROIs) and
 % 'stimulusPresentations' (the table from makeStimulusPresentationDocs) and
-% 'responses' (the table from importStackResponses).
+% 'responses' (the table from importStackResponses) and 'fits' (the table
+% from importLegacyOriDirFits).
 %
 % This function takes name/value pairs that modify its behavior:
 % |--------------------------|----------------------------------------------------|
@@ -52,6 +60,7 @@ function [S, report] = importLi2008Experiment(dirname, options)
 % | 'ImportROIs' (true)      | Perform step 7.                                    |
 % | 'MakeStimulusPresentations' (true) | Perform step 9.                          |
 % | 'ImportResponses' (true) | Perform step 10 (needs steps 7 and 9).              |
+% | 'ImportFits' (true)      | Perform step 11 (needs step 10).                   |
 % | 'BrainArea'              | The ontology term of the imaged area, for step 8.  |
 % |   ('UBERON:0002436')     | The default is primary visual cortex.              |
 % | 'ImageSize' ([512 512])  | The size of the frames, for the ROI documents.     |
@@ -72,6 +81,7 @@ function [S, report] = importLi2008Experiment(dirname, options)
         options.ImportROIs (1,1) logical = true
         options.MakeStimulusPresentations (1,1) logical = true
         options.ImportResponses (1,1) logical = true
+        options.ImportFits (1,1) logical = true
         options.BrainArea (1,:) char = 'UBERON:0002436' % primary visual cortex
         options.ImageSize double = [512 512]
         options.Overwrite (1,1) logical = false
@@ -224,5 +234,18 @@ function [S, report] = importLi2008Experiment(dirname, options)
     if options.ImportResponses && options.ImportROIs && options.MakeStimulusPresentations
         report.responses = ndi.setup.conv.vhlab.twophoton.importStackResponses(S, stackFile, ...
             'HeadRoll', row.headRoll, 'Overwrite', options.Overwrite);
+    end
+
+    % --- Step 11: the orientation/direction fits and bootstraps of the original analysis ---
+
+    report.fits = table();
+    if options.ImportFits && ~isempty(report.responses)
+        try
+            report.fits = ndi.setup.conv.vhlab.twophoton.importLegacyOriDirFits(S, dirname, stackFile, ...
+                'HeadRoll', row.headRoll, 'Overwrite', options.Overwrite);
+        catch ME
+            warning('ndi:setup:conv:vhlab:importLi2008Experiment:FitsNotImported', ...
+                'The orientation/direction fits were not imported: %s', ME.message);
+        end
     end
 end
