@@ -32,11 +32,17 @@ function [S, report] = importLi2008Experiment(dirname, options)
 %   9. Make the 'stimulus_presentation' and 'control_stimulus_ids' documents
 %      of each recording
 %      (ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs).
+%  10. Import the responses that the original analysis saved for each cell
+%      and recording as 'stimulus_response_scalar' and 'stimulus_tuningcurve'
+%      documents (ndi.setup.conv.vhlab.twophoton.importStackResponses).
+%      Direction tuning curves are given relative to the animal (the angle
+%      on the monitor minus the head roll of li2008ExperimentTable).
 %
 % S is the ndi.session.dir object. REPORT is a structure with the fields
 % 'sync' (the table from writeFrameSyncFiles), 'stimMapping' (the table from
 % writeStimTimesMappings), 'roi' (the table from importStackROIs) and
-% 'stimulusPresentations' (the table from makeStimulusPresentationDocs).
+% 'stimulusPresentations' (the table from makeStimulusPresentationDocs) and
+% 'responses' (the table from importStackResponses).
 %
 % This function takes name/value pairs that modify its behavior:
 % |--------------------------|----------------------------------------------------|
@@ -45,6 +51,7 @@ function [S, report] = importLi2008Experiment(dirname, options)
 % |                          | subject has no sex.                                |
 % | 'ImportROIs' (true)      | Perform step 7.                                    |
 % | 'MakeStimulusPresentations' (true) | Perform step 9.                          |
+% | 'ImportResponses' (true) | Perform step 10 (needs steps 7 and 9).              |
 % | 'BrainArea'              | The ontology term of the imaged area, for step 8.  |
 % |   ('UBERON:0002436')     | The default is primary visual cortex.              |
 % | 'ImageSize' ([512 512])  | The size of the frames, for the ROI documents.     |
@@ -64,6 +71,7 @@ function [S, report] = importLi2008Experiment(dirname, options)
         options.BiologicalSex (1,1) string = ""
         options.ImportROIs (1,1) logical = true
         options.MakeStimulusPresentations (1,1) logical = true
+        options.ImportResponses (1,1) logical = true
         options.BrainArea (1,:) char = 'UBERON:0002436' % primary visual cortex
         options.ImageSize double = [512 512]
         options.Overwrite (1,1) logical = false
@@ -208,5 +216,13 @@ function [S, report] = importLi2008Experiment(dirname, options)
     if options.MakeStimulusPresentations
         report.stimulusPresentations = ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs(S, ...
             'Overwrite', options.Overwrite);
+    end
+
+    % --- Step 10: the responses and tuning curves of the original analysis ---
+
+    report.responses = table();
+    if options.ImportResponses && options.ImportROIs && options.MakeStimulusPresentations
+        report.responses = ndi.setup.conv.vhlab.twophoton.importStackResponses(S, stackFile, ...
+            'HeadRoll', row.headRoll, 'Overwrite', options.Overwrite);
     end
 end
