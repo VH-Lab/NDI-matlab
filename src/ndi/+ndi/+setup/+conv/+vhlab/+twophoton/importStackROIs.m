@@ -183,8 +183,9 @@ function [elementNames, report] = importStackROIs(S, stackFile, options)
                     d = rec(k).raw.data{index}(:);
                     if any(isnan(t)) && ~options.FillMissingFrameTimes && options.Verbose && ~isKey(reportedNaN, r.dirname)
                         reportedNaN(r.dirname) = true;
-                        fprintf('%s: %d of %d frames have no time in the raw data and are left out.\n', ...
-                            r.dirname, sum(isnan(t)), numel(t));
+                        fprintf(['%s: some cells have frames with no time in the raw data, which are left out ' ...
+                            '(first such cell: %s, %d of %d frames).\n'], ...
+                            r.dirname, cells(i).name, sum(isnan(t)), numel(t));
                     end
                     if any(isnan(t)) && options.FillMissingFrameTimes
                         % The saved analysis has frames with no time. Fill them in
