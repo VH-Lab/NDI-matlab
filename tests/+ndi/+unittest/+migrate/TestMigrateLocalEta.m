@@ -903,22 +903,55 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             if isempty(d); return; end
             verifyEqual(testCase, d.document_class.class_name, 'manipulation');
             % the two gratings' methods carry the keys gratingRecipe does not read
+            % INVERTED 2026-12-09: animType was pinned as the label 'animation
+            % type'. [stimulus parameters by a closed mapping] (Jess Haley,
+            % 2026-12-04): a key with no registered term (animType, row T25
+            % open) is carried on the method, in the run's migration report's
+            % carried fields (carry-201), and counted
             methods = findAllByClass(result.destination, 'method');
+            carried = struct('document_id', {}, 'field', {}, 'carry', {});
+            for k = 1:numel(result.migrationReport)
+                if isfield(result.migrationReport(k), 'carried_fields')
+                    c = result.migrationReport(k).carried_fields;
+                    for j = 1:numel(c)
+                        if ~startsWith(char(c(j).field), 'stimuli.parameters.')
+                            continue;   % another step's carried field (an element's subject)
+                        end
+                        carried(end+1) = struct('document_id', char(c(j).document_id), ...
+                            'field', char(c(j).field), 'carry', char(c(j).carry)); %#ok<AGROW>
+                    end
+                end
+            end
             withUnread = 0;
+            nameOnly = 0;
             for k = 1:numel(methods)
                 if ~isfield(methods{k}.method, 'parameters'); continue; end
                 p = methods{k}.method.parameters;
                 if isstruct(p); p = num2cell(p); end
                 names = cellfun(@variableName, p, 'UniformOutput', false);
-                % the setting terms of did-schema #89 (Orientation, pattern
-                % high color); animType keeps its label (row T25 is open)
-                if any(strcmp(names, 'Orientation')) && any(strcmp(names, 'animation type')) ...
-                        && any(strcmp(names, 'pattern high color'))
+                for j = 1:numel(p)
+                    v = p{j}.variable;
+                    nameOnly = nameOnly + ~(isstruct(v) && isfield(v, 'node') && ~isempty(v.node));
+                end
+                mine = carried(strcmp({carried.document_id}, char(methods{k}.base.id)));
+                if any(strcmp(names, 'Orientation')) && any(strcmp(names, 'pattern high color')) ...
+                        && ~any(strcmp(names, 'animation type')) ...
+                        && any(strcmp({mine.field}, 'stimuli.parameters.animType'))
                     withUnread = withUnread + 1;
                 end
             end
-            verifyEqual(testCase, withUnread, 2, ['each grating''s method carries ' ...
-                'its unread periodicstim keys. ' resultDiag(result)]);
+            verifyEqual(testCase, withUnread, 2, ['each grating''s method writes its ' ...
+                'mapped periodicstim keys and carries animType. ' resultDiag(result)]);
+            verifyEqual(testCase, nameOnly, 0, 'a method parameter is written name-only');
+            verifyTrue(testCase, all(strcmp({carried.carry}, 'carry-201')), ...
+                'every carried stimulus key cites carry-201');
+            % counted: the stimulus step's count and the report's, by row
+            r = result.secondPass.stimulusSequence;
+            verifyEqual(testCase, r.carried_fields, numel(carried), resultDiag(result));
+            verifyGreaterThan(testCase, r.carried_fields, 0);
+            byRow = result.migrationReport(1).counts.carried_fields_by_register_row;
+            verifyEqual(testCase, byRow(strcmp({byRow.row}, 'carry-201')).count, ...
+                numel(carried));
             verifyEqual(testCase, result.references.orphan_count, 0, resultDiag(result));
         end
 
