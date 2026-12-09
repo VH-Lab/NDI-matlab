@@ -90,6 +90,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.sha }}-${{ inputs.ref }}-${{ inputs.schema_ref }}
   cancel-in-progress: true
 
+# THROWAWAY (not for merge): the binding check armed, to measure it
+env:
+  DID_ENFORCE_BINDING_CONFORMANCE: '1'
+
 jobs:
   eta_migrate_e2e:
     name: V_eta second-pass end-to-end
