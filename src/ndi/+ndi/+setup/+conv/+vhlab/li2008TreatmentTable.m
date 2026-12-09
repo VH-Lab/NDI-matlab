@@ -29,6 +29,11 @@ function T = li2008TreatmentTable(S, row)
 %      premature opening of the left and right eyes on the experiment date
 %      (eyesOpen is -1). Otherwise, natural opening of the left and right eyes
 %      on the date that is eyesOpen days before the experiment date.
+%   5. The roll of the head during imaging. The numeric value is the roll in
+%      degrees, positive for clockwise from the animal's point of view; the
+%      string value names the imaged hemisphere and the convention (see
+%      ndi.setup.conv.vhlab.li2008ExperimentTable). This row is left out,
+%      with a warning, if the term is not yet in the installed EMPTY ontology.
 %
 % See also: ndi.setup.conv.vhlab.li2008ExperimentTable, ndi.setup.conv.vhlab.treatmentTable
 
@@ -54,6 +59,22 @@ function T = li2008TreatmentTable(S, row)
             days(row.eyesOpen), 'yyyy-MM-dd');
         rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Natural left eye opening', eyeOpeningDate, NaN};
         rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Natural right eye opening', eyeOpeningDate, NaN};
+    end
+
+    headRollTerm = 'EMPTY:Treatment: Head roll for imaging';
+    haveHeadRollTerm = false;
+    try
+        haveHeadRollTerm = ~isempty(ndi.ontology.lookup(headRollTerm));
+    catch
+    end
+    if haveHeadRollTerm
+        rows(end+1,:) = {'treatment', headRollTerm, ...
+            "imaged hemisphere: " + row.hemisphere + "; degrees clockwise from the animal's point of view; " + ...
+            "angle relative to the animal = angle on the monitor (compass) - head roll", row.headRoll};
+    else
+        warning('ndi:setup:conv:vhlab:li2008TreatmentTable:NoHeadRollTerm', ...
+            ['The ontology term ''%s'' was not found (update the EMPTY ontology); ' ...
+            'the head roll of %s is not recorded.'], headRollTerm, row.subjectIdentifier);
     end
 
     T = cell2table(rows, 'VariableNames', {'treatmentType', 'treatment', 'stringValue', 'numericValue'});
