@@ -1685,6 +1685,7 @@ end
 
 function verifyNoRepeatedVariable(testCase, doc)
 % a method's parameters may not repeat a variable
+if ~isfield(doc.method, 'parameters'); return; end   % a method with none (all carried)
 p = doc.method.parameters;
 if isstruct(p); p = num2cell(p); end
 names = cellfun(@(e) char(e.variable.name), p, 'UniformOutput', false);
