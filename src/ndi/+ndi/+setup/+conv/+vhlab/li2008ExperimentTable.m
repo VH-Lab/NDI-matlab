@@ -29,7 +29,9 @@ function [T, epochT] = li2008ExperimentTable()
 %                     :      eyes opened naturally
 %   trainingType      : "motion", "flash", or "none" (experienced animals)
 %   trainingDirection : the two directions of motion of the training grating
-%                     :    in compass degrees (e.g. "90 270"); "" for flash
+%                     :    in compass degrees on the monitor (e.g. "90 270");
+%                     :    "" for flash. Subtract headRoll for the directions
+%                     :    relative to the animal.
 %   stackName         : the name of the analyzetpstack file in
 %                     :    'analysis/scratch' (without the extension .stack)
 %   hemisphere        : the hemisphere that was imaged ("left" or "right")

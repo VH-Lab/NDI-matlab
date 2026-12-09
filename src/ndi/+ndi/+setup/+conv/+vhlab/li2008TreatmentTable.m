@@ -10,9 +10,14 @@ function T = li2008TreatmentTable(S, row)
 % 'stringValue', and 'numericValue'. The rows are:
 %
 %   1. The visual training (none for experienced animals that were not
-%      trained). For "motion" training, the string value holds the
-%      two directions of motion of the grating. The numeric value (hours of
-%      training) is NaN because it was not recorded for each experiment.
+%      trained). The numeric value (hours of training) is NaN because it was
+%      not recorded for each experiment. For "motion" training there are two
+%      more rows, one for each direction of motion of the grating. Their
+%      numeric value is the direction in compass degrees relative to the
+%      animal: the direction on the monitor minus the roll of the head (see
+%      row 5 and ndi.setup.conv.vhlab.li2008ExperimentTable). These rows are
+%      left out, with a warning, if the term is not yet in the installed
+%      EMPTY ontology.
 %
 %      From the methods of the paper: stimuli were shown for 5 s, followed by
 %      a 10 s interstimulus interval; this continued for 20 minutes and was
@@ -45,7 +50,23 @@ function T = li2008TreatmentTable(S, row)
     rows = cell(0, 4);
     if row.trainingType == "motion"
         rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Grating direction-of-motion visual stimulation', ...
-            "directions of motion (compass degrees): " + row.trainingDirection, NaN};
+            "", NaN};
+        % the directions of motion, relative to the animal: the direction on
+        % the monitor minus the roll of the head
+        directionTerm = 'EMPTY:Treatment: Visual stimulation direction of motion';
+        monitorDirections = str2double(split(strtrim(row.trainingDirection)))';
+        animalDirections = mod(monitorDirections - row.headRoll, 360);
+        if haveTerm(directionTerm)
+            for d = 1:numel(animalDirections)
+                rows(end+1,:) = {'treatment', directionTerm, ...
+                    "compass degrees relative to the animal (on the monitor: " + monitorDirections(d) + ")", ...
+                    animalDirections(d)}; %#ok<AGROW>
+            end
+        else
+            warning('ndi:setup:conv:vhlab:li2008TreatmentTable:NoDirectionTerm', ...
+                ['The ontology term ''%s'' was not found (update the EMPTY ontology); ' ...
+                'the training directions of %s are not recorded.'], directionTerm, row.subjectIdentifier);
+        end
     elseif row.trainingType == "flash"
         rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Flashed grating visual stimulation', "", NaN};
     end
@@ -62,12 +83,7 @@ function T = li2008TreatmentTable(S, row)
     end
 
     headRollTerm = 'EMPTY:Treatment: Head roll for imaging';
-    haveHeadRollTerm = false;
-    try
-        haveHeadRollTerm = ~isempty(ndi.ontology.lookup(headRollTerm));
-    catch
-    end
-    if haveHeadRollTerm
+    if haveTerm(headRollTerm)
         rows(end+1,:) = {'treatment', headRollTerm, ...
             "imaged hemisphere: " + row.hemisphere + "; degrees clockwise from the animal's point of view; " + ...
             "angle relative to the animal = angle on the monitor (compass) - head roll", row.headRoll};
@@ -82,4 +98,13 @@ function T = li2008TreatmentTable(S, row)
     T.subjectIdentifier = repmat(row.subjectIdentifier, height(T), 1);
     T.sessionPath = repmat(string(S.getpath()), height(T), 1);
     T = T(:, {'sessionPath', 'subjectIdentifier', 'treatmentType', 'treatment', 'stringValue', 'numericValue'});
+end
+
+function tf = haveTerm(term)
+    % HAVETERM - is the term in the installed ontologies?
+    tf = false;
+    try
+        tf = ~isempty(ndi.ontology.lookup(term));
+    catch
+    end
 end
