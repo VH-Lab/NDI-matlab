@@ -36,15 +36,19 @@ classdef TestManifestFiles < matlab.unittest.TestCase
             testCase.verifyEqual(f, {'epochid://t00001'; '/data/a.rhd'});
         end
 
-        function testANewFieldWinsOverTheOldOne(testCase)
+        function testAStatedOldListIsReadAsStored(testCase)
+            % a manifest written before the rename states `files` (v1's list,
+            % leading entry included); it is read as stored
             p = struct('ingestion_manifest', struct('file_paths', {{'/x'}}, ...
                 'files', {{'epochid://old'; '/y'}}));
-            testCase.verifyEqual(ndi.vintage.manifestFiles(p, 'e2'), {'epochid://e2'; '/x'});
+            testCase.verifyEqual(ndi.vintage.manifestFiles(p, 'e2'), {'epochid://old'; '/y'});
         end
 
-        function testNeitherFieldGivesNoFiles(testCase)
+        function testNoListGivesTheEpochEntry(testCase)
+            % a v1 list holding only 'epochid://e3' becomes an empty
+            % file_paths, which the builder leaves out: the entry comes back
             p = struct('ingestion_manifest', struct('other', 1));
-            testCase.verifyEmpty(ndi.vintage.manifestFiles(p, 'e3'));
+            testCase.verifyEqual(ndi.vintage.manifestFiles(p, 'e3'), {'epochid://e3'});
         end
     end
 end
