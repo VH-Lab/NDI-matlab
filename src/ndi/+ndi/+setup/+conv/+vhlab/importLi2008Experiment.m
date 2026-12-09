@@ -27,10 +27,16 @@ function [S, report] = importLi2008Experiment(dirname, options)
 %      that cell's trace, as in the original analysis. If some frames have
 %      no time in any cell, the part of the recording that does is marked as
 %      its valid interval (ndi.app.markgarbage).
+%   8. Record that the imaging probe was in primary visual cortex (a
+%      'probe_location' document; see ndi.fun.doc.probe.probeLocations4probes).
+%   9. Make the 'stimulus_presentation' and 'control_stimulus_ids' documents
+%      of each recording
+%      (ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs).
 %
 % S is the ndi.session.dir object. REPORT is a structure with the fields
 % 'sync' (the table from writeFrameSyncFiles), 'stimMapping' (the table from
-% writeStimTimesMappings) and 'roi' (the table from importStackROIs).
+% writeStimTimesMappings), 'roi' (the table from importStackROIs) and
+% 'stimulusPresentations' (the table from makeStimulusPresentationDocs).
 %
 % This function takes name/value pairs that modify its behavior:
 % |--------------------------|----------------------------------------------------|
@@ -38,9 +44,12 @@ function [S, report] = importLi2008Experiment(dirname, options)
 % |                          | not recorded with the experiment; if it is "", the |
 % |                          | subject has no sex.                                |
 % | 'ImportROIs' (true)      | Perform step 7.                                    |
+% | 'MakeStimulusPresentations' (true) | Perform step 9.                          |
+% | 'BrainArea'              | The ontology term of the imaged area, for step 8.  |
+% |   ('UBERON:0002436')     | The default is primary visual cortex.              |
 % | 'ImageSize' ([512 512])  | The size of the frames, for the ROI documents.     |
-% | 'Overwrite' (false)      | Replace existing 'stimulus_approach' documents and |
-% |                          | sync files.                                        |
+% | 'Overwrite' (false)      | Replace existing 'stimulus_approach' documents,    |
+% |                          | sync files, and the documents of step 9.           |
 % | 'ForceUpdate' (false)    | Remove and re-create the DAQ systems of the        |
 % |                          | session (needed if their definitions changed).     |
 % |--------------------------|----------------------------------------------------|
@@ -54,6 +63,8 @@ function [S, report] = importLi2008Experiment(dirname, options)
         dirname (1,:) char {mustBeFolder}
         options.BiologicalSex (1,1) string = ""
         options.ImportROIs (1,1) logical = true
+        options.MakeStimulusPresentations (1,1) logical = true
+        options.BrainArea (1,:) char = 'UBERON:0002436' % primary visual cortex
         options.ImageSize double = [512 512]
         options.Overwrite (1,1) logical = false
         options.ForceUpdate (1,1) logical = false
@@ -174,5 +185,28 @@ function [S, report] = importLi2008Experiment(dirname, options)
         [~, report.roi] = ndi.setup.conv.vhlab.twophoton.importStackROIs(S, stackFile, ...
             'ImageSize', options.ImageSize, 'Epochs', roiEpochs, ...
             'FillMissingFrameTimes', false, 'MarkValidIntervals', true);
+    end
+
+    % --- Step 8: brain area ---
+    % All of the imaging in this study was in primary visual cortex.
+
+    imagingProbes = S.getprobes('type', 'two-photon-imaging');
+    needsLocation = false(1, numel(imagingProbes));
+    for i = 1:numel(imagingProbes)
+        needsLocation(i) = isempty(S.database_search(ndi.query('', 'isa', 'probe_location') & ...
+            ndi.query('', 'depends_on', 'probe_id', imagingProbes{i}.id())));
+    end
+    imagingProbes = imagingProbes(needsLocation);
+    if ~isempty(imagingProbes)
+        ndi.fun.doc.probe.probeLocations4probes(S, imagingProbes, ...
+            repmat({options.BrainArea}, 1, numel(imagingProbes)));
+    end
+
+    % --- Step 9: stimulus presentations and control stimuli ---
+
+    report.stimulusPresentations = table();
+    if options.MakeStimulusPresentations
+        report.stimulusPresentations = ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs(S, ...
+            'Overwrite', options.Overwrite);
     end
 end
