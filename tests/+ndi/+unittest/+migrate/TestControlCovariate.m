@@ -157,11 +157,18 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             testCase.verifyNumElements(d, 1);
             testCase.verifyEqual(char(d{1}.term.node), 'OBI:0000807');
             testCase.verifyEqual(double(d{1}.n), 4);
-            % the rule, verbatim
+            % the rule, verbatim, CARRIED (INVERTED 2026-12-09: the three
+            % fields were pinned as name-only method parameters; decided
+            % 2026-12-09, option B on Waltham-Data-Science/did-schema#500,
+            % carry register row carry-202): no method parameter, each field
+            % a carried field of the calculation
             testCase.verifyEqual(c.interaction.method.term.name, 'control stimulus pairing');
-            testCase.verifyEqual(calcParam(c, 'method'), 'pseudorandom');
-            testCase.verifyEqual(calcParam(c, 'controlid'), 'isblank');
-            testCase.verifyEqual(calcParam(c, 'controlid_value'), 1);
+            testCase.verifyEmpty(calcParam(c, 'method'));
+            testCase.verifyEmpty(calcParam(c, 'controlid'));
+            testCase.verifyEmpty(calcParam(c, 'controlid_value'));
+            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'method'), 'pseudorandom');
+            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid'), 'isblank');
+            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid_value'), 1);
             % the software, and the run environment on the calculation's edges
             ids = cellfun(@(x) x.base.id, sw, 'UniformOutput', false);
             names = cellfun(@entityName, sw, 'UniformOutput', false);
@@ -189,11 +196,73 @@ classdef TestControlCovariate < matlab.unittest.TestCase
                 'the pairing calculation does not validate');
         end
 
-        function testDabsSpellingIsKeptVerbatim(testCase)
+        function testTheMisspellingIsKeptVerbatim(testCase)
+            % INVERTED 2026-12-09 from testDabsSpellingIsKeptVerbatim, which
+            % read the spelling from a name-only method parameter: it is now
+            % carried verbatim (carry-202)
             ctl = controlDoc('cs_1', [2 2]);
             ctl.control_stimulus_ids.control_stimulus_id_method.method = 'psuedorandom';
-            [~, ~, ~, ~, calcs] = emit(ctl, [1 2]);
-            testCase.verifyEqual(calcParam(calcs{1}, 'method'), 'psuedorandom');
+            [~, ~, r, ~, calcs] = emit(ctl, [1 2]);
+            testCase.verifyEmpty(calcParam(calcs{1}, 'method'));
+            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'method'), 'psuedorandom');
+        end
+
+        function testTheControlRuleIsCarriedAndRoundTrips(testCase)
+            % Decided 2026-12-09 (option B on Waltham-Data-Science/did-schema#500):
+            % the three control-rule fields of a v1 control_stimulus_ids
+            % (`method`, `controlid`, `controlid_value`) are carried, not given
+            % terms. B's shape, B's spelling: "psuedorandom", "isblank", 1
+            % (did-schema#500: all 1,428 control records of B, 20211116 and
+            % Soph hold these three). None is written name-only; the
+            % calculation's method is its term alone and validates; the round
+            % trip restores all three from the carried fields, as the run's
+            % migration report holds them.
+            ctl = withApp(controlDoc('cs_b', [4 4 2 4]));
+            ctl.control_stimulus_ids.control_stimulus_id_method = struct( ...
+                'method', 'psuedorandom', 'controlid', 'isblank', 'controlid_value', 1);
+            [~, ~, r, ~, calcs] = emit(ctl, [1 2 1 2]);
+            testCase.assertNumElements(calcs, 1);
+            c = calcs{1};
+            % DENOMINATOR: one record, three rule fields
+            fprintf('CONTROL RULE: %d calculation(s), %d carried field(s), %d parameter(s)\n', ...
+                numel(calcs), numel(r.carried_fields), numel(paramsOf(c)));
+            testCase.verifyEmpty(paramsOf(c), 'a control rule field is written as a parameter');
+            testCase.verifyEqual(c.interaction.method.term.name, 'control stimulus pairing');
+            cf = r.carried_fields(strcmp({r.carried_fields.document_id}, 'cs_b'));
+            testCase.verifyNumElements(cf, 3);
+            testCase.verifyEqual(unique({cf.carry}), {'carry-202'});
+            testCase.verifyEqual(unique({cf.class}), {'control_stimulus_ids'});
+            % the round trip: through JSON (the stored report) and back
+            rule = ndi.migrate.internal.restoreCarriedFields(struct(), ...
+                jsondecode(jsonencode(cf)), 'control_stimulus_ids.control_stimulus_id_method.');
+            testCase.verifyEqual(rule, ctl.control_stimulus_ids.control_stimulus_id_method, ...
+                'the rule does not come back as v1 held it');
+            % and the calculation still validates once its time reference is
+            % minted (a method with a term and no parameters)
+            v = c;
+            v.depends_on = v.depends_on(~strcmp({v.depends_on.name}, ...
+                did2.convert.mintSessionDuring('marker')));
+            e = v.depends_on(1); e.name = 'time_reference_id';
+            if isfield(e, 'document_id'), e.document_id = 'tref_1'; else, e.value = 'tref_1'; end
+            v.depends_on(end+1) = e;
+            cache = did2.schema.cache.shared();
+            restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+            testCase.verifyWarningFree(@() cache.validateDocument(v), ...
+                'the pairing calculation with no method parameters does not validate');
+            % through the run's migration report, as ndi.migrate.local lists it
+            testCase.assumeTrue(~isempty(which('did2.convert.migrationReport')));
+            testCase.assumeFalse(did2.convert.migrationReport('active'), ...
+                'a migration report is already held');
+            did2.convert.migrationReport('begin');
+            testCase.addTeardown(@() did2.convert.migrationReport('end'));
+            for k = 1:numel(cf)
+                did2.convert.migrationReport('carriedField', cf(k).document_id, cf(k).class, ...
+                    cf(k).field, cf(k).value, cf(k).carry, cf(k).reason);
+            end
+            got = did2.convert.migrationReport('carriedFields', 'cs_b');
+            rule = ndi.migrate.internal.restoreCarriedFields(struct(), ...
+                jsondecode(jsonencode(got)), 'control_stimulus_ids.control_stimulus_id_method.');
+            testCase.verifyEqual(rule, ctl.control_stimulus_ids.control_stimulus_id_method);
         end
 
         function testANaNControlIsConvertedAsNoControl(testCase)
@@ -303,9 +372,30 @@ if isfield(doc, 'entity') && isfield(doc.entity, 'local_identifier')
 end
 end
 
+function p = paramsOf(c)
+p = {};
+if isfield(c.interaction.method, 'parameters') && ~isempty(c.interaction.method.parameters)
+    p = c.interaction.method.parameters;
+    if isstruct(p); p = num2cell(p); end
+end
+end
+
+function v = ruleCarried(report, docId, field)
+% the control rule field FIELD carried on DOCID (REPORT.carried_fields,
+% carry-202); [] when it is not carried
+v = [];
+cf = report.carried_fields;
+hit = find(strcmp({cf.document_id}, docId) & strcmp({cf.field}, ...
+    ['control_stimulus_ids.control_stimulus_id_method.' field]));
+if isscalar(hit)
+    assert(strcmp(cf(hit).carry, 'carry-202'));
+    v = cf(hit).value;
+end
+end
+
 function v = calcParam(c, variable)
 v = [];
-p = c.interaction.method.parameters;
+p = paramsOf(c);
 if isstruct(p); p = num2cell(p); end
 for k = 1:numel(p)
     if ~strcmp(p{k}.variable.name, variable); continue; end

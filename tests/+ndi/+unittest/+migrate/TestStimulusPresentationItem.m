@@ -62,7 +62,12 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % the grating: the five it read, and the keys it did not
             testCase.verifyEqual(methodParam(methods{1}, 'Orientation'), 0);
             testCase.verifyEqual(methodParam(methods{1}, 'pattern high color'), [255 255 255]);
-            testCase.verifyEqual(methodParam(methods{1}, 'animation type'), 4);
+            % animType: row T25 is still open, so it is carried on the
+            % method, not written as a label (INVERTED 2026-12-09:
+            % [stimulus parameters by a closed mapping], Jess Haley,
+            % 2026-12-04; carry-201)
+            testCase.verifyEmpty(paramEntry(methods{1}, 'animation type'));
+            testCase.verifyEqual(carriedValue(report, methods{1}, 'animType'), 4);
             testCase.verifyEqual(methodParam(methods{1}, 'viewing distance'), 57);
             testCase.verifyEqual(methodParam(methods{1}, 'color depth'), 8);
             testCase.verifyNotEmpty(paramEntry(methods{1}, 'background duration after stimulus'));
@@ -72,13 +77,17 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(paramEntry(methods{1}, 'profile smoothing width').variable.node, ...
                 'EMPTY:0000498');
             % the blank: still 'blank screen'; what was shown through the grid
-            % rows ([stimulus parameter terms batch 1] T3), its other keys as labels
+            % rows ([stimulus parameter terms batch 1] T3), its other keys
+            % carried (INVERTED 2026-12-09: N and angle were pinned as labels)
             testCase.verifyEqual(methods{2}.method.term.name, 'blank screen');
             testCase.verifyEqual(methodParam(methods{2}, 'stimulus background color'), [127.5 127.5 127.5]);
             testCase.verifyEqual(paramEntry(methods{2}, 'stimulus background color').variable.node, ...
                 'EMPTY:0000492');
-            testCase.verifyEqual(methodParam(methods{2}, 'N'), 1);
-            testCase.verifyEqual(methodParam(methods{2}, 'angle'), 0);
+            testCase.verifyEmpty(paramEntry(methods{2}, 'N'));
+            testCase.verifyEmpty(paramEntry(methods{2}, 'angle'));
+            testCase.verifyEqual(carriedValue(report, methods{2}, 'N'), 1);
+            testCase.verifyEqual(carriedValue(report, methods{2}, 'angle'), 0);
+            verifyNoNameOnlyParameter(testCase, methods);
             testCase.verifyNotEmpty(paramEntry(methods{2}, 'Random Seed'));
             testCase.verifyEmpty(paramEntry(methods{2}, 'isblank'), ...
                 'the blank flag is the kind, not an entry');
@@ -244,7 +253,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % the generator spec's keys beyond M, K_absmax, L_absmax, sfmax,
             % contrast and fps: rect, windowShape, distance, chromhigh,
             % chromlow, background, backdrop, reps, randState, and dispprefs'
-            % one pair
+            % one pair (windowShape carried, below)
             testCase.verifyEqual(report.hartley_own_parameters, 10);
             testCase.verifyEqual(methodParam(own, 'stimulus rectangle'), [-7 -138 793 662]);
             testCase.verifyEqual(methodParam(own, 'viewing distance'), 30);
@@ -252,7 +261,11 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(methodParam(own, 'pattern low color'), [0 0 0]);
             testCase.verifyEqual(methodParam(own, 'repetition count'), 1);
             testCase.verifyEqual(paramEntry(own, 'repetition count').variable.node, 'EMPTY:0000514');
-            testCase.verifyEqual(methodParam(own, 'window shape'), 0);
+            % windowShape: row T27 is open, so it is carried on the
+            % presentation's manipulation (its id is the presentation's),
+            % not written as a label (INVERTED 2026-12-09; carry-201)
+            testCase.verifyEmpty(paramEntry(own, 'window shape'));
+            testCase.verifyEqual(carriedValue(report, m, 'windowShape'), 0);
             testCase.verifyEqual(methodParam(own, 'background duration after stimulus'), 3);
             seed = paramEntry(own, 'Random Seed');
             testCase.verifyNotEmpty(seed, 'randState is the registered Random Seed');
@@ -623,8 +636,11 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
         function testHartleyWithoutEnumerationIsOneHartleyStimulusMethod(testCase)
             % Decided by Jess Haley, 2026-10-22 [Hartley without enumeration]:
             % no hartley_calc -> one method, term "Hartley stimulus", its raw v1
-            % parameters as entries (nothing mapped to zeros, nothing refused),
-            % and the presentation's notes says the gratings are not listed.
+            % parameters kept (nothing mapped to zeros, nothing refused), and
+            % the presentation's notes says the gratings are not listed.
+            % INVERTED 2026-12-09: M and K_absmax were pinned as label
+            % entries; [stimulus parameter terms batch 2] V4 and [stimulus
+            % parameters by a closed mapping] carry them (carry-201).
             pres = presentationBody('pres_hartley', 1, hartleyGeneratorStim());
             [m, methods, report] = emit(testCase, pres);
             testCase.verifyTrue(isItemManipulation(m));
@@ -633,8 +649,9 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyTrue(report.hartley_without_enumeration);
             testCase.verifyEqual(numel(methods), 1);
             testCase.verifyEqual(methods{1}.method.term.name, 'Hartley stimulus');
-            testCase.verifyEqual(methodParam(methods{1}, 'M'), 200);
-            testCase.verifyEqual(methodParam(methods{1}, 'K_absmax'), 20);
+            testCase.verifyEmpty(paramEntry(methods{1}, 'M'));
+            testCase.verifyEqual(carriedValue(report, methods{1}, 'M'), 200);
+            testCase.verifyEqual(carriedValue(report, methods{1}, 'K_absmax'), 20);
             testCase.verifySubstring(m.statement.notes, 'not listed in the source');
             testCase.verifyFalse(isfield(methods{1}, 'notes') ...
                 || (isfield(methods{1}, 'method') && isfield(methods{1}.method, 'notes')), ...
@@ -674,12 +691,16 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(methods{1}.method.term.node, 'EMPTY:0000366');
             testCase.verifyEqual(report.flashed_bars, 2);
             testCase.verifyEqual(report.uniform_fields_kept, 0);
-            testCase.verifyEqual(methodParam(methods{1}, 'line offset'), -196);
-            testCase.verifyEqual(methodParam(methods{2}, 'line offset'), -189);
+            % lineoffset and windowShape are carried, each on its own method
+            % (INVERTED 2026-12-09: the labels 'line offset' and 'window
+            % shape' were pinned; carry-201)
+            testCase.verifyEmpty(paramEntry(methods{1}, 'line offset'));
+            testCase.verifyEqual(carriedValue(report, methods{1}, 'lineoffset'), -196);
+            testCase.verifyEqual(carriedValue(report, methods{2}, 'lineoffset'), -189);
             testCase.verifyEqual(methodParam(methods{1}, 'spatial waveform'), 'Uniform');
             testCase.verifyEqual(paramEntry(methods{1}, 'spatial waveform').term.node, 'NCIT:C73944');
             testCase.verifyEqual(methodParam(methods{1}, 'Ordinal Position'), 1);
-            testCase.verifyEqual(methodParam(methods{1}, 'window shape'), 2);
+            testCase.verifyEqual(carriedValue(report, methods{1}, 'windowShape'), 2);
             testCase.verifyEqual(methodParam(methods{1}, 'stimulus rectangle'), ...
                 [-57 336 743 343]);
             testCase.verifyEqual(methods{3}.method.term.name, 'blank screen');
@@ -774,7 +795,9 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(numel(methods), 3);
             testCase.verifyEqual(methods{1}.method.term.name, 'shape movie');
             testCase.verifyEqual(methodParam(methods{1}, 'Orientation'), 0);
-            testCase.verifyEqual(methodParam(methods{2}, 'disparity'), -40);
+            % disparity is carried (INVERTED 2026-12-09; row T73 is open)
+            testCase.verifyEmpty(paramEntry(methods{2}, 'disparity'));
+            testCase.verifyEqual(carriedValue(report, methods{2}, 'disparity'), -40);
             testCase.verifyEmpty(paramEntry(methods{2}, 'Orientation'));
             testCase.verifyEqual(methodParam(methods{2}, 'Number of Frames'), 160);
             testCase.verifyEqual(methodParam(methods{2}, 'interstimulus interval'), 0.01);
@@ -983,8 +1006,11 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % through NDI's JSON store (newStimDefault below). ROUND TRIP:
             % each method document gives back every v1 parameter, value for
             % value (a code from its value term; polygonstim `units` from the
-            % offsets' unit, [center-surround and polygon rows]), and nothing
-            % else but the colour depth; and validates.
+            % offsets' unit, [center-surround and polygon rows]), or from its
+            % carried fields in REPORT.carried_fields (carry-201, [stimulus
+            % parameters by a closed mapping]: the open rows and the
+            % sentinels, put back by restoreCarriedFields), and nothing else
+            % but the colour depth; and validates.
             stims = {newStimDefault('centersurroundstim'), ...
                 newStimDefault('glidergridstim'), newStimDefault('polygonstim'), blankStim()};
             pres = presentationBody('pres_gen', [1 2 3 4 3 2 1], stims);
@@ -1006,7 +1032,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 p = stims{k}.parameters;
                 map = maps{k};
                 fn = fieldnames(p);
-                carried = 0;
+                carried = 0;   % written as entries
+                nCarried = 0;  % carried fields (carry-201)
                 for f = 1:numel(fn)
                     v = p.(fn{f});
                     if isempty(v); continue; end
@@ -1025,6 +1052,18 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                     row = find(strcmp(map(:, 1), fn{f}), 1);
                     testCase.verifyNotEmpty(row, ['no expected variable for ' fn{f}]);
                     if isempty(row); continue; end
+                    if isempty(map{row, 2})
+                        % carried: restored from the report's carried fields
+                        restored = restoreFrom(report, methods{k});
+                        testCase.verifyTrue(isfield(restored, fn{f}), ...
+                            sprintf('%s: %s is not carried', terms{k}, fn{f}));
+                        if isfield(restored, fn{f})
+                            testCase.verifyEqual(double(restored.(fn{f})(:)), double(v(:)), ...
+                                sprintf('%s: carried %s does not read back', terms{k}, fn{f}));
+                        end
+                        nCarried = nCarried + 1;
+                        continue;
+                    end
                     got = codeOf(methodParam(methods{k}, map{row, 2}));
                     testCase.verifyNotEmpty(got, sprintf('%s: %s not written', terms{k}, fn{f}));
                     testCase.verifyEqual(double(got(:)), double(v(:)), ...
@@ -1034,6 +1073,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 prm = methods{k}.method.parameters;
                 testCase.verifyEqual(numel(prm), carried + 1, ...
                     sprintf('%s: every v1 parameter and the colour depth, nothing else', terms{k}));
+                testCase.verifyEqual(numel(fieldnames(restoreFrom(report, methods{k}))), nCarried, ...
+                    sprintf('%s: a carried field no v1 parameter explains', terms{k}));
                 testCase.verifyEqual(methodParam(methods{k}, 'color depth'), 8);
             end
             cache = did2.schema.cache.shared();
@@ -1133,10 +1174,15 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'AbsTol', 1e-12);
             testCase.verifyEqual(methodParam(d, 'element duration'), 0.1);
             testCase.verifyEqual(methodParam(d, 'presentation order'), 'Random');
-            testCase.verifyEqual(methodParam(d, 'base grating spatial frequency'), 0.1);
-            testCase.verifyEqual(methodParam(d, 'base grating image type'), 2);
-            testCase.verifyEmpty(paramEntry(d, 'baseps'), ...
-                'the base grating is read into entries, not kept whole');
+            % the base grating is carried whole (INVERTED 2026-12-09: the
+            % 'base grating <name>' labels were pinned; [stimulus parameter
+            % terms batch 2] V4, [stimulus parameters by a closed mapping],
+            % carry-201)
+            testCase.verifyEmpty(paramEntry(d, 'base grating spatial frequency'));
+            testCase.verifyEmpty(paramEntry(d, 'baseps'));
+            base = carriedValue(report, d, 'baseps');
+            testCase.verifyEqual(base.sFrequency, 0.1);
+            testCase.verifyEqual(base.imageType, 2);
             verifyNoRepeatedVariable(testCase, d);
             testCase.verifyTrue(report.rcgrating_without_enumeration);
             testCase.verifySubstring(m.statement.notes, ...
@@ -1294,7 +1340,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'shape_movie_note'; 'hartley_without_enumeration'; ...
                 'image_file_note'; 'rcgrating_without_enumeration'; ...
                 'hartley_own_parameters'; ...
-                'notes_not_written_standalone'; 'entity_id'; 'unplaced_fields'; 'reason'};
+                'notes_not_written_standalone'; 'entity_id'; 'unplaced_fields'; ...
+                'carried_fields'; 'reason'};
             pres = presentationBody('pres_1', 1, { gratingStim(0, 0.04, 0.5) });
             pres.base.datestamp = '';    % refused before anything is read
             r = ndi.migrate.internal.bodyResolver({pres});
@@ -1641,15 +1688,16 @@ testCase.verifyEqual(numel(unique(names)), numel(names), ...
 end
 
 function t = centreSurroundVariables()
-% v1 field -> method variable, for the defaults' values (-1 sentinels)
+% v1 field -> method variable, for the defaults' values; '' for a field
+% carried (carry-201: FGs, row T59 open, and the -1 sentinels)
 t = {'center', 'stimulus center position'; 'BG', 'stimulus background color'; ...
-     'FGc', 'center color'; 'FGs', 'surround colour'; 'contrast', 'Contrast'; ...
+     'FGc', 'center color'; 'FGs', ''; 'contrast', 'Contrast'; ...
      'lagon', 'center onset lag'; ...
-     'lagoff', 'centre offset lag (0 or below: never)'; ...
+     'lagoff', ''; ...
      'surrlagon', 'surround onset lag'; ...
-     'surrlagoff', 'surround offset lag (0 or below: never)'; ...
+     'surrlagoff', ''; ...
      'radius', 'center radius'; ...
-     'surrradius', 'surround radius (below 0: no surround)'; ...
+     'surrradius', ''; ...
      'stimduration', 'Duration'};
 end
 
@@ -1659,7 +1707,7 @@ t = {'rect', 'stimulus rectangle'; 'angle', 'grid rotation'; ...
      'FG2', 'glider grid color for value +1'; 'correlator', 'glider correlator'; ...
      'correlator_sign', 'glider correlator sign'; 'pixSize', 'grid square size'; ...
      'N', 'Number of Frames'; 'fps', 'frame rate'; 'randState', 'Random Seed'; ...
-     'correlator_version', 'correlator version'};
+     'correlator_version', ''};   % carried: row T45 is open
 end
 
 function t = polygonVariables()
@@ -1669,10 +1717,45 @@ t = {'rect', 'stimulus rectangle'; 'shape', 'polygon figure type'; ...
      'points', 'polygon figure points'; 'distance', 'viewing distance'; ...
      'orientation', 'Orientation'; ...
      'howlong', 'Duration'; 'backdrop', 'stimulus backdrop color'; ...
-     'background', 'stimulus background color'; 'foreground', 'foreground colour'; ...
+     'background', 'stimulus background color'; 'foreground', ''; ...   % carried: T64 open
      'contrast', 'Contrast'; 'remove', 'removed figure points'; ...
      'offsetxy', 'figure offset'; 'offsettheta', 'figure offset across orientation'; ...
      'smooth', 'image smoothing width'};
+end
+
+function v = carriedValue(report, doc, field)
+% the v1 value of stimulus key FIELD carried on the document DOC
+% (REPORT.carried_fields, carry-201); [] when it is not carried
+v = [];
+cf = report.carried_fields;
+hit = find(strcmp({cf.document_id}, char(ndi.document.idOf(doc))) & ...
+    strcmp({cf.field}, ['stimuli.parameters.' field]));
+if isscalar(hit)
+    assert(strcmp(cf(hit).carry, 'carry-201'));
+    v = cf(hit).value;
+end
+end
+
+function s = restoreFrom(report, doc)
+% the v1 keys carried on DOC, put back (restoreCarriedFields)
+cf = report.carried_fields;
+s = ndi.migrate.internal.restoreCarriedFields(struct(), ...
+    cf(strcmp({cf.document_id}, char(ndi.document.idOf(doc)))), 'stimuli.parameters.');
+end
+
+function verifyNoNameOnlyParameter(testCase, docs)
+% [stimulus parameters by a closed mapping]: every parameter variable of
+% every method document names its registered term (a node)
+for k = 1:numel(docs)
+    if ~isfield(docs{k}, 'method') || ~isfield(docs{k}.method, 'parameters'); continue; end
+    p = docs{k}.method.parameters;
+    if isstruct(p); p = num2cell(p); end
+    for j = 1:numel(p)
+        v = p{j}.variable;
+        testCase.verifyTrue(isstruct(v) && isfield(v, 'node') && ~isempty(v.node), ...
+            sprintf('%s: parameter %s is name-only', docs{k}.method.term.name, char(v.name)));
+    end
+end
 end
 
 function v = codeOf(v)

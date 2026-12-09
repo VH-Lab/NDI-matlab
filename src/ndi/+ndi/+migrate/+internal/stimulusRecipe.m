@@ -10,11 +10,16 @@ function recipe = stimulusRecipe(parameters, kind)
 %       recipe.term        the stimulus kind: a term {node, name}, or a name
 %                          (a label) when the term registry carries none
 %       recipe.parameters  struct array {variable, unit, form, value}:
-%                          variable / unit a term struct or a name; form
-%                          'quantity' (numeric scalar, in unit), 'matrix'
-%                          (numeric array, in unit), 'count' (integer),
-%                          'term' (a term struct, or a name), 'logical'
+%                          variable a registered term struct {node, name}
+%                          (never a bare name); unit a term struct or a
+%                          name; form 'quantity' (numeric scalar, in unit),
+%                          'matrix' (numeric array, in unit), 'count'
+%                          (integer), 'term' (a term struct), 'logical'
 %                          (true / false) or 'text'
+%       recipe.carried     struct array {field, value}: the v1 keys the
+%                          kind's decided table does not map to a registered
+%                          term (see CARRIED below), each with its v1 value
+%                          unchanged
 %
 %   THE DECISION. Decided by Jess Haley, 2026-10-21 [non-grating stimuli as
 %   methods] (did-schema V_eta_method_plan.md, last line): "a visual stimulus
@@ -80,7 +85,7 @@ function recipe = stimulusRecipe(parameters, kind)
 %       ([stimulus parameter terms batch 2] V2): imageType (T24 spatial
 %       waveform), blinkingstim `random` and rcgratingstim `order` (T38),
 %       glidergridstim `correlator_sign` (T44), polygonstim `shape` (T65);
-%       a code no decision names is written as before;
+%       a code no decision names is carried;
 %     - rcgratingstim `test` is a `logical` (T54);
 %     - periodicstim `nSmoothPixels` is the fraction (n + 1) / 255 of one
 %       spatial cycle in om:one, n kept as the source (T21); `barWidth` is
@@ -89,36 +94,53 @@ function recipe = stimulusRecipe(parameters, kind)
 %       T49 and T40;
 %     - polygonstim `units` is no entry when an offset carries its unit;
 %     - the colour depth written beside a colour is wikidata:Q690110 (T12).
-%   STILL OPEN in #89, so written exactly as before: animType (T25),
-%   flickerType (T26), windowShape (T27: its alignment and central-region
-%   variables are open), correlator_version (T45), the six glider correlator
-%   values (`correlator` keeps its number under T43), centersurroundstim
-%   `FGs` (T59), polygonstim `foreground` (T64), `lineoffset` (T72),
-%   shapemoviestim `disparity` (T73), and the unit "fraction of the
-%   low-to-high color range" (periodicstim and imagebufferstim `background`,
-%   a one-number `backdrop`, `barColor` keep their number with no unit).
+%   STILL OPEN in #89, so CARRIED (below): animType (T25), flickerType
+%   (T26), windowShape (T27: its alignment and central-region variables are
+%   open), correlator_version (T45), centersurroundstim `FGs` (T59),
+%   polygonstim `foreground` (T64), `lineoffset` (T72), shapemoviestim
+%   `disparity` (T73). `correlator` keeps its number under T43 (its six
+%   value terms are open); the unit "fraction of the low-to-high color
+%   range" is open, so periodicstim and imagebufferstim `background`, a
+%   one-number `backdrop` and `barColor` keep their number with no unit
+%   (their variables are registered).
 %   DECIDED TO BE CARRIED ([stimulus parameter terms batch 1] T3, batch 2
 %   V3 and V4, [a blank's angle carried with its grid keys], [B stimulus
 %   labels mapped] U2, [animation and flicker values]): `fixedDur`, a
 %   blank's grid keys and `angle`, `xposition` / `yposition`, the
-%   sentinels, an rcgratingstim's base grating, and every field no row
-%   names. They are written exactly as before, under their old labels; the
-%   carry itself ([stimulus parameters by a closed mapping]: kept on the
-%   stimulus as a carried v1 field, not written as a variable) is a
-%   separate step of #89, not built here.
+%   sentinels, an rcgratingstim's base grating (`baseps`, whole), a Hartley
+%   stimulus with no enumeration (every key), and every field no row names.
+%
+%   CARRIED. Decided by Jess Haley, 2026-12-04 [stimulus parameters by a
+%   closed mapping] (did-schema did_v2_go_forward_class_audit.md): "a v1
+%   field outside the table is not written as a variable but kept on the
+%   stimulus as a carried v1 field and counted, so nothing is lost and no
+%   unregistered name is written". The mechanism is [one-field carry in the
+%   migration report] (Jess Haley, 2026-11-19, did-schema
+%   did_v2_standing_wiring_plan.md): the caller
+%   (ndi.migrate.internal.stimulusPresentationToItem, then
+%   ndi.migrate.local) lists each recipe.carried key in the run's migration
+%   report's carried fields, as the field 'stimuli.parameters.<key>' of the
+%   method document (or, for a Hartley generator key, of the presentation's
+%   manipulation), citing carry register row carry-201 (scope field, kind
+%   needs_mapping). A key is carried when no row names it, when its row's
+%   variable is still a label (an open row, a sentinel, a second Ordinal
+%   Position), or when its value is one the row's decision does not cover
+%   (a code no decision names, a yes/no setting that is not 0 or 1, a value
+%   that is neither text nor numeric). A `dispprefs` pair other than
+%   BGpretime / BGposttime is carried as 'dispprefs.<name>'; a `dispprefs`
+%   that is not a {name, value, ...} list with distinct text names is
+%   carried whole. ndi.migrate.internal.restoreCarriedFields puts them back.
 %   Registered units:
 %     NCIT:C75765 Arbitrary Unit  the unit of every colour (AMENDMENT 4), with
 %                                 a separate colour depth count of 8 (NewStim
 %                                 colours are 0..255)
 %     om:hertz, om:second-Time, om:pixel, EMPTY:0000260 (frame), om:one  units
 %
-%   EVERY v1 PARAMETER IS AN ENTRY. A field this function names is mapped by
-%   the per-class table below; any other field is still written, its variable
-%   the v1 field name as a label, its form read from its value (numeric
-%   scalar -> quantity, numeric array -> matrix, logical -> count, char ->
-%   text). `dispprefs` (NewStim's {name, value, ...} display preferences) is
-%   expanded into one entry per pair. Two fields are not entries: `isblank`
-%   (0 here; a blank is its own kind) and an empty value (absent is not 0).
+%   EVERY v1 PARAMETER IS AN ENTRY OR CARRIED. A field a row maps is an
+%   entry, its variable a registered term; any other is carried (CARRIED
+%   above). `dispprefs` (NewStim's {name, value, ...} display preferences)
+%   is read pair by pair. Two fields are neither: `isblank` (0 here; a blank
+%   is its own kind) and an empty value (absent is not 0).
 %
 %   ARRAYS (AMENDMENT 4: one matrix is ONE value). jsondecode reads a flat
 %   JSON array as a column, so a vector is written as a 1 x n row, except
@@ -127,7 +149,9 @@ function recipe = stimulusRecipe(parameters, kind)
 %   its shape.
 %
 %   Pure: no database, no schema. stimulusMethod turns a recipe into the
-%   document. Two recipes are the same stimulus exactly when isequal says so.
+%   document. Two recipes are the same stimulus exactly when isequal says so
+%   (the carried keys included, so two stimuli that differ only in a carried
+%   key stay two methods, each with its own carried fields).
 %
 %   See also ndi.migrate.internal.gratingRecipe,
 %   ndi.migrate.internal.stimulusMethod,
@@ -155,12 +179,12 @@ switch kind
         end
         [bgVariable, bgUnit, bgShape] = bgpauseRow(parameters);
         rows = [gridRows(); {'value', T('flashed square color'), AU, 'row'; ...
-                              'random', T('presentation order'), '', orderCodes('random order'); ...
+                              'random', T('presentation order'), '', orderCodes(); ...
                               'repeat', T('repetition count'), '', 'count'; ...
                               'bgpause', bgVariable, bgUnit, bgShape}];
     case 'shapemoviestim'
         % `angle` is the swept bar's orientation ([B stimulus labels mapped]
-        % U1); `disparity` keeps its label (row T73 is still open in #89)
+        % U1); `disparity` is carried (row T73 is still open in #89)
         term = 'shape movie';
         rows = {'rect', T('stimulus rectangle'), PIXEL, 'row'; ...
                  'BG', T('stimulus background color'), AU, 'row'; ...
@@ -198,7 +222,7 @@ switch kind
         % <= 0 is "never" (the spot stays on to the end). A sentinel keeps
         % its v1 number but takes no unit and says so in its variable, as a
         % fractional pixSize does (centreSurroundSentinels below).
-        % `FGs` keeps its label: row T59 "surround color" is still open.
+        % `FGs` is carried: row T59 "surround color" is still open.
         term = 'centre-surround spot';
         rows = {'center', T('stimulus center position'), PIXEL, 'row'; ...
                 'radius', T('center radius'), PIXEL, ''; ...
@@ -219,13 +243,13 @@ switch kind
         % 1) with a glider correlation; the grid rows a stochasticgridstim
         % shares (rect, BG, pixSize, N, fps, randState) take its variables.
         % `correlator` keeps its number: its six value terms are still open
-        % in #89; `correlator_version` keeps its label (row T45 is open).
+        % in #89; `correlator_version` is carried (row T45 is open).
         term = 'glider noise';
         rows = [gridRows(); {'FG1', T('glider grid color for value -1'), AU, 'row'; ...
                               'FG2', T('glider grid color for value +1'), AU, 'row'; ...
                               'correlator', T('glider correlator'), '', 'count'; ...
                               'correlator_sign', T('glider correlator sign'), '', ...
-                                  codes('correlator sign', '', {-1, 'negative correlation'; 1, 'positive correlation'}); ...
+                                  codes({-1, 'negative correlation'; 1, 'positive correlation'}); ...
                               'correlator_version', 'correlator version', '', 'count'; ...
                               'angle', T('grid rotation'), 'degree', ''}];
     case 'polygonstim'
@@ -237,7 +261,7 @@ switch kind
         % [center-surround and polygon rows]: `units` is not its own entry
         % (T69 is not minted); the offsets' unit says it, units 0 for
         % degrees and 1 for pixels (see polygonUnitsCarried). `foreground`
-        % keeps its label: row T64 "foreground color" is still open.
+        % is carried: row T64 "foreground color" is still open.
         term = 'polygon';
         offsetUnit = PIXEL;
         u = numberOf(parameters, 'units');
@@ -246,7 +270,7 @@ switch kind
         end
         rows = {'rect', T('stimulus rectangle'), PIXEL, 'row'; ...
                 'shape', T('polygon figure type'), '', ...
-                    codes('polygon shape', 'count', {0, 'Rectangle'; 1, 'Polygon'}); ...
+                    codes({0, 'Rectangle'; 1, 'Polygon'}); ...
                 'points', T('polygon figure points'), PIXEL, 'row'; ...
                 'distance', T('viewing distance'), CENTIMETRE, ''; ...
                 'orientation', T('Orientation'), 'degree', ''; ...
@@ -312,7 +336,7 @@ switch kind
         % angle in degrees, pause / blankpause in milliseconds, seed the
         % random permutation's seed, dir / prefix the image files' directory
         % and file-name stem; chromhigh / chromlow 0..255 RGB. A field the
-        % help gives no unit for (distance, fixedDur) keeps its v1 name.
+        % help gives no unit for (distance, fixedDur) is carried.
         % `background` and `backdrop` keep the number as written, with no
         % unit: the unit "fraction of the low-to-high color range" is still
         % open in #89.
@@ -355,36 +379,26 @@ switch kind
         % order 0/1 (sequential / random). `dur` is how long each grating
         % is shown ([sequence timing and image rows]: T49 element
         % duration); `test` is a `logical` ([a yes/no setting is logical, a
-        % version is a term]). The base grating (`baseps`) is carried as
-        % before ([stimulus parameter terms batch 2] V4).
+        % version is a term]).
         term = 'reverse-correlation grating';
+        % The base grating (`baseps`) has no row, so it is carried whole
+        % under carry-201 ([stimulus parameter terms batch 2] V4).
         rows = {'reps', T('repetition count'), '', 'count'; ...
-                'order', T('presentation order'), '', orderCodes('random order'); ...
+                'order', T('presentation order'), '', orderCodes(); ...
                 'pausebetweenreps', T('pause between repetitions'), SECOND, ''; ...
                 'dur', T('element duration'), SECOND, ''; ...
                 'orientations', T('Orientation'), 'degree', 'row'; ...
                 'spatialfrequencies', T('Spatial Frequency'), 'cycles per degree', 'row'; ...
                 'spatialphases', T('spatial phase'), RADIAN, 'row'; ...
                 'randState', 'Random Seed', '', 'column'; ...
-                'test', T('single-element test mode'), '', logicalSetting('test mode')};
-        base = [];
-        if isfield(parameters, 'baseps') && isstruct(parameters.baseps) ...
-                && isscalar(parameters.baseps)
-            base = parameters.baseps;
-            parameters = rmfield(parameters, 'baseps');
-        end
-        entries = recipeEntries(parameters, rows);
-        if ~isempty(base)
-            entries = [entries, baseGratingEntries(base, entries)];
-        end
-        recipe = struct('term', term, 'parameters', entries);
-        return;
+                'test', T('single-element test mode'), '', logicalSetting()};
     otherwise
         error('ndi:migrate:stimulusRecipe:kind', ...
             'stimulusRecipe: no recipe for stimulus kind ''%s''.', kind);
 end
 
-recipe = struct('term', term, 'parameters', recipeEntries(parameters, rows));
+[entries, carried] = recipeEntries(parameters, rows);
+recipe = struct('term', term, 'parameters', entries, 'carried', carried);
 end
 
 % ===================== a grating or a blank ===============================
@@ -396,13 +410,15 @@ function recipe = gratingOrBlank(parameters, kind)
 %   did-schema V_eta_go_forward_class_audit.md): "a v1 stimulus_presentation
 %   `parameters` key that no recipe reads becomes a `method` parameter entry,
 %   with a label as its variable when no term fits ([non-grating stimuli as
-%   methods])". The unread keys go through the same rows every other kind
+%   methods])"; since [stimulus parameters by a closed mapping] (Jess
+%   Haley, 2026-12-04) a key no row maps to a registered term is carried
+%   instead (carry-201). The unread keys go through the same rows every other kind
 %   uses: a grating is a periodicstim (imageType 1 or 2), so periodicstim's
 %   rows (the variables periodicstim_other already writes). A blank keeps
 %   only what was shown, its background colour (`BG`), screen area (`rect`)
 %   and frame rate (`fps`), through the grid class's rows; the grid-only
 %   keys it inherited (`N`, `dist`, `pixSize`, `values`) and its `angle`
-%   keep their v1 names ([stimulus parameter terms batch 1] (T3), [a
+%   are carried ([stimulus parameter terms batch 1] (T3), [a
 %   blank's angle carried with its grid keys], Jess Haley, 2026-12-04 and
 %   2026-12-07). `randState` takes the registered Random Seed in both, as
 %   on every other kind. The blank flag itself is the kind (term 'blank
@@ -432,7 +448,9 @@ else
     g = gridRows();
     rows = [g(ismember(g(:, 1), {'rect', 'BG', 'fps'}), :); seedRow()];
 end
-recipe.parameters = [entries, recipeEntries(unread, rows)];
+[more, carried] = recipeEntries(unread, rows);
+recipe.parameters = [entries, more];
+recipe.carried = carried;
 end
 
 function names = gratingReads()
@@ -447,19 +465,17 @@ function t = seedRow()
 t = {'randState', 'Random Seed', '', 'column'};
 end
 
-% ===================== every parameter an entry ===========================
+% ===================== every parameter an entry, or carried ===============
 
-function entries = recipeEntries(parameters, rows, carried)
-%RECIPEENTRIES Every field of PARAMETERS as an entry: by ROWS where a row
-%   names it, else its v1 name as a label (see EVERY v1 PARAMETER IS AN ENTRY
-%   in the help above). CARRIED (default false) is true for settings that
-%   keep the labels they had before the stimulus setting terms (an
-%   rcgratingstim's base grating, [stimulus parameter terms batch 2] V4):
-%   their colour depth stays the label 'bit depth'.
-if nargin < 3
-    carried = false;
-end
+function [entries, carried] = recipeEntries(parameters, rows)
+%RECIPEENTRIES Every field of PARAMETERS as an entry whose variable is a
+%   registered term, by ROWS where a row maps it; every other field, and
+%   every value a row's decision does not cover, CARRIED (see CARRIED in
+%   the help above): CARRIED is a struct array {field, value}, FIELD the v1
+%   key (a `dispprefs` pair as 'dispprefs.<name>') and VALUE the v1 value,
+%   unchanged. Carry register row carry-201.
 entries = emptyEntries();
+carried = emptyCarried();
 names = fieldnames(parameters);
 hasColour = false;
 for i = 1:numel(names)
@@ -469,27 +485,30 @@ for i = 1:numel(names)
         continue;
     end
     if strcmp(f, 'dispprefs')
-        entries = addDispprefs(entries, v, carried);
+        [entries, carried] = addDispprefs(entries, carried, v);
         continue;
     end
     row = find(strcmp(rows(:, 1), f), 1);
     if isempty(row)
-        entries = addAuto(entries, f, v);
+        % carry-201: a field the kind's decided table does not map
+        carried = carry(carried, f, v);
         continue;
     end
     [variable, unit, shape] = rows{row, 2:4};
     if strcmp(f, 'randState')
         variable = SEED;
     end
-    if isstruct(unit) && isequal(unit, AU)
-        hasColour = true;
-    end
     if strcmp(f, 'pixSize') && isnumeric(v) && any(v(:) < 1)
         % NewStim: a pixSize below 1 is a fraction of `rect`, not pixels. A
-        % sentinel, carried under its label ([stimulus parameter terms
-        % batch 2] V3)
-        variable = 'grid square size (fraction of the rectangle)';
-        unit = '';
+        % sentinel, carried ([stimulus parameter terms batch 2] V3; carry-201)
+        carried = carry(carried, f, v);
+        continue;
+    end
+    if ~isTerm(variable)
+        % a row still open in #89, a sentinel or a second Ordinal Position:
+        % its variable is a label, so the field is carried (carry-201)
+        carried = carry(carried, f, v);
+        continue;
     end
     if strcmp(f, 'sPhaseShift') && isnumeric(v) && isscalar(v)
         % [spatial phase in degrees] (did-schema V_eta_method_plan.md, relayed
@@ -503,27 +522,29 @@ for i = 1:numel(names)
         continue;
     end
     if isstruct(shape)
-        entries = addSetting(entries, variable, unit, shape, v);
-        continue;
+        [entries, ok] = addSetting(entries, variable, unit, shape, v);
+    else
+        [entries, ok] = addTyped(entries, variable, unit, shape, v);
     end
-    entries = addTyped(entries, variable, unit, shape, v);
+    if ~ok
+        carried = carry(carried, f, v);   % carry-201: a value no decision covers
+    elseif isstruct(unit) && isequal(unit, AU)
+        hasColour = true;
+    end
 end
 if hasColour
-    if carried
-        entries(end+1) = entry('bit depth', '', 'count', 8);
-    else
-        % row T12 "color depth" ([frame rate and color depth from Wikidata])
-        entries(end+1) = entry(T('color depth'), '', 'count', 8);
-    end
+    % row T12 "color depth" ([frame rate and color depth from Wikidata])
+    entries(end+1) = entry(T('color depth'), '', 'count', 8);
 end
 end
 
-function entries = addSetting(entries, variable, unit, s, v)
+function [entries, ok] = addSetting(entries, variable, unit, s, v)
 %ADDSETTING A row whose shape is a struct: a value that is not written as
 %   the number v1 holds (see codes, logicalSetting, profileFraction and
-%   bgpauseRow below). A value the decision does not cover is written as it
-%   was before the stimulus setting terms, under the row's old label
-%   (S.legacy), so nothing is lost and no meaning is guessed.
+%   bgpauseRow below). OK is false for a value the decision does not cover:
+%   the caller carries it (carry-201), so nothing is lost and no meaning is
+%   guessed.
+ok = false;
 isNumber = (isnumeric(v) || islogical(v)) && isscalar(v);
 switch s.kind
     case 'code'
@@ -533,17 +554,15 @@ switch s.kind
             k = find(s.codes == double(v), 1);
             if ~isempty(k)
                 entries(end+1) = entry(variable, '', 'term', T(s.terms{k}));
-                return;
+                ok = true;
             end
         end
-        entries = addTyped(entries, s.legacy, unit, s.legacyShape, v);
     case 'logical'
         % [a yes/no setting is logical, a version is a term]
         if isNumber && any(double(v) == [0 1])
             entries(end+1) = entry(variable, '', 'logical', logical(v));
-            return;
+            ok = true;
         end
-        entries = addTyped(entries, s.legacy, unit, 'count', v);
     case 'fraction255'
         % [distance, phase, smoothing and background time rows] (T21):
         % periodicstim smooths its 255-entry profile table of one spatial
@@ -554,9 +573,8 @@ switch s.kind
             e = entry(variable, T('one'), 'quantity', (double(v) + 1) / 255);
             e.source_value = double(v);
             entries(end+1) = e;
-            return;
+            ok = true;
         end
-        entries = addTyped(entries, s.legacy, s.legacyUnit, '', v);
     case 'bgpauseSeconds'
         % [grid noise and flashed-grid rows], [sequence timing and image
         % rows]: with fps < 0, @blinkingstim's bgpause(1) is how long each
@@ -565,35 +583,8 @@ switch s.kind
         v = double(v(:)');
         entries(end+1) = entry(T('element duration'), SECOND, 'quantity', v(1));
         entries(end+1) = entry(T('inter-flash background duration'), SECOND, 'quantity', v(2));
+        ok = true;
 end
-end
-
-% ===================== the base grating of an rcgratingstim ===============
-
-function entries = baseGratingEntries(base, outer)
-%BASEGRATINGENTRIES The base periodicstim's parameters (rcgratingstim
-%   `baseps`, when v1 holds them as a struct) through periodicstim's rows,
-%   each variable prefixed 'base grating ' so none repeats one of the
-%   rcgratingstim's own (a method's parameters may not repeat a variable).
-%   A term variable (Random Seed) becomes a label once prefixed. The bit
-%   depth is not prefixed, and is dropped when the outer entries state it.
-%   The base grating's settings are carried with the labels they had
-%   before the stimulus setting terms ([stimulus parameter terms batch 2]
-%   V4: "the settings of stimulus kinds no corpus holds (rcgratingstim's
-%   base gratings ...) are carried as v1 fields and counted, with no terms
-%   minted until data use them"), so they go through carriedPeriodicRows.
-entries = recipeEntries(base, [carriedPeriodicRows(); seedRow()], true);
-outerNames = arrayfun(@(e) variableName(e.variable), outer, 'UniformOutput', false);
-keep = true(1, numel(entries));
-for k = 1:numel(entries)
-    name = variableName(entries(k).variable);
-    if strcmp(name, 'bit depth')
-        keep(k) = ~any(ismember(outerNames, {'bit depth', 'color depth'}));
-        continue;
-    end
-    entries(k).variable = ['base grating ' name];
-end
-entries = entries(keep);
 end
 
 % ===================== tables =============================================
@@ -617,7 +608,7 @@ function rows = centreSurroundSentinels(p, rows)
 %CENTRESURROUNDSENTINELS The writer's sentinels (@centersurroundstim
 %   loadstim.m): surrradius < 0 draws no surround; lagoff / surrlagoff <= 0
 %   never turns that part off. The v1 number is kept; it takes no unit and
-%   its variable names the meaning. A sentinel is carried under that label
+%   its variable names the meaning. A sentinel is carried (carry-201)
 %   ([stimulus parameter terms batch 2] V3); a real value takes the row's
 %   registered term.
 sentinels = {'surrradius', @(v) v < 0, 'surround radius (below 0: no surround)'; ...
@@ -640,7 +631,7 @@ function tf = polygonUnitsCarried(p)
 %   holds only when an offset is written with the unit `units` chose: units
 %   0 or 1 and a numeric `offsetxy` or `offsettheta`. Otherwise (no offset
 %   to carry the unit, or a `units` NewStim does not define) `units` keeps
-%   its entry, as before, so the v1 value is never lost.
+%   its v1 value, carried (carry-201), so it is never lost.
 tf = false;
 if ~isfield(p, 'units') || isempty(p.units)
     return;   % nothing to drop
@@ -663,7 +654,7 @@ function rows = ordinalPositionOnce(p, rows)
 %   Position NCIT:C46126 ([B stimulus labels mapped] U3). A method's
 %   parameters may not repeat a variable, and no decision says which of the
 %   two a stimulus holding both would keep, so in that case `stimnum` keeps
-%   its old label (no corpus stimulus holds both: B has `linenumber` on
+%   a label and is carried (no corpus stimulus holds both: B has `linenumber` on
 %   17,260 stimuli and `stimnum` on 26,208, never together).
 has = @(f) isfield(p, f) && ~isempty(p.(f));
 if has('linenumber') && has('stimnum')
@@ -685,12 +676,12 @@ function t = periodicRows(p)
 % are 0..255 RGB, so they take the arbitrary unit; `background`, a one-number
 % `backdrop` and `barColor` are a 0..1 fraction from chromlow to chromhigh,
 % kept as written with no unit (the unit "fraction of the low-to-high color
-% range" is still open in #89). Rows still open in #89 keep their labels:
+% range" is still open in #89). Rows still open in #89 are carried:
 % animType (T25), flickerType (T26), windowShape (T27's alignment and
 % central-region variables are open, and its shape alone would lose the
 % code), lineoffset (T72). `fixedDur` is carried in every case ([animation
 % and flicker values]).
-t = {'imageType', T('spatial waveform'), '', codes('image type', 'count', ...
+t = {'imageType', T('spatial waveform'), '', codes( ...
         {0, 'Uniform'; 1, 'square wave'; 2, 'sine wave'; 3, 'triangle wave'; ...
          4, 'inverse sawtooth wave'; 5, 'sawtooth wave'; 6, 'bar pattern profile'; ...
          7, 'edge profile'; 8, 'bump profile'}); ...
@@ -720,56 +711,25 @@ t = {'imageType', T('spatial waveform'), '', codes('image type', 'count', ...
 t = ordinalPositionOnce(p, t);
 end
 
-function t = carriedPeriodicRows()
-% periodicRows as it was before the stimulus setting terms, for the settings
-% carried under their old labels (an rcgratingstim's base grating,
-% [stimulus parameter terms batch 2] V4; see baseGratingEntries).
-t = {'imageType', 'image type', '', 'count'; ...
-     'animType', 'animation type', '', 'count'; ...
-     'flickerType', 'flicker type', '', 'count'; ...
-     'angle', 'orientation', 'degree', ''; ...
-     'chromhigh', 'high colour', AU, 'row'; ...
-     'chromlow', 'low colour', AU, 'row'; ...
-     'sFrequency', 'spatial frequency', 'cycles per degree', ''; ...
-     'sPhaseShift', 'spatial phase', RADIAN, ''; ...
-     'distance', 'viewing distance', CENTIMETRE, ''; ...
-     'tFrequency', 'temporal frequency', HERTZ, ''; ...
-     'barWidth', 'bar width', '', ''; ...
-     'rect', 'stimulus rectangle', PIXEL, 'row'; ...
-     'nCycles', 'cycle count', '', 'count'; ...
-     'contrast', 'contrast', '', ''; ...
-     'background', 'background', '', ''; ...
-     'backdrop', 'backdrop', '', ''; ...
-     'barColor', 'bar colour', '', ''; ...
-     'nSmoothPixels', 'smoothing width', PIXEL, ''; ...
-     'fixedDur', 'fixed duration', FRAME, ''; ...
-     'windowShape', 'window shape', '', 'count'; ...
-     'loops', 'loop count', '', 'count'; ...
-     'lineoffset', 'line offset', PIXEL, ''; ...
-     'linenumber', 'line number', '', 'count'; ...
-     'stimnum', 'stimulus number', '', 'count'};
-end
-
-function s = codes(legacy, legacyShape, map)
+function s = codes(map)
 %CODES A number-code row: MAP is {code, registered term name; ...}. A code
-%   not in MAP is written as before, under LEGACY with LEGACYSHAPE.
-s = struct('kind', 'code', 'legacy', legacy, 'legacyShape', legacyShape, ...
-    'codes', [map{:, 1}], 'terms', {map(:, 2)'});
+%   not in MAP is carried (carry-201).
+s = struct('kind', 'code', 'codes', [map{:, 1}], 'terms', {map(:, 2)'});
 end
 
-function s = orderCodes(legacy)
+function s = orderCodes()
 % T38 "presentation order": @blinkingstim `random` and @rcgratingstim
 % `order`, 0 sequential and 1 random ([glider, order, figure and bar profile
 % values])
-s = codes(legacy, 'count', {0, 'sequential order'; 1, 'Random'});
+s = codes({0, 'sequential order'; 1, 'Random'});
 end
 
-function s = logicalSetting(legacy)
-s = struct('kind', 'logical', 'legacy', legacy);
+function s = logicalSetting()
+s = struct('kind', 'logical');
 end
 
 function s = profileFraction()
-s = struct('kind', 'fraction255', 'legacy', 'smoothing width', 'legacyUnit', PIXEL);
+s = struct('kind', 'fraction255');
 end
 
 function [variable, unit, shape] = bgpauseRow(p)
@@ -779,7 +739,7 @@ function [variable, unit, shape] = bgpauseRow(p)
 %   duration); with fps < 0 it is 1 x 2, [how long each frame is shown,
 %   the pause between frames] in seconds (T49 element duration, T40). Any
 %   other case (fps 0 or absent, or fps < 0 with a bgpause that is not two
-%   numbers) is not covered by a decision, and keeps the old label and unit.
+%   numbers) is not covered by a decision: a label, so the field is carried.
 variable = 'background pause';
 unit = bgpauseUnit(p);
 shape = '';
@@ -862,7 +822,25 @@ e = struct('variable', variable, 'unit', unit, 'form', form, 'value', value, ...
     'source_value', '', 'source_unit', []);
 end
 
-function entries = addTyped(entries, variable, unit, shape, v)
+function c = emptyCarried()
+c = struct('field', {}, 'value', {});
+end
+
+function c = carry(c, field, v)
+% carry-201: the v1 key FIELD and its value V, unchanged
+c(end+1) = struct('field', field, 'value', {v});
+end
+
+function tf = isTerm(variable)
+% a registered term: a {node, name} struct with a node (a bare name is a label)
+tf = isstruct(variable) && isscalar(variable) && isfield(variable, 'node') ...
+    && ~isempty(variable.node);
+end
+
+function [entries, ok] = addTyped(entries, variable, unit, shape, v)
+%ADDTYPED One entry from the value's form; OK false (nothing written) for a
+%   value that is neither text nor numeric, which the caller carries.
+ok = true;
 if ischar(v) || (isstring(v) && isscalar(v))
     entries(end+1) = entry(variable, '', 'text', char(v));
     return;
@@ -871,7 +849,7 @@ if islogical(v)
     v = double(v);
 end
 if ~isnumeric(v)
-    entries = addAuto(entries, variableName(variable), v);
+    ok = false;
     return;
 end
 v = double(v);
@@ -884,62 +862,42 @@ else
 end
 end
 
-function entries = addAuto(entries, name, v)
-% A field the table does not name: its v1 name is its variable (a label).
-if ischar(v) || (isstring(v) && isscalar(v))
-    entries(end+1) = entry(name, '', 'text', char(v));
-elseif islogical(v)
-    entries(end+1) = entry(name, '', 'count', double(v(1)));
-elseif isnumeric(v) && isscalar(v)
-    entries(end+1) = entry(name, '', 'quantity', double(v));
-elseif isnumeric(v)
-    entries(end+1) = entry(name, '', 'matrix', orient(double(v), 'row'));
-else
-    entries(end+1) = entry(name, '', 'text', jsonencode(v));
-end
-end
-
-function entries = addDispprefs(entries, v, carried)
+function [entries, carried] = addDispprefs(entries, carried, v)
 % NewStim display preferences: a {name, value, name, value, ...} list
-% (jsondecode gives a cell, or a struct when written as one). BGpretime and
-% BGposttime are rows T22 and T23 ([distance, phase, smoothing and
-% background time rows]); a carried setting (CARRIED true, see
-% recipeEntries) keeps their old labels; any other key keeps its v1 name.
-pairs = {};
-if iscell(v)
-    flat = v(:)';
-    for k = 1:2:numel(flat) - 1
-        pairs(end+1, :) = flat(k:k+1); %#ok<AGROW>
-    end
-elseif isstruct(v) && isscalar(v)
-    fn = fieldnames(v);
-    for k = 1:numel(fn)
-        pairs(end+1, :) = {fn{k}, v.(fn{k})}; %#ok<AGROW>
-    end
+% (jsondecode gives a cell). BGpretime and BGposttime are rows T22 and T23
+% ([distance, phase, smoothing and background time rows]); any other pair
+% is carried as the field 'dispprefs.<name>' (carry-201). A list that is
+% not such a list (a struct, an odd count, a name that is not text or that
+% repeats) is carried whole as 'dispprefs', so it comes back as it was.
+if ~iscell(v) || mod(numel(v), 2) ~= 0
+    carried = carry(carried, 'dispprefs', v);
+    return;
 end
-for k = 1:size(pairs, 1)
-    name = char(pairs{k, 1});
-    value = pairs{k, 2};
-    if isempty(value) && ~ischar(value)
-        continue;
-    end
-    switch name
-        case 'BGpretime'
-            entries = addTyped(entries, dispprefVariable( ...
-                'background duration before stimulus', carried), SECOND, '', value);
-        case 'BGposttime'
-            entries = addTyped(entries, dispprefVariable( ...
-                'background duration after stimulus', carried), SECOND, '', value);
-        otherwise
-            entries = addAuto(entries, ['display preference ' name], value);
-    end
+flat = v(:)';
+names = flat(1:2:end);
+values = flat(2:2:end);
+isName = cellfun(@(n) ischar(n) || (isstring(n) && isscalar(n)), names);
+if ~all(isName) || numel(unique(cellfun(@char, names, 'UniformOutput', false))) ~= numel(names)
+    carried = carry(carried, 'dispprefs', v);
+    return;
 end
-end
-
-function variable = dispprefVariable(name, carried)
-variable = name;
-if ~carried
-    variable = T(name);
+for k = 1:numel(names)
+    name = char(names{k});
+    value = values{k};
+    ok = false;
+    if ~isempty(value)
+        switch name
+            case 'BGpretime'
+                [entries, ok] = addTyped(entries, T('background duration before stimulus'), ...
+                    SECOND, '', value);
+            case 'BGposttime'
+                [entries, ok] = addTyped(entries, T('background duration after stimulus'), ...
+                    SECOND, '', value);
+        end
+    end
+    if ~ok
+        carried = carry(carried, ['dispprefs.' name], value);
+    end
 end
 end
 
@@ -950,14 +908,6 @@ elseif strcmp(shape, 'column')
     m = v(:);
 else
     m = v(:)';                   % a vector (and a one-colour palette): 1 x n
-end
-end
-
-function n = variableName(variable)
-if isstruct(variable)
-    n = variable.name;
-else
-    n = variable;
 end
 end
 
