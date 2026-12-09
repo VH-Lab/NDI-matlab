@@ -225,7 +225,9 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %                      'presentation of stimulus' (OBI:0000807, n = trials):
 %                      the 0-based position of that trial's control trial
 %                      (v1 writes 1-based trial numbers; T14). Variable
-%                      'control trial' (a label).
+%                      NCIT:C46126 "Ordinal Position" ([presentation and
+%                      control pairing variables], Jess Haley, 2026-12-09;
+%                      'control trial', a label, before).
 %   The record is converted only when ALL of it is placed ([generic stage is
 %   lossless]); otherwise it is left as it is (the end of ndi.migrate.local
 %   carries it as v1) and REPORT.control_carried says why: a standalone item
@@ -901,7 +903,11 @@ end
 if distributive
     args = [args, {'Fields', struct('distributive', true)}];
 end
-m = did2.build.statement('manipulation', entityId, 'visual stimulus', ...
+% [presentation and control pairing variables] (Decided by Jess Haley,
+% 2026-12-09, did-schema did_v2_go_forward_class_audit.md, #89): the
+% registered NCIT:C41210 "Stimulus", true of every presentation (a sound as
+% much as a grating); the stimulus kind is the method's term
+m = did2.build.statement('manipulation', entityId, did2.build.term('NCIT:C41210', 'Stimulus'), ...
     value, 'ValueKind', 'item', args{:});
 m = removeEdge(m, 'time_reference_id');
 m = addEdge(m, did2.convert.mintSessionDuring('marker'), presentationId);
@@ -1276,7 +1282,11 @@ if ~isempty(interpreterId); args = [args, {'InterpreterId', interpreterId}]; end
 if distributive
     args = [args, {'Fields', struct('distributive', true)}];
 end
-c = did2.build.statement('calculation', entityId, 'control trial', ...
+% [presentation and control pairing variables] (Jess Haley, 2026-12-09):
+% the value is each trial's position of its control trial, so the variable
+% is the registered NCIT:C46126 "Ordinal Position"; the method and notes say
+% what the position is
+c = did2.build.statement('calculation', entityId, did2.build.term('NCIT:C46126', 'Ordinal Position'), ...
     did2.build.valueCell('count', ids - 1), 'ValueKind', 'count', args{:});
 c = removeEdge(c, 'time_reference_id');
 c = addEdge(c, did2.convert.mintSessionDuring('marker'), recId);

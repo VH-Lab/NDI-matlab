@@ -328,7 +328,10 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
             m = emit(testCase, pres);
             testCase.verifyEqual(depValue(m, 'entity_id'), 'animal_1');
-            testCase.verifyEqual(m.statement.variable.name, 'visual stimulus');
+            % [presentation and control pairing variables] (Jess Haley,
+            % 2026-12-09): INVERTED, was the label 'visual stimulus'
+            testCase.verifyEqual(char(m.statement.variable.node), 'NCIT:C41210');
+            testCase.verifyEqual(char(m.statement.variable.name), 'Stimulus');
             testCase.verifyEqual(m.interaction.method.term.name, 'visual stimulation');
             % the time reference is minted by the pass ("during the session");
             % here the manipulation carries the transient marker on its own id

@@ -150,7 +150,10 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             testCase.verifyEqual(c.base.id, 'cs_1', 'the v1 id is kept');
             testCase.verifyEqual(depValue(c, 'entity_id'), 'animal_1');
             testCase.verifyEqual(depValue(c, 'input_id'), 'pres_1');
-            testCase.verifyEqual(c.statement.variable.name, 'control trial');
+            % [presentation and control pairing variables] (Jess Haley,
+            % 2026-12-09): INVERTED, was the label 'control trial'
+            testCase.verifyEqual(char(c.statement.variable.node), 'NCIT:C46126');
+            testCase.verifyEqual(char(c.statement.variable.name), 'Ordinal Position');
             testCase.verifyEqual(arrayfun(@(v) double(v.count), c.count.value(:)'), ...
                 [3 3 1 3], 'per trial, the 0-based control trial');
             d = dimensionsOf(c);
