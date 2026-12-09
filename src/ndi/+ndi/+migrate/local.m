@@ -913,6 +913,17 @@ function result = local(path, options)
                 stimulusSequenceReport.epoch_clock_from_record, ...
                 stimulusSequenceReport.epoch_clock_from_file, ...
                 stimulusSequenceReport.epoch_clock_none);
+            % the carried fields ([stimulus parameters by a closed mapping],
+            % carry-201; the control rule, carry-202), denominators first
+            fprintf(['[migrate step]   stimulus carried fields: of %d presentation(s) ' ...
+                'read, %d decomposed; %d field(s) carried on %d document(s) (by row: ' ...
+                '%s; distinct fields: %s)\n'], stimulusSequenceReport.presentations_read, ...
+                stimulusSequenceReport.presentations_decomposed, ...
+                stimulusSequenceReport.carried_fields, ...
+                stimulusSequenceReport.documents_with_carried_fields, ...
+                ndi.migrate.internal.classCountsText( ...
+                    stimulusSequenceReport.carried_fields_by_row, 'row'), ...
+                strjoin(stimulusSequenceReport.carried_field_names, ', '));
         catch ME
             stepErrors(end+1) = struct('step', 'presentationResolveFailed', 'message', ME.message); %#ok<AGROW>
             warning('NDI:migrate:presentationResolveFailed', ...
@@ -3886,6 +3897,13 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
             end
             continue;
         end
+        % [stimulus parameters by a closed mapping] (Jess Haley, 2026-12-04;
+        % carry-201) and the control rule fields (carry-202): each v1 key the
+        % fold wrote no parameter for is listed in the run's migration
+        % report as a carried field ([one-field carry in the migration
+        % report]) of the document it belongs to, now that the presentation
+        % folds
+        report = recordStimulusCarries(report, rep);
         if rep.standalone
             % No subject resolves (Jess Haley, 2026-10-21, "a"): a standalone
             % `item`, no manipulation, so no time-reference marker either.
@@ -4447,7 +4465,46 @@ function r = newStimulusSequenceReport()
         'run_environment_unplaced',   0, ...
         'timing',                     newTimingCensus(), ...
         'hartley',                    [], ...
-        'ingested_stimulus',          []);
+        'ingested_stimulus',          [], ...
+        'carried_fields',             0, ...
+        'documents_with_carried_fields', 0, ...
+        'carried_fields_by_row',      struct('row', {}, 'count', {}), ...
+        'carried_field_names',        {{}}, ...
+        'carried_document_ids',       {{}});
+end
+
+function report = recordStimulusCarries(report, rep)
+%RECORDSTIMULUSCARRIES List a folded presentation's carried fields
+%   (stimulusPresentationToItem's REPORT.carried_fields: the stimulus keys
+%   of [stimulus parameters by a closed mapping], carry-201, and the control
+%   rule fields, carry-202) in the run's migration report
+%   (did2.convert.migrationReport 'carriedField', [one-field carry in the
+%   migration report]), and count them: every field, the documents that
+%   hold one, by carry register row, and the distinct fields.
+    if ~isfield(rep, 'carried_fields') || isempty(rep.carried_fields)
+        return;
+    end
+    cf = rep.carried_fields;
+    for k = 1:numel(cf)
+        did2.convert.migrationReport('carriedField', cf(k).document_id, cf(k).class, ...
+            cf(k).field, cf(k).value, cf(k).carry, cf(k).reason);
+        report.carried_fields = report.carried_fields + 1;
+        hit = find(strcmp({report.carried_fields_by_row.row}, cf(k).carry), 1);
+        if isempty(hit)
+            report.carried_fields_by_row(end+1) = struct('row', cf(k).carry, 'count', 1);
+        else
+            report.carried_fields_by_row(hit).count = ...
+                report.carried_fields_by_row(hit).count + 1;
+        end
+        if ~any(strcmp(report.carried_field_names, cf(k).field))
+            report.carried_field_names{end+1} = cf(k).field;
+        end
+        if ~any(strcmp(report.carried_document_ids, cf(k).document_id))
+            report.carried_document_ids{end+1} = cf(k).document_id;
+            report.documents_with_carried_fields = ...
+                report.documents_with_carried_fields + 1;
+        end
+    end
 end
 
 function why = epochCarryReason(expectedPairs, sessionId, epochString, clock)
