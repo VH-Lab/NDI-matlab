@@ -201,12 +201,12 @@ for k = 1:numel(docs)
     if ~ndi.v2.hasBlock(p, 'ingestion_manifest')
         continue;
     end
-    files = {};
-    if isfield(p.ingestion_manifest, 'files')
-        files = asCellstr(p.ingestion_manifest.files);
-    end
+    % the file list, under `file_paths` (its leading 'epochid://' entry
+    % restored from the epoch id) or `files` (ndi.vintage.manifestFiles;
+    % [manifest file list is file_paths], Jess Haley, 2026-12-01)
     mid = did2.document.idOf(p);
     if isKey(indexed, mid)
+        files = ndi.vintage.manifestFiles(p, char(indexed(mid).epoch_id));
         E(end+1) = fromIndex(indexed(mid), files, probemapClass); %#ok<AGROW>
         continue;
     end
@@ -222,6 +222,7 @@ for k = 1:numel(docs)
     end
     [pm, cache, rowsUsed, wiringDeps] = probemapOf(ndi_session_obj, epochDocId, probemapClass, ...
         cache, patternId);
+    files = ndi.vintage.manifestFiles(p, epochId);
     E(end+1) = struct('epoch_id', epochId, 'files', {files}, 'probemap', {pm}, ...
         'vintage', 'V_eta'); %#ok<AGROW>
     if useIndex
