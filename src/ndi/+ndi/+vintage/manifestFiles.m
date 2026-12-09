@@ -12,7 +12,8 @@ function files = manifestFiles(p, epochId)
 %       {'epochid://<EPOCHID>'; <file_paths>}, so ndi.file.navigator.isingested
 %       and ingestedfiles_epochid read it as they read a v1 list;
 %     - `files` (before the rename): returned as stored.
-%   A manifest with neither gives {}.
+%   A manifest with neither (an empty `file_paths` is left out) gives just
+%   {'epochid://<EPOCHID>'}.
 %
 %   See also ndi.vintage.ingestedEpochs, ndi.file.navigator.isingested.
 
@@ -22,13 +23,16 @@ arguments
 end
 
 ABSENT = struct('manifestFilesAbsent', true);   % a value no manifest holds
-paths = ndi.v2.blockOf(p, 'ingestion_manifest', 'file_paths', ABSENT);
-if ~isequal(paths, ABSENT)
-    paths = asCellstr(paths);
-    files = [{['epochid://' char(epochId)]}; paths(:)];
+old = ndi.v2.blockOf(p, 'ingestion_manifest', 'files', ABSENT);
+if ~isequal(old, ABSENT) && ~isempty(old)
+    files = asCellstr(old);
     return;
 end
-files = asCellstr(ndi.v2.blockOf(p, 'ingestion_manifest', 'files', {}));
+% `file_paths`, or no list at all: a manifest whose v1 list held only the
+% 'epochid://' entry has an empty file_paths, which the builder leaves out,
+% so the leading entry is restored whenever `files` is not stated
+paths = asCellstr(ndi.v2.blockOf(p, 'ingestion_manifest', 'file_paths', {}));
+files = [{['epochid://' char(epochId)]}; paths(:)];
 end
 
 function c = asCellstr(v)
