@@ -223,12 +223,12 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             [~, ~, r, ~, calcs] = emit(ctl, [1 2 1 2]);
             testCase.assertNumElements(calcs, 1);
             c = calcs{1};
+            cf = r.carried_fields(strcmp({r.carried_fields.document_id}, 'cs_b'));
             % DENOMINATOR: one record, three rule fields
-            fprintf('CONTROL RULE: %d calculation(s), %d carried field(s), %d parameter(s)\n', ...
-                numel(calcs), numel(r.carried_fields), numel(paramsOf(c)));
+            fprintf(['CONTROL RULE: %d calculation(s), %d carried field(s) on it, ' ...
+                '%d method parameter(s)\n'], numel(calcs), numel(cf), numel(paramsOf(c)));
             testCase.verifyEmpty(paramsOf(c), 'a control rule field is written as a parameter');
             testCase.verifyEqual(c.interaction.method.term.name, 'control stimulus pairing');
-            cf = r.carried_fields(strcmp({r.carried_fields.document_id}, 'cs_b'));
             testCase.verifyNumElements(cf, 3);
             testCase.verifyEqual(unique({cf.carry}), {'carry-202'});
             testCase.verifyEqual(unique({cf.class}), {'control_stimulus_ids'});
@@ -251,8 +251,8 @@ classdef TestControlCovariate < matlab.unittest.TestCase
                 'the pairing calculation with no method parameters does not validate');
             % through the run's migration report, as ndi.migrate.local lists it
             testCase.assumeTrue(~isempty(which('did2.convert.migrationReport')));
-            testCase.assumeFalse(did2.convert.migrationReport('active'), ...
-                'a migration report is already held');
+            % a fresh run (a migration earlier in the session leaves its run
+            % held; 'begin' forgets it, as every run writer's 'begin' does)
             did2.convert.migrationReport('begin');
             testCase.addTeardown(@() did2.convert.migrationReport('end'));
             for k = 1:numel(cf)
