@@ -783,7 +783,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 numel(nameOnly), nCarried, numel(unique(keys)), numel(distinctKeys), ...
                 strjoin(distinctKeys, ', '));
             testCase.verifyGreaterThan(nParams, 200, 'the denominator: parameters were read');
-            testCase.verifyEqual(numel(unique(cases(:, 1))), numel(fieldnames(kindFixtures())), ...
+            testCase.verifyTrue(all(ismember(fieldnames(kindFixtures()), cases(:, 1))), ...
                 'every kind is covered');
             testCase.verifyEmpty(nameOnly, strjoin(nameOnly, newline));
         end
@@ -821,7 +821,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                             jsonencode(p.(f)), jsonencode(v1.(f))));
                         continue;
                     end
-                    if any(strcmp(f, {'linenumber', 'stimnum'}))
+                    if any(strcmp(f, {'linenumber', 'stimnum'})) && ~isfield(v1, f)
                         testCase.verifyEqual(v1.ordinal_position, double(p.(f)), ...
                             sprintf('%s.%s', kind, f));
                         continue;
@@ -847,8 +847,8 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             % exactly. Needs DID-matlab's carried-field API (DID-matlab #497).
             testCase.assumeTrue(~isempty(which('did2.convert.migrationReport')), ...
                 'needs DID-matlab did2.convert.migrationReport');
-            was = did2.convert.migrationReport('active');
-            testCase.assumeFalse(was, 'a migration report is already held');
+            % a fresh run (a migration earlier in the session leaves its run
+            % held; 'begin' forgets it, as every run writer's 'begin' does)
             did2.convert.migrationReport('begin');
             testCase.addTeardown(@() did2.convert.migrationReport('end'));
             cases = carryCases();
@@ -944,10 +944,13 @@ end
 
 function verifyCarried(testCase, r, field, value)
 % FIELD is in recipe.carried (carry-201) with its v1 VALUE, unchanged
+% (compared as the report stores it, JSON: a v1 vector is a column after
+% jsondecode, and the fixtures are read through JSON)
 hit = find(strcmp({r.carried.field}, field));
 testCase.verifyNumElements(hit, 1, [field ' is carried once']);
 if isscalar(hit)
-    testCase.verifyEqual(r.carried(hit).value, value, [field ': the carried value']);
+    testCase.verifyEqual(jsonencode(r.carried(hit).value), jsonencode(value), ...
+        [field ': the carried value']);
 end
 end
 

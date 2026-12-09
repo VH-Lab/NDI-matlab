@@ -1129,8 +1129,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(paramEntry(methods{4}, 'element duration').unit.node, ...
                 'om:millisecond-Time');
             testCase.verifyEqual(methodParam(methods{4}, 'Random Seed'), 1);
-            testCase.verifyNotEmpty(paramEntry(methods{6}, 'script'), ...
-                'combinemoviestim: its script is an entry, whatever v1 holds');
+            % combinemoviestim: its script has no row, so it is carried on
+            % the method with its v1 value (INVERTED 2026-12-09: it was pinned
+            % as a name-only entry; [stimulus parameters by a closed mapping],
+            % carry-201)
+            testCase.verifyEmpty(paramEntry(methods{6}, 'script'));
+            testCase.verifyNotEmpty(carriedValue(report, methods{6}, 'script'), ...
+                'combinemoviestim: its script is carried, whatever v1 holds');
             % the note, once, naming the five image and movie kinds present
             testCase.verifyTrue(report.image_file_note);
             testCase.verifySubstring(m.statement.notes, ['the images themselves ' ...
@@ -1824,6 +1829,7 @@ end
 function e = paramEntry(doc, variable)
 %PARAMENTRY The entry of a `method` document whose variable's name is VARIABLE.
 e = [];
+if ~isfield(doc.method, 'parameters'); return; end   % a method with none
 p = doc.method.parameters;
 if isstruct(p); p = num2cell(p); end
 for k = 1:numel(p)
