@@ -920,8 +920,12 @@ classdef syncgraph < ndi.ido
             %
             % Creates a search query for the ndi.time.syncgraph object.
             %
-            sq = ndi.query({'base.id', ndi_syncgraph_obj.id() , ...
-                'base.session_id', ndi_syncgraph_obj.session.id() });
+            sq = ndi.query({'base.id', ndi_syncgraph_obj.id()});
+            if ~ndi.v2.sessionIsStated()
+                % a stated-membership v2 document has no base.session_id;
+                % the session's database_search scopes it
+                sq = sq & ndi.query({'base.session_id', ndi_syncgraph_obj.session.id()});
+            end
         end % searchquery()
     end % methods
 

@@ -357,8 +357,7 @@ function tf = isWiring(d)
 % a directed_relation `connected to` (RO:0002170)
 tf = false;
 p = d.document_properties;
-if ~isfield(p, 'directed_relation') || ~isfield(p.directed_relation, 'relation'); return; end
-r = p.directed_relation.relation;
+r = ndi.v2.blockOf(p, 'directed_relation', 'relation', []);   % either layout
 tf = isstruct(r) && isfield(r, 'node') && strcmpi(char(r.node), 'RO:0002170');
 end
 

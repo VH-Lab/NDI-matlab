@@ -576,6 +576,37 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             % NDI_DOCUMENT_OBJ_SET = NEWDOCUMENT(NDI_DAQSYSTEM_OBJ)
             %
             % Creates a set of documents that describe an ndi.daq.system.
+            %
+            % Once the loaded schema retires the acquisition configuration
+            % classes (ndi.daq.rigIsStated), a v2 database gets the rig's
+            % setup as statements about its device entity instead
+            % (NEWDOCUMENTV2; did-schema [DAQ setup is statements about the
+            % rig], Jess Haley, 2026-12-10), and the components write
+            % nothing of their own.
+
+            if ~isempty(ndi_daqsystem_obj.session) && ndi_daqsystem_obj.session.writesV2() ...
+                    && ndi.daq.rigIsStated()
+                docs = ndi_daqsystem_obj.newdocumentV2();
+                % the reading software is one entity per program and version,
+                % shared by every rig it reads: a rig added after another
+                % read by the same program names the stored entity
+                % (the software entity and its version assertion; the rig's
+                % own documents are kept, so adding a rig twice is still
+                % refused as a duplicate)
+                isEntity = cellfun(@(d) strcmp(d.document_properties.document_class.class_name, 'entity'), docs);
+                ids = cellfun(@(d) d.id(), docs, 'UniformOutput', false);
+                shared = setdiff(ids(isEntity), {ndi_daqsystem_obj.id()});
+                keep = true(1, numel(docs));
+                for i=1:numel(docs)
+                    isShared = any(strcmp(ids{i}, shared)) || ...
+                        any(ismember(ndi.v2.edgeIds(docs{i}.document_properties, 'entity_id'), shared));
+                    if isShared && ~isempty(ndi.daq.system.byId(ndi_daqsystem_obj.session, ids{i}))
+                        keep(i) = false;
+                    end
+                end
+                ndi_document_obj_set = docs(keep);
+                return;
+            end
 
             ndi_document_obj_set{1} = ndi_daqsystem_obj.filenavigator.newdocument();
             ndi_document_obj_set{2} = ndi_daqsystem_obj.daqreader.newdocument(ndi_daqsystem_obj.session);
@@ -634,6 +665,14 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             % device entity for a system with no name). The components' own
             % records are made by their newdocument methods.
             %
+            % Once the loaded schema retires the acquisition configuration
+            % classes (ndi.daq.rigIsStated), the whole rig instead
+            % (RIGDOCUMENTSV2).
+            %
+            if ndi.daq.rigIsStated()
+                docs = ndi_daqsystem_obj.rigDocumentsV2();
+                return;
+            end
             sid = ndi_daqsystem_obj.session.id();
             cls = class(ndi_daqsystem_obj);
             sw = ndi.setup.V2.entityDocuments('software', ...
@@ -674,6 +713,108 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 cellfun(@(x) ndi.document(x), [sw, dev], 'UniformOutput', false)];
         end % newdocumentV2()
 
+        function docs = rigDocumentsV2(ndi_daqsystem_obj)
+            % RIGDOCUMENTSV2 - the rig's acquisition setup, stated about its device
+            %
+            % DOCS = RIGDOCUMENTSV2(NDI_DAQSYSTEM_OBJ)
+            %
+            % Returns, as ndi.document objects in the system's session:
+            %   - the rig's `device` entity, whose id is the SYSTEM's id (the
+            %     v1 `daqsystem` id's successor) and whose `name` is the
+            %     system's name;
+            %   - the assertions about it (ndi.daq.rigStatementDocuments, as
+            %     the build spec's section 2 lays them out): recording file
+            %     pattern (id: the file navigator's), epoch file grouping,
+            %     probe map file pattern and format, recording file format
+            %     (id: the reader's), and per metadata reader a stimulus
+            %     parameter file format (id: the metadata reader's) with its
+            %     file pattern as a condition;
+            %   - the software that reads its files (NDR-matlab for an NDR
+            %     reader, NDI-matlab for NDI's own readers), with its version,
+            %     and the device's 'read by' relation to it.
+            % No class name is stored: the system, navigator, reader and
+            % metadata reader classes are chosen in code from the format and
+            % the reading software. The terms are not approved yet (one
+            % table, ndi.daq.rigTerm).
+            %
+            % did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided
+            % by Jess Haley, 2026-12-10 [DAQ setup is statements about the
+            % rig]: "the v1 `daqsystem` id goes to the rig's device entity,
+            % and the v1 `filenavigator`, `daqreader` and `daqmetadatareader`
+            % ids go to the assertions that replace them".
+            %
+            sid = ndi_daqsystem_obj.session.id();
+            f = struct();
+            if ~isempty(ndi_daqsystem_obj.name)
+                f.name = char(ndi_daqsystem_obj.name);
+            end
+            dev = ndi.setup.V2.entityDocuments('device', f, struct(), ...
+                'SessionId', sid, 'Id', ndi_daqsystem_obj.id());
+
+            % which class each component is, as the keys the read path
+            % chooses its classes from (private/readerClassTable.m, through
+            % rigWriterKeys); a class the table does not hold is refused
+            % rather than dropped, since it could not be chosen again
+            nav = ndi_daqsystem_obj.filenavigator;
+            args = {'RecordingFilePatternId', nav.id()};
+            if ~isempty(nav.fileparameters)
+                args = [args, {'RecordingFilePatterns', cellstr(nav.fileparameters.filematch)}];
+            end
+            [g, ~, ok] = rigWriterKeys('grouping', class(nav));
+            if ~ok
+                error('NDI:daq:system:noRigTerm', ...
+                    'The file navigator class %s has no epoch file grouping term (ndi.daq.rigTerm).', class(nav));
+            end
+            args = [args, {'EpochFileGrouping', g}];
+            if ~isempty(nav.epochprobemap_fileparameters)
+                args = [args, {'ProbeMapPatterns', cellstr(nav.epochprobemap_fileparameters.filematch)}];
+            end
+            if ~isempty(nav.epochprobemap_class)
+                [pm, ~, ok] = rigWriterKeys('probeMap', nav.epochprobemap_class);
+                if ~ok
+                    error('NDI:daq:system:noRigTerm', ...
+                        'The epoch probe map class %s has no probe map file format term (ndi.daq.rigTerm).', nav.epochprobemap_class);
+                end
+                args = [args, {'ProbeMapFormat', pm}];
+            end
+
+            rdr = ndi_daqsystem_obj.daqreader;
+            rargs = {};
+            if isprop(rdr, 'ndr_reader_string')
+                rargs = {rdr.ndr_reader_string};
+            end
+            [fmt, swKey, ok] = rigWriterKeys('recording', class(rdr), rargs);
+            if ~ok
+                error('NDI:daq:system:noRigTerm', ...
+                    'The reader %s %s has no recording file format term (ndi.daq.rigTerm).', ...
+                    class(rdr), strjoin(cellfun(@char, rargs, 'UniformOutput', false), ' '));
+            end
+            args = [args, {'RecordingFileFormat', fmt, 'RecordingFileFormatId', rdr.id()}];
+
+            md = ndi_daqsystem_obj.daqmetadatareader;
+            stim = struct('format', {}, 'pattern', {}, 'id', {});
+            for i=1:numel(md)
+                [mfmt, ~, ok] = rigWriterKeys('stimulus', class(md{i}));
+                if ~ok
+                    error('NDI:daq:system:noRigTerm', ...
+                        'The metadata reader class %s has no stimulus parameter file format term (ndi.daq.rigTerm).', class(md{i}));
+                end
+                stim(end+1) = struct('format', mfmt, ...
+                    'pattern', char(md{i}.tab_separated_file_parameter), 'id', md{i}.id()); %#ok<AGROW>
+            end
+            args = [args, {'StimulusReaders', stim}];
+
+            % the reading program: the table's software key, written with the
+            % program's own name (rigStatementTerms `software`)
+            T = ndi.daq.rigTerm();
+            swName = T.software(strcmp({T.software.key}, swKey)).names{1};
+            args = [args, {'ReadingSoftware', struct('name', swName, ...
+                'version', ndi.daq.system.programVersion(swName))}];
+
+            st = ndi.daq.rigStatementDocuments(ndi_daqsystem_obj.id(), sid, args{:});
+            docs = cellfun(@(x) ndi.document(x), [dev, st], 'UniformOutput', false);
+        end % rigDocumentsV2()
+
         function sq = searchquery(ndi_daqsystem_obj)
             % SEARCHQUERY - search for an ndi.daq.system
             %
@@ -681,8 +822,12 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             %
             % Returns SQ, an ndi.query object that searches the database for the ndi.daq.system object
             %
-            sq = ndi.query({'base.id',ndi_daqsystem_obj.id(), ...  % really this is the only one necessary
-                'base.session_id', ndi_daqsystem_obj.session.id()});
+            sq = ndi.query({'base.id',ndi_daqsystem_obj.id()});  % really this is the only one necessary
+            if ~ndi.v2.sessionIsStated()
+                % a stated-membership v2 document has no base.session_id;
+                % the session's database_search scopes it
+                sq = sq & ndi.query({'base.session_id', ndi_daqsystem_obj.session.id()});
+            end
             % The name in either home: the class's own `acquisition_system.name`
             % (did-schema #73 item 54; [carried v1 validates against NDI
             % templates], Jess Haley, 2026-10-27) or base.name (v1, and v2
@@ -700,6 +845,27 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
 
     end % methods
     methods (Static, Hidden)
+        function v = programVersion(programName)
+            % PROGRAMVERSION - the version of a reading program, or '' when unknown
+            %
+            % V = ndi.daq.system.programVersion(NAME): for 'NDI-matlab',
+            % ndi.version(); for 'NDR-matlab', ndr.version() when NDR has
+            % one on the path; otherwise ''.
+            v = '';
+            try
+                switch char(programName)
+                    case 'NDI-matlab'
+                        v = char(ndi.version());
+                    case 'NDR-matlab'
+                        if ~isempty(which('ndr.version'))
+                            v = char(feval('ndr.version'));
+                        end
+                end
+            catch
+                v = '';
+            end
+        end
+
         function docs = byId(session, id)
             % BYID - the session's documents with base.id ID, as the search
             % ndi.query('base.id','exact_string',ID,'') returns them: read by

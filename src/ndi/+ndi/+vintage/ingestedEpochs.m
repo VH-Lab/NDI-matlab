@@ -1106,11 +1106,10 @@ tf = false;
 if ndi.v2.hasBlock(p, 'ingestion_manifest') || isfield(p, 'epochfiles_ingested')
     return;
 end
-e = ndi.v2.blockStruct(p, 'entity');   % either layout
-if ~isstruct(e) || ~isfield(e, 'type') || ~isstruct(e.type)
+t = ndi.v2.blockOf(p, 'entity', 'type', []);   % `type`, or `entity_type` flat (ndi.v2.flatFieldName)
+if ~isstruct(t)
     return;
 end
-t = e.type;
 name = ''; node = '';
 if isfield(t, 'name'); name = char(t.name); end
 if isfield(t, 'node'); node = char(t.node); end

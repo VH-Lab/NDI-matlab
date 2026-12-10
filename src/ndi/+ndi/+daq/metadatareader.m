@@ -41,6 +41,13 @@ classdef metadatareader < ndi.ido & ndi.documentservice
                 [v, found] = ndi.vintage.field(varargin{2}, ...
                     'tab_separated_file_parameter');
                 if found
+                    % on a flat schema the field is `file_patterns`, a
+                    % one-entry list (did-schema [field renames for
+                    % consistency], Jess Haley, 2026-12-01)
+                    if iscell(v) || (isstring(v) && ~isscalar(v))
+                        v = cellstr(v);
+                        if isempty(v); v = ''; else; v = v{1}; end
+                    end
                     tsv_p = v;
                 end
             end
@@ -232,7 +239,8 @@ classdef metadatareader < ndi.ido & ndi.documentservice
             % holds no session; ndi.daq.system/newdocument passes its own).
             % When that database is v2 (ndi.session/writesV2), DOC is a cell
             % array of the v2 record: an `epoch_parameter_reader` whose id is
-            % the reader's id (`file_regex` the tab-separated file parameter)
+            % the reader's id (`file_regex` the tab-separated file parameter;
+            % on a flat schema `file_patterns`, a one-entry list)
             % and the `software` entity its `software_id` names, whose `name`
             % is the reader's class, in the session -- the shape DID-matlab's
             % +migrators_j/daqmetadatareader.m writes for a v1
@@ -243,13 +251,29 @@ classdef metadatareader < ndi.ido & ndi.documentservice
             % NDI writer writes V2 documents".
             %
             if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2()
+                % once the schema retires the acquisition configuration classes
+                % (ndi.daq.rigIsStated), this metadata reader is stated about its rig's device
+                % by ndi.daq.system/newdocument (did-schema [DAQ setup is statements
+                % about the rig], Jess Haley, 2026-12-10); alone it has no rig to state
+                if ndi.daq.rigIsStated()
+                    error('NDI:daq:rigIsStated:componentAlone', ...
+                        ['A %s is written as statements about its rig''s device: ' ...
+                         'write it through its ndi.daq.system (newdocument).'], class(ndi_daqmetadatareader_obj));
+                end
                 sid = ndi_session_obj.id();
                 cls = class(ndi_daqmetadatareader_obj);
                 sw = ndi.setup.V2.entityDocuments('software', ...
                     struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
                 f = struct();
                 if ~isempty(ndi_daqmetadatareader_obj.tab_separated_file_parameter)
-                    f.file_regex = char(ndi_daqmetadatareader_obj.tab_separated_file_parameter);
+                    if ndi.v2.isFlat()
+                        % a one-entry list on a flat schema (did-schema
+                        % [field renames for consistency], Jess Haley,
+                        % 2026-12-01: file_regex -> file_patterns)
+                        f.file_patterns = {char(ndi_daqmetadatareader_obj.tab_separated_file_parameter)};
+                    else
+                        f.file_regex = char(ndi_daqmetadatareader_obj.tab_separated_file_parameter);
+                    end
                 end
                 r = did2.build.document('epoch_parameter_reader', f, ...
                     'Edges', struct('software_id', ndi.document.idOf(sw{1})), ...

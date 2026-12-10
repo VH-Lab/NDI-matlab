@@ -164,7 +164,7 @@ for k = 1:numel(bodies)
         if ~isempty(eid) && ~isempty(ep)
             elementEpochByKey = appendToMap(elementEpochByKey, [eid '|' ep], b);
             elementsByEpoch   = appendToMap(elementsByEpoch, ep, eid);
-            sid = ndi.v2.sessionIdOf(b);
+            sid = ndi.migrate.internal.sessionOf(b);
             if ~isempty(sid)
                 elementsBySessionEpoch = ...
                     appendToMap(elementsBySessionEpoch, [sid '|' ep], eid);
@@ -337,7 +337,7 @@ if ~isKey(byId, presentationId)
 end
 pres = byId(presentationId);
 epochId   = epochIdOf(pres);
-sessionId = ndi.v2.sessionIdOf(pres);
+sessionId = ndi.migrate.internal.sessionOf(pres);
 if isempty(epochId) || isempty(sessionId)
     return;
 end
@@ -389,7 +389,7 @@ if ~isKey(byId, presentationId)
 end
 pres = byId(presentationId);
 epochId   = epochIdOf(pres);
-sessionId = ndi.v2.sessionIdOf(pres);
+sessionId = ndi.migrate.internal.sessionOf(pres);
 if isempty(epochId) || ~isKey(elementsByEpoch, epochId)
     return;
 end
@@ -456,7 +456,7 @@ if ~isKey(byId, presentationId)
     return;
 end
 pres = byId(presentationId);
-sessionId = ndi.v2.sessionIdOf(pres);
+sessionId = ndi.migrate.internal.sessionOf(pres);
 if isempty(sessionId)
     return;
 end
@@ -467,7 +467,7 @@ for k = 1:numel(stimulatorIds)
     if ~isKey(byId, eid)
         continue;   % the stimulator element is not in the body set
     end
-    if ~strcmp(ndi.v2.sessionIdOf(byId(eid)), sessionId)
+    if ~strcmp(ndi.migrate.internal.sessionOf(byId(eid)), sessionId)
         continue;   % stored in another session: never followed (fork 2's risk)
     end
     try
@@ -529,7 +529,7 @@ if ~isKey(byId, presentationId)
 end
 pres = byId(presentationId);
 epochId   = epochIdOf(pres);
-sessionId = ndi.v2.sessionIdOf(pres);
+sessionId = ndi.migrate.internal.sessionOf(pres);
 if isempty(epochId) || isempty(sessionId)
     return;
 end

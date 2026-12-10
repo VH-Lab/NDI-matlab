@@ -450,7 +450,7 @@ for i = 1:numel(structs)
         report.distinct_epochs_seen = report.distinct_epochs_seen + 1;
     end
 
-    sessionId = ndi.v2.sessionIdOf(s);
+    sessionId = ndi.migrate.internal.sessionOf(s);
     ds        = baseField(s, 'creation_timestamp', '');
     if isempty(ds); ds = baseField(s, 'datestamp', ''); end
     [epochKey, epochStatus] = epochScope(s, sessionId, options.EpochDocumentIdFor);

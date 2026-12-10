@@ -75,7 +75,7 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
             epochType = did2.convert.registeredTerm( ...
                 did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch');
             epoch = did2.build.document('entity', ...
-                struct('type', epochType, 'local_identifier', 'epoch_a'), ...
+                struct(ndi.v2.flatFieldName('entity', 'type'), epochType, 'local_identifier', 'epoch_a'), ...   % entity_type flat
                 'SessionId', sid, 'Validate', false);
             eid = ndi.document.idOf(epoch);
             dev = ndi.document.idOf(rig{1});
@@ -95,7 +95,7 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
                 'DataBody', true, 'AcquisitionSystemId', ndi.document.idOf(sys), ...
                 'TimeReferenceIds', {ndi.document.idOf(during)}, S{:}, 'ValueKind', 'velocity');
             body = did2.build.opaqueBody(ndi.document.idOf(obs), T('EDAM:format_2333'), ...
-                'Fields', struct('filename', 'ai_group1_seg.nbf_#'), S{:});
+                'Fields', struct(ndi.v2.fieldName('filename'), 'ai_group1_seg.nbf_#'), S{:});
             body = ndi.setup.V2.attachFile(body, 'body_data_0', bytes);
 
             docs = [{sys, rig{1}, other, otherRig{1}, epoch, during, oth, exp, loc}, {obs, body}];

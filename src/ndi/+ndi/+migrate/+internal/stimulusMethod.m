@@ -28,4 +28,6 @@ restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
 params = ndi.migrate.internal.recipeParameterList(recipe.parameters);
 doc = did2.build.method(recipe.term, params, 'SessionId', sessionId, ...
     'CreationTimestamp', creationTimestamp, 'Validate', false);
+% where membership is stated, did2.build stores no session: kept for this run
+ndi.migrate.internal.bodySessions('record', doc, sessionId);
 end

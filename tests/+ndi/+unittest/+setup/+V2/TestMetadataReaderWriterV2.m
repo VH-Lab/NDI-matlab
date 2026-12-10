@@ -61,7 +61,15 @@ classdef TestMetadataReaderWriterV2 < matlab.unittest.TestCase
 
             r = testCase.onlyDoc(stored, md.id(), 'epoch_parameter_reader');
             testCase.verifyTrue(did2.schema.isV2Stamp(r), 'stamped v2 (not did_v1)');
-            testCase.verifyEqual(char(ndi.v2.blockOf(r, 'epoch_parameter_reader', 'file_regex')), 'stims.tsv');
+            if ndi.v2.isFlat()
+                % a one-entry list `file_patterns` on a flat schema (did-schema
+                % [field renames for consistency], Jess Haley, 2026-12-01)
+                testCase.verifyEqual(cellstr(ndi.v2.blockOf(r, 'epoch_parameter_reader', 'file_patterns')), ...
+                    {'stims.tsv'});
+                testCase.verifyFalse(isfield(r, 'file_regex'), 'the old name was written on a flat schema');
+            else
+                testCase.verifyEqual(char(ndi.v2.blockOf(r, 'epoch_parameter_reader', 'file_regex')), 'stims.tsv');
+            end
             testCase.verifyEqual(testCase.softwareName(stored, r), 'ndi.daq.metadatareader');
 
             % and the daq system loads again with that metadata reader

@@ -52,6 +52,16 @@ classdef TestDaqReaderWriterV2 < matlab.unittest.TestCase
             nav2 = ndi.file.navigator(S, {'#.rhd', '#.epochprobemap.ndi'}, ...
                 'ndi.epoch.epochprobemap_daqsystem', {'(.*)epochprobemap.ndi'});
             ndrRdr = ndi.daq.reader.mfdaq.ndr('RHD');
+            if ndi.v2.isFlat()
+                % On a flat schema the reader string is stored as its
+                % file-format term (did-schema [field renames for
+                % consistency], Jess Haley, 2026-12-01), and Intan RHD has
+                % none yet (EDAM has no term; the EMPTY term is not minted):
+                % the write is refused, not dropped. The round trip below is
+                % then checked with a reader whose format has a term.
+                testCase.verifyError(@() ndrRdr.newdocument(S), 'NDI:daq:reader:noFormatTerm');
+                ndrRdr = ndi.daq.reader.mfdaq.ndr('tiffstack');
+            end
             S.daqsystem_add(ndi.daq.system.mfdaq('ndr1', nav2, ndrRdr));
 
             % DENOMINATOR FIRST: what the database now holds
@@ -67,8 +77,17 @@ classdef TestDaqReaderWriterV2 < matlab.unittest.TestCase
             testCase.verifyEqual(testCase.softwareName(stored, r), 'ndi.daq.reader.mfdaq.intan');
 
             r2 = testCase.onlyDoc(stored, ndrRdr.id(), 'acquisition_reader');
-            testCase.verifyEqual(char(ndi.v2.blockOf(r2, 'acquisition_reader', 'reader_string')), ...
-                ndrRdr.ndr_reader_string);
+            if ndi.v2.isFlat()
+                fmt = ndi.v2.blockOf(r2, 'acquisition_reader', 'format');
+                testCase.assertTrue(isstruct(fmt) && isfield(fmt, 'node'), ...
+                    'a flat acquisition_reader holds no format term');
+                testCase.verifyEqual(char(fmt.node), 'EDAM:format_3591');
+                testCase.verifyFalse(isfield(r2, 'reader_string'), ...
+                    'the old name was written on a flat schema');
+            else
+                testCase.verifyEqual(char(ndi.v2.blockOf(r2, 'acquisition_reader', 'reader_string')), ...
+                    ndrRdr.ndr_reader_string);
+            end
             testCase.verifyEqual(testCase.softwareName(stored, r2), 'ndi.daq.reader.mfdaq.ndr');
 
             % and the daq systems load again with those readers

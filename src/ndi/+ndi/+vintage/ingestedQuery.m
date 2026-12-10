@@ -42,5 +42,5 @@ for k = 2:numel(edges)
     byEdge = byEdge | ndi.query('', 'depends_on', edges{k}, navigatorId);
 end
 q = ndi.vintage.isaQuery('epochfiles_ingested') & byEdge & ...
-    ndi.query('base.session_id', 'exact_string', sessionId);
+    ndi.v2.sessionScopeQuery(sessionId);   % none where membership is stated
 end
