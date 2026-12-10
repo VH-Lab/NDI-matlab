@@ -138,7 +138,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             for k = 1:numel(ms)
                 m = ms{k};
                 verifyEqual(testCase, {m.document_class.superclasses.class_name}, ...
-                    {'interaction', 'statement', 'base', 'term', 'value', 'data'});
+                    {'interaction', 'statement', ndi.v2.rootClassName(), 'term', 'value', 'data'});
                 verifyEqual(testCase, ndi.v2.blockOf(m, 'interaction', 'method').term.name, 'optogenetic tetanus stimulation');
                 verifyEqual(testCase, ndi.v2.blockOf(m, 'interaction', 'method').term.node, 'EMPTY:0000358');
                 verifyEqual(testCase, ndi.v2.valueCell(m, 'term').node, 'EMPTY:0000358');
