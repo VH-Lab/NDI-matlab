@@ -111,7 +111,7 @@ end
 p = getenv('DID_SCHEMA_PATH');
 f = '';
 if ~isempty(p)
-    f = ndi.v2.schemaFile(p, 'base.json');   % any layout ([schema folders by family])
+    f = ndi.v2.rootSchemaFile(p);   % base.json, or document.json after the switch (did-schema #414)
 end
 if isempty(f) || ~isfile(f)
     tf = false;
