@@ -70,9 +70,9 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(supers, {'base'});
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(op50, 'entity', 'type'), 'strain'));
             testCase.verifyEqual(ndi.v2.blockOf(op50, 'entity', 'name'), 'Escherichia coli OP50');
-            testCase.verifyEqual(ndi.v2.notesOf(op50.entity), 'as the source gives it');   % [one free-text field: notes]
+            testCase.verifyEqual(ndi.v2.notesOf(ndi.v2.blockStruct(op50, 'entity')), 'as the source gives it');   % [one free-text field: notes]
             testCase.verifyFalse(isfield(op50, 'strain'));
-            testCase.verifyFalse(isfield(op50.base, 'name'), ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(op50, 'base'), 'name'), ...
                 'V_eta documents never write base.name (#73 item 54)');
         end
 
@@ -224,7 +224,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [kept, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             testCase.verifyEqual(report.strains_assembled, 1);
             e = strainWithId(minted, 's_doc');
-            testCase.verifyFalse(isfield(e.entity, 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), 'global_identifier'));
             a = assertionAbout(minted, 's_doc', 'Catalog Number');
             testCase.verifyNumElements(a, 1);
             testCase.verifyEqual(ndi.v2.blockOf(a{1}, 'statement', 'variable').node, 'NCIT:C99286');
@@ -367,7 +367,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [~, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             testCase.verifyEqual(report.strains_assembled, 1);
             e = strainWithId(minted, 'bare_doc');
-            testCase.verifyFalse(isfield(e.entity, 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), 'global_identifier'));
         end
 
         function testFragmentsAreConsumedAndSourcesReplaced(testCase)

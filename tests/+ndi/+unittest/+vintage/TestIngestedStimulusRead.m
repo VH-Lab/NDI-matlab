@@ -122,7 +122,7 @@ classdef TestIngestedStimulusRead < matlab.unittest.TestCase
             b = testCase.Bodies{1};
             key = ndi.vintage.ingestedStimulusKey(ndi.unittest.vintage.TestIngestedStimulusRead.epochOf(b), ...
                 testCase.Reader.id());
-            testCase.verifyTrue(startsWith(ndi.v2.notesOf(b.data_body), [key ' ']));
+            testCase.verifyTrue(startsWith(ndi.v2.notesOf(ndi.v2.blockStruct(b, 'data_body')), [key ' ']));
         end
     end
 
@@ -173,7 +173,7 @@ classdef TestIngestedStimulusRead < matlab.unittest.TestCase
         end
 
         function e = epochOf(body)
-            tok = regexp(ndi.v2.notesOf(body.data_body), '^The ingested stimulus file of epoch (\S+):', ...
+            tok = regexp(ndi.v2.notesOf(ndi.v2.blockStruct(body, 'data_body')), '^The ingested stimulus file of epoch (\S+):', ...
                 'tokens', 'once');
             e = tok{1};
         end

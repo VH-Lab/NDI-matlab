@@ -266,7 +266,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(floatsOf(testCase.Dir, E(1).times), ev.T{1}(:) - 2);
             testCase.verifyEqual(floatsOf(testCase.Dir, E(2).times), ev.T{2}(:) - 2);
             testCase.verifyEqual(floatsOf(testCase.Dir, E(2).values), ev.D{2}(:));
-            testCase.verifyFalse(isfield(E(1).times.data_body, 'compression') && ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(E(1).times, 'data_body'), 'compression') && ...
                 ~isempty(ndi.v2.blockOf(E(1).times, 'data_body', 'compression')), 'no compression block');
             testCase.verifyEqual(char(ndi.v2.blockOf(E(1).times, 'data_body', 'format').node), 'EDAM:format_2333');
             % the channel list the readers rebuild is the v1 one
@@ -708,7 +708,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             % the entries: one UTF-8 JSON array of strings, in event order
             vb = E(3).values;
             testCase.verifyEqual(char(ndi.v2.blockOf(vb, 'data_body', 'format').node), 'EDAM:format_3464');
-            testCase.verifyFalse(isfield(vb.data_body, 'compression') && ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(vb, 'data_body'), 'compression') && ...
                 ~isempty(ndi.v2.blockOf(vb, 'data_body', 'compression')), 'no compression block');
             testCase.verifyEqual(edgeOf(vb, 'key_id'), edgeOf(E(3).times, 'owner_id'), ...
                 'keyed to the time value of its times');
@@ -1093,7 +1093,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             added = out(numel(structs) + 1:end);
             E = ndi.vintage.ingestedEventChannels(added, added);
             testCase.assertEqual(numel(E), 2, rep.first_event_kept_reason);
-            testCase.verifyFalse(isfield(E(1).times.data_body, 'compression') && ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(E(1).times, 'data_body'), 'compression') && ...
                 ~isempty(ndi.v2.blockOf(E(1).times, 'data_body', 'compression')), 'an event body has no block');
             keep = ~cellfun(@(x) any(strcmp(ndi.document.idOf(x), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
@@ -1769,7 +1769,7 @@ function [term, params] = compressionOf(b)
 % text} per parameter, flattened
 term = {};
 params = {};
-if ~isfield(b.data_body, 'compression') || ~isstruct(ndi.v2.blockOf(b, 'data_body', 'compression')); return; end
+if ~isfield(ndi.v2.blockStruct(b, 'data_body'), 'compression') || ~isstruct(ndi.v2.blockOf(b, 'data_body', 'compression')); return; end
 cb = ndi.v2.blockOf(b, 'data_body', 'compression');
 term = {char(ndi.v2.blockOf(cb, 'term', 'node')), char(ndi.v2.blockOf(cb, 'term', 'name'))};
 if ~isfield(cb, 'parameters'); return; end
@@ -1828,7 +1828,7 @@ function tc = timeChannelOf(b)
 % the time channel a split time body names (condition "time channel",
 % EMPTY:0000374, count); NaN when it names none
 tc = NaN;
-if ~isfield(b.data_body, 'conditions'); return; end
+if ~isfield(ndi.v2.blockStruct(b, 'data_body'), 'conditions'); return; end
 cs = ndi.v2.blockOf(b, 'data_body', 'conditions');
 if isstruct(cs); cs = num2cell(cs); end
 for k = 1:numel(cs)

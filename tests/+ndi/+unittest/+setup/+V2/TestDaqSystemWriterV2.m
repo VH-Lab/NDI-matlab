@@ -71,7 +71,7 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
             % renamed], Jess Haley, 2026-11-19)
             cls = ndi.vintage.acquisitionConfigurationClass();
             a = testCase.onlyDoc(stored, dev.id(), cls);
-            testCase.verifyEqual(char(a.(cls).name), 'intan1');
+            testCase.verifyEqual(char(ndi.v2.blockStruct(a, cls).name), 'intan1');
             testCase.verifyEqual(testCase.softwareName(stored, a), 'ndi.daq.system.mfdaq');
             ad = ndi.document(a);
             testCase.verifyEqual(ad.dependency_value('reader_id'), rdr.id());
@@ -125,14 +125,14 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
             testCase.verifyEqual(d.document_class.class_name, 'entity');
             testCase.verifyEqual(ndi.v2.vocabHandle('entity_type', ndi.v2.blockOf(d, 'entity', 'type')), 'device');
             testCase.verifyEqual(char(ndi.v2.blockOf(d, 'entity', 'name')), rigName);
-            testCase.verifyFalse(isfield(d.entity, 'local_identifier') && ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(d, 'entity'), 'local_identifier') && ...
                 ~isempty(ndi.v2.blockOf(d, 'entity', 'local_identifier')), 'the rig device writes name only');
             testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), ...
                 ndi.v2.edgeIds(ad.document_properties, 'session_id'), 'in the system''s session');
             % one device per rig: no other device entity is named rigName
             isDev = cellfun(@(s) strcmp(s.document_class.class_name, 'entity') && ...
                 strcmp(ndi.v2.vocabHandle('entity_type', ndi.v2.blockOf(s, 'entity', 'type')), 'device') && ...
-                isfield(s.entity, 'name') && strcmp(char(ndi.v2.blockOf(s, 'entity', 'name')), rigName), stored);
+                isfield(ndi.v2.blockStruct(s, 'entity'), 'name') && strcmp(char(ndi.v2.blockOf(s, 'entity', 'name')), rigName), stored);
             testCase.verifyEqual(nnz(isDev), 1, 'one device per rig per session');
             % the migration's id: did2.convert.mintId('rig device') in the
             % context DID-matlab's v1_to_v2 opens for the v1 daqsystem, keyed

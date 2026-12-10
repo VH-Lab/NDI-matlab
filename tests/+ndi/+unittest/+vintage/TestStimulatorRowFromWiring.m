@@ -603,7 +603,7 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 ndi.vintage.edgeIn('parent_id', frames));
             for k = 1:numel(rels)
                 dr = ndi.v2.blockStruct(rels{k}.document_properties, 'directed_relation');
-                if ~isempty(dr) && isfield(dr, 'relation') && isstruct(dr.relation) ...
+                if ~isempty(dr) && isfield(dr, 'relation') && isstruct(ndi.v2.blockStruct(dr, 'relation')) ...
                         && strcmpi(char(ndi.v2.blockOf(dr, 'relation', 'node')), 'RO:0002350')
                     members = [members, ndi.vintage.edgeTargets(rels{k}, 'child_id')]; %#ok<AGROW>
                 end
@@ -728,7 +728,7 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             % a directed_relation `connected to` (RO:0002170)
             tf = false;
             p = d.document_properties;
-            if ~isfield(p, 'directed_relation') || ~isfield(p.directed_relation, 'relation'); return; end
+            if ~isfield(p, 'directed_relation') || ~isfield(ndi.v2.blockStruct(p, 'directed_relation'), 'relation'); return; end
             r = ndi.v2.blockOf(p, 'directed_relation', 'relation');
             tf = isstruct(r) && isfield(r, 'node') && strcmpi(char(r.node), 'RO:0002170');
         end

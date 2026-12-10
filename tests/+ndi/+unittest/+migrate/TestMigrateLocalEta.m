@@ -925,7 +925,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             withUnread = 0;
             nameOnly = 0;
             for k = 1:numel(methods)
-                if ~isfield(methods{k}.method, 'parameters'); continue; end
+                if ~isfield(ndi.v2.blockStruct(methods{k}, 'method'), 'parameters'); continue; end
                 p = ndi.v2.blockOf(methods{k}, 'method', 'parameters');
                 if isstruct(p); p = num2cell(p); end
                 names = cellfun(@variableName, p, 'UniformOutput', false);
@@ -1792,7 +1792,7 @@ ids = db.allIds();
 for k = 1:numel(ids)
     doc = db.get(ids{k});
     s = doc.toStruct();
-    if isfield(s, 'base') && isfield(s.base, 'id') && strcmp(ndi.document.idOf(s), wantId)
+    if isfield(s, 'base') && isfield(ndi.v2.blockStruct(s, 'base'), 'id') && strcmp(ndi.document.idOf(s), wantId)
         body = s;
         return;
     end
@@ -1804,7 +1804,7 @@ function body = findEntity(dstPath, typeName)
 body = [];
 for b = findAllByClass(dstPath, 'entity')
     s = b{1};
-    if isfield(s, 'entity') && isfield(s.entity, 'type') ...
+    if isfield(s, 'entity') && isfield(ndi.v2.blockStruct(s, 'entity'), 'type') ...
             && isstruct(ndi.v2.blockOf(s, 'entity', 'type')) && isfield(ndi.v2.blockOf(s, 'entity', 'type'), 'name') ...
             && ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(s, 'entity', 'type'), typeName)
         body = s;
@@ -1838,7 +1838,7 @@ nodes = struct('anatomical_location', 'NCIT:C13717', ...
 key = strrep(variableName, ' ', '_');
 for d = findAllByClass(dstPath, 'observation')
     x = d{1};
-    if ~(isfield(x, 'statement') && isfield(x.statement, 'variable')); continue; end
+    if ~(isfield(x, 'statement') && isfield(ndi.v2.blockStruct(x, 'statement'), 'variable')); continue; end
     v = ndi.v2.blockOf(x, 'statement', 'variable');
     byNode = isfield(nodes, key) && isfield(v, 'node') && strcmpi(v.node, nodes.(key));
     if byNode || strcmp(v.name, variableName)
@@ -1997,7 +1997,7 @@ cohortIds = {};
 ents = findAllByClass(dstPath, 'entity');
 for k = 1:numel(ents)
     e = ents{k};
-    if isfield(e, 'entity') && isfield(e.entity, 'local_identifier') ...
+    if isfield(e, 'entity') && isfield(ndi.v2.blockStruct(e, 'entity'), 'local_identifier') ...
             && startsWith(char(ndi.v2.blockOf(e, 'entity', 'local_identifier')), 'session cohort ')
         cohortIds{end+1} = char(ndi.document.idOf(e)); %#ok<AGROW>
         rows{end+1} = [char(ndi.document.idOf(e)) ' ' char(char(ndi.v2.rootField(e, 'creation_timestamp', '')))]; %#ok<AGROW>
@@ -2007,7 +2007,7 @@ rels = findAllByClass(dstPath, 'directed_relation');
 for k = 1:numel(rels)
     r = rels{k};
     if any(strcmp(char(depValue(r, 'parent_id')), cohortIds))
-        rows{end+1} = [char(ndi.document.idOf(r)) ' ' char(r.base.creation_timestamp)]; %#ok<AGROW>
+        rows{end+1} = [char(ndi.document.idOf(r)) ' ' char(char(ndi.v2.rootField(r, 'creation_timestamp', '')))]; %#ok<AGROW>
     end
 end
 rows = sort(rows);

@@ -160,9 +160,9 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
                 'the fixture no longer gives one strain two lab-made openminds ids');
             creA = strainNamed(a, 'OTR-IRES-Cre');
             creR = strainNamed(r, 'OTR-IRES-Cre');
-            testCase.verifyEqual(isfield(creR.entity, 'global_identifier'), ...
-                isfield(creA.entity, 'global_identifier'));
-            if isfield(creA.entity, 'global_identifier')
+            testCase.verifyEqual(isfield(ndi.v2.blockStruct(creR, 'entity'), 'global_identifier'), ...
+                isfield(ndi.v2.blockStruct(creA, 'entity'), 'global_identifier'));
+            if isfield(ndi.v2.blockStruct(creA, 'entity'), 'global_identifier')
                 testCase.verifyEqual(ndi.v2.blockOf(creR, 'entity', 'global_identifier'), ...
                     ndi.v2.blockOf(creA, 'entity', 'global_identifier'), ...
                     ['the reversed input ordered the strain''s ' ...
@@ -205,7 +205,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(sd, 'entity', 'type'), 'strain'));
             testCase.verifyEqual(ndi.v2.blockOf(sd, 'entity', 'name'), 'SD');
             testCase.verifyFalse(isfield(sd, 'strain'));
-            testCase.verifyFalse(isfield(sd.base, 'name'), ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(sd, 'base'), 'name'), ...
                 'V_eta documents never write base.name (#73 item 54)');
             testCase.verifyNotEmpty(sessionOf(sd));
         end
@@ -726,7 +726,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             v1 = clearOpenmindsIds(v1);
             [~, minted, report] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             cre = strainNamed(minted, 'OTR-IRES-Cre');
-            testCase.verifyFalse(isfield(cre.entity, 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(cre, 'entity'), 'global_identifier'));
             testCase.verifyEqual(report.openminds_ids_not_kept, 0);
         end
 
@@ -740,7 +740,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             % counted as not kept, and the entity has no identifier at all.
             [~, minted, report] = runOn(@twoRatsSameGenotype);
             cre = strainNamed(minted, 'OTR-IRES-Cre');
-            testCase.verifyFalse(isfield(cre.entity, 'global_identifier'), ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(cre, 'entity'), 'global_identifier'), ...
                 'a lab-made strain entity was given a global_identifier');
             testCase.verifyEqual(report.openminds_ids_not_kept, 2, ...
                 'the two lab-made openminds ids were not counted as the loss');
@@ -774,7 +774,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             end
             [~, minted, report] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             cre = strainNamed(minted, 'OTR-IRES-Cre');
-            if isfield(cre.entity, 'global_identifier')
+            if isfield(ndi.v2.blockStruct(cre, 'entity'), 'global_identifier')
                 testCase.verifyFalse(any(startsWith(ndi.v2.blockOf(cre, 'entity', 'global_identifier'), 'openminds:')));
             end
             testCase.verifyEqual(report.openminds_ids_not_kept, 0);
@@ -824,8 +824,8 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             v1 = describeStrain(v1, 'rat2_strain', 'a Cre line');
             [kept, minted] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             for k = 1:numel(minted)
-                if isfield(minted{k}, 'entity') && isfield(minted{k}.entity, 'notes')
-                    minted{k}.entity = rmfield(minted{k}.entity, 'notes');
+                if isfield(minted{k}, 'entity') && isfield(ndi.v2.blockStruct(minted{k}, 'entity'), 'notes')
+                    minted{k}.entity = rmfield(ndi.v2.blockStruct(minted{k}, 'entity'), 'notes');
                 end
             end
             R = ndi.migrate.internal.strainFieldsAfterSecondPass([kept, minted], v1);
@@ -1012,7 +1012,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
                     mig{k}.document_class.superclasses = struct( ...
                         'class_name', 'subject_assertion', 'class_version', '1.0.0');
                     mig{k}.depends_on = dep('subject_id', depValue(mig{k}, 'entity_id'));
-                    mig{k}.subject_statement = mig{k}.statement;
+                    mig{k}.subject_statement = ndi.v2.blockStruct(mig{k}, 'statement');
                     mig{k} = rmfield(mig{k}, 'statement');
                 end
             end
@@ -1477,7 +1477,7 @@ function verifyNoOpenmindsIds(testCase, minted)
 strains = strainEntities(minted);
 testCase.verifyNotEmpty(strains, 'no strain entity to inspect');
 for k = 1:numel(strains)
-    e = strains{k}.entity;
+    e = ndi.v2.blockStruct(strains{k}, 'entity');
     if ~isfield(e, 'global_identifier'); continue; end
     g = e.global_identifier;
     if ischar(g); g = {g}; end
@@ -1593,7 +1593,7 @@ end
 end
 
 function sid = sessionOf(b)
-if isfield(b.base, 'session_id')
+if isfield(ndi.v2.blockStruct(b, 'base'), 'session_id')
     sid = b.base.session_id;
 else
     sid = depValue(b, 'session_id');

@@ -57,7 +57,7 @@ classdef TestCreateSession < matlab.unittest.TestCase
             testCase.verifyNumElements(rel, 1);
             r = rel{1}.document_properties;
             % included_in (did-schema V_eta_relation_inheritance_plan.md)
-            testCase.verifyTrue(ndi.v2.vocabIs('relation', r.directed_relation.relation, 'included_in'));
+            testCase.verifyTrue(ndi.v2.vocabIs('relation', ndi.v2.blockOf(r, 'directed_relation', 'relation'), 'included_in'));
             parent = r.depends_on(strcmp({r.depends_on.name}, 'parent_id'));
             testCase.verifyEqual(parent.document_id, study);
         end
@@ -78,7 +78,7 @@ classdef TestCreateSession < matlab.unittest.TestCase
             testCase.verifyEqual(found{1}.session_id(), sid, ...
                 'the accessor reads the edge');
             testCase.verifyEqual(ndi.document.idOf(own), sid);
-            testCase.verifyFalse(isfield(own.base, 'session_id'), 'no base.session_id field');
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(own, 'base'), 'session_id'), 'no base.session_id field');
             testCase.verifyEqual(ndi.v2.edgeIds(own, 'session_id'), {sid}, 'it points at itself');
             testCase.verifyEqual(found{1}.id(), sid);
             % a session document id other than the session id cannot be honoured

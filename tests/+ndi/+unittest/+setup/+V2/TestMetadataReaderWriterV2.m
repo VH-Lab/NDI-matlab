@@ -61,7 +61,7 @@ classdef TestMetadataReaderWriterV2 < matlab.unittest.TestCase
 
             r = testCase.onlyDoc(stored, md.id(), 'epoch_parameter_reader');
             testCase.verifyTrue(did2.schema.isV2Stamp(r), 'stamped v2 (not did_v1)');
-            testCase.verifyEqual(char(r.epoch_parameter_reader.file_regex), 'stims.tsv');
+            testCase.verifyEqual(char(ndi.v2.blockOf(r, 'epoch_parameter_reader', 'file_regex')), 'stims.tsv');
             testCase.verifyEqual(testCase.softwareName(stored, r), 'ndi.daq.metadatareader');
 
             % and the daq system loads again with that metadata reader

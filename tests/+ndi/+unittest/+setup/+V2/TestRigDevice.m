@@ -35,7 +35,7 @@ classdef TestRigDevice < matlab.unittest.TestCase
             testCase.verifyEqual(d.document_class.class_name, 'entity');
             testCase.verifyEqual(ndi.v2.vocabHandle('entity_type', ndi.v2.blockOf(d, 'entity', 'type')), 'device');
             testCase.verifyEqual(char(ndi.v2.blockOf(d, 'entity', 'name')), 'intan1');
-            testCase.verifyFalse(isfield(d.entity, 'local_identifier') && ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(d, 'entity'), 'local_identifier') && ...
                 ~isempty(ndi.v2.blockOf(d, 'entity', 'local_identifier')), 'the rig device writes name only');
             testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), {sid}, 'in the session given');
         end

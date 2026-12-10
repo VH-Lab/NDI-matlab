@@ -84,7 +84,7 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             % 0-based (T14): column 1 is order 0
             testCase.verifyEqual(ndi.v2.blockOf(m{1}, 'directed_relation', 'order'), 0);
             testCase.verifyEqual(ndi.v2.blockOf(m{2}, 'directed_relation', 'order'), 1);
-            testCase.verifyFalse(isfield(m{1}.directed_relation, 'sequence'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(m{1}, 'directed_relation'), 'sequence'));
 
             testCase.verifyEmpty(ofRelation(minted, 'derived_from'));
         end
@@ -136,12 +136,12 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             testCase.verifyNotEmpty(ndi.document.idOf(rel));
             % the session id is a field, or the `session_id` edge on a
             % schema that keeps it as one (did-schema #88)
-            if isfield(rel.base, 'session_id')
+            if isfield(ndi.v2.blockStruct(rel, 'base'), 'session_id')
                 testCase.verifyEqual(rel.base.session_id, 'sess_1');
             else
                 testCase.verifyEqual(depValue(rel, 'session_id'), 'sess_1');
             end
-            testCase.verifyFalse(isfield(rel.base, 'name'), ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(rel, 'base'), 'name'), ...
                 'V_eta documents never write base.name (#73 item 54)');
         end
 

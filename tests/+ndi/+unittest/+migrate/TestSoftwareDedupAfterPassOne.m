@@ -106,7 +106,7 @@ verifyEqual(testCase, rEarly.references.orphan_count, rEnd.references.orphan_cou
 stable = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(bodies)
     b = jsondecode(bodies{k});
-    if isfield(b, 'base') && isfield(b.base, 'id') && ~isempty(ndi.document.idOf(b))
+    if isfield(b, 'base') && isfield(ndi.v2.blockStruct(b, 'base'), 'id') && ~isempty(ndi.document.idOf(b))
         stable(char(ndi.document.idOf(b))) = true;
     end
 end

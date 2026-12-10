@@ -156,7 +156,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEmpty(covariateOf(m, 'onset time'));
             testCase.verifyEmpty(covariateOf(m, 'offset time'));
             testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'offset'));
-            testCase.verifyFalse(isfield(m, 'data') && isfield(m.data, 'keys'), ...
+            testCase.verifyFalse(isfield(m, 'data') && isfield(ndi.v2.blockStruct(m, 'data'), 'keys'), ...
                 '`keys` is gone (data_body plan AMENDMENT 6)');
             testCase.verifyEqual(report.trials_with_timing, 0);
         end
@@ -338,7 +338,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEmpty(depValues(m, 'time_reference_id'));
             testCase.verifyEqual(depValue(m, ...
                 did2.convert.mintSessionDuring('marker')), 'pres_req');
-            testCase.verifyFalse(isfield(m.statement, 'distributive') ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(m, 'statement'), 'distributive') ...
                 && isequal(ndi.v2.blockOf(m, 'statement', 'distributive'), true), ...
                 'a single-animal manipulation is not distributive');
             verifyNoEmptyEdges(testCase, m);
@@ -657,7 +657,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(carriedValue(report, methods{1}, 'K_absmax'), 20);
             testCase.verifySubstring(ndi.v2.blockOf(m, 'statement', 'notes'), 'not listed in the source');
             testCase.verifyFalse(isfield(methods{1}, 'notes') ...
-                || (isfield(methods{1}, 'method') && isfield(methods{1}.method, 'notes')), ...
+                || (isfield(methods{1}, 'method') && isfield(ndi.v2.blockStruct(methods{1}, 'method'), 'notes')), ...
                 'the method document carries no note');
         end
 
@@ -735,12 +735,12 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'presentation are recorded by their settings only (NewStim ' ...
                 'shapemoviestim SMSparams); the shapes drawn on each frame ' ...
                 '(nframemovies) are not in the v1 record.']);
-            testCase.verifyFalse(isfield(methods{1}.method, 'notes'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(methods{1}, 'method'), 'notes'));
             % and a presentation without one has no note
             [m2, ~, report2] = emit(testCase, presentationBody('pres_g', [1 2], ...
                 { gratingStim(0, 0.04, 0.5), blankStim() }));
             testCase.verifyFalse(report2.shape_movie_note);
-            testCase.verifyTrue(~isfield(m2.statement, 'notes') || isempty(ndi.v2.blockOf(m2, 'statement', 'notes')));
+            testCase.verifyTrue(~isfield(ndi.v2.blockStruct(m2, 'statement'), 'notes') || isempty(ndi.v2.blockOf(m2, 'statement', 'notes')));
         end
 
         function testStochasticGridNoiseFoldsAsDenseNoiseMethods(testCase)
@@ -1147,7 +1147,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'flashimageseqstim, imagebufferstim, quicktimestim, combinemoviestim']);
             testCase.verifyFalse(report.rcgrating_without_enumeration);
             for k = 1:numel(methods)
-                testCase.verifyFalse(isfield(methods{k}.method, 'notes'));
+                testCase.verifyFalse(isfield(ndi.v2.blockStruct(methods{k}, 'method'), 'notes'));
                 verifyNoRepeatedVariable(testCase, methods{k});
             end
             cache = did2.schema.cache.shared();
@@ -1160,7 +1160,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             [m2, ~, report2] = emit(testCase, presentationBody('pres_wav', 1, stims(1)));
             testCase.verifyEmpty(report2.reason);
             testCase.verifyFalse(report2.image_file_note);
-            testCase.verifyTrue(~isfield(m2.statement, 'notes') || isempty(ndi.v2.blockOf(m2, 'statement', 'notes')));
+            testCase.verifyTrue(~isfield(ndi.v2.blockStruct(m2, 'statement'), 'notes') || isempty(ndi.v2.blockOf(m2, 'statement', 'notes')));
         end
 
         function testRcgratingIsOneMethodWithItsListsAndTheBaseGrating(testCase)
@@ -1688,7 +1688,7 @@ end
 
 function verifyNoRepeatedVariable(testCase, doc)
 % a method's parameters may not repeat a variable
-if ~isfield(doc.method, 'parameters'); return; end   % a method with none (all carried)
+if ~isfield(ndi.v2.blockStruct(doc, 'method'), 'parameters'); return; end   % a method with none (all carried)
 p = ndi.v2.blockOf(doc, 'method', 'parameters');
 if isstruct(p); p = num2cell(p); end
 names = cellfun(@(e) char(e.variable.name), p, 'UniformOutput', false);
@@ -1756,7 +1756,7 @@ function verifyNoNameOnlyParameter(testCase, docs)
 % [stimulus parameters by a closed mapping]: every parameter variable of
 % every method document names its registered term (a node)
 for k = 1:numel(docs)
-    if ~isfield(docs{k}, 'method') || ~isfield(docs{k}.method, 'parameters'); continue; end
+    if ~isfield(docs{k}, 'method') || ~isfield(ndi.v2.blockStruct(docs{k}, 'method'), 'parameters'); continue; end
     p = ndi.v2.blockOf(docs{k}, 'method', 'parameters');
     if isstruct(p); p = num2cell(p); end
     for j = 1:numel(p)
@@ -1833,7 +1833,7 @@ end
 function e = paramEntry(doc, variable)
 %PARAMENTRY The entry of a `method` document whose variable's name is VARIABLE.
 e = [];
-if ~isfield(doc.method, 'parameters'); return; end   % a method with none
+if ~isfield(ndi.v2.blockStruct(doc, 'method'), 'parameters'); return; end   % a method with none
 p = ndi.v2.blockOf(doc, 'method', 'parameters');
 if isstruct(p); p = num2cell(p); end
 for k = 1:numel(p)
@@ -1847,7 +1847,7 @@ end
 function d = dimensionsOf(b)
 %DIMENSIONSOF The document's data.dimensions, as a cell (AMENDMENT 6).
 d = {};
-if isfield(b, 'data') && isfield(b.data, 'dimensions')
+if isfield(b, 'data') && isfield(ndi.v2.blockStruct(b, 'data'), 'dimensions')
     d = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'dimensions'));
 end
 end
@@ -1855,7 +1855,7 @@ end
 function c = covariateOf(b, name)
 %COVARIATEOF The document's covariate whose variable's name is NAME, or [].
 c = [];
-if ~isfield(b, 'data') || ~isfield(b.data, 'covariates'); return; end
+if ~isfield(b, 'data') || ~isfield(ndi.v2.blockStruct(b, 'data'), 'covariates'); return; end
 cs = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'covariates'));
 for k = 1:numel(cs)
     if strcmp(termName(cs{k}.variable), name)

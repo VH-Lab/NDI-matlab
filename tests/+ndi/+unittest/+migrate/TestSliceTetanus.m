@@ -143,7 +143,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                 verifyEqual(testCase, ndi.v2.blockOf(m, 'interaction', 'method').term.node, 'EMPTY:0000358');
                 verifyEqual(testCase, ndi.v2.valueCell(m, 'term').node, 'EMPTY:0000358');
                 verifyNotEmpty(testCase, dep(m, 'instrument_id'));
-                if isfield(m.statement, 'conditions')
+                if isfield(ndi.v2.blockStruct(m, 'statement'), 'conditions')
                     c = ndi.v2.blockOf(m, 'statement', 'conditions');
                     verifyEqual(testCase, c.variable.node, 'EMPTY:0000074');
                     verifyTrue(testCase, startsWith(ndi.v2.blockOf(c, 'term', 'node'), 'UBERON:'));
@@ -228,7 +228,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             withName = {};
             for k = 1:numel(bodies)
                 b = bodies{k};
-                if isfield(b, 'base') && isfield(b.base, 'name')
+                if isfield(b, 'base') && isfield(ndi.v2.blockStruct(b, 'base'), 'name')
                     withName{end+1} = char(b.document_class.class_name); %#ok<AGROW>
                 end
             end
@@ -240,7 +240,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             plan = ndi.setup.conv.dabrowska.sliceTetanus(testCase.V1, mig, idx);
             n = 0;
             for k = 1:numel(plan.minted)
-                n = n + (isfield(plan.minted{k}, 'base') && isfield(plan.minted{k}.base, 'name'));
+                n = n + (isfield(plan.minted{k}, 'base') && isfield(ndi.v2.blockStruct(plan.minted{k}, 'base'), 'name'));
             end
             verifyEqual(testCase, n, 0, 'pre-#88 spelling: no minted body carries base.name');
         end
@@ -495,7 +495,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             for k = 1:numel(plan.minted)
                 b = plan.minted{k};
                 if strcmp(b.document_class.class_name, 'entity') ...
-                        && startsWith(ndi.v2.notesOf(b.entity), 'brain slice')
+                        && startsWith(ndi.v2.notesOf(ndi.v2.blockStruct(b, 'entity')), 'brain slice')
                     sliceIds{end+1} = ndi.document.idOf(b); %#ok<AGROW>
                 end
             end
