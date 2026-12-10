@@ -234,8 +234,8 @@ end
 
 % [v1 reads walk part_of to the organism] (Decided by Jess Haley,
 % 2026-11-30): every subject elementFields may read for these elements is
-% walked up `part_of` to its organism here, in a few searches for all of
-% them (ndi.vintage.organismOf keeps the answers in the call's cache).
+% walked up `part_of` to its organism here, for all of them (read from the
+% session's v1-read cache, ndi.vintage.readCache, by ndi.vintage.organismOf).
 candidates = cell(1, numel(ids));
 for k = 1:numel(ids)
     c = {};
