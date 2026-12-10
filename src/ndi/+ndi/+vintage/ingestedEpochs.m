@@ -990,8 +990,9 @@ if ~isempty(probeSubjects)
         'RawBlocks', {'base', 'entity'}));
 end
 % [v1 reads walk part_of to the organism]: the statements' and the wired
-% probes' subjects walked up `part_of` for all of them at once (kept in the
-% call's cache, ndi.vintage.organismOf), and the organisms reached read light
+% probes' subjects walked up `part_of` for all of them at once (from the
+% session's v1-read cache, ndi.vintage.organismOf / ndi.vintage.readCache),
+% and the organisms reached read light
 subjectIds = [ed.entity, ed.subject, probeSubjects];
 subjectIds = unique(subjectIds(~cellfun(@isempty, subjectIds)), 'stable');
 if ~isempty(subjectIds)

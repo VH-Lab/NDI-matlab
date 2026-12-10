@@ -169,6 +169,16 @@ arguments
     value {mustBeText}
     sid {mustBeText}
 end
-d = did2.build.statement('assertion', entityId, did2.build.term('', variable), ...
+d = did2.build.statement('assertion', entityId, fixtureTerm(variable), ...
     did2.build.term('', value), 'SessionId', sid, 'ValueKind', 'term');
+end
+
+function t = fixtureTerm(name)
+%FIXTURETERM A test's own made-up variable, with a well-formed node.
+%   The binding check (did-schema#89, DID_ENFORCE_BINDING_CONFORMANCE) refuses a
+%   bound variable with no node; this test's variables are made up and not
+%   registered, so each gets a CURIE of the test's own prefix (NDITEST) that
+%   no registry holds. The name is unchanged, so every search by name reads
+%   as before.
+t = did2.build.term(['NDITEST:' regexprep(strtrim(char(name)), '\s+', '_')], name);
 end

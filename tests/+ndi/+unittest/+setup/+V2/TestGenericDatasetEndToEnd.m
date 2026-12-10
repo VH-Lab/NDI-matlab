@@ -172,7 +172,10 @@ classdef TestGenericDatasetEndToEnd < matlab.unittest.TestCase
             % the organism and leaves out the tissue that is part_of it; the v2
             % path, ndi.entity.search over ndi.v2.subjectTypes, still returns
             % both. Until then this test expected getsubjects to equal the
-            % entity search.
+            % entity search. CHANGED 2026-12-10 for [getsubjects is organisms
+            % and cultures] (Jess Haley): the same answer, now by one search
+            % for the entities of type organism or culture, walking no edge;
+            % only the comment changes.
             got = testCase.Session.getsubjects();
             ids = sort(cellfun(@(d) char(d.id()), got, 'UniformOutput', false));
             testCase.verifyEqual(ids, {testCase.Id.organism}, ...

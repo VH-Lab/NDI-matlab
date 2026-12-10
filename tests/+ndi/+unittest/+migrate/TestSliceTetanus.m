@@ -153,8 +153,11 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                     p = ndi.v2.blockOf(m, 'interaction', 'method').parameters;
                     verifyNumElements(testCase, p, 2, ...
                         'method.parameters is an entry list on did-schema #88');
+                    % [Dab tetanus parameter terms]: registered variables
+                    verifyEqual(testCase, {p(1).variable.node, p(2).variable.node}, ...
+                        {'NCIT:C25515', 'NCIT:C25330'});
                     verifyEqual(testCase, {p(1).variable.name, p(2).variable.name}, ...
-                        {'frequency', 'duration'});
+                        {'Temporal Frequency', 'Duration'});
                     % [one shape for measured numbers]: flat `numeric`, and
                     % `source_numeric` keeps the folder name's text
                     % ([numeric shape details] (1))
