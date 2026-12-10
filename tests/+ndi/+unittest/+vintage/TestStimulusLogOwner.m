@@ -132,6 +132,9 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
                 % intanClock is written first, so a read that took the first
                 % reference onto the epoch would take the Intan extent
                 docs = [docs, {epoch, during, intanClock, stimClock, rec, ai}]; %#ok<AGROW>
+                % the epoch's session, as the writers state it where membership
+                % is stated (ndi.setup.V2.epochSessionLink; nothing otherwise)
+                docs = [docs, ndi.setup.V2.epochSessionLink(epoch, sid)]; %#ok<AGROW>
                 if strcmp(lid, 'epoch_s1')
                     % the presentation: a manipulation timed onto the epoch,
                     % naming no acquisition system

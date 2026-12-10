@@ -2038,7 +2038,11 @@ if strcmp(block, 'entity') && ~strcmp(name, 'entity')
         % a flat document has no entity block (did-schema #414): its entity
         % fields are gathered under the leaf name, as the nested block was
         own = struct();
-        for f = {'type', 'name', 'local_identifier', 'notes', ndi.v2.fieldName('global_identifier')}
+        % the type under its flat name, `entity_type` ([timestamps,
+        % entity_type and text_kind]), read by ndi.v2.blockOf
+        t = ndi.v2.blockOf(d, 'entity', 'type', []);
+        if ~isempty(t), own.type = t; end
+        for f = {'name', 'local_identifier', 'notes', ndi.v2.fieldName('global_identifier')}
             if isfield(d, f{1}), own.(f{1}) = d.(f{1}); end
         end
         d.(name) = own;

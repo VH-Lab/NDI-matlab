@@ -2126,6 +2126,7 @@ function row = unnamedEntityCarryRow()
 %   names is carried for mapping] (carry kind needs_mapping): carry-206 in
 %   did-schema's carry register (DID-matlab's did2.convert.carryUnnamedEntities
 %   default).
+%   carry-register: carry-206
     row = 'carry-206';
 end
 

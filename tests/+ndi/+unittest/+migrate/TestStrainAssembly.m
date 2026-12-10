@@ -67,7 +67,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(op50.document_class.class_name, 'entity');
             testCase.verifyEqual(op50.document_class.schema_version, 'did_v2');
             supers = {op50.document_class.superclasses.class_name};
-            testCase.verifyEqual(supers, {'base'});
+            testCase.verifyEqual(supers, {ndi.v2.rootClassName()});
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(op50, 'entity', 'type'), 'strain'));
             testCase.verifyEqual(ndi.v2.blockOf(op50, 'entity', 'name'), 'Escherichia coli OP50');
             testCase.verifyEqual(ndi.v2.notesOf(ndi.v2.blockStruct(op50, 'entity')), 'as the source gives it');   % [one free-text field: notes]
@@ -84,7 +84,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             a = a{1};
             testCase.verifyEqual(a.document_class.class_name, 'assertion');
             supers = {a.document_class.superclasses.class_name};
-            testCase.verifyEqual(supers, {'statement', 'base', 'term', 'value', 'data'});
+            testCase.verifyEqual(supers, {'statement', ndi.v2.rootClassName(), 'term', 'value', 'data'});
             testCase.verifyEqual(ndi.v2.blockOf(a, 'statement', 'variable').node, 'NCIT:C45293');
             testCase.verifyEqual(ndi.v2.valueCell(a, 'term').node, 'NCBITaxon:562');
             testCase.verifyEqual(ndi.v2.valueCell(a, 'term').name, 'Escherichia coli');

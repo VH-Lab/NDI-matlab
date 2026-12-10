@@ -201,7 +201,9 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             sd = strainNamed(minted, 'SD');
             testCase.verifyEqual(sd.document_class.class_name, 'entity');
             testCase.verifyEqual(sd.document_class.schema_version, 'did_v2');
-            testCase.verifyEqual({sd.document_class.superclasses.class_name}, {'base'});
+            % the root as the schema names it: `base`, `document` after the flat
+            % switch (ndi.v2.rootClassName; did-schema #414)
+            testCase.verifyEqual({sd.document_class.superclasses.class_name}, {ndi.v2.rootClassName()});
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(sd, 'entity', 'type'), 'strain'));
             testCase.verifyEqual(ndi.v2.blockOf(sd, 'entity', 'name'), 'SD');
             testCase.verifyFalse(isfield(sd, 'strain'));
@@ -217,7 +219,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyNumElements(sp, 1);
             testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'statement', 'variable').node, 'NCIT:C45293');
             testCase.verifyEqual({sp{1}.document_class.superclasses.class_name}, ...
-                {'statement', 'base', 'term', 'value', 'data'});
+                {'statement', ndi.v2.rootClassName(), 'term', 'value', 'data'});
             testCase.verifyEqual(ndi.v2.valueCell(sp{1}, 'term').node, 'NCBITaxon:10116');
             testCase.verifyEqual(ndi.v2.valueCell(sp{1}, 'term').name, 'Rattus norvegicus');
             g = assertionsAbout(minted, ndi.document.idOf(sd), 'genetic strain type');

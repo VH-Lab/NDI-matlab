@@ -172,7 +172,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(depValue(rel, 'parent_id'), 'animal_1');
             testCase.verifyTrue(ndi.v2.vocabIs('relation', ndi.v2.blockOf(rel, 'directed_relation', 'relation'), 'part_of'));
             testCase.verifyEqual({rel.document_class.superclasses.class_name}, ...
-                {'relation', 'base'});
+                {'relation', ndi.v2.rootClassName()});
 
             assertion = firstOfClass(minted, 'assertion');
             testCase.verifyEqual(ndi.v2.valueCell(assertion, 'term').node, 'uberon:0002436');
@@ -182,7 +182,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.blockOf(assertion, 'statement', 'variable').name, 'anatomical structure');
             testCase.verifyEqual(depValue(assertion, 'entity_id'), partId);
             testCase.verifyEqual({assertion.document_class.superclasses.class_name}, ...
-                {'statement', 'base', 'term', 'value', 'data'});
+                {'statement', ndi.v2.rootClassName(), 'term', 'value', 'data'});
             testCase.verifyFalse(isfield(assertion, 'subject_statement'));
         end
 
