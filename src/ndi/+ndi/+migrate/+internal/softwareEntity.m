@@ -27,7 +27,7 @@ if ~isempty(version)
     ent.local_identifier = [name '@' version];
 end
 if ~isempty(url)
-    ent.global_identifier = {url};
+    ent.(ndi.v2.fieldName('global_identifier')) = {url};   % global_identifiers on a flat schema
 end
 opts = {'SessionId', sessionId, 'CreationTimestamp', char(datestamp), 'Validate', false};
 e = did2.build.document('entity', ent, opts{:});

@@ -127,7 +127,7 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
                     'TimeReferenceIds', named(intanClock), S{:}, ...
                     'ValueKind', 'velocity');
                 ai = did2.build.opaqueBody(ndi.document.idOf(rec), T('EDAM:format_2333'), ...
-                    'Fields', struct('filename', 'ai_group1_seg.nbf_#'), S{:});
+                    'Fields', struct(ndi.v2.fieldName('filename'), 'ai_group1_seg.nbf_#'), S{:});
                 ai = ndi.setup.V2.attachFile(ai, 'body_data_0', bytes);
                 % intanClock is written first, so a read that took the first
                 % reference onto the epoch would take the Intan extent
@@ -323,7 +323,7 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
                 ' The ingested recording of epoch ' lid ': v1 attached file series ' ...
                 series ', carried as attached (1 member(s)).'];
             body = did2.build.opaqueBody(ndi.document.idOf(owner), T('EDAM:format_2333'), ...
-                'Fields', struct('filename', series), 'Notes', notes, S{:});
+                'Fields', struct(ndi.v2.fieldName('filename'), series), 'Notes', notes, S{:});
             body = ndi.setup.V2.attachFile(body, 'body_data_0', file);
         end
 

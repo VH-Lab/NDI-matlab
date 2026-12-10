@@ -68,7 +68,7 @@ for k = 1:numel(hits)
         continue;
     end
     desc = ndi.v2.notesOf(db);
-    if ~startsWith(desc, [key ' ']) || ~strcmp(textOf(db, 'filename'), 'data.bin')
+    if ~startsWith(desc, [key ' ']) || ~strcmp(textOf(db, ndi.v2.fieldName('filename')), 'data.bin')
         continue;
     end
     keep{end+1} = hits{k}; %#ok<AGROW>

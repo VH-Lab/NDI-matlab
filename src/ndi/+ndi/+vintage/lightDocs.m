@@ -142,7 +142,8 @@ end
 for k = 1:numel(paths)
     parts = strsplit(paths{k}, '.');
     if numel(parts) > 1 && any(strcmp(parts{1}, chain))   % a block, never an array
-        paths{k} = strjoin(parts(2:end), '.');
+        % a field renamed with the flat layout is read by its flat name
+        paths{k} = ndi.v2.fieldName(strjoin(parts(2:end), '.'));
     end
 end
 end

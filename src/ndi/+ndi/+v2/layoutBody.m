@@ -22,7 +22,10 @@ function body = layoutBody(body)
 %       [a quantity cell is named for its kind], 2026-12-02);
 %     - the data-body flag `value.data_body` is written as `external` when the
 %       `value` class declares `external` ([data_body flag is external],
-%       2026-12-01).
+%       2026-12-01);
+%     - a field renamed with the flat layout is written under its flat name
+%       (ndi.v2.fieldName: [field renames for consistency] and the file part
+%       of [timestamps, entity_type and text_kind], 2026-12-01).
 %
 %   It is for the writers that assemble a v2 body by hand (the second-pass
 %   assemblers' ndi.migrate.internal.etaShape, and the bodies they edit):
@@ -100,6 +103,8 @@ for i = 1:numel(names)
         elseif strcmp(blockName, 'value') && strcmp(fn, 'data_body') ...
                 && valueDeclares(c, 'external')
             target = 'external';
+        else
+            target = ndi.v2.fieldName(fn);   % a field renamed with the flat layout
         end
         if any(strcmp(target, envelope))
             error('ndi:v2:layoutBody:ambiguousField', ...

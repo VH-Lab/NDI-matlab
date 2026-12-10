@@ -315,6 +315,35 @@ classdef TestVintageMap < matlab.unittest.TestCase
             testCase.verifyEqual(val4, {'a.rhd'});
         end
 
+        function testFlatLayoutNamesResolve(testCase)
+            % The names a flat schema gives (did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+            % Haley, 2026-12-01 [field renames for consistency]):
+            % file_patterns, probe_map_patterns, probe_map_format, and
+            % epoch_parameter_reader's file_patterns (a one-entry list).
+            % The map lists them as candidates, so the v1 names read them.
+            efp = ndi.unittest.vintage.TestVintageMap.doc( ...
+                'epoch_file_pattern', 'epoch_file_pattern', ...
+                struct('file_patterns', {{'#.rhd'}}, 'probe_map_patterns', {{'#.epm'}}, ...
+                'probe_map_format', 'ndi.epoch.epochprobemap_daqsystem'));
+            [v, found] = ndi.vintage.field(efp, 'fileparameters');
+            testCase.verifyTrue(found, 'fileparameters -> file_patterns did not resolve');
+            testCase.verifyEqual(v, {'#.rhd'});
+            [v, found] = ndi.vintage.field(efp, 'epochprobemap_fileparameters');
+            testCase.verifyTrue(found, 'epochprobemap_fileparameters -> probe_map_patterns did not resolve');
+            testCase.verifyEqual(v, {'#.epm'});
+            [v, found] = ndi.vintage.field(efp, 'epochprobemap_class');
+            testCase.verifyTrue(found, 'epochprobemap_class -> probe_map_format did not resolve');
+            testCase.verifyEqual(v, 'ndi.epoch.epochprobemap_daqsystem');
+
+            epr = ndi.unittest.vintage.TestVintageMap.doc( ...
+                'epoch_parameter_reader', 'epoch_parameter_reader', ...
+                struct('file_patterns', {{'.*\.tsv\>'}}));
+            [v, found] = ndi.vintage.field(epr, 'tab_separated_file_parameter');
+            testCase.verifyTrue(found, 'tab_separated_file_parameter -> file_patterns did not resolve');
+            testCase.verifyEqual(v, {'.*\.tsv\>'});
+        end
+
         function testCurrentSchemaNamesResolve(testCase)
             % did-schema's #73 review renamed what the read path asks for
             % AFTER the migrators were written: data_file_pattern ->
