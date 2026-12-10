@@ -190,14 +190,24 @@ function [S, report] = importLi2008Experiment(dirname, options)
     % --- Step 6: treatments ---
 
     treatmentT = ndi.setup.conv.vhlab.li2008TreatmentTable(S, row);
-    treatM = ndi.setup.NDIMaker.treatmentMaker();
-    [~, treatmentReport] = treatM.addTreatmentsFromTable(S, treatmentT, 'doAdd', true);
     report.treatments = treatmentT;
-    if ~all(treatmentReport.success)
-        failed = find(~treatmentReport.success);
-        error('ndi:setup:conv:vhlab:importLi2008Experiment:TreatmentsNotAdded', ...
-            'Treatment ''%s'' could not be added: %s', ...
-            char(treatmentT.treatment(failed(1))), treatmentReport.errors{failed(1)});
+    % The treatment maker does not look for documents that are already there,
+    % so a second run would record every treatment twice.
+    oldTreatmentDocs = S.database_search(ndi.query('', 'isa', 'treatment') | ...
+        ndi.query('', 'isa', 'measurement'));
+    if ~isempty(oldTreatmentDocs) && options.Overwrite
+        S.database_rm(oldTreatmentDocs);
+        oldTreatmentDocs = {};
+    end
+    if isempty(oldTreatmentDocs)
+        treatM = ndi.setup.NDIMaker.treatmentMaker();
+        [~, treatmentReport] = treatM.addTreatmentsFromTable(S, treatmentT, 'doAdd', true);
+        if ~all(treatmentReport.success)
+            failed = find(~treatmentReport.success);
+            error('ndi:setup:conv:vhlab:importLi2008Experiment:TreatmentsNotAdded', ...
+                'Treatment ''%s'' could not be added: %s', ...
+                char(treatmentT.treatment(failed(1))), treatmentReport.errors{failed(1)});
+        end
     end
 
     % --- Step 7: cells ---
