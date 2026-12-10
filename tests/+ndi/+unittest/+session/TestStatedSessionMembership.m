@@ -57,6 +57,18 @@ classdef TestStatedSessionMembership < matlab.unittest.TestCase
                 'the other edges stay');
         end
 
+        function testWithSessionIdLeavesAV1BodyAlone(testCase)
+            % a did_v1 body (carried as v1) keeps base.session_id: stated
+            % membership is a v2 rule
+            useStatedSchema(testCase);
+            b = struct();
+            b.document_class = struct('class_name', 'subject', 'schema_version', 'did_v1');
+            b.base = struct('id', 's_1', 'session_id', 'sess_1', 'name', '');
+            b.depends_on = struct('name', {}, 'value', {});
+            out = ndi.migrate.internal.withSessionId(b, 'sess_1');
+            testCase.verifyEqual(out, b, 'a v1 body is returned unchanged');
+        end
+
         function testLayoutBodyStoresNoSession(testCase)
             useStatedSchema(testCase);
             b = struct();
