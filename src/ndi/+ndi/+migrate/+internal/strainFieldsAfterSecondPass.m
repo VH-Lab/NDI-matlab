@@ -261,7 +261,8 @@ for k = strains
 
     compareText('name', textField(f, {'name'}), entityName(e));
     notes = '';
-    if isfield(e.entity, 'notes'); notes = strtrim(charOf(e.entity.notes)); end
+    x = ndi.v2.blockOf(e, 'entity', 'notes', '');   % either layout
+    if ~isempty(x); notes = strtrim(charOf(x)); end
     compareText('description', textField(f, {'description'}), notes);
 
     rows = {};
@@ -515,8 +516,9 @@ end
 
 function n = entityName(e)
 n = '';
-if isfield(e, 'entity') && isfield(e.entity, 'name')
-    n = strtrim(charOf(e.entity.name));
+x = ndi.v2.blockOf(e, 'entity', 'name', '');   % either layout
+if ~isempty(x)
+    n = strtrim(charOf(x));
 end
 end
 

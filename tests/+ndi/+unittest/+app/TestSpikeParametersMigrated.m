@@ -114,9 +114,9 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
                         && isfield(d, 'method'), docs));
                     testCase.assertNumElements(members, 2, ...
                         'fixture: the pipeline has two member methods, the filter and the settings');
-                    hasName = @(d) isfield(d.method, 'name') && ~isempty(d.method.name);
+                    hasName = @(d) isfield(d.method, 'name') && ~isempty(ndi.v2.blockOf(d, 'method', 'name'));
                     named = members(cellfun(@(d) hasName(d) ...
-                        && strcmp(char(d.method.name), 'default'), members));
+                        && strcmp(char(ndi.v2.blockOf(d, 'method', 'name')), 'default'), members));
                     testCase.assertNumElements(named, 1, ...
                         'fixture: one member method of the pipeline keeps the preset name');
                     testCase.assertFalse(isfield(named{1}.base, 'name') && ~isempty(named{1}.base.name), ...
@@ -124,14 +124,14 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
                     filter = members(cellfun(@(d) ~hasName(d), members));
                     testCase.assertNumElements(filter, 1, ...
                         'fixture: the other member is the unnamed filter step');
-                    ft = filter{1}.method.term;
+                    ft = ndi.v2.blockOf(filter{1}, 'method', 'term');
                     if iscell(ft), ft = ft{1}; end
                     testCase.assertEqual(upper(char(ft.node)), 'EMPTY:0000387', ...
                         'fixture: the filter step is the Chebyshev type I filter method');
                     continue;
                 end
                 testCase.assertEqual(char(m.document_class.class_name), 'method');
-                testCase.assertEqual(char(m.method.name), 'default');
+                testCase.assertEqual(char(ndi.v2.blockOf(m, 'method', 'name')), 'default');
                 testCase.assertFalse(isfield(m.base, 'name') && ~isempty(m.base.name), ...
                     'fixture: a migrated method writes no base.name');
             end

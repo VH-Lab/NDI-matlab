@@ -47,8 +47,8 @@ classdef TestEpochSeriesBodies < matlab.unittest.TestCase
             testCase.verifyEqual(b.document_class.class_name, 'sampled_body');
             testCase.verifyEqual(ndi.document.idOf(b), 'body_1', 'the body keeps its id');
             testCase.verifyEqual(numel(ndi.v2.blockOf(b, 'data', 'dimensions')), 1);
-            testCase.verifyEqual(double(b.data.dimensions(1).n), 4);
-            testCase.verifyEqual(char(ndi.v2.blockOf(b.data.dimensions(1), 'term', 'node')), 'GO:0001508');
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(b, 'data', 'dimensions'), 1).n), 4);
+            testCase.verifyEqual(char(ndi.v2.blockOf(ndi.unittest.flat.elem(ndi.v2.blockOf(b, 'data', 'dimensions'), 1), 'term', 'node')), 'GO:0001508');
             testCase.verifyEqual(char(b.files.file_info(1).locations.uid), 'u_train');
             testCase.verifyEqual(ndi.v2.blockOf(out{1}, 'value', 'data_type'), 'float64');
             testCase.verifyEqual(sort(rep.changed_ids), sort({'body_1', 'ee_1'}));

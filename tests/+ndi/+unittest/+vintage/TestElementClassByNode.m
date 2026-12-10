@@ -210,6 +210,7 @@ function p = device(id)
 p = base(id, 'entity', {}, struct('name', {}, 'value', {}));
 p.entity = struct('type', struct('node', 'COB:0001300', 'name', 'device'), ...
     'local_identifier', [id ' | 1'], 'name', id);
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = termAssertion(id, entityId, variable, cls)
@@ -217,6 +218,7 @@ p = base(id, 'assertion', {'statement', 'term'}, ...
     struct('name', 'entity_id', 'value', entityId));
 p.statement = struct('variable', variable);
 p.term = struct('value', struct('node', '', 'name', cls));
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = nodeOnlyAssertion(id, entityId, cls)
