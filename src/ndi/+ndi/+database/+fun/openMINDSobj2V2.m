@@ -162,7 +162,7 @@ function d = openMINDSobj2V2(openmindsObj, session, subjectId, varargin)
                 if ~any(strcmp(gid, g)), gid{end+1} = g; end %#ok<AGROW>
             end
         end
-        if ~isempty(gid), ent.global_identifier = gid; end
+        if ~isempty(gid), ent.(ndi.v2.fieldName('global_identifier')) = gid; end   % global_identifiers on a flat schema
 
         stmts = cell(0, 3);   % {variable, value, kind}
         sp = refs(getOr(f, 'species'));

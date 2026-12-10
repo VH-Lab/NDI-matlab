@@ -143,9 +143,9 @@ for k = 1:numel(paths)
     parts = strsplit(paths{k}, '.');
     if numel(parts) > 1 && any(strcmp(parts{1}, chain))   % a block, never an array
         % under its flat name where the flat layout renamed it
-        % (entity.type -> entity_type; ndi.v2.flatFieldName)
-        parts{2} = ndi.v2.flatFieldName(parts{1}, parts{2});
-        paths{k} = strjoin(parts(2:end), '.');
+        % (entity.type -> entity_type, filename -> file_name, ...;
+        % ndi.v2.flatFieldName)
+        paths{k} = ndi.v2.flatFieldName(parts{1}, strjoin(parts(2:end), '.'));
     end
 end
 end

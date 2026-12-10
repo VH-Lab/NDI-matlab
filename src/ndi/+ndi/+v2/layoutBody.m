@@ -24,6 +24,10 @@ function body = layoutBody(body)
 %       ([data_body flag is external], 2026-12-01), and the entity's
 %       `entity.type` as `entity_type` ([timestamps, entity_type and
 %       text_kind], 2026-12-01), as ndi.v2.flatFieldName names them;
+%     - a field renamed by name with the flat layout is written under its
+%       flat name (ndi.v2.flatFieldName: [field renames for consistency]
+%       and the file part of [timestamps, entity_type and text_kind],
+%       2026-12-01);
 %     - the creation timestamp is document_creation_timestamp
 %       ([document_creation_timestamp], 2026-12-01).
 %
@@ -102,7 +106,8 @@ for i = 1:numel(names)
             target = ndi.v2.valueCellName(blockName);   % the cell named for its kind
         else
             % a field renamed for the flat layout: value.data_body ->
-            % external, entity.type -> entity_type (ndi.v2.flatFieldName)
+            % external, entity.type -> entity_type, and the renames by name
+            % (global_identifier -> global_identifiers, ...; ndi.v2.flatFieldName)
             target = ndi.v2.flatFieldName(blockName, fn);
         end
         if any(strcmp(target, envelope))

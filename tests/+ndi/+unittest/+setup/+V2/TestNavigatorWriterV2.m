@@ -69,6 +69,14 @@ classdef TestNavigatorWriterV2 < matlab.unittest.TestCase
                 {'(.*)epochprobemap.ndi'});
             testCase.verifyEqual(char(ndi.v2.blockOf(efp, 'epoch_file_pattern', 'epoch_map_format')), ...
                 'ndi.epoch.epochprobemap_daqsystem');
+            if ndi.v2.isFlat()
+                % written under the flat names (did-schema [field renames for
+                % consistency], Jess Haley, 2026-12-01)
+                testCase.verifyTrue(all(isfield(efp, {'file_patterns', 'probe_map_patterns', ...
+                    'probe_map_format'})), 'a flat name is missing');
+                testCase.verifyFalse(any(isfield(efp, {'file_pattern', 'epoch_map_pattern', ...
+                    'epoch_map_format'})), 'an old name was written on a flat schema');
+            end
 
             % the software entity its software_id names holds the class
             swId = ndi.document(efp).dependency_value('software_id', 'ErrorIfNotFound', 0);

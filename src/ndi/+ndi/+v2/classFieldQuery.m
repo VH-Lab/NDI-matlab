@@ -53,8 +53,10 @@ end
 className = char(className);
 fieldPath = char(fieldPath);
 if ndi.v2.isFlat() && isVetaClass(className)
+    % a field renamed with the flat layout is asked for by its flat name
+    % (ndi.v2.flatFieldName)
     q = ndi.query('', 'isa', className, '') & ...
-        ndi.query(flatPath(className, fieldPath), char(op), param1, param2);
+        ndi.query(ndi.v2.flatFieldName(className, fieldPath), char(op), param1, param2);
 else
     q = ndi.query([className '.' fieldPath], char(op), param1, param2);
 end
@@ -68,11 +70,4 @@ try
     tf = logical(did2.schema.cache.shared().hasClass(className));
 catch
 end
-end
-
-function p = flatPath(className, fieldPath)
-% FIELDPATH with its first segment under its flat name (ndi.v2.flatFieldName)
-parts = strsplit(fieldPath, '.');
-parts{1} = ndi.v2.flatFieldName(className, parts{1});
-p = strjoin(parts, '.');
 end

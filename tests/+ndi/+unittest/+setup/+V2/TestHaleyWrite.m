@@ -1315,7 +1315,16 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 'raw images 2, 3, background 9 and brightfield image 1 (decision #97)');
             testCase.verifyEqual(sum(strcmp(classes, ndi.vintage.acquisitionConfigurationClass())), 1, 'the microscope');
             r = docs(strcmp(classes, 'acquisition_reader'));
-            testCase.verifyEqual(ndi.v2.blockOf(r{1}, 'acquisition_reader', 'reader_string'), 'tiffstack');
+            if ndi.v2.isFlat()
+                % the reader's file-format term on a flat schema (did-schema
+                % [field renames for consistency], Jess Haley, 2026-12-01)
+                fmt = ndi.v2.blockOf(r{1}, 'acquisition_reader', 'format');
+                testCase.assertTrue(isstruct(fmt) && isfield(fmt, 'node'), 'no format term');
+                testCase.verifyEqual(char(fmt.node), 'EDAM:format_3591');
+                testCase.verifyEqual(ndi.daq.readerStringOf(ndi.document(r{1})), 'tiffstack');
+            else
+                testCase.verifyEqual(ndi.v2.blockOf(r{1}, 'acquisition_reader', 'reader_string'), 'tiffstack');
+            end
             session = ndi.session.dir(result.sessions.path{1});
             sys = session.daqsystem_load();
             et = sys.filenavigator.epochtable();
@@ -2035,7 +2044,7 @@ if strcmp(block, 'entity') && ~strcmp(name, 'entity')
         % a flat document has no entity block (did-schema #414): its entity
         % fields are gathered under the leaf name, as the nested block was
         own = struct();
-        for f = {'type', 'name', 'local_identifier', 'notes', 'global_identifier'}
+        for f = {'type', 'name', 'local_identifier', 'notes', ndi.v2.fieldName('global_identifier')}
             if isfield(d, f{1}), own.(f{1}) = d.(f{1}); end
         end
         d.(name) = own;

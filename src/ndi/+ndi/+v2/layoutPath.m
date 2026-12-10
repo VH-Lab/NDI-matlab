@@ -32,9 +32,8 @@ path = [className '.' fieldPath];
 if ndi.v2.isFlat()
     try
         if did2.schema.cache.shared().hasClass(className)
-            parts = strsplit(fieldPath, '.');
-            parts{1} = ndi.v2.flatFieldName(className, parts{1});
-            path = strjoin(parts, '.');
+            % a field renamed with the flat layout (ndi.v2.flatFieldName)
+            path = ndi.v2.flatFieldName(className, fieldPath);
         end
     catch
     end

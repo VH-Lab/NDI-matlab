@@ -73,10 +73,17 @@ for n = {'name', 'local_identifier', 'notes'}
         ent.(n{1}) = fields.(n{1});
     end
 end
+% the spec names it global_identifier (or, as a flat schema does,
+% global_identifiers); the entity field is named as the loaded schema names
+% it (ndi.v2.fieldName; did-schema [field renames for consistency], Jess
+% Haley, 2026-12-01)
+if isfield(fields, 'global_identifiers') && ~isfield(fields, 'global_identifier')
+    fields.global_identifier = fields.global_identifiers;
+end
 if isfield(fields, 'global_identifier') && ~isempty(fields.global_identifier)
     [ids, award] = ndi.setup.V2.curie(fields.global_identifier);
     if ~isempty(ids)
-        ent.global_identifier = ids;
+        ent.(ndi.v2.fieldName('global_identifier')) = ids;
     end
     if ~isempty(award) && ~isfield(ent, 'local_identifier')
         ent.local_identifier = award;
@@ -90,7 +97,7 @@ docs = {did2.build.document('entity', ent, 'Edges', entEdges, 'Id', options.Id, 
 eid = did2.document.idOf(docs{1});
 
 % ---- 2. the other fields, as assertions ------------------------------------------
-identity = {'type', 'name', 'local_identifier', 'notes', 'global_identifier'};
+identity = {'type', 'name', 'local_identifier', 'notes', 'global_identifier', 'global_identifiers'};
 % a keyword is the dataset's own free text, not a term (Jess Haley, 2026-10-21)
 terms = {'species', 'genetic_strain_type', 'phenotype', 'breeding_type', 'disease_model', ...
     'license', 'accessibility', 'ethics_jurisdiction', 'experimental_approach', ...

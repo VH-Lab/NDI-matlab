@@ -11,9 +11,10 @@ function v = blockOf(p, block, field, default)
 %       when BLOCK (or one of those names) is in P's class chain
 %       (ndi.v2.classChain), so a field of another class with the same name
 %       is not read, as a missing block was not read before. A field renamed
-%       for the flat layout is read under its flat name, then its old one
-%       (ndi.v2.flatFieldName: entity.type is entity_type, value.data_body
-%       is external).
+%       for the flat layout is read under its flat name, then under the
+%       name asked for (ndi.v2.flatFieldName: entity.type is entity_type,
+%       value.data_body is external, and the renames by name of
+%       ndi.v2.fieldName), so it is read under either name.
 %   Step 4 of the flat-layout plan (Waltham-Data-Science/did-schema#414;
 %   Decided by Jess Haley, 2026-11-30 [flat document layout is the target],
 %   2026-12-01 [no nested v2; layout switch is temporary]).
@@ -35,8 +36,10 @@ end
 if ndi.v2.isFlatDocument(p)
     % one namespace: the field is at the top level, and belongs to BLOCK
     % when the document is of that class; a field renamed for the flat
-    % layout (entity.type -> entity_type, value.data_body -> external;
-    % ndi.v2.flatFieldName) is read under its flat name first, then as it was
+    % layout (ndi.v2.flatFieldName: entity.type -> entity_type,
+    % value.data_body -> external, and the renames by name such as
+    % global_identifier -> global_identifiers) is read under its flat name
+    % first, then under the name asked for
     if ~any(ismember(names, ndi.v2.classChain(p)))
         return;
     end

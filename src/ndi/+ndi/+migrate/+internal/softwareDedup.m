@@ -614,8 +614,10 @@ for blk = {'software', 'entity'}
         break;
     end
 end
-if isfield(c, 'global_identifier')
-    c = rmfield(c, 'global_identifier');
+% under either name (global_identifiers on a flat schema, ndi.v2.fieldName)
+gidNames = intersect(fieldnames(c), {'global_identifier', 'global_identifiers'});
+if ~isempty(gidNames)
+    c = rmfield(c, gidNames);
 end
 end
 
