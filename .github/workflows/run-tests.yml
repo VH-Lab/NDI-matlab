@@ -70,7 +70,7 @@ jobs:
           NDI_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
-          ref=V2
+          ref=claude/flat-switch-complete  # CI-ONLY PIN (throwaway branch claude/flat-switch-ci-ndi): flat-switch test round
           if [ -n "${NDI_BRANCH:-}" ] && [ "$NDI_BRANCH" != "main" ] \
              && [ -n "$(git ls-remote https://github.com/VH-Lab/DID-matlab.git "refs/heads/$NDI_BRANCH")" ]; then
             ref="$NDI_BRANCH"
@@ -91,7 +91,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Waltham-Data-Science/did-schema
-          ref: main
+          ref: claude/flat-switch-complete  # CI-ONLY PIN (throwaway branch claude/flat-switch-ci-ndi): flat-switch test round
           path: did-schema
 
       # The nested schema set for the tests whose premise is a nested schema

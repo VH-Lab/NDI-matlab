@@ -40,8 +40,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # did-schema #88 merged into main and DID-matlab #218 into V2 (2026-10-23)
-      DID_SCHEMA_REQUESTED: ''
-      DID_MATLAB_REQUESTED: ''
+      DID_SCHEMA_REQUESTED: 'claude/flat-switch-complete'  # CI-ONLY PIN (throwaway branch claude/flat-switch-ci-ndi): flat-switch test round
+      DID_MATLAB_REQUESTED: 'claude/flat-switch-complete'  # CI-ONLY PIN (throwaway branch claude/flat-switch-ci-ndi): flat-switch test round
       NDI_BRANCH: ${{ github.head_ref || github.ref_name }}
     steps:
       - name: Check out repository

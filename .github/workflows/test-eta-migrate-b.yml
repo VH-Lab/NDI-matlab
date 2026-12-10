@@ -69,11 +69,11 @@ jobs:
       # did-schema #88 merged into main and DID-matlab #218 into V2
       # (2026-10-23): validate against them. A workflow_dispatch input still
       # overrides the DID-matlab ref.
-      DID_MATLAB_REQUESTED: ${{ inputs.ref }}
+      DID_MATLAB_REQUESTED: ${{ inputs.ref || 'claude/flat-switch-complete' }}  # CI-ONLY PIN (throwaway branch claude/flat-switch-ci-ndi): flat-switch test round
       NDI_TEST_PROCEDURES: ${{ inputs.tests }}
       NDI_PROFILE_READS: ${{ inputs.profile && '1' || '' }}
       NDI_BRANCH: ${{ github.head_ref || github.ref_name }}
-      DID_SCHEMA_REQUESTED: ''
+      DID_SCHEMA_REQUESTED: 'claude/flat-switch-complete'  # CI-ONLY PIN (throwaway branch claude/flat-switch-ci-ndi): flat-switch test round
     steps:
       - name: Check out NDI-matlab
         uses: actions/checkout@v4
