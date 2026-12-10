@@ -21,6 +21,10 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
 
     methods (TestMethodSetup)
         function scratchSchema(testCase)
+            % the premise is the nested layout (the `base.session_id` field
+            % shape beside the edge shape): on a flat run the nested set at
+            % DID_NESTED_SCHEMA_PATH is loaded (did-schema #414)
+            ndi.unittest.flat.useNestedSchema(testCase);
             testCase.Dir = tempname;
             mkdir(testCase.Dir);
             testCase.addTeardown(@() rmdir(testCase.Dir, 's'));
@@ -36,7 +40,7 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
             b = body();
             out = ndi.migrate.internal.withSessionId(b, 'sess_2');
             testCase.verifyEqual(out.base.session_id, 'sess_2');
-            testCase.verifyEqual(fieldnames(out.base), fieldnames(b.base), ...
+            testCase.verifyEqual(fieldnames(ndi.v2.blockStruct(out, 'base')), fieldnames(ndi.v2.blockStruct(b, 'base')), ...
                 'the field is overwritten in place, base keeps its order');
             testCase.verifyEqual(out.depends_on, b.depends_on, 'no edge is added');
             same = ndi.migrate.internal.withSessionId(b, 'sess_1');
@@ -53,7 +57,7 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
             useSchema(testCase, false);
             testCase.verifyTrue(ndi.v2.sessionIdIsEdge());
             out = ndi.migrate.internal.withSessionId(body(), 'sess_1');
-            testCase.verifyFalse(isfield(out.base, 'session_id'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(out, 'base'), 'session_id'));
             testCase.verifyEqual(ndi.v2.edgeIds(out, 'session_id'), {'sess_1'});
             testCase.verifyEqual(ndi.v2.edgeIds(out, 'subject_id'), {'animal_1'}, ...
                 'the other edges stay');
@@ -107,7 +111,7 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
                 for k = 1:numel(minted)
                     m = minted{k};
                     testCase.verifyEqual(ndi.v2.sessionIdOf(m), 'sess_1');
-                    testCase.verifyEqual(isfield(m.base, 'session_id'), hasField);
+                    testCase.verifyEqual(isfield(ndi.v2.blockStruct(m, 'base'), 'session_id'), hasField);
                     testCase.verifyEqual(isempty(ndi.v2.edgeIds(m, 'session_id')), hasField);
                 end
             end
@@ -118,7 +122,7 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
             % must survive it, and the session is read from the edge
             useSchema(testCase, false);
             a = anchorDoc();
-            a.base = rmfield(a.base, 'session_id');
+            a.base = rmfield(ndi.v2.blockStruct(a, 'base'), 'session_id');
             a.depends_on(end+1) = struct('name', 'session_id', 'value', 'sess_09');
             idx = struct('session_id', 'sess_09', 'local_identifier', 't00001', ...
                 'epoch_document_id', 'epoch_doc_A');
@@ -130,7 +134,7 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.edgeIds(b, 'referent_id'), {'epoch_doc_A'});
             testCase.verifyEqual(ndi.v2.edgeIds(b, 'session_id'), {'sess_09'});
             testCase.verifyEmpty(ndi.v2.edgeIds(b, 'element_id'));
-            testCase.verifyFalse(isfield(b.base, 'session_id'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(b, 'base'), 'session_id'));
 
             % the field shape: exactly as before, the one relative_to edge
             useSchema(testCase, true);

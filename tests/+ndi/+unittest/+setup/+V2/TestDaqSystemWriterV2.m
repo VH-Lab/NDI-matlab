@@ -71,7 +71,7 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
             % renamed], Jess Haley, 2026-11-19)
             cls = ndi.vintage.acquisitionConfigurationClass();
             a = testCase.onlyDoc(stored, dev.id(), cls);
-            testCase.verifyEqual(char(a.(cls).name), 'intan1');
+            testCase.verifyEqual(char(ndi.v2.blockStruct(a, cls).name), 'intan1');
             testCase.verifyEqual(testCase.softwareName(stored, a), 'ndi.daq.system.mfdaq');
             ad = ndi.document(a);
             testCase.verifyEqual(ad.dependency_value('reader_id'), rdr.id());
@@ -119,20 +119,20 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
             % rig per session, with the id DID-matlab's migration gives it
             devId = ad.dependency_value('device_id', 'ErrorIfNotFound', 0);
             testCase.assertNotEmpty(devId, 'the acquisition configuration names no device_id');
-            hit = stored(cellfun(@(s) strcmp(s.base.id, devId), stored));
+            hit = stored(cellfun(@(s) strcmp(ndi.document.idOf(s), devId), stored));
             testCase.assertNumElements(hit, 1, 'the device_id names no stored document');
             d = hit{1};
             testCase.verifyEqual(d.document_class.class_name, 'entity');
-            testCase.verifyEqual(ndi.v2.vocabHandle('entity_type', d.entity.type), 'device');
-            testCase.verifyEqual(char(d.entity.name), rigName);
-            testCase.verifyFalse(isfield(d.entity, 'local_identifier') && ...
-                ~isempty(d.entity.local_identifier), 'the rig device writes name only');
+            testCase.verifyEqual(ndi.v2.vocabHandle('entity_type', ndi.v2.blockOf(d, 'entity', 'type')), 'device');
+            testCase.verifyEqual(char(ndi.v2.blockOf(d, 'entity', 'name')), rigName);
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(d, 'entity'), 'local_identifier') && ...
+                ~isempty(ndi.v2.blockOf(d, 'entity', 'local_identifier')), 'the rig device writes name only');
             testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), ...
                 ndi.v2.edgeIds(ad.document_properties, 'session_id'), 'in the system''s session');
             % one device per rig: no other device entity is named rigName
             isDev = cellfun(@(s) strcmp(s.document_class.class_name, 'entity') && ...
-                strcmp(ndi.v2.vocabHandle('entity_type', s.entity.type), 'device') && ...
-                isfield(s.entity, 'name') && strcmp(char(s.entity.name), rigName), stored);
+                strcmp(ndi.v2.vocabHandle('entity_type', ndi.v2.blockOf(s, 'entity', 'type')), 'device') && ...
+                isfield(ndi.v2.blockStruct(s, 'entity'), 'name') && strcmp(char(ndi.v2.blockOf(s, 'entity', 'name')), rigName), stored);
             testCase.verifyEqual(nnz(isDev), 1, 'one device per rig per session');
             % the migration's id: did2.convert.mintId('rig device') in the
             % context DID-matlab's v1_to_v2 opens for the v1 daqsystem, keyed
@@ -146,7 +146,7 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
         end
 
         function doc = onlyDoc(testCase, stored, id, className)
-            hit = cellfun(@(s) strcmp(s.base.id, id), stored);
+            hit = cellfun(@(s) strcmp(ndi.document.idOf(s), id), stored);
             testCase.assertEqual(nnz(hit), 1, sprintf( ...
                 'expected one document with id %s', id));
             doc = stored{find(hit, 1)};
@@ -156,10 +156,10 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
         function name = softwareName(testCase, stored, doc)
             swId = ndi.document(doc).dependency_value('software_id', 'ErrorIfNotFound', 0);
             testCase.assertNotEmpty(swId, 'the document names no software');
-            sw = stored(cellfun(@(s) strcmp(s.base.id, swId), stored));
+            sw = stored(cellfun(@(s) strcmp(ndi.document.idOf(s), swId), stored));
             testCase.assertNumElements(sw, 1);
             testCase.verifyEqual(sw{1}.document_class.class_name, 'entity');
-            name = char(sw{1}.entity.name);
+            name = char(ndi.v2.blockOf(sw{1}, 'entity', 'name'));
         end
 
         function s = storedBodies(~, sessionPath)

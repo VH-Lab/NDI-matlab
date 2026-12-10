@@ -114,7 +114,7 @@ classdef metadatareader < ndi.ido & ndi.documentservice
             d = ndi_daqmetadatareader_obj.get_ingested_document(epochfiles,S);
             if ~isempty(d)
                 filename = 'data.bin';
-                if isfield(d.document_properties,'data_body')
+                if ndi.v2.hasBlock(d.document_properties,'data_body')   % either layout
                     filename = 'body_data_0';
                 end
                 [tname,tname_without_ext] = ndi.database.fun.copydocfile2temp(d,S,filename,'.nbf.tgz');

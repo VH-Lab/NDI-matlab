@@ -20,9 +20,11 @@ function name = objectName(ndi_document_obj)
 name = '';
 props = ndi_document_obj.document_properties;
 blockName = props.document_class.class_name;
-if isfield(props, blockName) && isstruct(props.(blockName)) && isscalar(props.(blockName)) ...
-        && isfield(props.(blockName), 'name') && ~isempty(props.(blockName).name)
-    name = props.(blockName).name;
+% the class's own `name`, in either layout (ndi.v2.blockOf: in its block of
+% a nested document, at the top level of a flat one; did-schema #414)
+own = ndi.v2.blockOf(props, blockName, 'name', '');
+if ~isempty(own)
+    name = own;
     return;
 end
 if isfield(props, 'base') && isfield(props.base, 'name') && ~isempty(props.base.name)

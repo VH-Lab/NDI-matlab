@@ -107,13 +107,16 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             % fixture's shape, read in the test above)
             F = ndi.unittest.vintage.LightsheetFixtures;
             s = F.level('lvl_max2', 'pyr_ls_1', 2, 'max', {});
-            s.data_body.conditions.variable = struct('node', 'STATO:0000039', 'name', 'statistic');
+            c = ndi.v2.blockOf(s, 'data_body', 'conditions'); c.variable = struct('node', 'STATO:0000039', 'name', 'statistic');
+            s = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);   % either layout
             testCase.verifyEqual(ndi.vintage.lightsheetLevel(ndi.document(s)).reduction_function, ...
                 'max', 'by node and name');
-            s.data_body.conditions.variable = struct('node', 'STATO:0000039', 'name', '');
+            c = ndi.v2.blockOf(s, 'data_body', 'conditions'); c.variable = struct('node', 'STATO:0000039', 'name', '');
+            s = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);   % either layout
             testCase.verifyEqual(ndi.vintage.lightsheetLevel(ndi.document(s)).reduction_function, ...
                 'max', 'by node alone');
-            s.data_body.conditions.variable = struct('node', 'NCIT:C25393', 'name', 'Description');
+            c = ndi.v2.blockOf(s, 'data_body', 'conditions'); c.variable = struct('node', 'NCIT:C25393', 'name', 'Description');
+            s = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);   % either layout
             testCase.verifyEqual(ndi.vintage.lightsheetLevel(ndi.document(s)).reduction_function, ...
                 'none', 'another variable is not the statistic');
         end
@@ -127,13 +130,13 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             % back by v1 name: codec 'blosc-zstd', codec_params as v1's JSON.
             F = ndi.unittest.vintage.LightsheetFixtures;
             s = F.level('lvl_max1', 'pyr_ls_1', 2, 'max', {});
-            s.data_body.compression = struct( ...
+            s = ndi.v2.setBlockField(s, 'data_body', 'compression', struct( ...
                 'term', struct('node', '', 'name', 'Blosc'), ...
                 'parameters', {{ ...
                     struct('variable', struct('node', '', 'name', 'inner compressor'), 'text', 'zstd'), ...
                     struct('variable', struct('node', '', 'name', 'compression level'), 'count', 5), ...
                     struct('variable', struct('node', '', 'name', 'shuffle'), 'count', 1), ...
-                    struct('variable', struct('node', '', 'name', 'block size'), 'count', 0)}});
+                    struct('variable', struct('node', '', 'name', 'block size'), 'count', 0)}}));   % either layout
             p = ndi.vintage.lightsheetLevel(ndi.document(s));
             testCase.verifyEqual(p.codec, 'blosc-zstd');
             testCase.verifyEqual(p.codec_params, ...
@@ -256,10 +259,15 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             p = ndi.vintage.lightsheetPyramid(ndi.document(s));
             testCase.verifyEqual(p.label, 'brain 7 cleared');
             testCase.verifyEqual(p.pyramid_type, '');
-            s.statement.notes = sprintf('brain 7 cleared\n-- store body: NGFF multiscales name "mean"');
+            s = ndi.v2.setBlockField(s, 'statement', 'notes', ...
+                sprintf('brain 7 cleared\n-- store body: NGFF multiscales name "mean"'));   % either layout
             p = ndi.vintage.lightsheetPyramid(ndi.document(s));
             testCase.verifyEqual(p.label, 'brain 7 cleared', 'only the part before the separator');
-            s.statement = rmfield(s.statement, 'notes');
+            if ndi.v2.isFlatDocument(s)   % the notes field goes, in either layout
+                s = rmfield(s, 'notes');
+            else
+                s.statement = rmfield(ndi.v2.blockStruct(s, 'statement'), 'notes');
+            end
             p = ndi.vintage.lightsheetPyramid(ndi.document(s));
             testCase.verifyEqual(p.label, '', 'no notes, no label');
         end

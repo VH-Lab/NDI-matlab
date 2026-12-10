@@ -63,16 +63,16 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
 
             op50 = strainWithId(minted, 'op50_doc');
             testCase.verifyNotEmpty(op50);
-            testCase.verifyEqual(op50.base.id, 'op50_doc');
+            testCase.verifyEqual(ndi.document.idOf(op50), 'op50_doc');
             testCase.verifyEqual(op50.document_class.class_name, 'entity');
             testCase.verifyEqual(op50.document_class.schema_version, 'did_v2');
             supers = {op50.document_class.superclasses.class_name};
             testCase.verifyEqual(supers, {'base'});
-            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', op50.entity.type, 'strain'));
-            testCase.verifyEqual(op50.entity.name, 'Escherichia coli OP50');
-            testCase.verifyEqual(ndi.v2.notesOf(op50.entity), 'as the source gives it');   % [one free-text field: notes]
+            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(op50, 'entity', 'type'), 'strain'));
+            testCase.verifyEqual(ndi.v2.blockOf(op50, 'entity', 'name'), 'Escherichia coli OP50');
+            testCase.verifyEqual(ndi.v2.notesOf(ndi.v2.blockStruct(op50, 'entity')), 'as the source gives it');   % [one free-text field: notes]
             testCase.verifyFalse(isfield(op50, 'strain'));
-            testCase.verifyFalse(isfield(op50.base, 'name'), ...
+            testCase.verifyFalse((isfield(op50, 'base') && isfield(op50.base, 'name')), ...
                 'V_eta documents never write base.name (#73 item 54)');
         end
 
@@ -85,9 +85,9 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(a.document_class.class_name, 'assertion');
             supers = {a.document_class.superclasses.class_name};
             testCase.verifyEqual(supers, {'statement', 'base', 'term', 'value', 'data'});
-            testCase.verifyEqual(a.statement.variable.node, 'NCIT:C45293');
-            testCase.verifyEqual(a.term.value.node, 'NCBITaxon:562');
-            testCase.verifyEqual(a.term.value.name, 'Escherichia coli');
+            testCase.verifyEqual(ndi.v2.blockOf(a, 'statement', 'variable').node, 'NCIT:C45293');
+            testCase.verifyEqual(ndi.v2.valueCell(a, 'term').node, 'NCBITaxon:562');
+            testCase.verifyEqual(ndi.v2.valueCell(a, 'term').name, 'Escherichia coli');
             testCase.verifyEqual(depValue(a, 'entity_id'), 'op50_doc');
             testCase.verifyEmpty(depValue(a, 'subject_id'));
         end
@@ -97,9 +97,9 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [~, minted, ~] = ndi.migrate.internal.strainAssembly(structs);
             a = assertionAbout(minted, 'op50_doc', 'genetic strain type');
             testCase.verifyNumElements(a, 1);
-            testCase.verifyEqual(a{1}.statement.variable.node, 'EMPTY:0000347');
-            testCase.verifyEqual(a{1}.term.value.name, 'wild type');
-            testCase.verifyEqual(a{1}.term.value.node, '');
+            testCase.verifyEqual(ndi.v2.blockOf(a{1}, 'statement', 'variable').node, 'EMPTY:0000347');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').name, 'wild type');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').node, '');
         end
 
         function testReferencedGeneticStrainTypeFragmentIsAccepted(testCase)
@@ -107,8 +107,8 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [~, minted, ~] = ndi.migrate.internal.strainAssembly(structs);
             a = assertionAbout(minted, 'op50gfp_doc', 'genetic strain type');
             testCase.verifyNumElements(a, 1);
-            testCase.verifyEqual(a{1}.term.value.name, 'transgenic');
-            testCase.verifyEqual(a{1}.term.value.node, 'openminds:transgenic');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').name, 'transgenic');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').node, 'openminds:transgenic');
         end
 
         function testPedigreeBecomesDerivedFromRelation(testCase)
@@ -118,9 +118,9 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyNumElements(r, 1);
             testCase.verifyEqual(r{1}.document_class.class_name, 'directed_relation');
             testCase.verifyEqual(depValue(r{1}, 'parent_id'), 'op50_doc');
-            testCase.verifyTrue(ndi.v2.vocabIs('relation', r{1}.directed_relation.relation, 'derived_from'));
-            testCase.verifyEqual(r{1}.directed_relation.relation.node, ndi.v2.vocabTerm('relation', 'derived_from').node);   % [derived from general]
-            testCase.verifyTrue(ndi.v2.vocabIs('relation', r{1}.directed_relation.relation, 'derived_from'));
+            testCase.verifyTrue(ndi.v2.vocabIs('relation', ndi.v2.blockOf(r{1}, 'directed_relation', 'relation'), 'derived_from'));
+            testCase.verifyEqual(ndi.v2.blockOf(r{1}, 'directed_relation', 'relation').node, ndi.v2.vocabTerm('relation', 'derived_from').node);   % [derived from general]
+            testCase.verifyTrue(ndi.v2.vocabIs('relation', ndi.v2.blockOf(r{1}, 'directed_relation', 'relation'), 'derived_from'));
             testCase.verifyEqual(report.background_edges, 1);
             testCase.verifyEqual(report.background_unresolved, 0);
             testCase.verifyEmpty(relationsFrom(minted, 'op50_doc'));
@@ -163,7 +163,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             % openMINDS Strain set stands in for "no place".
             structs = haleyBacteria();
             for k = 1:numel(structs)
-                if strcmp(structs{k}.base.id, 'op50_doc')
+                if strcmp(ndi.document.idOf(structs{k}), 'op50_doc')
                     structs{k}.openminds.fields.notAStrainField = 'x';
                 end
             end
@@ -191,7 +191,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [kept, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             testCase.verifyEqual(report.strains_assembled, 1);
             e = strainWithId(minted, 'b6_doc');
-            testCase.verifyEqual(e.entity.global_identifier, ...
+            testCase.verifyEqual(ndi.v2.blockOf(e, 'entity', 'global_identifier'), ...
                 {'RRID:IMSR_JAX:000664', 'RRID:MGI:3028467', 'B6', 'C57BL/6'});
             testCase.verifyFalse(anyId(kept, 'rrid_doc'), ...
                 'the identifier document is fully written, so it is consumed');
@@ -202,7 +202,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             structs = stockFixture('JAX', '000664');
             [kept, minted, ~] = ndi.migrate.internal.strainAssembly(structs);
             e = strainWithId(minted, 's_doc');
-            testCase.verifyEqual(e.entity.global_identifier, {'RRID:IMSR_JAX:000664'});
+            testCase.verifyEqual(ndi.v2.blockOf(e, 'entity', 'global_identifier'), {'RRID:IMSR_JAX:000664'});
             testCase.verifyEmpty(assertionAbout(minted, 's_doc', 'Catalog Number'));
             testCase.verifyFalse(anyId(kept, 'stock_doc'), 'the RRID says the vendor');
             testCase.verifyTrue(anyId(kept, 'org_doc'), 'an Organization is never consumed here');
@@ -210,10 +210,10 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
 
         function testMmrrcAndBloomingtonStockNumbersAreRrids(testCase)
             [~, minted] = ndi.migrate.internal.strainAssembly(stockFixture('MMRRC', '000231-UNC'));
-            testCase.verifyEqual(strainWithId(minted, 's_doc').entity.global_identifier, ...
+            testCase.verifyEqual(ndi.v2.blockOf(strainWithId(minted, 's_doc'), 'entity', 'global_identifier'), ...
                 {'RRID:MMRRC_000231-UNC'});
             [~, minted] = ndi.migrate.internal.strainAssembly(stockFixture('BDSC', '3605'));
-            testCase.verifyEqual(strainWithId(minted, 's_doc').entity.global_identifier, ...
+            testCase.verifyEqual(ndi.v2.blockOf(strainWithId(minted, 's_doc'), 'entity', 'global_identifier'), ...
                 {'RRID:BDSC_3605'});
         end
 
@@ -224,11 +224,11 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [kept, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             testCase.verifyEqual(report.strains_assembled, 1);
             e = strainWithId(minted, 's_doc');
-            testCase.verifyFalse(isfield(e.entity, 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), 'global_identifier'));
             a = assertionAbout(minted, 's_doc', 'Catalog Number');
             testCase.verifyNumElements(a, 1);
-            testCase.verifyEqual(a{1}.statement.variable.node, 'NCIT:C99286');
-            testCase.verifyEqual(a{1}.text.value.text, 'OP50');
+            testCase.verifyEqual(ndi.v2.blockOf(a{1}, 'statement', 'variable').node, 'NCIT:C99286');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'text').text, 'OP50');
             testCase.verifyTrue(anyId(kept, 'stock_doc'), ...
                 'its vendor link is not in the catalog number, so the StockNumber is kept');
         end
@@ -236,7 +236,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
         function testAnInlineStockNumberIsACatalogNumber(testCase)
             structs = haleyBacteria();
             for k = 1:numel(structs)
-                if strcmp(structs{k}.base.id, 'op50_doc')
+                if strcmp(ndi.document.idOf(structs{k}), 'op50_doc')
                     structs{k}.openminds.fields.stockNumber = 'CGC-OP50';
                 end
             end
@@ -244,7 +244,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(report.strains_assembled, 2);
             a = assertionAbout(minted, 'op50_doc', 'Catalog Number');
             testCase.verifyNumElements(a, 1);
-            testCase.verifyEqual(a{1}.text.value.text, 'CGC-OP50');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'text').text, 'CGC-OP50');
         end
 
         function testAnUnresolvedStockNumberLeavesTheStrainAsV1(testCase)
@@ -264,9 +264,9 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [kept, minted, ~] = ndi.migrate.internal.strainAssembly(structs);
             a = assertionAbout(minted, 's_doc', 'breeding');
             testCase.verifyNumElements(a, 1);
-            testCase.verifyEqual(a{1}.statement.variable.node, 'NCIT:C42877');
-            testCase.verifyEqual(a{1}.term.value.node, 'NCIT:C28422');
-            testCase.verifyEqual(a{1}.term.value.name, 'Inbred Strain');
+            testCase.verifyEqual(ndi.v2.blockOf(a{1}, 'statement', 'variable').node, 'NCIT:C42877');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').node, 'NCIT:C28422');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').name, 'Inbred Strain');
             % [breeding type and disease model text not stored] (Jess
             % Haley, 2026-11-01; V2_PLAN G61): as for Species and
             % GeneticStrainType, the definition is read back from the term
@@ -287,7 +287,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             f = struct('name', 'X', 'breedingType', 'outbred');
             [~, minted, ~] = ndi.migrate.internal.strainAssembly({strainOm('s_doc', f, {})});
             a = assertionAbout(minted, 's_doc', 'breeding');
-            testCase.verifyEqual(a{1}.term.value.node, 'EFO:0004430');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').node, 'EFO:0004430');
         end
 
         function testEachDiseaseModelIsATermAssertion(testCase)
@@ -300,9 +300,9 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [~, minted, ~] = ndi.migrate.internal.strainAssembly(structs);
             a = assertionAbout(minted, 's_doc', 'disease model');
             testCase.verifyNumElements(a, 2);
-            testCase.verifyEqual(a{1}.statement.variable.node, 'BAO:0010279');
-            testCase.verifyEqual(a{1}.term.value.node, 'MONDO:0004975');
-            testCase.verifyEqual(a{2}.term.value.node, 'MONDO:0005027');
+            testCase.verifyEqual(ndi.v2.blockOf(a{1}, 'statement', 'variable').node, 'BAO:0010279');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').node, 'MONDO:0004975');
+            testCase.verifyEqual(ndi.v2.valueCell(a{2}, 'term').node, 'MONDO:0005027');
         end
 
         function testADiseaseModelsDefinitionAndSynonymAreNotStored(testCase)
@@ -320,7 +320,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [kept, minted, ~] = ndi.migrate.internal.strainAssembly(structs);
             a = assertionAbout(minted, 's_doc', 'disease model');
             testCase.verifyNumElements(a, 1);
-            testCase.verifyEqual(a{1}.term.value.node, 'MONDO:0004975');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').node, 'MONDO:0004975');
             testCase.verifyFalse(anyId(kept, 'd1_doc'), ...
                 'a disease term''s definition and synonyms are read back from the term');
         end
@@ -336,7 +336,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             a = stockFixture('CGC', 'OP50');
             b = stockFixture('CGC', 'OP51');
             for k = 1:numel(b)
-                b{k}.base.id = [b{k}.base.id '_b'];
+                b{k}.base.id = [ndi.document.idOf(b{k}) '_b'];
                 b{k}.base.session_id = 'sess_2';
             end
             b{1}.openminds.fields.stockNumber = {'ndi://stock_doc_b'};
@@ -354,11 +354,11 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             structs = haleyBacteria();
             [~, minted, ~] = ndi.migrate.internal.strainAssembly(structs);
             op50 = strainWithId(minted, 'op50_doc');
-            testCase.verifyEqual(op50.entity.global_identifier, {'NCBITaxon:637912'});
+            testCase.verifyEqual(ndi.v2.blockOf(op50, 'entity', 'global_identifier'), {'NCBITaxon:637912'});
             % Bioregistry has no `wbstrain` (V_eta_entity_composition_plan.md
             % sec. 6): a WormBase strain id is `WormBase:WBStrain<digits>`.
             gfp = strainWithId(minted, 'op50gfp_doc');
-            testCase.verifyEqual(gfp.entity.global_identifier, {'WormBase:WBStrain00041972'});
+            testCase.verifyEqual(ndi.v2.blockOf(gfp, 'entity', 'global_identifier'), {'WormBase:WBStrain00041972'});
         end
 
         function testIdentifierlessStrainStillAssembles(testCase)
@@ -367,7 +367,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [~, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             testCase.verifyEqual(report.strains_assembled, 1);
             e = strainWithId(minted, 'bare_doc');
-            testCase.verifyFalse(isfield(e.entity, 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), 'global_identifier'));
         end
 
         function testFragmentsAreConsumedAndSourcesReplaced(testCase)
@@ -433,14 +433,14 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [~, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             p = assertionAbout(minted, 'n2_doc', 'phenotype');
             testCase.verifyNumElements(p, 1);
-            testCase.verifyEqual(p{1}.term.value.name, 'normal');
+            testCase.verifyEqual(ndi.v2.valueCell(p{1}, 'term').name, 'normal');
             l = assertionAbout(minted, 'n2_doc', 'laboratory code');
             testCase.verifyNumElements(l, 1);
             testCase.verifyEqual(l{1}.document_class.superclasses(3).class_name, 'text');
-            testCase.verifyEqual(l{1}.text.value.text, 'CGC');
+            testCase.verifyEqual(ndi.v2.valueCell(l{1}, 'text').text, 'CGC');
             y = assertionAbout(minted, 'n2_doc', 'synonym');
             testCase.verifyNumElements(y, 1);
-            testCase.verifyEqual({y{1}.text.value.text}, {'Bristol', 'wild isolate'});
+            testCase.verifyEqual(arrayfun(@(x) x.text, reshape(ndi.v2.valueCell(y{1}, 'text'), 1, []), 'UniformOutput', false), {'Bristol', 'wild isolate'});
             testCase.verifyEqual(report.assertions_minted, 4);
         end
 
@@ -513,7 +513,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
                 testCase.verifyEqual(ndi.v2.sessionIdOf(minted{k}), 'ds_1');
             end
             % the remap: the edge AND the table cell
-            out = kept{cellfun(@(b) strcmp(b.base.id, 'row_2'), kept)};
+            out = kept{cellfun(@(b) strcmp(ndi.document.idOf(b), 'row_2'), kept)};
             testCase.verifyEqual(depValue(out, 'document_id'), 'op50_doc');
             testCase.verifyEqual(out.ontology_table_row.values{1}, 'op50_doc');
             testCase.verifyEqual(report.references_remapped, 2);
@@ -716,8 +716,8 @@ function b = strainWithId(bodies, id)
 b = [];
 for k = 1:numel(bodies)
     if strcmp(bodies{k}.document_class.class_name, 'entity') ...
-            && ndi.v2.vocabIs('entity_type', bodies{k}.entity.type, 'strain') ...
-            && strcmp(bodies{k}.base.id, id)
+            && ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(bodies{k}, 'entity', 'type'), 'strain') ...
+            && strcmp(ndi.document.idOf(bodies{k}), id)
         b = bodies{k}; return;
     end
 end
@@ -729,7 +729,7 @@ for k = 1:numel(bodies)
     b = bodies{k};
     if strcmp(b.document_class.class_name, 'assertion') ...
             && strcmp(depValue(b, 'entity_id'), entityId) ...
-            && strcmp(b.statement.variable.name, variableName)
+            && strcmp(ndi.v2.blockOf(b, 'statement', 'variable').name, variableName)
         out{end+1} = b; %#ok<AGROW>
     end
 end
@@ -758,14 +758,14 @@ end
 function tf = anyId(bodies, id)
 tf = false;
 for k = 1:numel(bodies)
-    if strcmp(bodies{k}.base.id, id); tf = true; return; end
+    if strcmp(ndi.document.idOf(bodies{k}), id); tf = true; return; end
 end
 end
 
 function bodies = dropId(bodies, id)
 out = {};
 for k = 1:numel(bodies)
-    if strcmp(bodies{k}.base.id, id); continue; end
+    if strcmp(ndi.document.idOf(bodies{k}), id); continue; end
     out{end+1} = bodies{k}; %#ok<AGROW>
 end
 bodies = out;

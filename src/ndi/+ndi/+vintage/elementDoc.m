@@ -284,11 +284,11 @@ props = doc.document_properties;
 localId = '';
 entityName = '';
 for blk = {'entity', 'subject'}
-    if isfield(props, blk{1}) && isstruct(props.(blk{1})) ...
-            && isfield(props.(blk{1}), 'local_identifier')
-        localId = props.(blk{1}).local_identifier;
-        if isfield(props.(blk{1}), 'name')
-            entityName = props.(blk{1}).name;
+    if ndi.v2.hasBlock(props, blk{1}) ...
+            && isfield(ndi.v2.blockStruct(props, blk{1}), 'local_identifier')
+        localId = ndi.v2.blockStruct(props, blk{1}).local_identifier;
+        if isfield(ndi.v2.blockStruct(props, blk{1}), 'name')
+            entityName = ndi.v2.blockStruct(props, blk{1}).name;
         end
         break;
     end
@@ -351,7 +351,7 @@ if isempty(name)
     return;
 end
 found = E.database_search(ndi.query('', 'isa', 'entity', '') & ...
-    ndi.query('entity.name', 'exact_string', char(name), ''));
+    ndi.v2.classFieldQuery('entity', 'name', 'exact_string', char(name), ''))   % either layout;
 for k = 1:numel(found)
     if ~any(strcmp(char(found{k}.id()), known))
         docs{end+1} = found{k}; %#ok<AGROW>

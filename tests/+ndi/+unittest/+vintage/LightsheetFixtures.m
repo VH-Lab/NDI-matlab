@@ -57,6 +57,7 @@ classdef LightsheetFixtures
             s.interaction = struct('method', struct('term', ndi.vintage.lightsheetMethod()));   % did-schema #88
             s.value = struct('data_type', 'uint16', 'source_data_type', '<u2', ...
                 'data_body', true);
+            s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
         end
 
         function s = software(id)
@@ -67,6 +68,7 @@ classdef LightsheetFixtures
             s.depends_on = struct('name', {}, 'document_id', {});
             s.entity = struct('type', struct('node', '', 'name', 'software'), ...
                 'name', 'NDI lightsheet pyramid builder (ndi.fun.doc.lightsheet.makePyramid)');
+            s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
         end
 
         function s = store(id, ownerId)
@@ -86,6 +88,7 @@ classdef LightsheetFixtures
                     'NGFF multiscales name "mean"; recorded by location, not ' ...
                     'ingested; .zattrs MD5 0123456789abcdef'], ...
                 'redundant', false);
+            s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
         end
 
         function s = level(id, ownerId, factor, reduction, memberPaths)
@@ -132,6 +135,7 @@ classdef LightsheetFixtures
                 s.files = struct('file_list', {{'body_data'}}, 'file_series', {{'body_data'}}, ...
                     'file_info', struct('name', names, 'locations', locs));
             end
+            s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
         end
 
         function [d, c] = axesOf(factor, withChunks)

@@ -216,7 +216,7 @@ if isempty(name) || isempty(id)
             name = char(j.document_class.class_name);
         end
         if isempty(id) && isfield(j, 'base') && isfield(j.base, 'id')
-            id = char(j.base.id);
+            id = char(ndi.document.idOf(j));
         end
     catch
     end
@@ -236,7 +236,7 @@ function id = idOfStruct(body)
 id = '';
 if isstruct(body) && isfield(body, 'base') && isstruct(body.base) ...
         && isfield(body.base, 'id')
-    id = char(body.base.id);
+    id = char(ndi.document.idOf(body));
 end
 end
 

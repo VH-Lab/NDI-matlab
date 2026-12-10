@@ -77,7 +77,7 @@ classdef TestIngestedStimulusRead < matlab.unittest.TestCase
             d = testCase.Reader.get_ingested_document({'epochid://t00074'}, testCase.Session);
             testCase.assertNotEmpty(d, 'the migrated ingested stimulus file is found');
             testCase.verifyEqual(d.id(), 'ing_74', 'the body keeps the v1 id');
-            testCase.verifyTrue(isfield(d.document_properties, 'data_body'), ...
+            testCase.verifyTrue(ndi.v2.hasBlock(d.document_properties, 'data_body'), ...
                 'what is found is the data body');
         end
 
@@ -122,7 +122,7 @@ classdef TestIngestedStimulusRead < matlab.unittest.TestCase
             b = testCase.Bodies{1};
             key = ndi.vintage.ingestedStimulusKey(ndi.unittest.vintage.TestIngestedStimulusRead.epochOf(b), ...
                 testCase.Reader.id());
-            testCase.verifyTrue(startsWith(ndi.v2.notesOf(b.data_body), [key ' ']));
+            testCase.verifyTrue(startsWith(ndi.v2.notesOf(ndi.v2.blockStruct(b, 'data_body')), [key ' ']));
         end
     end
 
@@ -173,7 +173,7 @@ classdef TestIngestedStimulusRead < matlab.unittest.TestCase
         end
 
         function e = epochOf(body)
-            tok = regexp(ndi.v2.notesOf(body.data_body), '^The ingested stimulus file of epoch (\S+):', ...
+            tok = regexp(ndi.v2.notesOf(ndi.v2.blockStruct(body, 'data_body')), '^The ingested stimulus file of epoch (\S+):', ...
                 'tokens', 'once');
             e = tok{1};
         end

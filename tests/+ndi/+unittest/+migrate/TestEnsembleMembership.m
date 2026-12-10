@@ -78,13 +78,13 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             % child_id = the neuron, parent_id = the ensemble group-subject
             testCase.verifyEqual(depValue(m{1}, 'child_id'), 'nrn_1');
             testCase.verifyEqual(depValue(m{1}, 'parent_id'), 'ens_1');
-            testCase.verifyEqual(m{1}.directed_relation.relation.node, 'RO:0002350');
+            testCase.verifyEqual(ndi.v2.blockOf(m{1}, 'directed_relation', 'relation').node, 'RO:0002350');
             % column order rides on the declared `order` ordinal
             % (`sequence` until did-schema T20; only `order` is emitted)
             % 0-based (T14): column 1 is order 0
-            testCase.verifyEqual(m{1}.directed_relation.order, 0);
-            testCase.verifyEqual(m{2}.directed_relation.order, 1);
-            testCase.verifyFalse(isfield(m{1}.directed_relation, 'sequence'));
+            testCase.verifyEqual(ndi.v2.blockOf(m{1}, 'directed_relation', 'order'), 0);
+            testCase.verifyEqual(ndi.v2.blockOf(m{2}, 'directed_relation', 'order'), 1);
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(m{1}, 'directed_relation'), 'sequence'));
 
             testCase.verifyEmpty(ofRelation(minted, 'derived_from'));
         end
@@ -133,15 +133,15 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             testCase.verifyFalse(any(strcmp(supers, 'subject_relation')));
             testCase.verifyEqual(rel.document_class.class_name, 'directed_relation');
             testCase.verifyEqual(rel.document_class.schema_version, 'did_v2');
-            testCase.verifyNotEmpty(rel.base.id);
+            testCase.verifyNotEmpty(ndi.document.idOf(rel));
             % the session id is a field, or the `session_id` edge on a
             % schema that keeps it as one (did-schema #88)
-            if isfield(rel.base, 'session_id')
+            if isfield(ndi.v2.blockStruct(rel, 'base'), 'session_id')
                 testCase.verifyEqual(rel.base.session_id, 'sess_1');
             else
                 testCase.verifyEqual(depValue(rel, 'session_id'), 'sess_1');
             end
-            testCase.verifyFalse(isfield(rel.base, 'name'), ...
+            testCase.verifyFalse((isfield(rel, 'base') && isfield(rel.base, 'name')), ...
                 'V_eta documents never write base.name (#73 item 54)');
         end
 
@@ -176,7 +176,7 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             testCase.verifyEqual(numel(kept), numel(structs) - 2, 'the map and the combined bytes left');
             testCase.verifyEqual(report.combined_bytes_dropped, 1);
             testCase.verifyEqual(report.dropped_carrier_ids, {'aepoch_epoch_a'});
-            ids = cellfun(@(x) x.base.id, kept, 'UniformOutput', false);
+            ids = cellfun(@(x) ndi.document.idOf(x), kept, 'UniformOutput', false);
             testCase.verifyFalse(any(strcmp(ids, 'aepoch_epoch_a')));
             testCase.verifyTrue(all(ismember({'train_nrn_1_epoch_a', 'train_nrn_2_epoch_a'}, ids)), ...
                 'the per-neuron trains stay');
@@ -226,7 +226,7 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             m = ofRelation(minted, 'member_of');
             byChild = containers.Map();
             for k = 1:numel(m)
-                byChild(depValue(m{k}, 'child_id')) = m{k}.directed_relation.order;
+                byChild(depValue(m{k}, 'child_id')) = ndi.v2.blockOf(m{k}, 'directed_relation', 'order');
             end
             testCase.verifyEqual(byChild('nrn_1'), 0);
             testCase.verifyEqual(byChild('nrn_2'), 1);
@@ -860,7 +860,7 @@ out = {};
 for k = 1:numel(bodies)
     b = bodies{k};
     if ~strcmp(b.document_class.class_name, 'directed_relation'); continue; end
-    if ndi.v2.vocabIs('relation', b.directed_relation.relation, relationName)
+    if ndi.v2.vocabIs('relation', ndi.v2.blockOf(b, 'directed_relation', 'relation'), relationName)
         out{end+1} = b; %#ok<AGROW>
     end
 end
@@ -895,7 +895,7 @@ end
 function bodies = dropId(bodies, id)
 out = {};
 for k = 1:numel(bodies)
-    if strcmp(bodies{k}.base.id, id); continue; end
+    if strcmp(ndi.document.idOf(bodies{k}), id); continue; end
     out{end+1} = bodies{k}; %#ok<AGROW>
 end
 bodies = out;

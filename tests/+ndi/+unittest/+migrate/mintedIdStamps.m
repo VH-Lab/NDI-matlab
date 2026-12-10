@@ -40,17 +40,11 @@ for k = 1:numel(docs)
             continue;
         end
     end
-    if ~(isstruct(d) && isscalar(d) && isfield(d, 'base') && isstruct(d.base) ...
-            && isfield(d.base, 'id') && ~isempty(d.base.id))
+    if ~(isstruct(d) && isscalar(d) && ~isempty(ndi.document.idOf(d)))   % either layout
         continue;
     end
-    stamp = '';
-    if isfield(d.base, 'creation_timestamp') && ~isempty(d.base.creation_timestamp)
-        stamp = char(d.base.creation_timestamp);
-    elseif isfield(d.base, 'datestamp') && ~isempty(d.base.datestamp)
-        stamp = char(d.base.datestamp);
-    end
-    rows{end+1} = [char(d.base.id) ' ' stamp]; %#ok<AGROW>
+    stamp = char(ndi.v2.rootField(d, 'creation_timestamp', ''));   % any name, either layout
+    rows{end+1} = [char(ndi.document.idOf(d)) ' ' stamp]; %#ok<AGROW>
 end
 rows = unique(rows);
 rows = reshape(rows, 1, []);

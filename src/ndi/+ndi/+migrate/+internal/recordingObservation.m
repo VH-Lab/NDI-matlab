@@ -114,11 +114,13 @@ classdef recordingObservation
             % an `entity` whose type is a sorted unit's, by node (a type
             % written with no node: by its registered name, cell or Group)
             tf = false;
-            if ~isstruct(e) || ~isscalar(e) || ~strcmp(ndi.migrate.internal.etaShape.className(e), 'entity') ...
-                    || ~isfield(e, 'entity') || ~isstruct(e.entity) || ~isfield(e.entity, 'type')
+            if ~isstruct(e) || ~isscalar(e) || ~strcmp(ndi.migrate.internal.etaShape.className(e), 'entity')
                 return;
             end
-            t = e.entity.type;
+            t = ndi.v2.blockOf(e, 'entity', 'type', []);   % either layout
+            if isempty(t)
+                return;
+            end
             node = '';
             name = '';
             if isstruct(t) && isscalar(t)

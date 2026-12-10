@@ -48,11 +48,11 @@ classdef TestElementClassByNode < matlab.unittest.TestCase
 
         function testTheQueryMatchesTheNodeAndTheOldName(testCase)
             q = ndi.vintage.elementClassQuery();
-            testCase.verifyTrue(matches(nodeOnlyAssertion('a', 'e', 'c').statement, q.searchstructure, true), ...
+            testCase.verifyTrue(matches(ndi.v2.blockStruct(nodeOnlyAssertion('a', 'e', 'c'), 'statement'), q.searchstructure, true), ...
                 'only the node');
-            testCase.verifyTrue(matches(oldNameAssertion('a', 'e', 'c').statement, q.searchstructure, true), ...
+            testCase.verifyTrue(matches(ndi.v2.blockStruct(oldNameAssertion('a', 'e', 'c'), 'statement'), q.searchstructure, true), ...
                 'the old name');
-            testCase.verifyFalse(matches(otherAssertion('a', 'e', 'c').statement, q.searchstructure, true), ...
+            testCase.verifyFalse(matches(ndi.v2.blockStruct(otherAssertion('a', 'e', 'c'), 'statement'), q.searchstructure, true), ...
                 'another variable');
         end
 
@@ -135,15 +135,22 @@ for k = 1:numel(ss)
         case 'or'
             r = matches(p, e.param1, fieldsOnly) || matches(p, e.param2, fieldsOnly);
         case 'isa'
-            r = ~fieldsOnly && isaDoc(p, char(e.param1));
+            % with FIELDSONLY the class is not asked (a flat schema's query
+            % ANDs `isa statement` with the flat path; did-schema #414)
+            r = fieldsOnly || isaDoc(p, char(e.param1));
         case 'depends_on'
             r = ~fieldsOnly && dependsOn(p, char(e.param1), e.param2);
         otherwise
             if fieldsOnly
                 % the bare statement block stands at `statement`
+                % (nested); a flat document answers its flat path itself
                 p2 = struct('statement', p);
-                r = logical(did.datastructures.fieldsearch(p2, e));
+                r = logical(did.datastructures.fieldsearch(p2, e)) ...
+                    || logical(did.datastructures.fieldsearch(p, e));
             else
+                if strcmp(char(e.field), 'base.id') && ~isfield(p, 'base') && isfield(p, 'id')
+                    e.field = 'id';   % a flat document's id, as did2's query layer reads `base.id`
+                end
                 r = logical(did.datastructures.fieldsearch(p, e));
             end
             neg = false;   % fieldsearch applies '~' itself
@@ -210,6 +217,7 @@ function p = device(id)
 p = base(id, 'entity', {}, struct('name', {}, 'value', {}));
 p.entity = struct('type', struct('node', 'COB:0001300', 'name', 'device'), ...
     'local_identifier', [id ' | 1'], 'name', id);
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = termAssertion(id, entityId, variable, cls)
@@ -217,6 +225,7 @@ p = base(id, 'assertion', {'statement', 'term'}, ...
     struct('name', 'entity_id', 'value', entityId));
 p.statement = struct('variable', variable);
 p.term = struct('value', struct('node', '', 'name', cls));
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = nodeOnlyAssertion(id, entityId, cls)

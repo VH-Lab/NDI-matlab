@@ -822,7 +822,7 @@ ids = cell(1, numel(allIds));
 classes = cell(1, numel(allIds));
 for k = 1:numel(allIds)
     st = db.get(allIds{k}).toStruct();
-    ids{k} = char(st.base.id);
+    ids{k} = char(ndi.document.idOf(st));
     classes{k} = char(st.document_class.class_name);
 end
 [ids, o] = sort(ids);

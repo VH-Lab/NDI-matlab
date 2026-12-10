@@ -209,7 +209,7 @@ classdef TestSyncgraphWriterV2 < matlab.unittest.TestCase
             % entity, and the policy's previous software entity
             S2 = S2.syncgraph_rmrule(2);
             stored = testCase.storedBodies(S2.getpath());
-            testCase.verifyFalse(any(cellfun(@(s) strcmp(s.base.id, rules{2}.id()), stored)), ...
+            testCase.verifyFalse(any(cellfun(@(s) strcmp(ndi.document.idOf(s), rules{2}.id()), stored)), ...
                 'the removed rule''s configuration is still stored');
             p = testCase.onlyDoc(stored, S2.syncgraph.id(), 'clock_alignment_policy');
             testCase.verifyEqual(ndi.v2.edgeIds(p, 'clock_alignment_configuration_id'), ...
@@ -251,7 +251,7 @@ classdef TestSyncgraphWriterV2 < matlab.unittest.TestCase
             id = ids{1};
             dev = testCase.onlyDoc(stored, id, 'entity');
             testCase.verifyEqual(ndi.v2.kindOf(dev), 'device');
-            testCase.verifyEqual(char(dev.entity.name), rigName);
+            testCase.verifyEqual(char(ndi.v2.blockOf(dev, 'entity', 'name')), rigName);
         end
 
         function verifyStoredV2Validate(testCase, stored)
@@ -268,7 +268,7 @@ classdef TestSyncgraphWriterV2 < matlab.unittest.TestCase
                     msg = ME.message;
                 end
                 testCase.verifyTrue(ok, sprintf('%s %s does not validate: %s', ...
-                    stored{k}.document_class.class_name, stored{k}.base.id, msg));
+                    stored{k}.document_class.class_name, ndi.document.idOf(stored{k}), msg));
             end
         end
 
@@ -281,15 +281,15 @@ classdef TestSyncgraphWriterV2 < matlab.unittest.TestCase
                 s = stored{k};
                 if strcmp(s.document_class.class_name, 'entity') && ...
                         strcmp(ndi.v2.kindOf(s), 'software')
-                    testCase.verifyTrue(any(strcmp(named, s.base.id)), sprintf( ...
-                        'software entity %s (%s) is named by no document', s.base.id, ...
-                        char(s.entity.name)));
+                    testCase.verifyTrue(any(strcmp(named, ndi.document.idOf(s))), sprintf( ...
+                        'software entity %s (%s) is named by no document', ndi.document.idOf(s), ...
+                        char(ndi.v2.blockOf(s, 'entity', 'name'))));
                 end
             end
         end
 
         function doc = onlyDoc(testCase, stored, id, className)
-            hit = cellfun(@(s) strcmp(s.base.id, id), stored);
+            hit = cellfun(@(s) strcmp(ndi.document.idOf(s), id), stored);
             testCase.assertEqual(nnz(hit), 1, sprintf( ...
                 'expected one document with id %s', id));
             doc = stored{find(hit, 1)};
@@ -301,10 +301,10 @@ classdef TestSyncgraphWriterV2 < matlab.unittest.TestCase
         function name = softwareName(testCase, stored, doc)
             swId = ndi.v2.edgeIds(doc, 'software_id');
             testCase.assertNumElements(swId, 1, 'the document names one software entity');
-            sw = stored(cellfun(@(s) strcmp(s.base.id, swId{1}), stored));
+            sw = stored(cellfun(@(s) strcmp(ndi.document.idOf(s), swId{1}), stored));
             testCase.assertNumElements(sw, 1);
             testCase.verifyEqual(sw{1}.document_class.class_name, 'entity');
-            name = char(sw{1}.entity.name);
+            name = char(ndi.v2.blockOf(sw{1}, 'entity', 'name'));
         end
 
         function s = storedBodies(~, sessionPath)

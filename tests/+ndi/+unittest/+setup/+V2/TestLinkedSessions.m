@@ -328,7 +328,7 @@ function ids = idsOf(docs)
 arguments
     docs
 end
-ids = cellfun(@(d) d.base.id, docs, 'UniformOutput', false);
+ids = cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false);
 end
 
 function p = canonical(p)
@@ -355,7 +355,7 @@ for i = 1:numel(docs)
         L = fi(a).locations;
         if iscell(L), L = [L{:}]; end
         if any(arrayfun(@(x) isfield(x, 'ingest') && logical(x.ingest), L))
-            docId = d.base.id;
+            docId = ndi.document.idOf(d);
             name = char(fi(a).name);
             return;
         end

@@ -586,11 +586,7 @@ for k = 1:numel(structs)
     r = ndi.v2.timeClock(b);
     if ~strcmp(r.shape, 'new') || ~isscalar(r.onto); continue; end
     tol = 0;
-    ct = [];
-    if isfield(b, 'time_reference') && isstruct(b.time_reference) ...
-            && isfield(b.time_reference, 'clock_tolerance')
-        ct = b.time_reference.clock_tolerance;
-    end
+    ct = ndi.v2.blockOf(b, 'time_reference', 'clock_tolerance', []);   % either layout
     if isstruct(ct) && isfield(ct, 'seconds') && ~isempty(ct.seconds); tol = double(ct.seconds); end
     clk = '';
     if r.ok; clk = r.clock; end
@@ -801,7 +797,8 @@ if ~any(strcmp(t.clock, {'dev_local_time', 'dev_global_time'}))
     outcome = 'unshifted_date_clock';
     return;
 end
-covs = b.data.covariates;
+covs0 = ndi.v2.blockOf(b, 'data', 'covariates', []);   % either layout
+covs = covs0;
 wasCell = iscell(covs);
 if ~wasCell; covs = num2cell(covs); end
 for k = 1:numel(covs)
@@ -829,20 +826,22 @@ for k = 1:numel(covs)
     covs{k} = c;
 end
 if wasCell
-    b.data.covariates = covs;
+    b = ndi.v2.setBlockField(b, 'data', 'covariates', covs);   % either layout
 else
-    b.data.covariates = reshape([covs{:}], size(b.data.covariates));
+    b = ndi.v2.setBlockField(b, 'data', 'covariates', reshape([covs{:}], size(covs0)));
 end
 outcome = 'shifted';
 end
 
 function tf = hasOnsetCovariate(b)
 tf = false;
-if ~isstruct(b) || ~isscalar(b) || ~isfield(b, 'data') || ~isstruct(b.data) ...
-        || ~isscalar(b.data) || ~isfield(b.data, 'covariates') || isempty(b.data.covariates)
+if ~isstruct(b) || ~isscalar(b)
     return;
 end
-covs = b.data.covariates;
+covs = ndi.v2.blockOf(b, 'data', 'covariates', []);   % either layout
+if isempty(covs)
+    return;
+end
 if ~iscell(covs)
     if ~isstruct(covs); return; end
     covs = num2cell(covs);
@@ -1111,12 +1110,15 @@ end
 end
 
 function v = baseField(b, name)
+% the root's field in either layout (ndi.v2.rootField: `base.<name>` nested,
+% top-level flat; did-schema #414)
 v = '';
-if isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name)
-    raw = b.base.(name);
-    if ischar(raw) || (isstring(raw) && isscalar(raw))
-        v = char(raw);
-    end
+x = ndi.v2.rootField(b, name, []);
+if isempty(x)
+    return;
+end
+if ischar(x) || (isstring(x) && isscalar(x))
+    v = char(x);
 end
 end
 

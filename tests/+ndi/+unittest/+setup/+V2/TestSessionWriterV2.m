@@ -64,14 +64,14 @@ classdef TestSessionWriterV2 < matlab.unittest.TestCase
                 'a v1 `session` document was written into a v2 database (classes: %s)', ...
                 strjoin(classes, ', ')));
             isSessionEntity = cellfun(@(s) strcmp(s.document_class.class_name, 'entity') ...
-                && strcmp(s.base.id, sid), stored);
+                && strcmp(ndi.document.idOf(s), sid), stored);
             testCase.verifyEqual(nnz(isSessionEntity), 1, sprintf( ...
                 'expected one session entity whose id is the session id (classes: %s)', ...
                 strjoin(classes, ', ')));
             ent = stored{find(isSessionEntity, 1)};
             testCase.verifyTrue(did2.schema.isV2Stamp(ent), ...
                 'the session entity is stamped v2 (not did_v1)');
-            testCase.verifyEqual(char(ent.entity.local_identifier), 'ref1');
+            testCase.verifyEqual(char(ndi.v2.blockOf(ent, 'entity', 'local_identifier')), 'ref1');
 
             % and it opens again from the record it wrote, writing nothing more
             n = numel(stored);

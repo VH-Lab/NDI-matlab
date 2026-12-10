@@ -765,9 +765,12 @@ end
 end
 
 function v = baseField(s, name, default)
+% the root's field in either layout (ndi.v2.rootField: `base.<name>` nested,
+% top-level flat; did-schema #414)
 v = default;
-if isfield(s, 'base') && isstruct(s.base) && isfield(s.base, name) ...
-        && ~isempty(s.base.(name))
-    v = s.base.(name);
+x = ndi.v2.rootField(s, name, []);
+if isempty(x)
+    return;
 end
+v = x;
 end

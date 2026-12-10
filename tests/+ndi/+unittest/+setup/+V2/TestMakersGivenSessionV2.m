@@ -92,10 +92,10 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             strains = props(cellfun(@(p) testCase.isEntity(p, 'strain'), props));
             testCase.verifyNumElements(strains, 1, 'the shared strain was not written exactly once');
             if ~isempty(strains)
-                testCase.verifyEqual(char(strains{1}.entity.name), 'N2');
-                testCase.verifyTrue(any(strcmp(cellstr(strains{1}.entity.global_identifier), ...
+                testCase.verifyEqual(char(ndi.v2.blockOf(strains{1}, 'entity', 'name')), 'N2');
+                testCase.verifyTrue(any(strcmp(cellstr(ndi.v2.blockOf(strains{1}, 'entity', 'global_identifier')), ...
                     'WormBase:WBStrain00000001')), 'the strain''s identifier is not on the entity');
-                strainId = strains{1}.base.id;
+                strainId = ndi.document.idOf(strains{1});
                 sp = testCase.assertionsAbout(props, strainId);
                 testCase.verifyTrue(testCase.hasTerm(sp, 'NCBITaxon:6239'), ...
                     'the strain''s species is not asserted on it');
@@ -105,9 +105,9 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
                 docs = out.documents{k};
                 p1 = docs{1}.document_properties;
                 testCase.verifyTrue(testCase.isEntity(p1, 'organism'), 'the subject is not an organism entity');
-                testCase.verifyEqual(char(p1.entity.local_identifier), names{k});
+                testCase.verifyEqual(char(ndi.v2.blockOf(p1, 'entity', 'local_identifier')), names{k});
                 testCase.verifyEqual(char(ndi.v2.sessionIdOf(p1)), S.id());
-                sid = p1.base.id;
+                sid = ndi.document.idOf(p1);
                 about = testCase.assertionsAbout(props, sid);
                 testCase.verifyTrue(testCase.hasTerm(about, 'NCBITaxon:6239'), 'no species assertion');
                 testCase.verifyTrue(testCase.hasTerm(about, 'PATO:0001340'), 'no biological sex assertion');
@@ -115,7 +115,7 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
                     inst = props(cellfun(@(p) strcmp(p.document_class.class_name, 'directed_relation') ...
                         && isequal(ndi.v2.edgeIds(p, 'child_id'), {sid}) ...
                         && isequal(ndi.v2.edgeIds(p, 'parent_id'), {strainId}) ...
-                        && ndi.v2.vocabIs('relation', p.directed_relation.relation, 'instance_of'), props));
+                        && ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'directed_relation', 'relation'), 'instance_of'), props));
                     testCase.verifyNumElements(inst, 1, 'the subject is not instance_of its strain');
                 end
             end
@@ -205,8 +205,8 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             end
             obs = props{1};
             testCase.verifyEqual(ndi.v2.edgeIds(obs, 'entity_id'), {probeId});
-            testCase.verifyEqual(ndi.v2.edgeIds(obs, 'time_reference_id'), {props{2}.base.id});
-            testCase.verifyEqual(char(obs.statement.variable.node), 'NCIT:C13717');
+            testCase.verifyEqual(ndi.v2.edgeIds(obs, 'time_reference_id'), {ndi.document.idOf(props{2})});
+            testCase.verifyEqual(char(ndi.v2.blockOf(obs, 'statement', 'variable').node), 'NCIT:C13717');
             testCase.verifyTrue(testCase.hasTerm({obs}, 'UBERON:0002436'), 'the location is not the value');
             testCase.verifyEqual(char(ndi.v2.sessionIdOf(obs)), S.id());
             testCase.verifyEqual(char(ndi.v2.sessionIdOf(props{2})), S.id());
@@ -228,7 +228,7 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             testCase.verifyEqual(classes, {'term', 'opaque_body', 'entity', ...
                 'directed_relation', 'entity', 'directed_relation'});
             termId = d.id();
-            testCase.verifyEqual(props{1}.base.id, termId, 'DOC is not the term');
+            testCase.verifyEqual(ndi.document.idOf(props{1}), termId, 'DOC is not the term');
             for k = 1:numel(props)
                 testCase.verifyEqual(char(ndi.v2.sessionIdOf(props{k})), S.id());
             end
@@ -236,28 +236,28 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             % the body holds genes.tsv for the term, read back from the database
             body = jsondecode(jsonencode(props{2}));
             testCase.verifyEqual(ndi.v2.edgeIds(body, 'owner_id'), {termId});
-            testCase.verifyEqual(char(body.data_body.format.node), 'EDAM:format_3475');
-            testCase.verifyEqual(double(body.data.dimensions(1).n), numel(ids));
-            testCase.verifyEqual(char(body.data.dimensions(1).term.node), 'NCIT:C16612');
-            testCase.verifyEqual(char(body.data_body.notes), 'test genes');
-            f = S.database_openbinarydoc(body.base.id, 'genes.tsv');
+            testCase.verifyEqual(char(ndi.v2.blockOf(body, 'data_body', 'format').node), 'EDAM:format_3475');
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(body, 'data', 'dimensions'), 1).n), numel(ids));
+            testCase.verifyEqual(char(ndi.v2.blockOf(ndi.unittest.flat.elem(ndi.v2.blockOf(body, 'data', 'dimensions'), 1), 'term', 'node')), 'NCIT:C16612');
+            testCase.verifyEqual(char(ndi.v2.blockOf(body, 'data_body', 'notes')), 'test genes');
+            f = S.database_openbinarydoc(ndi.document.idOf(body), 'genes.tsv');
             text = fileread(f.fullpathfilename);
             S.database_closebinarydoc(f);
             testCase.verifyEqual(strtrim(text), sprintf(['gene_index\tgene_id\tgene_name\n' ...
                 '0\tENSX0001\tHOXA\n1\tENSX0002\t\n2\tENSX0003\tHOXA']));
 
             % the history: term -> annotation -> assembly
-            testCase.verifyEqual(char(props{3}.entity.name), 'test.gtf (modified)');
-            testCase.verifyEqual(char(props{5}.entity.name), 'testAsm');
+            testCase.verifyEqual(char(ndi.v2.blockOf(props{3}, 'entity', 'name')), 'test.gtf (modified)');
+            testCase.verifyEqual(char(ndi.v2.blockOf(props{5}, 'entity', 'name')), 'testAsm');
             testCase.verifyEqual(ndi.v2.edgeIds(props{4}, 'child_id'), {termId});
-            testCase.verifyEqual(ndi.v2.edgeIds(props{4}, 'parent_id'), {props{3}.base.id});
-            testCase.verifyEqual(ndi.v2.edgeIds(props{6}, 'child_id'), {props{3}.base.id});
-            testCase.verifyEqual(ndi.v2.edgeIds(props{6}, 'parent_id'), {props{5}.base.id});
+            testCase.verifyEqual(ndi.v2.edgeIds(props{4}, 'parent_id'), {ndi.document.idOf(props{3})});
+            testCase.verifyEqual(ndi.v2.edgeIds(props{6}, 'child_id'), {ndi.document.idOf(props{3})});
+            testCase.verifyEqual(ndi.v2.edgeIds(props{6}, 'parent_id'), {ndi.document.idOf(props{5})});
 
             % all of it is in the database
             for k = 1:numel(props)
                 testCase.verifyNumElements(S.database_search(ndi.query('base.id', ...
-                    'exact_string', props{k}.base.id, '')), 1, ...
+                    'exact_string', ndi.document.idOf(props{k}), '')), 1, ...
                     sprintf('the %s was not written', classes{k}));
             end
         end
@@ -375,11 +375,14 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             % `files` (where the bytes are), and every edge's id, written as
             % the position of the document it names in PROPS, or 'outside'
             % (the session)
-            ids = cellfun(@(p) char(p.base.id), props, 'UniformOutput', false);
+            ids = cellfun(@(p) char(ndi.document.idOf(p)), props, 'UniformOutput', false);
             c = cell(size(props));
             for k = 1:numel(props)
                 p = jsondecode(jsonencode(props{k}));
-                p = rmfield(p, intersect(fieldnames(p), {'base', 'files'}));
+                % the root's fields (`base` nested; `id` and the creation
+                % timestamp at the top level of a flat document, did-schema #414)
+                p = rmfield(p, intersect(fieldnames(p), {'base', 'files', 'id', ...
+                    'creation_timestamp', 'document_creation_timestamp'}));
                 if isfield(p, 'depends_on') && ~isempty(p.depends_on)
                     dep = p.depends_on;
                     if isstruct(dep), dep = num2cell(dep); end
@@ -411,7 +414,7 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
 
         function tf = isEntity(p, type)
             tf = strcmp(p.document_class.class_name, 'entity') && ...
-                ndi.v2.vocabIs('entity_type', p.entity.type, type);
+                ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(p, 'entity', 'type'), type);
         end
 
         function a = assertionsAbout(props, id)

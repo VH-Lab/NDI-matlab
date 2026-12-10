@@ -441,7 +441,7 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
                        testCase.candidate('probe-1', 'obs-42')};
             plan = ndi.migrate.internal.recordingAttribution(structs);
             testCase.verifyEqual(plan(1).source_id, 'obs-42');
-            testCase.verifyEqual(plan(1).body.base.id, 'obs-42');
+            testCase.verifyEqual(ndi.document.idOf(plan(1).body), 'obs-42');
         end
 
         function everythingElseOnTheDocumentIsUntouched(testCase)

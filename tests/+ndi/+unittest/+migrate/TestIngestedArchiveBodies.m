@@ -46,15 +46,15 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(rep.group_bodies_described, 1);
             b = out{2};
             testCase.verifyEqual(b.document_class.class_name, 'sampled_body');
-            testCase.verifyEqual(b.base.id, 'body_ai', 'the body keeps its id');
-            dims = b.data.dimensions;
+            testCase.verifyEqual(ndi.document.idOf(b), 'body_ai', 'the body keeps its id');
+            dims = ndi.v2.blockOf(b, 'data', 'dimensions');
             testCase.verifyEqual(numel(dims), 2);
-            testCase.verifyEqual(char(dims(1).term.node), 'om:Time');
+            testCase.verifyEqual(char(ndi.v2.blockOf(dims(1), 'term', 'node')), 'om:Time');
             testCase.verifyEqual(double(dims(1).n), 160);
             testCase.verifyEqual(double(dims(1).chunk), 100, 'chunk = the v1 segment length');
-            testCase.verifyEqual(char(dims(2).term.node), 'NCIT:C44170');
+            testCase.verifyEqual(char(ndi.v2.blockOf(dims(2), 'term', 'node')), 'NCIT:C44170');
             testCase.verifyEqual(double(dims(2).n), 3);
-            covs = b.data.covariates;
+            covs = ndi.v2.blockOf(b, 'data', 'covariates');
             vars = arrayfun(@(c) char(c.variable.name), covs, 'UniformOutput', false);
             t = covs(strcmp(vars, 'time'));
             testCase.verifyEqual(double(t.origin), 0);
@@ -86,7 +86,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             off = covs(strcmp(vars, 'signal offset configuration'));
             testCase.verifyEqual(double(off.numeric(:))', [-2 -2 -2]);
             testCase.verifyFalse(isfield(off, 'unit') && ~isempty(off.unit), 'the offset has no unit');
-            testCase.verifyEqual(char(b.data_body.conditions(1).term.node), 'EMPTY:0000370');
+            testCase.verifyEqual(char(ndi.v2.blockOf(ndi.unittest.flat.elem(ndi.v2.blockOf(b, 'data_body', 'conditions'), 1), 'term', 'node')), 'EMPTY:0000370');
             % [time channel is a per-channel covariate]: always written,
             % unitless, NaN carried
             tc = covOf(b, 'EMPTY:0000374');
@@ -103,7 +103,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(removed, {'body_ti'});
             testCase.verifyEqual(rep.channel_list_kept, 1);
             % the converted set validates against the real schema
-            keep = ~cellfun(@(s) any(strcmp(s.base.id, removed)), out);
+            keep = ~cellfun(@(s) any(strcmp(ndi.document.idOf(s), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
         end
@@ -144,7 +144,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(double(nm.along), 1, 'along the channel dimension');
             testCase.verifyEqual(cellstr(nm.text(:))', {'A-001', 'A-002', 'ai3'}, ...
                 'one text value per channel, every channel''s v1 name');
-            testCase.verifyEqual(char(out{2}.data.covariates(4).variable.node), 'NCIT:C70774', ...
+            testCase.verifyEqual(char(ndi.unittest.flat.elem(ndi.v2.blockOf(out{2}, 'data', 'covariates'), 4).variable.node), 'NCIT:C70774', ...
                 'the scale is still the 4th covariate (the gap''s field)');
             testCase.verifyEqual(rep.channel_names_seen, 3, 'the denominator');
             testCase.verifyEqual(rep.channel_names_nonstandard, 2);
@@ -157,7 +157,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
                 fullfile(testCase.Dir, 'files', 'u_cl')).channel_information;
             got = ndi.vintage.ingestedChannelList({jsondecode(jsonencode(out{2}))});
             testCase.verifyTrue(isequaln(got(:), want(:)), 'the readers'' rebuild is the v1 list');
-            keep = ~cellfun(@(s) any(strcmp(s.base.id, removed)), out);
+            keep = ~cellfun(@(s) any(strcmp(ndi.document.idOf(s), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
         end
@@ -222,7 +222,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             [out, rep] = ndi.migrate.internal.ingestedArchiveBodies(structs, testCase.Dir, v1);
             testCase.verifyEqual(rep.archives_converted, 1, rep.first_unconvertible_reason);
             b = out{2};
-            testCase.verifyEqual(char(b.data_body.conditions(1).term.node), 'EMPTY:0000372');
+            testCase.verifyEqual(char(ndi.v2.blockOf(ndi.unittest.flat.elem(ndi.v2.blockOf(b, 'data_body', 'conditions'), 1), 'term', 'node')), 'EMPTY:0000372');
             sc = scaleOf(b);
             testCase.verifyFalse(isfield(sc, 'unit') && ~isempty(sc.unit), 'no unit');
             testCase.verifyEqual(rep.scale_unitless_digital, 1);
@@ -255,25 +255,25 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             E = ndi.vintage.ingestedEventChannels(added, added);
             testCase.assertEqual({E.type}, {'event', 'marker'}, strjoin(cls, ', '));
             testCase.verifyEqual([E.number], [1 2]);
-            obsE = added{strcmp(cellfun(@(d) d.base.id, added, 'UniformOutput', false), E(1).statement_id)};
+            obsE = added{strcmp(cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false), E(1).statement_id)};
             testCase.verifyEqual(edgeOf(obsE, 'entity_id'), {'stim_1'}, 'the wired device');
             testCase.verifyEqual(edgeOf(obsE, 'acquisition_system_id'), {'sys_1'});
             testCase.verifyEqual(edgeOf(obsE, 'time_reference_id'), {'tr_1'});
-            testCase.verifyEqual(char(obsE.statement.variable.node), 'NCIT:C25499');
-            obsM = added{strcmp(cellfun(@(d) d.base.id, added, 'UniformOutput', false), E(2).statement_id)};
-            testCase.verifyEqual(char(obsM.statement.variable.node), 'NCIT:C25162');
+            testCase.verifyEqual(char(ndi.v2.blockOf(obsE, 'statement', 'variable').node), 'NCIT:C25499');
+            obsM = added{strcmp(cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false), E(2).statement_id)};
+            testCase.verifyEqual(char(ndi.v2.blockOf(obsM, 'statement', 'variable').node), 'NCIT:C25162');
             % the bodies: little-endian float64, seconds from the epoch start
             testCase.verifyEqual(floatsOf(testCase.Dir, E(1).times), ev.T{1}(:) - 2);
             testCase.verifyEqual(floatsOf(testCase.Dir, E(2).times), ev.T{2}(:) - 2);
             testCase.verifyEqual(floatsOf(testCase.Dir, E(2).values), ev.D{2}(:));
-            testCase.verifyFalse(isfield(E(1).times.data_body, 'compression') && ...
-                ~isempty(E(1).times.data_body.compression), 'no compression block');
-            testCase.verifyEqual(char(E(1).times.data_body.format.node), 'EDAM:format_2333');
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(E(1).times, 'data_body'), 'compression') && ...
+                ~isempty(ndi.v2.blockOf(E(1).times, 'data_body', 'compression')), 'no compression block');
+            testCase.verifyEqual(char(ndi.v2.blockOf(E(1).times, 'data_body', 'format').node), 'EDAM:format_2333');
             % the channel list the readers rebuild is the v1 one
-            groups = out(cellfun(@(d) strcmp(d.base.id, 'body_ai'), out));
+            groups = out(cellfun(@(d) strcmp(ndi.document.idOf(d), 'body_ai'), out));
             ci = ndi.vintage.ingestedChannelList(groups, E);
             testCase.verifyEqual({ci.name}, {'ai1', 'ai2', 'ai3', 'e1', 'mk2'});
-            keep = ~cellfun(@(s) any(strcmp(s.base.id, removed)), out);
+            keep = ~cellfun(@(s) any(strcmp(ndi.document.idOf(s), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
         end
@@ -294,7 +294,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             added = out(numel(structs) + 1:end);
             E = ndi.vintage.ingestedEventChannels(added, added);
             testCase.assertEqual(numel(E), 2);
-            obsE = added{strcmp(cellfun(@(d) d.base.id, added, 'UniformOutput', false), E(1).statement_id)};
+            obsE = added{strcmp(cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false), E(1).statement_id)};
             testCase.verifyEqual(edgeOf(obsE, 'entity_id'), {'stim_1'}, 'the wired probe');
             testCase.verifyEqual(edgeOf(obsE, 'acquisition_system_id'), {'sys_1'});
         end
@@ -334,18 +334,18 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(numel(out), numel(structs) + 1, 'one document added');
             testCase.verifyEqual(numel(rep.added_ids), 1);
             value = out{end};
-            testCase.verifyEqual(value.base.id, rep.added_ids{1});
+            testCase.verifyEqual(ndi.document.idOf(value), rep.added_ids{1});
             testCase.verifyEqual(value.document_class.class_name, 'time');
-            testCase.verifyTrue(logical(value.value.data_body));
-            testCase.verifyTrue(ismember(value.base.id, rep.changed_groups{1}));
+            testCase.verifyTrue(logical(ndi.v2.isExternal(value)));
+            testCase.verifyTrue(ismember(ndi.document.idOf(value), rep.changed_groups{1}));
             % the time body: the time value's sampled_body, one time dimension
-            tb = out{cellfun(@(x) strcmp(x.base.id, 'body_ti'), out)};
+            tb = out{cellfun(@(x) strcmp(ndi.document.idOf(x), 'body_ti'), out)};
             testCase.verifyEqual(tb.document_class.class_name, 'sampled_body');
-            testCase.verifyEqual(edgeOf(tb, 'owner_id'), {value.base.id});
-            testCase.verifyEqual(numel(tb.data.dimensions), 1);
-            testCase.verifyEqual(char(tb.data.dimensions(1).term.node), 'om:Time');
-            testCase.verifyEqual(double(tb.data.dimensions(1).n), 160);
-            testCase.verifyEqual(double(tb.data.dimensions(1).chunk), 100);
+            testCase.verifyEqual(edgeOf(tb, 'owner_id'), {ndi.document.idOf(value)});
+            testCase.verifyEqual(numel(ndi.v2.blockOf(tb, 'data', 'dimensions')), 1);
+            testCase.verifyEqual(char(ndi.v2.blockOf(ndi.unittest.flat.elem(ndi.v2.blockOf(tb, 'data', 'dimensions'), 1), 'term', 'node')), 'om:Time');
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(tb, 'data', 'dimensions'), 1).n), 160);
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(tb, 'data', 'dimensions'), 1).chunk), 100);
             testCase.verifyEqual(numel(tb.files.file_info), 2, 'the members are unchanged');
             % the epoch starts at 0: pass 1's files, no file written
             testCase.verifyEqual(rep.uneven_time_rebased, 0);
@@ -356,14 +356,14 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             % the channel group: its time is a key to the time value
             b = out{2};
             testCase.verifyEqual(b.document_class.class_name, 'sampled_body');
-            testCase.verifyEqual(edgeOf(b, 'key_id'), {value.base.id});
-            covs = b.data.covariates;
+            testCase.verifyEqual(edgeOf(b, 'key_id'), {ndi.document.idOf(value)});
+            covs = ndi.v2.blockOf(b, 'data', 'covariates');
             vars = arrayfun(@(c) char(c.variable.name), covs, 'UniformOutput', false);
             t = covs(strcmp(vars, 'time'));
             testCase.verifyEqual(double(t.key), 0);
             testCase.verifyEqual(double(t.along), 0);
             testCase.verifyTrue(~isfield(t, 'origin') || isempty(t.origin));
-            testCase.verifyEqual(double(b.data.dimensions(1).n), 160);
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(b, 'data', 'dimensions'), 1).n), 160);
             % the converted set validates against the real schema
             res = did2.convert.v1_to_v2(out, 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
@@ -392,11 +392,11 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             value = out{end};
             testCase.verifyEqual(value.document_class.class_name, 'time');
             % the time body: owned by the value, NEW member files in the store
-            tb = out{cellfun(@(x) strcmp(x.base.id, 'body_ti'), out)};
+            tb = out{cellfun(@(x) strcmp(ndi.document.idOf(x), 'body_ti'), out)};
             testCase.verifyEqual(tb.document_class.class_name, 'sampled_body');
-            testCase.verifyEqual(edgeOf(tb, 'owner_id'), {value.base.id});
-            testCase.verifyEqual(double(tb.data.dimensions(1).n), 160);
-            testCase.verifyEqual(double(tb.data.dimensions(1).chunk), 100);
+            testCase.verifyEqual(edgeOf(tb, 'owner_id'), {ndi.document.idOf(value)});
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(tb, 'data', 'dimensions'), 1).n), 160);
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(tb, 'data', 'dimensions'), 1).chunk), 100);
             uids = memberUids(tb);
             testCase.verifyEqual(numel(uids), 2);
             testCase.verifyFalse(any(ismember(uids, {'u_ti_1', 'u_ti_2'})), 'new files');
@@ -417,8 +417,8 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(t0ref + stored, tv1, 'AbsTol', 1e-9, 'the v1 clock times');
             % the channel group keys to the value, as when t0 is 0
             b = out{2};
-            testCase.verifyEqual(edgeOf(b, 'key_id'), {value.base.id});
-            covs = b.data.covariates;
+            testCase.verifyEqual(edgeOf(b, 'key_id'), {ndi.document.idOf(value)});
+            covs = ndi.v2.blockOf(b, 'data', 'covariates');
             vars = arrayfun(@(c) char(c.variable.name), covs, 'UniformOutput', false);
             testCase.verifyEqual(double(covs(strcmp(vars, 'time')).key), 0);
             % the converted set validates against the real schema
@@ -473,7 +473,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             [out, rep] = ndi.migrate.internal.ingestedArchiveBodies(structs, testCase.Dir, v1);
             testCase.verifyEqual(rep.archives_converted, 1, rep.first_unconvertible_reason);
             b = out{2};
-            testCase.verifyEqual(char(b.data_body.conditions(1).term.node), 'EMPTY:0000375');
+            testCase.verifyEqual(char(ndi.v2.blockOf(ndi.unittest.flat.elem(ndi.v2.blockOf(b, 'data_body', 'conditions'), 1), 'term', 'node')), 'EMPTY:0000375');
             sc = scaleOf(b);
             testCase.verifyEqual(double(sc.numeric(:))', 3.74e-05 * [1 1 1], 'AbsTol', 1e-18);
             testCase.verifyEqual(double(sc.source_numeric(:))', 3.74e-05 * [1 1 1]);
@@ -529,7 +529,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(rep.unconvertible, 0);
             testCase.verifyEqual(numel(out), numel(structs) + 2, 'two time values added');
             testCase.verifyEmpty(removed, 'no time body removed, and the list stays');
-            ids = cellfun(@(x) x.base.id, out, 'UniformOutput', false);
+            ids = cellfun(@(x) ndi.document.idOf(x), out, 'UniformOutput', false);
             tb1 = out{strcmp(ids, 'body_ti1')};
             tb2 = out{strcmp(ids, 'body_ti2')};
             testCase.verifyEqual(tb1.document_class.class_name, 'sampled_body');
@@ -537,15 +537,15 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             v1Id = edgeOf(tb1, 'owner_id');
             v2Id = edgeOf(tb2, 'owner_id');
             testCase.verifyNotEqual(v1Id, v2Id, 'each time group its own value');
-            testCase.verifyEqual(double(tb1.data.dimensions(1).n), 160);
-            testCase.verifyEqual(double(tb2.data.dimensions(1).n), 80);
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(tb1, 'data', 'dimensions'), 1).n), 160);
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(tb2, 'data', 'dimensions'), 1).n), 80);
             % each channel group keyed to the time group its time_channel names
             ai = out{strcmp(ids, 'body_ai')};
             ax = out{strcmp(ids, 'body_ax')};
             testCase.verifyEqual(edgeOf(ai, 'key_id'), v1Id, 'ai1-3 name t1');
             testCase.verifyEqual(edgeOf(ax, 'key_id'), v2Id, 'ax1-2 name t100001');
             values = out(numel(structs) + 1:end);
-            testCase.verifyEqual(sort(cellfun(@(x) x.base.id, values, 'UniformOutput', false)), ...
+            testCase.verifyEqual(sort(cellfun(@(x) ndi.document.idOf(x), values, 'UniformOutput', false)), ...
                 sort([v1Id, v2Id]));
             testCase.verifyTrue(all(cellfun(@(x) strcmp(x.document_class.class_name, 'time'), values)));
             % uneven groups' rates have no v2 home, so the list stays
@@ -565,14 +565,14 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(rep.uneven_time_values, 1);
             testCase.verifyTrue(ismember('body_ti2', removed), 'the evenly spaced time body');
             testCase.verifyFalse(ismember('body_ti1', removed));
-            ids = cellfun(@(x) x.base.id, out, 'UniformOutput', false);
+            ids = cellfun(@(x) ndi.document.idOf(x), out, 'UniformOutput', false);
             ax = out{strcmp(ids, 'body_ax')};
             testCase.verifyEmpty(edgeOf(ax, 'key_id'));
             t = covOf(ax, 'om:Time');
             testCase.verifyEqual(double(t.spacing), 1/5000, 'AbsTol', 1e-15);
             ai = out{strcmp(ids, 'body_ai')};
-            testCase.verifyEqual(edgeOf(ai, 'key_id'), {out{end}.base.id});
-            keep = ~cellfun(@(x) any(strcmp(x.base.id, removed)), out);
+            testCase.verifyEqual(edgeOf(ai, 'key_id'), {ndi.document.idOf(out{end})});
+            keep = ~cellfun(@(x) any(strcmp(ndi.document.idOf(x), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
         end
@@ -642,7 +642,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             got = ndi.vintage.ingestedChannelList({jsondecode(jsonencode(out{2}))});
             testCase.verifyTrue(isequaln(got(:), want(:)), 'the readers'' rebuild is the v1 list');
             testCase.verifyEqual({got.name}, {'ai1', 'ai2', 'ai3', 't1'});
-            keep = ~cellfun(@(x) any(strcmp(x.base.id, removed)), out);
+            keep = ~cellfun(@(x) any(strcmp(ndi.document.idOf(x), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
         end
@@ -697,19 +697,19 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             E = ndi.vintage.ingestedEventChannels(added, added);
             testCase.assertEqual({E.type}, {'event', 'marker', 'text'});
             testCase.verifyEqual([E.number], [1 2 3]);
-            ids = cellfun(@(d) d.base.id, added, 'UniformOutput', false);
+            ids = cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false);
             obsT = added{strcmp(ids, E(3).statement_id)};
-            testCase.verifyEqual(char(obsT.statement.variable.node), 'NCIT:C44272');
+            testCase.verifyEqual(char(ndi.v2.blockOf(obsT, 'statement', 'variable').node), 'NCIT:C44272');
             testCase.verifyEqual(edgeOf(obsT, 'entity_id'), {'stim_1'}, 'the wired device');
             testCase.verifyEqual(edgeOf(obsT, 'acquisition_system_id'), {'sys_1'});
             % the times: little-endian float64, seconds from the epoch start
             testCase.verifyEqual(floatsOf(testCase.Dir, E(3).times), ev.T{3}(:) - 2);
-            testCase.verifyEqual(char(E(3).times.data_body.format.node), 'EDAM:format_2333');
+            testCase.verifyEqual(char(ndi.v2.blockOf(E(3).times, 'data_body', 'format').node), 'EDAM:format_2333');
             % the entries: one UTF-8 JSON array of strings, in event order
             vb = E(3).values;
-            testCase.verifyEqual(char(vb.data_body.format.node), 'EDAM:format_3464');
-            testCase.verifyFalse(isfield(vb.data_body, 'compression') && ...
-                ~isempty(vb.data_body.compression), 'no compression block');
+            testCase.verifyEqual(char(ndi.v2.blockOf(vb, 'data_body', 'format').node), 'EDAM:format_3464');
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(vb, 'data_body'), 'compression') && ...
+                ~isempty(ndi.v2.blockOf(vb, 'data_body', 'compression')), 'no compression block');
             testCase.verifyEqual(edgeOf(vb, 'key_id'), edgeOf(E(3).times, 'owner_id'), ...
                 'keyed to the time value of its times');
             bytes = bytesOf(testCase.Dir, vb);
@@ -723,10 +723,10 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(T + 2, ev.T{3}(:));
             testCase.verifyEqual(D, ev.D{3}, 'the entries exactly as expand_eventmarktext gives them');
             % the channel list the readers rebuild is the v1 one
-            groups = out(cellfun(@(d) strcmp(d.base.id, 'body_ai'), out));
+            groups = out(cellfun(@(d) strcmp(ndi.document.idOf(d), 'body_ai'), out));
             ci = ndi.vintage.ingestedChannelList(groups, E);
             testCase.verifyEqual({ci.name}, {'ai1', 'ai2', 'ai3', 'e1', 'mk2', 'tx3'});
-            keep = ~cellfun(@(s) any(strcmp(s.base.id, removed)), out);
+            keep = ~cellfun(@(s) any(strcmp(ndi.document.idOf(s), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
         end
@@ -798,31 +798,31 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(numel(out), numel(structs) + 3, ...
                 'two time values and the second channel''s body added');
             testCase.verifyEqual(numel(rep.added_ids), 3);
-            ids = cellfun(@(x) x.base.id, out, 'UniformOutput', false);
+            ids = cellfun(@(x) ndi.document.idOf(x), out, 'UniformOutput', false);
             % the time bodies: one per time channel, each naming it
             isTi = cellfun(@(x) strcmp(x.document_class.class_name, 'sampled_body') && ...
-                strcmp(char(x.data_body.filename), 'ti_group1_seg.nbf_#'), out);
+                strcmp(char(ndi.v2.blockOf(x, 'data_body', 'filename')), 'ti_group1_seg.nbf_#'), out);
             testCase.assertEqual(nnz(isTi), 2);
             tbs = out(isTi);
             tcs = cellfun(@timeChannelOf, tbs);
             testCase.verifyEqual(sort(tcs), [1 2]);
             tb1 = tbs{tcs == 1};
             tb2 = tbs{tcs == 2};
-            testCase.verifyEqual(tb1.base.id, 'body_ti', 'the first channel keeps the id');
-            testCase.verifyNotEqual(tb2.base.id, 'body_ti');
-            testCase.verifyTrue(ismember(tb2.base.id, rep.added_ids));
+            testCase.verifyEqual(ndi.document.idOf(tb1), 'body_ti', 'the first channel keeps the id');
+            testCase.verifyNotEqual(ndi.document.idOf(tb2), 'body_ti');
+            testCase.verifyTrue(ismember(ndi.document.idOf(tb2), rep.added_ids));
             vA = edgeOf(tb1, 'owner_id');
             vB = edgeOf(tb2, 'owner_id');
             testCase.verifyNotEqual(vA, vB, 'each time channel its own value');
             for v = [vA, vB]
                 val = out{strcmp(ids, v{1})};
                 testCase.verifyEqual(val.document_class.class_name, 'time');
-                testCase.verifyTrue(logical(val.value.data_body));
+                testCase.verifyTrue(logical(ndi.v2.isExternal(val)));
             end
             for tb = {tb1, tb2}
-                testCase.verifyEqual(numel(tb{1}.data.dimensions), 1);
-                testCase.verifyEqual(double(tb{1}.data.dimensions(1).n), 160);
-                testCase.verifyEqual(double(tb{1}.data.dimensions(1).chunk), 100);
+                testCase.verifyEqual(numel(ndi.v2.blockOf(tb{1}, 'data', 'dimensions')), 1);
+                testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(tb{1}, 'data', 'dimensions'), 1).n), 160);
+                testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(tb{1}, 'data', 'dimensions'), 1).chunk), 100);
             end
             % new files, one per v1 segment, each one column, t - t0
             testCase.verifyEqual(numel(rep.written_files{1}), 4);
@@ -1045,7 +1045,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(rep.uneven_time_values, 0);
             testCase.verifyTrue(ismember('body_ti', removed));
             testCase.verifyEqual(numel(out), numel(structs), 'nothing added');
-            ids = cellfun(@(x) x.base.id, out, 'UniformOutput', false);
+            ids = cellfun(@(x) ndi.document.idOf(x), out, 'UniformOutput', false);
             ax = out{strcmp(ids, 'body_ax')};
             testCase.verifyEmpty(edgeOf(ax, 'key_id'));
             t = covOf(ax, 'om:Time');
@@ -1081,11 +1081,11 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
                 'the denominator: the channel group and the time value''s body');
             testCase.verifyEqual(rep.compression_written, 2, rep.first_compression_kept_reason);
             testCase.verifyEqual(rep.compression_kept, 0);
-            b = out{cellfun(@(x) strcmp(x.base.id, 'body_ai'), out)};
+            b = out{cellfun(@(x) strcmp(ndi.document.idOf(x), 'body_ai'), out)};
             [term, params] = compressionOf(b);
             testCase.verifyEqual(term, {'EMPTY:0000452', 'NDI ephys compression'});
             testCase.verifyEqual(params, {'NCIT:C42645', 'int16'}, 'one parameter, Data Type');
-            tb = out{cellfun(@(x) strcmp(x.base.id, 'body_ti'), out)};
+            tb = out{cellfun(@(x) strcmp(ndi.document.idOf(x), 'body_ti'), out)};
             [term, params] = compressionOf(tb);
             testCase.verifyEqual(term, {'EMPTY:0000455', 'NDI time compression'});
             testCase.verifyEqual(params, {'NCIT:C42645', 'float64'});
@@ -1093,9 +1093,9 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             added = out(numel(structs) + 1:end);
             E = ndi.vintage.ingestedEventChannels(added, added);
             testCase.assertEqual(numel(E), 2, rep.first_event_kept_reason);
-            testCase.verifyFalse(isfield(E(1).times.data_body, 'compression') && ...
-                ~isempty(E(1).times.data_body.compression), 'an event body has no block');
-            keep = ~cellfun(@(x) any(strcmp(x.base.id, removed)), out);
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(E(1).times, 'data_body'), 'compression') && ...
+                ~isempty(ndi.v2.blockOf(E(1).times, 'data_body', 'compression')), 'an event body has no block');
+            keep = ~cellfun(@(x) any(strcmp(ndi.document.idOf(x), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
         end
@@ -1147,7 +1147,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(rep.compression_written, 1, rep.first_compression_kept_reason);
             testCase.verifyEqual(rep.compression_segments_disagree_kept, 0);
             testCase.verifyEmpty(rep.malformed);
-            b = out{cellfun(@(x) strcmp(x.base.id, 'body_ai'), out)};
+            b = out{cellfun(@(x) strcmp(ndi.document.idOf(x), 'body_ai'), out)};
             [term, params] = compressionOf(b);
             testCase.verifyEqual(term, {'EMPTY:0000452', 'NDI ephys compression'});
             testCase.verifyEqual(params, {'NCIT:C42645', 'int16'});
@@ -1194,14 +1194,14 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             added = out(numel(structs) + 1:end);
             E = ndi.vintage.ingestedEventChannels(added, added);
             testCase.assertEqual(numel(E), 2);
-            ids = cellfun(@(d) d.base.id, added, 'UniformOutput', false);
+            ids = cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false);
             for k = 1:2
                 obs = added{strcmp(ids, E(k).statement_id)};
                 testCase.verifyEqual(edgeOf(obs, 'entity_id'), {'dev_1'}, 'the rig''s device');
                 testCase.verifyEqual(edgeOf(obs, 'acquisition_system_id'), {'sys_1'});
             end
             % the fixture's acquisition system is a stub: validated without it
-            keep = ~cellfun(@(x) any(strcmp(x.base.id, [removed, {'sys_1'}])), out);
+            keep = ~cellfun(@(x) any(strcmp(ndi.document.idOf(x), [removed, {'sys_1'}])), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
         end
@@ -1225,7 +1225,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             added = out(numel(structs) + 1:end);
             E = ndi.vintage.ingestedEventChannels(added, added);
             testCase.assertEqual(numel(E), 2);
-            ids = cellfun(@(d) d.base.id, added, 'UniformOutput', false);
+            ids = cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false);
             for k = 1:2
                 obs = added{strcmp(ids, E(k).statement_id)};
                 testCase.verifyEqual(edgeOf(obs, 'entity_id'), {'dev_1'}, 'the rig''s device');
@@ -1246,7 +1246,7 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             added = out(numel(structs) + 1:end);
             E = ndi.vintage.ingestedEventChannels(added, added);
             testCase.assertEqual(numel(E), 2);
-            ids = cellfun(@(d) d.base.id, added, 'UniformOutput', false);
+            ids = cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false);
             for k = 1:2
                 obs = added{strcmp(ids, E(k).statement_id)};
                 testCase.verifyEqual(edgeOf(obs, 'entity_id'), {'stim_1'}, 'the wired device');
@@ -1281,12 +1281,12 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(rep.archives_seen, 1, 'one archive, not one per owner');
             testCase.verifyEqual(rep.channel_list_missing, 0);
             testCase.verifyEqual(rep.archives_converted, 1, rep.first_unconvertible_reason);
-            b = out{cellfun(@(x) strcmp(x.base.id, 'body_ai'), out)};
+            b = out{cellfun(@(x) strcmp(ndi.document.idOf(x), 'body_ai'), out)};
             testCase.verifyEqual(b.document_class.class_name, 'sampled_body');
             testCase.verifyEqual(edgeOf(b, 'owner_id'), {'own_1'}, 'its own owner, kept');
             testCase.verifyEqual(rep.channel_list_removed + rep.channel_list_kept, 1, ...
                 'the archive''s one channel list, read with its group');
-            keep = ~cellfun(@(x) any(strcmp(x.base.id, removed)), out);
+            keep = ~cellfun(@(x) any(strcmp(ndi.document.idOf(x), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
             % the control: an owner that names no acquisition system keys
@@ -1308,8 +1308,8 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             key = ndi.vintage.ingestedStimulusLogKey('e1', 'reader_stim');
             cl = body('body_cl', 'channel_list.bin', {'u_cl'});
             ev = body('body_ev', 'evmktx_group1_seg.nbf_#', {'u_ev'});
-            cl.data_body.notes = [key ' ' cl.data_body.notes];
-            ev.data_body.notes = [key ' ' ev.data_body.notes];
+            cl = ndi.v2.setBlockField(cl, 'data_body', 'notes', [key ' ' ndi.v2.blockOf(cl, 'data_body', 'notes')]);
+            ev = ndi.v2.setBlockField(ev, 'data_body', 'notes', [key ' ' ndi.v2.blockOf(ev, 'data_body', 'notes')]);
             structs = {owner(), cl, ev};
             [out, rep, removed] = ndi.migrate.internal.ingestedArchiveBodies( ...
                 structs, testCase.Dir, {});
@@ -1687,7 +1687,7 @@ end
 end
 
 function c = covOf(b, node)
-covs = b.data.covariates;
+covs = ndi.v2.blockOf(b, 'data', 'covariates');
 if isstruct(covs); covs = num2cell(covs); end
 c = [];
 for k = 1:numel(covs)
@@ -1769,9 +1769,9 @@ function [term, params] = compressionOf(b)
 % text} per parameter, flattened
 term = {};
 params = {};
-if ~isfield(b.data_body, 'compression') || ~isstruct(b.data_body.compression); return; end
-cb = b.data_body.compression;
-term = {char(cb.term.node), char(cb.term.name)};
+if ~isfield(ndi.v2.blockStruct(b, 'data_body'), 'compression') || ~isstruct(ndi.v2.blockOf(b, 'data_body', 'compression')); return; end
+cb = ndi.v2.blockOf(b, 'data_body', 'compression');
+term = {char(ndi.v2.blockOf(cb, 'term', 'node')), char(ndi.v2.blockOf(cb, 'term', 'name'))};
 if ~isfield(cb, 'parameters'); return; end
 ps = cb.parameters;
 if isstruct(ps); ps = num2cell(ps); end
@@ -1828,8 +1828,8 @@ function tc = timeChannelOf(b)
 % the time channel a split time body names (condition "time channel",
 % EMPTY:0000374, count); NaN when it names none
 tc = NaN;
-if ~isfield(b.data_body, 'conditions'); return; end
-cs = b.data_body.conditions;
+if ~isfield(ndi.v2.blockStruct(b, 'data_body'), 'conditions'); return; end
+cs = ndi.v2.blockOf(b, 'data_body', 'conditions');
 if isstruct(cs); cs = num2cell(cs); end
 for k = 1:numel(cs)
     if isfield(cs{k}, 'variable') && strcmp(char(cs{k}.variable.node), 'EMPTY:0000374')

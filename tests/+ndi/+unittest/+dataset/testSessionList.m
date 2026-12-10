@@ -56,7 +56,7 @@ classdef testSessionList < matlab.unittest.TestCase
                 'The session_in_a_dataset document should have the correct session_id.');
 
             % check that sess_docs matches the L{i}.document_properties.base.id (implicitly done by search, but verify explicit property)
-            testCase.verifyEqual(doc.document_properties.base.id, sess_docs{1}, ...
+            testCase.verifyEqual(ndi.document.idOf(doc.document_properties), sess_docs{1}, ...
                  'The document ID should match the search ID.');
 
             % Verify other fields in session_in_a_dataset

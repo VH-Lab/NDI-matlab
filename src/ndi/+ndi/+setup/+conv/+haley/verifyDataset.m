@@ -303,6 +303,14 @@ arguments
     s struct
 end
 h = ''; alg = '';
+if ndi.v2.isFlatDocument(s)
+    % a flat document keeps them at its top level (did-schema #414)
+    if isfield(s, 'content_hash') && ~isempty(s.content_hash)
+        h = char(s.content_hash);
+        if isfield(s, 'hash_algorithm'), alg = char(s.hash_algorithm); end
+    end
+    return;
+end
 for f = reshape(fieldnames(s), 1, [])
     b = s.(f{1});
     if isstruct(b) && isscalar(b) && isfield(b, 'content_hash') && ~isempty(b.content_hash)

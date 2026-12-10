@@ -484,8 +484,8 @@ classdef subjectMaker < handle
             p = doc.document_properties;
             if isfield(p, 'subject') && isstruct(p.subject) && isfield(p.subject, 'local_identifier')
                 lid = char(p.subject.local_identifier);
-            elseif isfield(p, 'entity') && isstruct(p.entity) && isfield(p.entity, 'local_identifier')
-                lid = char(p.entity.local_identifier);
+            elseif ~isempty(ndi.v2.blockOf(p, 'entity', 'local_identifier', ''))   % either layout
+                lid = char(ndi.v2.blockOf(p, 'entity', 'local_identifier', ''));
             end
         end
     end % static methods

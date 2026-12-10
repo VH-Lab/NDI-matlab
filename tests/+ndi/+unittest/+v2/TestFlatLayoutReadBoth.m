@@ -54,7 +54,10 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-            nested = did2.schema.cache.shared();
+            % a nested schema set, whichever the run loaded (on a flat run, the
+            % did-schema main set at DID_NESTED_SCHEMA_PATH): the premise is a
+            % nested schema beside a flat copy of it (did-schema #414)
+            nested = ndi.unittest.flat.useNestedSchema(testCase);
             testCase.assumeTrue(ismethod(nested, 'isFlat') && ...
                 any(strcmp(methods('did2.document'), 'idOf')), ...
                 'DID-matlab has no isFlat / idOf (VH-Lab/DID-matlab#576)');
@@ -119,7 +122,7 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
                 'a flat-shaped struct is not read flat on a nested schema');
             testCase.verifyTrue(ndi.v2.hasBlock(n, 'entity'));
             testCase.verifyEqual(ndi.v2.blockStruct(n, 'entity'), n.entity);
-            testCase.verifyEqual(ndi.document(n).id(), n.base.id);
+            testCase.verifyEqual(ndi.document(n).id(), ndi.document.idOf(n));
             testCase.verifyEqual(ndi.v2.layoutPath('entity', 'local_identifier'), 'entity.local_identifier');
         end
 
@@ -185,13 +188,13 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             testCase.verifyFalse(ndi.v2.hasBlock(f, 'directed_relation'));
             testCase.verifyEqual(ndi.v2.blockStruct(f, 'entity'), f);
             testCase.verifyEmpty(ndi.v2.blockStruct(f, 'directed_relation'));
-            testCase.verifyEqual(ndi.document(f).id(), n.base.id, 'ndi.document/id reads `id`');
-            testCase.verifyEqual(did2.document.idOf(f), n.base.id);
+            testCase.verifyEqual(ndi.document(f).id(), ndi.document.idOf(n), 'ndi.document/id reads `id`');
+            testCase.verifyEqual(did2.document.idOf(f), ndi.document.idOf(n));
             % a did_v1 document is read as stored
             v1 = testCase.V1;
             testCase.verifyFalse(ndi.v2.isFlatDocument(v1));
             testCase.verifyEqual(ndi.v2.blockOf(v1, 'subject', 'local_identifier'), 'mouse 9@flat.lab');
-            testCase.verifyEqual(ndi.document(v1).id(), v1.base.id);
+            testCase.verifyEqual(ndi.document(v1).id(), ndi.document.idOf(v1));
             testCase.verifyTrue(ndi.v2.hasBlock(v1, 'subject'));
         end
 
@@ -211,7 +214,7 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             testCase.verifyEqual(report.validated, 2, 'the flat entities validate on the flat schema');
             testCase.verifyEqual(report.v1_not_validated, 1);
             ids = cellfun(@(s) s.id, flat, 'UniformOutput', false);
-            v1Id = testCase.V1.base.id;
+            v1Id = ndi.document.idOf(testCase.V1);
             D = 'ndi.database.implementations.database.did2sqlite';
             find_ = @(q) sort(db.searchIds(feval([D '.toDid2Query'], q)));
 

@@ -613,7 +613,7 @@ classdef DocumentsTest < matlab.unittest.TestCase
                     
                     msg_content_mismatch = "Content of bulk-downloaded NaN/Inf document '" + retrieved_name + "' does not match the original.";
                     narrative(end+1) = "    Testing: Verifying 'base.id' matches.";
-                    testCase.verifyEqual(retrieved_doc.document_properties.base.id, original_doc.document_properties.base.id, msg_content_mismatch);
+                    testCase.verifyEqual(ndi.document.idOf(retrieved_doc.document_properties), ndi.document.idOf(original_doc.document_properties), msg_content_mismatch);
                     narrative(end+1) = "      'base.id' is correct.";
                     narrative(end+1) = "    Testing: Verifying 'base.name' matches.";
                     testCase.verifyEqual(retrieved_doc.document_properties.base.name, original_doc.document_properties.base.name, msg_content_mismatch);

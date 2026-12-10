@@ -270,8 +270,8 @@ function [chunk, has] = timeChunk(b)
 % the chunk of the body's time dimension (term om:Time)
 chunk = NaN;
 has = false;
-if ~isfield(b, 'data') || ~isstruct(b.data) || ~isfield(b.data, 'dimensions'); return; end
-dims = b.data.dimensions;
+dims = ndi.v2.blockOf(b, 'data', 'dimensions', []);   % either layout
+if isempty(dims); return; end
 if isstruct(dims); dims = num2cell(dims); end
 if ~iscell(dims); return; end
 for k = 1:numel(dims)
@@ -417,10 +417,7 @@ end
 end
 
 function fn = bodyFilename(b)
-fn = '';
-if isfield(b, 'data_body') && isstruct(b.data_body) && isfield(b.data_body, 'filename')
-    fn = char(b.data_body.filename);
-end
+fn = char(ndi.v2.blockOf(b, 'data_body', 'filename', ''));   % either layout
 end
 
 function id = baseId(b)

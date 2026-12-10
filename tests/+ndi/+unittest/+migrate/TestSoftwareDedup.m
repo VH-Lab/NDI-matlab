@@ -63,7 +63,7 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
             % ONE survivor, and BOTH leaves point at it.
             sw = allOfClass(kept, 'software');
             testCase.verifyEqual(numel(sw), 1);
-            survivorId = sw{1}.base.id;
+            survivorId = ndi.document.idOf(sw{1});
             testCase.verifyEqual(depValue(firstWithId(kept, 'leaf_a'), 'software_id'), ...
                 survivorId);
             testCase.verifyEqual(depValue(firstWithId(kept, 'leaf_b'), 'software_id'), ...
@@ -518,13 +518,13 @@ end
 function id = idOfClass(bodies, className)
 b = firstOfClass(bodies, className);
 assert(~isempty(b), 'no %s body survived', className);
-id = b.base.id;
+id = ndi.document.idOf(b);
 end
 
 function b = firstWithId(bodies, id)
 b = [];
 for k = 1:numel(bodies)
-    if strcmp(bodies{k}.base.id, id)
+    if strcmp(ndi.document.idOf(bodies{k}), id)
         b = bodies{k}; return;
     end
 end

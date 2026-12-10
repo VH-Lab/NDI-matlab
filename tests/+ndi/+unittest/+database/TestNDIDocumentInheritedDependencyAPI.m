@@ -120,7 +120,7 @@ classdef TestNDIDocumentInheritedDependencyAPI < matlab.unittest.TestCase
             docB = testCase.elementDoc();
             testCase.verifyTrue(docA == docA);
             testCase.verifyFalse(docA == docB);
-            testCase.verifyEqual(docA.id(), docA.document_properties.base.id);
+            testCase.verifyEqual(docA.id(), ndi.document.idOf(docA.document_properties));
         end
 
         function testSetPropertiesStillAssignsANestedPath(testCase)
