@@ -40,17 +40,15 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-            nested = did2.schema.cache.shared();
+            % a nested schema set, whichever the run loaded (on a flat run, the
+            % did-schema main set at DID_NESTED_SCHEMA_PATH): the premise is a
+            % nested schema beside a flat copy of it (did-schema #414)
+            nested = ndi.unittest.flat.useNestedSchema(testCase);
             testCase.assumeTrue(ismethod(nested, 'isFlat') && ...
                 any(strcmp(methods('did2.document'), 'idOf')), ...
                 'DID-matlab has no isFlat / idOf (VH-Lab/DID-matlab#576)');
             testCase.Src = nested.schemaPath;
             testCase.NestedIsFlat = nested.isFlat();
-            % the premise is a NESTED loaded schema beside a flat copy of it;
-            % on a flat did-schema the writers' flat output is what every other
-            % test of the suite reads (did-schema #414)
-            testCase.assumeFalse(testCase.NestedIsFlat, ...
-                'the loaded schema is flat: there is no nested schema to compare with');
             prev = did2.schema.cache.strictMode('TermRegistry', false);
             testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
             d = tempname;
