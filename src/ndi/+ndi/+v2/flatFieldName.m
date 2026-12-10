@@ -1,4 +1,4 @@
-function name = flatFieldName(className, field)
+function name = flatFieldName(className, field, options)
 %FLATFIELDNAME The name a class's field has in the layout the loaded v2 schema uses.
 %
 %   NAME = ndi.v2.flatFieldName(CLASSNAME, FIELD) is FIELD's name on the
@@ -32,7 +32,7 @@ function name = flatFieldName(className, field)
 %      new one, the old name is kept (a flat schema that has not yet renamed
 %      the field keeps working). On a nested schema FIELD is returned as is.
 %
-%   2. Renames made by name, whatever CLASSNAME is (CLASSNAME may be ''):
+%   2. Renames of a field one class declares, made through that class:
 %        Decided by Jess Haley, 2026-12-01 [field renames for consistency]:
 %          global_identifier -> global_identifiers   (entity)
 %          file_pattern      -> file_patterns        (epoch_file_pattern)
@@ -45,9 +45,21 @@ function name = flatFieldName(className, field)
 %        text_kind], the file part:
 %          file_created      -> file_creation_timestamp      (data_body)
 %          file_modified     -> file_modification_timestamp  (data_body)
-%      These go by the layout key alone, in both directions: on a flat
-%      schema the old name becomes the new one; on a nested schema a new
-%      name asked for becomes the old one.
+%      Each is routed through its declaring class. CLASSNAME is the class
+%      FIELD belongs to; with CLASSNAME '' (ndi.v2.fieldName(NAME)) it is
+%      the declaring class above. On a flat schema the old name becomes the
+%      new one only when CLASSNAME, or a class in its chain, declares the
+%      new name and none declares the old one: a field of another class
+%      that happens to share the name (a `filename` of a class that is not
+%      a data_body) keeps its name, and a flat schema that has not yet
+%      renamed the field keeps the old name. On a nested schema a new name
+%      asked for becomes the old one when CLASSNAME is '' or its chain
+%      holds the declaring class.
+%
+%   NAME = ndi.v2.flatFieldName(CLASSNAME, FIELD, 'Declared', false) is the
+%   READ form (ndi.v2.blockOf): a group-2 rename is made whenever
+%   CLASSNAME's chain holds the declaring class, without asking what the
+%   schema declares, so a flat document is read under either spelling.
 %
 %   One rename of [field renames for consistency] changes the value too, so
 %   it is not here: epoch_parameter_reader.file_regex -> file_patterns (a
@@ -61,6 +73,7 @@ function name = flatFieldName(className, field)
 arguments
     className {mustBeTextScalar}
     field {mustBeTextScalar}
+    options.Declared (1,1) logical = true
 end
 field = char(field);
 className = char(className);
@@ -70,17 +83,25 @@ head = regexp(field, '^[^.\[]+', 'match', 'once');
 rest = field(numel(head)+1:end);
 flat = ndi.v2.isFlat();
 
-% 2. renames by name, by the layout key alone
-[old, new] = byNameRenames();
+% 2. renames of a field one class declares, routed through that class
+[old, new, declarer] = byNameRenames();
+c = [];
+try
+    c = did2.schema.cache.shared();
+catch
+end
 if flat
     k = find(strcmp(head, old), 1);
     if ~isempty(k)
-        name = [new{k} rest];
+        if renamedHere(c, className, declarer{k}, old{k}, new{k}, options.Declared)
+            name = [new{k} rest];
+        end
         return;
     end
 else
     k = find(strcmp(head, new), 1);
-    if ~isempty(k)
+    if ~isempty(k) && (isempty(className) || ...
+            any(strcmp(chainOf(c, className), declarer{k})))
         name = [old{k} rest];
     end
     return;   % group 1 renames nothing on a nested schema
@@ -96,24 +117,7 @@ row = find(strcmp(renames(:, 2), head));
 if isempty(row) || isempty(className)
     return;
 end
-c = [];
-try
-    c = did2.schema.cache.shared();
-catch
-end
-chain = {className};
-if ~isempty(c)
-    try
-        if c.hasClass(className)
-            chain = [chain, reshape(cellstr(c.superclasses(className)), 1, [])];
-        end
-    catch
-    end
-end
-chain = [chain, ndi.v2.vetaAliases(className)];
-if ~isempty(ndi.v2.entityTypesFor(className))
-    chain{end+1} = 'entity';   % an entity class merged into `entity` on 2026-10-08
-end
+chain = chainOf(c, className);
 for r = reshape(row, 1, [])
     declarer = renames{r, 1};
     if isempty(declarer)
@@ -132,17 +136,84 @@ for r = reshape(row, 1, [])
 end
 end
 
-function [old, new] = byNameRenames()
-pairs = { ...
-    'global_identifier', 'global_identifiers'; ...
-    'file_pattern',      'file_patterns'; ...
-    'epoch_map_pattern', 'probe_map_patterns'; ...
-    'epoch_map_format',  'probe_map_class'; ...
-    'filename',          'file_name'; ...
-    'file_created',      'file_creation_timestamp'; ...
-    'file_modified',     'file_modification_timestamp'};
-old = pairs(:, 1)';
-new = pairs(:, 2)';
+function [old, new, declarer] = byNameRenames()
+%   old name             new name                       declaring class
+rows = { ...
+    'global_identifier', 'global_identifiers',          'entity'; ...
+    'file_pattern',      'file_patterns',               'epoch_file_pattern'; ...
+    'epoch_map_pattern', 'probe_map_patterns',          'epoch_file_pattern'; ...
+    'epoch_map_format',  'probe_map_class',             'epoch_file_pattern'; ...
+    'filename',          'file_name',                   'data_body'; ...
+    'file_created',      'file_creation_timestamp',     'data_body'; ...
+    'file_modified',     'file_modification_timestamp', 'data_body'};
+old = rows(:, 1)';
+new = rows(:, 2)';
+declarer = rows(:, 3)';
+end
+
+function chain = chainOf(c, className)
+% CLASSNAME, its superclasses on the loaded schema, its 2026-10-08 aliases,
+% and `entity` for an entity class merged into it
+chain = {className};
+if ~isempty(c)
+    try
+        if c.hasClass(className)
+            chain = [chain, reshape(cellstr(c.superclasses(className)), 1, [])];
+        end
+    catch
+    end
+end
+chain = [chain, ndi.v2.vetaAliases(className)];
+if ~isempty(ndi.v2.entityTypesFor(className))
+    chain{end+1} = 'entity';   % an entity class merged into `entity` on 2026-10-08
+end
+end
+
+function tf = renamedHere(c, className, declarer, oldName, newName, declared)
+% true when the group-2 rename OLDNAME -> NEWNAME applies to a field of
+% CLASSNAME ('' = the declaring class) on a flat schema
+if isempty(className)
+    className = declarer;
+end
+chain = chainOf(c, className);
+if ~declared
+    tf = any(strcmp(chain, declarer));
+    return;
+end
+names = declaredNames(c, chain);
+tf = any(strcmp(names, newName)) && ~any(strcmp(names, oldName));
+end
+
+function names = declaredNames(c, chain)
+% the field names the classes of CHAIN declare on the loaded schema
+names = {};
+if isempty(c)
+    return;
+end
+for i = 1:numel(chain)
+    names = [names, ownFieldNames(c, chain{i})]; %#ok<AGROW>
+end
+end
+
+function names = ownFieldNames(c, className)
+names = {};
+try
+    if ~c.hasClass(className)
+        return;
+    end
+    own = c.ownFields(className);
+catch
+    return;
+end
+names = cell(1, numel(own));
+for k = 1:numel(own)
+    f = own{k};
+    if isstruct(f) && isfield(f, 'name')
+        names{k} = char(f.name);
+    else
+        names{k} = '';
+    end
+end
 end
 
 function r = rootClass(c)
@@ -161,22 +232,6 @@ tf = false;
 if isempty(c)
     return;
 end
-try
-    if ~c.hasClass(className)
-        return;
-    end
-    own = c.ownFields(className);
-catch
-    return;
-end
-names = cell(1, numel(own));
-for k = 1:numel(own)
-    f = own{k};
-    if isstruct(f) && isfield(f, 'name')
-        names{k} = char(f.name);
-    else
-        names{k} = '';
-    end
-end
+names = ownFieldNames(c, className);
 tf = any(strcmp(names, oldName)) && ~any(strcmp(names, newName));
 end

@@ -25,7 +25,10 @@ if ndi.v2.isFlatDocument(p)
     if strcmp(field, 'value')
         field = ndi.v2.valueCellName(block);   % 'value' unless the kind names its cell
     end
-    field = ndi.v2.fieldName(field);   % a field renamed with the flat layout
+    % a field renamed with the flat layout, through BLOCK, the class it
+    % belongs to (ndi.v2.flatFieldName renames only a field BLOCK's chain
+    % declares under the new name)
+    field = ndi.v2.flatFieldName(block, field);
     p.(field) = value;
     return;
 end
