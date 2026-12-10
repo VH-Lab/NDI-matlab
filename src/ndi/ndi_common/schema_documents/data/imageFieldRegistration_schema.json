@@ -1,0 +1,130 @@
+{
+	"classname": "imageFieldRegistration",
+	"superclasses": [
+		"base",
+		"epochid"
+	],
+	"depends_on": [
+		{
+			"name": "image_element_id",
+			"mustbenotempty": 1
+		}
+	],
+	"imageFieldRegistration": [
+		{
+			"name": "group_name",
+			"type": "string",
+			"default_value": "",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "The name of the group of imaging fields that are registered to one another (for example, the name of the analyzetpstack stack). Fields with the same group_name share one coordinate system."
+		},
+		{
+			"name": "reference_epochid",
+			"type": "string",
+			"default_value": "",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "The epoch that serves as the reference for this imaging location (for example, the first recording made there). Empty if there is none."
+		},
+		{
+			"name": "depth",
+			"type": "double",
+			"default_value": [
+				0
+			],
+			"parameters": [
+				-10000000,
+				10000000,
+				1
+			],
+			"queryable": 1,
+			"documentation": "The depth of the imaging field, in depth_units."
+		},
+		{
+			"name": "depth_units",
+			"type": "string",
+			"default_value": "micrometer",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "The units of depth."
+		},
+		{
+			"name": "offset_x",
+			"type": "double",
+			"default_value": [
+				0
+			],
+			"parameters": [
+				-10000000,
+				10000000,
+				1
+			],
+			"queryable": 1,
+			"documentation": "The x offset of this imaging location in the group, in coord_units. The position of a point in the coordinates of the group is its position in the regions of interest of this epoch minus the offset and minus the initial drift."
+		},
+		{
+			"name": "offset_y",
+			"type": "double",
+			"default_value": [
+				0
+			],
+			"parameters": [
+				-10000000,
+				10000000,
+				1
+			],
+			"queryable": 1,
+			"documentation": "The y offset of this imaging location in the group, in coord_units."
+		},
+		{
+			"name": "initial_drift_x",
+			"type": "double",
+			"default_value": [
+				0
+			],
+			"parameters": [
+				-10000000,
+				10000000,
+				1
+			],
+			"queryable": 1,
+			"documentation": "The x drift of the first frame of this epoch with respect to the frame that the regions of interest are drawn in, in coord_units. A point at x in the regions of interest of this epoch is at x minus initial_drift_x in the first frame."
+		},
+		{
+			"name": "initial_drift_y",
+			"type": "double",
+			"default_value": [
+				0
+			],
+			"parameters": [
+				-10000000,
+				10000000,
+				1
+			],
+			"queryable": 1,
+			"documentation": "The y drift of the first frame of this epoch, in coord_units."
+		},
+		{
+			"name": "has_drift_correction",
+			"type": "integer",
+			"default_value": 0,
+			"parameters": [
+				0,
+				1,
+				0,
+				0
+			],
+			"queryable": 1,
+			"documentation": "1 if a drift correction was available for this epoch, 0 if not (the initial drift is then 0 because it is not known)."
+		},
+		{
+			"name": "coord_units",
+			"type": "string",
+			"default_value": "pixel",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "The units of the offsets and drifts."
+		}
+	]
+}

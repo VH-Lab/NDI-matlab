@@ -222,6 +222,10 @@ function [S, report] = importLi2008Experiment(dirname, options)
             'FillMissingFrameTimes', false, 'MarkValidIntervals', true);
     end
 
+    % depth, offset and initial drift of each recording of the stack
+    report.registration = ndi.setup.conv.vhlab.twophoton.importStackRegistration(S, stackFile, ...
+        'Overwrite', options.Overwrite);
+
     % --- Step 8: brain area ---
     % All of the imaging in this study was in primary visual cortex.
 
