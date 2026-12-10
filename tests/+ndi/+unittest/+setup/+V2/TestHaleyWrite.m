@@ -159,7 +159,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 rig = hit{1};
                 testCase.verifyEqual(rig.document_class.class_name, 'subject', 'a physical entity');
                 testCase.verifyEqual(ndi.v2.vocabHandle('entity_type', rig.subject.type), 'device');
-                testCase.verifyEqual(char(rig.subject.name), char(asys{k}.(ndi.vintage.acquisitionConfigurationClass()).name));
+                testCase.verifyEqual(char(rig.subject.name), char(ndi.v2.blockOf(asys{k}, ndi.vintage.acquisitionConfigurationClass(), 'name')));
                 testCase.verifyFalse(isfield(rig.subject, 'local_identifier'), 'the rig device writes name only');
                 testCase.verifyEqual(edge(rig, 'session_id'), edge(asys{k}, 'session_id'), ...
                     'in the system''s session');
@@ -1078,7 +1078,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(edge(a, 'interpreter_id'), ids('matlab'));
             testCase.verifyEqual(edge(a, 'operating_system_id'), ids('macos'));
             % `datum_type` was renamed `data_type` on 2026-10-08
-            testCase.verifyEqual(ndi.v2.blockOf(a, 'value', 'data_type', a.value.datum_type), 'bool');
+            testCase.verifyEqual(ndi.v2.blockOf(a, 'value', 'data_type', ndi.v2.blockOf(a, 'value', 'datum_type')), 'bool');
             mp = entries(ndi.v2.blockOf(a, 'interaction', 'method').parameters);
             % [Haley terms general]: PATO:0001334 diameter (EMPTY:0000122 obsolete)
             testCase.verifyEqual(mp{1}.variable.name, 'diameter');
@@ -1182,7 +1182,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(k1{2}.n, 1, 'only the midpoint was tracked');
             testCase.verifyEqual(k1{2}.term(1).node, 'EMPTY:0000137', 'body midpoint');
             testCase.verifyEqual(k1{3}.variable.node, 'NCIT:C44465', 'coordinate');
-            testCase.verifyEqual({ndi.v2.blockOf(k1{3}, 'term', 'node')}, {'NCIT:C44477', 'NCIT:C44478'});
+            testCase.verifyEqual({k1{3}.term.node}, {'NCIT:C44477', 'NCIT:C44478'});
             mp = entries(ndi.v2.blockOf(p, 'interaction', 'method').parameters);
             names = cellfun(@(m) m.variable.name, mp, 'UniformOutput', false);
             testCase.verifyEqual(sort(names(:)'), {'interpolation method', 'maximum gap filled'});
@@ -1271,8 +1271,8 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyNotEmpty(pos);
             k = axisEntries(pos{1});
             testCase.verifyEqual(k{2}.n, 2, 'midpoint and head');
-            testCase.verifyEqual({ndi.v2.blockOf(k{2}, 'term', 'node')}, {'EMPTY:0000137', 'EMPTY:0000352'});
-            testCase.verifyEqual({ndi.v2.blockOf(k{2}, 'term', 'name')}, {'body midpoint', 'anterior end point'});
+            testCase.verifyEqual({k{2}.term.node}, {'EMPTY:0000137', 'EMPTY:0000352'});
+            testCase.verifyEqual({k{2}.term.name}, {'body midpoint', 'anterior end point'});
         end
 
         function testDensityAppliesThePlatePeptoneCorrection(testCase)
@@ -1434,7 +1434,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             keys = axisEntries(sp{1});
             testCase.verifyNumElements(keys, 2);
             testCase.verifyEqual(keys{2}.variable.name, 'encounter period');
-            testCase.verifyEqual({ndi.v2.blockOf(keys{2}, 'term', 'name')}, {'during the encounter', 'after the encounter'});
+            testCase.verifyEqual({keys{2}.term.name}, {'during the encounter', 'after the encounter'});
             % the layout is declared, not noted (did-schema 59cd34b, decision #120)
             testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'data', 'datum_order'), 'F', 'the encounter fastest');
             testCase.verifyFalse(contains(ndi.v2.blockOf(sp{1}, 'statement', 'notes'), 'column-major'));
@@ -2366,7 +2366,7 @@ function name = intensitySlot()
 s = did2.schema.cache.shared().getClass('intensity');
 f = s.fields;
 if isstruct(f); f = num2cell(f); end
-v = f{cellfun(@(d) strcmp(char(d.name), 'value'), f)};
+v = f{cellfun(@(d) strcmp(char(d.name), ndi.v2.valueCellName('intensity')), f)};   % `value`, or the cell named for its kind
 sub = v.fields;
 if isstruct(sub); sub = num2cell(sub); end
 name = char(sub{1}.name);

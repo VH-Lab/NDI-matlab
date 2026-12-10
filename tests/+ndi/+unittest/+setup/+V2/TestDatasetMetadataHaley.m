@@ -368,7 +368,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             leaf = ndi.v2.dateLeaf();
             testCase.verifyTrue(isfield(cy{1}, leaf) && ~isfield(cy{1}, 'text'), ...
                 'the copyright year is a date assertion, not text');
-            dv = cy{1}.(leaf).value;
+            dv = ndi.v2.valueCell(cy{1}, leaf);   % either layout, either cell name
             if iscell(dv), dv = [dv{:}]; end
             testCase.verifyNumElements(dv, 1);
             testCase.verifyEqual(ndi.v2.dateText(dv), '2025');
