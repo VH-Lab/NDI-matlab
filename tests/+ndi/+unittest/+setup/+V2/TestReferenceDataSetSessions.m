@@ -74,7 +74,7 @@ classdef TestReferenceDataSetSessions < matlab.unittest.TestCase
             % a second reference, stored with the dataset: an organism at the
             % dataset level derived from it
             D = {'SessionId', id.dataset};
-            ref2 = did2.build.document('entity', struct('type', ...
+            ref2 = did2.build.document('entity', struct(ndi.v2.flatFieldName('entity', 'type'), ...   % entity_type flat
                 ndi.setup.V2.registeredTerm('NCIT:C47824'), 'name', 'Xenium panel v1'), D{:});
             id.reference2 = ndi.document.idOf(ref2);
             worm2 = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'worm2', ...
@@ -155,7 +155,7 @@ if withDataset
 end
 % the reference Data Set, as DID-matlab +migrators_j/gene_list.m mints it,
 % and an entity derived from it, stored with the session
-ref = did2.build.document('entity', struct('type', ...
+ref = did2.build.document('entity', struct(ndi.v2.flatFieldName('entity', 'type'), ...   % entity_type flat
     ndi.setup.V2.registeredTerm('NCIT:C47824'), 'name', 'GRCm39'), S{:});
 id.reference = ndi.document.idOf(ref);
 child = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'worm1', ...

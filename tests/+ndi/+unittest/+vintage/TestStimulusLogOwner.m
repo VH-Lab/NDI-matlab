@@ -109,7 +109,7 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
             for e = {'epoch_s1', 'epoch_s10'}
                 lid = e{1};
                 epoch = did2.build.document('entity', ...
-                    struct('type', epochType, 'local_identifier', lid), S{:});
+                    struct(ndi.v2.flatFieldName('entity', 'type'), epochType, 'local_identifier', lid), S{:});   % entity_type flat
                 % THE TIME MODEL (did-schema #449): the epoch's during
                 % time and one time per (clock, system), each owned by
                 % its system's device (T7 [every epoch clock time names
