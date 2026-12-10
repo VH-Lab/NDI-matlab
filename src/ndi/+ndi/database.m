@@ -91,7 +91,13 @@ classdef database
             % ndi.compat layer that reshaped probe_location and treatment
             % here is removed (Decided by Jess Haley, 2026-10-23 [compat
             % write layer removed]; VH-Lab/NDI-matlab#1055).
+            % a write: the v1-read cache is stale from here (Jess Haley,
+            % 2026-12-10 [v1 reads cache part_of parents and
+            % group members]; ndi.vintage.readCache), before and after so
+            % a backend that fails part way still leaves it stale
+            ndi.vintage.readCacheGeneration('bump');
             ndi_database_obj = do_add(ndi_database_obj, ndi_document_obj, add_parameters);
+            ndi.vintage.readCacheGeneration('bump');
         end % add()
 
         function [ndi_document_obj] = read(ndi_database_obj, ndi_document_id)
@@ -213,7 +219,9 @@ classdef database
             % [the session index has a batch remove], [a batch remove
             % rebuilds past 1% or 200 documents]). Every other backend
             % removes the ids one at a time, as before.
+            ndi.vintage.readCacheGeneration('bump');   % a write (see ADD)
             do_remove_batch(ndi_database_obj, ndi_document_id_list, 'OnMissing', options.OnMissing);
+            ndi.vintage.readCacheGeneration('bump');
         end % remove()
 
         function docids = alldocids(ndi_database_obj)
