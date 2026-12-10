@@ -1,6 +1,6 @@
 name: V2 import (Haley) -- fast
 # THROWAWAY flat measurement: this file is touched to run the job on each measured head
-# (head 2: claude/flat-reads-ndi 8ab9f410).
+# (head 3: claude/flat-reads-ndi d9652391a).
 
 # Stage-by-stage tests of ndi.setup.conv.haley.import_V2 and the generic
 # ndi.setup.V2 makers it uses, and TestGenericDatasetEndToEnd: a small
