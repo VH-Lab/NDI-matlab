@@ -53,7 +53,9 @@ if strcmp(className, 'subject')
 end
 % the type's node and the name the schema stores for it (Jess Haley 2026-10-22
 % [vocabulary nodes] L2: written with its node, matched by node)
-ent = struct('type', ndi.v2.vocabTerm('entity_type', type));
+% the field is `entity_type` on a flat schema ([timestamps, entity_type and
+% text_kind], 2026-12-01; ndi.v2.flatFieldName), `type` on a nested one
+ent = struct(ndi.v2.flatFieldName('entity', 'type'), ndi.v2.vocabTerm('entity_type', type));
 if strcmp(className, 'person') && ~isfield(fields, 'name')
     % the type registry asks a person for a display name; the spec gives parts
     parts = {};
