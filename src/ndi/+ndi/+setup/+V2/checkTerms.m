@@ -41,9 +41,15 @@ end
 
 before = did2.build.unregisteredTerms();
 prevStrict = did2.schema.cache.strictMode('TermRegistry', false);
+% THE BINDING CHECK IS HELD OFF WHILE TERMS ARE COLLECTED, as TermRegistry is
+% (did-schema#89): with DID_ENFORCE_BINDING_CONFORMANCE armed, a bound variable
+% with no node (a term the registry does not hold, written by name) is refused
+% as malformed before it can be listed, so one run would stop at the first
+% unregistered term instead of listing them all. Both switches are restored.
+prevBinding = did2.schema.cache.strictMode('BindingConformance', false);
 prevCollect = did2.build.unregisteredTerms('-collect', true);
 did2.build.unregisteredTerms('-reset');
-restore = onCleanup(@() restoreTerms(prevStrict, prevCollect, before)); %#ok<NASGU>
+restore = onCleanup(@() restoreTerms(prevStrict, prevCollect, before, prevBinding)); %#ok<NASGU>
 
 varargout = cell(1, max(nargout - 1, 0));
 if isempty(varargout)
@@ -68,14 +74,16 @@ if options.Raise && ~isempty(terms)
 end
 end
 
-function restoreTerms(prevStrict, prevCollect, before)
+function restoreTerms(prevStrict, prevCollect, before, prevBinding)
 % the switches as they were, and the list as the caller had it
 arguments
     prevStrict
     prevCollect
     before struct
+    prevBinding
 end
 did2.schema.cache.strictMode('TermRegistry', prevStrict);
+did2.schema.cache.strictMode('BindingConformance', prevBinding);
 did2.build.unregisteredTerms('-reset');
 for k = 1:numel(before)
     for c = 1:before(k).count

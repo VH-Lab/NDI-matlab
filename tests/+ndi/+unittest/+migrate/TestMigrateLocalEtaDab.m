@@ -1084,17 +1084,37 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % #88: the window is the manipulation's time_reference_id, a
             % relative_time_reference whose referent_id is the EPOCH entity
             % (its local_identifier the v1 epoch id, its session_id edge the
-            % session)
-            win = struct('stim', {}, 'session', {}, 'epoch', {}, 'start', {}, 'duration', {});
+            % session), its start counted from the epoch's start.
+            % The time model (did-schema #449; [times are linked from the
+            % time, not the epoch], [a time states its relation to its
+            % origin], Jess Haley, 2026-12-02): the window is a
+            % `time_reference` whose origin_id is the last labelled epoch and
+            % whose origin_relation is BFO:0000062 "preceded by", so its
+            % seconds count from the epoch's END (value start 0, end the
+            % gap's length; sliceTetanus). Both shapes are read.
+            win = struct('stim', {}, 'session', {}, 'epoch', {}, 'start', {}, ...
+                'duration', {}, 'fromEnd', {});
             for k = 1:numel(tet)
                 m = tet{k};
                 ref = byId(edgeOf(m, 'time_reference_id'));
-                ep = byId(edgeOf(ref, 'referent_id'));
-                v = ref.relative_time_reference.value;
-                ndi.unittest.migrate.verifyClock(testCase, v.clock, 'exp_global_time');   % by node [clock terms get nodes]
+                if strcmp(ref.document_class.class_name, 'relative_time_reference')   % #88
+                    ep = byId(edgeOf(ref, 'referent_id'));
+                    v = ref.relative_time_reference.value;
+                    ndi.unittest.migrate.verifyClock(testCase, v.clock, 'exp_global_time');   % by node [clock terms get nodes]
+                    st = v.start.seconds; du = v.duration.seconds; fromEnd = false;
+                else                                                                     % the time model
+                    verifyEqual(testCase, ref.document_class.class_name, 'time_reference', ...
+                        'a tetanus window is neither a relative_time_reference nor a time_reference');
+                    ep = byId(edgeOf(ref, 'origin_id'));
+                    tr = ndi.v2.blockStruct(ref, 'time_reference');   % either layout
+                    verifyEqual(testCase, char(tr.origin_relation.node), 'BFO:0000062', ...
+                        'a tetanus window counts from its epoch''s end ("preceded by")');
+                    st = tr.value.start.seconds;
+                    du = tr.value.('end').seconds - st; fromEnd = true;
+                end
                 win(end+1) = struct('stim', edgeOf(m, 'instrument_id'), ...
-                    'session', edgeOf(ep, 'session_id'), 'epoch', ep.entity.local_identifier, ...
-                    'start', v.start.seconds, 'duration', v.duration.seconds); %#ok<AGROW>
+                    'session', edgeOf(ep, 'session_id'), 'epoch', ndi.v2.blockOf(ep, 'entity', 'local_identifier', ''), ...
+                    'start', st, 'duration', du, 'fromEnd', fromEnd); %#ok<AGROW>
             end
 
             % ---- the v1 epoch times and labels ---------------------------
@@ -1123,7 +1143,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 for w = 1:numel(win)
                     if ~strcmp(win(w).stim, stim) || ~strcmp(win(w).session, b.base.session_id); continue; end
                     ref = t0t1([win(w).session '|' win(w).epoch]);
-                    ws = ref(1) + win(w).start / 86400;
+                    ws = ref(1 + win(w).fromEnd) + win(w).start / 86400;   % from the epoch's end on the time model
                     we = ws + win(w).duration / 86400;
                     dist = abs(t(1) - ws);
                     if dist < best

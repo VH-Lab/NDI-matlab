@@ -65,7 +65,8 @@ function [plan, report] = sliceTetanus(v1Bodies, structs, epochIndex)
 %   6. THE TETANUS PROTOCOL FROM THE FOLDER. The post-tetanus recordings sit in
 %      a folder named `TLS` or `TLS <f> Hz <d> s`; where the folder states the
 %      protocol (every "after" epoch of the run agrees), the manipulation's
-%      `method.parameters` carry frequency and duration as written. Plain
+%      `method.parameters` carry frequency (NCIT:C25515) and duration
+%      (NCIT:C25330) as written. Plain
 %      `TLS` records nothing.
 %
 %   7. A REGION PART OF THE ANIMAL MOVES UNDER ITS SLICE (Decided by Jess
@@ -1055,8 +1056,12 @@ state = 'stated';
 % units, so `source_unit` is the same term as `unit`.
 HZ = struct('node', 'om:hertz', 'name', 'hertz');
 SEC = struct('node', 'om:second-Time', 'name', 'second');
+% The variables are registered terms ([Dab tetanus parameter terms], Jess
+% Haley, 2026-12-10, did-schema did_v2_go_forward_class_audit.md;
+% VH-Lab/NDI-matlab#1388): a bound variable carries a node (did-schema #89).
 params = struct( ...
-    'variable', {struct('node', '', 'name', 'frequency'), struct('node', '', 'name', 'duration')}, ...
+    'variable', {did2.build.term('NCIT:C25515', 'Temporal Frequency'), ...
+                 did2.build.term('NCIT:C25330', 'Duration')}, ...
     'unit', {HZ, SEC}, ...
     'source_unit', {HZ, SEC}, ...
     'quantity', {struct('value', str2double(tok{1}), 'source_value', tok{1}), ...

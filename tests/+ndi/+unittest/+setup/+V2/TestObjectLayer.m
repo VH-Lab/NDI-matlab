@@ -716,40 +716,47 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             testCase.verifyError(@() ndi.entity.search(S, {'kind', 'subject'}), 'ndi:entity:search:subjectKind');
         end
 
-        function testGetsubjectsReturnsOnlyBiologicalSubjects(testCase)
-            % getsubjects on v2 answers as on v1 (Jess Haley, 2026-10-21):
-            % the organisms, cultures, tissues, cells and groups, never a
-            % plate (material) or an instrument (device). Session and dataset.
-            bio = ndi.v2.subjectTypes();
+        function testGetsubjectsReturnsTheOrganismsAndCultures(testCase)
+            % CHANGED 2026-12-10 for [getsubjects is organisms and cultures]
+            % (Jess Haley, did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md). Until then this
+            % test expected getsubjects to keep every biological entity
+            % (ndi.v2.subjectTypes: organisms, cultures, tissues, cells and
+            % groups) and to equal `isa subject` on v2. getsubjects is now
+            % the entities whose type is organism or culture, by one search:
+            % the worms, never their cohorts (groups), a plate (material) or
+            % an instrument (device). Session and dataset. ndi.entity.search
+            % over ndi.v2.subjectTypes still finds every subject type.
+            keep = {'organism', 'culture'};
             idsOf = @(c) sort(cellfun(@(d) char(d.id()), c, 'UniformOutput', false));
             entIds = @(c) sort(cellfun(@(x) char(x.document_id), c, 'UniformOutput', false));
             for holder = {testCase.Session, testCase.Dataset}
                 H = holder{1};
                 all_ = ndi.entity.search(H, {'type', '*'});
                 types = cellfun(@(x) char(x.type), all_, 'UniformOutput', false);
-                apparatus = all_(~ismember(types, bio));
-                testCase.assertNotEmpty(apparatus, sprintf( ...
-                    'the fixture read through a %s has non-biological entities', class(H)));
+                others = all_(~ismember(types, keep));
+                testCase.assertNotEmpty(others, sprintf( ...
+                    'the fixture read through a %s has entities that are not organisms or cultures', class(H)));
                 got = H.getsubjects();
                 testCase.verifyClass(got, 'cell');
                 testCase.verifyTrue(all(cellfun(@(d) isa(d, 'ndi.document'), got)), ...
                     'getsubjects returns ndi.document objects, as a database_search does');
                 gotIds = idsOf(got);
-                bioIds = unique(entIds(ndi.entity.search(H, {'type', bio})));
-                testCase.verifyTrue(all(ismember(bioIds, gotIds)), ...
-                    sprintf('getsubjects on a %s keeps every biological entity', class(H)));
-                untyped = setdiff(gotIds, bioIds);
-                % entityDocuments writes the entity's type from 'Type' (the
-                % instruments are devices)
-                testCase.verifyEmpty(untyped, ...
-                    sprintf('getsubjects on a %s is exactly the biological entities', class(H)));
+                want = unique(entIds(ndi.entity.search(H, {'type', keep})));
+                testCase.verifyEqual(gotIds, want, ...
+                    sprintf('getsubjects on a %s is not exactly the organisms and cultures', class(H)));
                 testCase.verifyNotEmpty(gotIds, 'the worms are subjects');
-                testCase.verifyFalse(any(ismember(entIds(apparatus), gotIds)), ...
-                    sprintf('getsubjects on a %s leaves out every device and material', class(H)));
+                testCase.verifyFalse(any(ismember(entIds(others), gotIds)), sprintf( ...
+                    'getsubjects on a %s returns a group, a device or a material', class(H)));
+                groups = ndi.entity.search(H, {'type', 'group'});
+                testCase.verifyNotEmpty(groups, sprintf( ...
+                    'the fixture read through a %s has no cohort (group) to leave out', class(H)));
             end
-            testCase.verifyEqual(idsOf(testCase.Session.getsubjects()), ...
-                idsOf(testCase.Session.database_search(ndi.query('', 'isa', 'subject'))), ...
-                'on v2, getsubjects is `isa subject` (already the biological types)');
+            bio = unique(entIds(ndi.entity.search(testCase.Session, {'type', ndi.v2.subjectTypes()})));
+            testCase.verifyTrue(all(ismember(idsOf(testCase.Session.getsubjects()), bio)), ...
+                'a subject getsubjects returns is not a subject type');
+            testCase.verifyGreaterThan(numel(bio), numel(testCase.Session.getsubjects()), ...
+                'ndi.entity.search over ndi.v2.subjectTypes no longer finds more (the cohorts) than getsubjects');
         end
 
         function testTypesPassTheirAssertionsToInstances(testCase)
