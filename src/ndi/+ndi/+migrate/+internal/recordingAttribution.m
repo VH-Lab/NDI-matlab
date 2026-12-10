@@ -319,7 +319,11 @@ for k = 1:numel(candidates)
     if ~viaSubject && isUnresolvedVariable(out) && isempty(nameOf(getVariable(out)))
         donorVar = donorVariable(probeId);
         if ~isempty(donorVar) && ~isempty(nodeOf(donorVar))
-            out.(variableBlock(out)).variable = donorVar;
+            if ndi.v2.isFlatDocument(out)
+                out.variable = donorVar;   % flat: top level (did-schema #414)
+            else
+                out.(variableBlock(out)).variable = donorVar;
+            end
             report.variable_carried = report.variable_carried + 1;
         end
     end
@@ -417,6 +421,10 @@ end
 
 function v = getVariable(body)
 v = [];
+if ndi.v2.isFlatDocument(body)
+    v = ndi.v2.blockOf(body, 'statement', 'variable', []);   % flat (did-schema #414)
+    return;
+end
 blk = variableBlock(body);
 if ~isempty(blk) && isfield(body.(blk), 'variable')
     v = body.(blk).variable;

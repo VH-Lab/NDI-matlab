@@ -71,7 +71,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             ex = pick('inclusion in analysis');
             testCase.verifyNumElements(ex, 1);
             testCase.verifyEmpty(pick('reason for inclusion in analysis'));
-            testCase.verifyFalse(isfield(ex{1}.statement, 'notes') && ~isempty(ndi.v2.blockOf(ex{1}, 'statement', 'notes')));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(ex{1}, 'statement'), 'notes') && ~isempty(ndi.v2.blockOf(ex{1}, 'statement', 'notes')));
         end
 
         function testABacterialPatchHasItsCultureType(testCase)
@@ -242,7 +242,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 'plate, 1 (plate 14) in a food deprivation plate (decision #55)']);
             find1 = @(child, parent, name) rel(cellfun(@(r) ...
                 strcmp(edge(r, 'child_id'), idOf(child)) && strcmp(edge(r, 'parent_id'), idOf(parent)) ...
-                && ndi.v2.vocabIs('relation', r.directed_relation.relation, name), rel));
+                && ndi.v2.vocabIs('relation', ndi.v2.blockOf(r, 'directed_relation', 'relation'), name), rel));
 
             % a patch is contained_in its plate (decision #107), from the
             % plate's seeding to its last recording
@@ -458,7 +458,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(sum(strcmp(kinds, 'acclimation plate')), 3);
             testCase.verifyEqual(sum(strcmp(kinds, 'food deprivation plate')), 1);
             rel = docs(strcmp(classes, 'directed_relation'));
-            instanceOf = @(local) rel(cellfun(@(r) ndi.v2.vocabIs('relation', r.directed_relation.relation, ...
+            instanceOf = @(local) rel(cellfun(@(r) ndi.v2.vocabIs('relation', ndi.v2.blockOf(r, 'directed_relation', 'relation'), ...
                 'instance_of') && strcmp(edge(r, 'child_id'), idOf(local)), rel));
             % the species: once, on the strain entity the cohort is an
             % instance_of (decision #112)
@@ -680,14 +680,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(edge(prep{1}, 'value_id'), edge(seed{1}, 'formulation_id'), ...
                 'the dilution is made to the formulation the patch''s seeding dose names');
             plan = md{cellfun(@(d) strcmp(ndi.document.idOf(d), ids('suspension_op50_20220202')), md)};
-            g = entries(ndi.v2.blockOf(plan, 'formulation', 'value').ingredients);
+            g = entries(ndi.v2.valueCell(plan, 'formulation').ingredients);
             testCase.verifyEqual(ndi.v2.blockOf(g{1}, 'concentration', 'source_numeric'), 10, 'the plan: target OD600 10');
             testCase.verifyEqual(ndi.v2.blockOf(g{1}, 'concentration', 'optical_density'), 10);
             ob = aboutMd(stockId, 'concentration_observation');
             ob = ob(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, 'MCO:0000059'), ob));
             testCase.verifyNumElements(ob, 1, 'the stock''s OD600Real');
             testCase.verifyEqual(ndi.v2.blockOf(ob{1}, 'statement', 'variable').node, 'MCO:0000059');
-            testCase.verifyEqual(numbers(ndi.v2.blockOf(ob{1}, 'concentration', 'value'), ...
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(ob{1}, 'concentration'), ...
                 'source_numeric'), 10.2, 'AbsTol', 1e-12, 'measured, not the plan');
             testCase.verifyEqual(edge(ob{1}, 'instrument_id'), ids('spectrophotometer_1'));
             testCase.verifyEqual(ndi.v2.blockOf(ob{1}, 'interaction', 'method').term.node, 'NCIT:C85776', ...
@@ -702,7 +702,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyNumElements(cfu, 1);
             testCase.verifyEqual(ndi.v2.blockOf(cfu{1}, 'statement', 'variable').name, 'Cell Density');
             testCase.verifyEqual(ndi.v2.blockOf(cfu{1}, 'interaction', 'method').term.node, 'NCIT:C130166');
-            cv = entries(ndi.v2.blockOf(cfu{1}, 'concentration', 'value'));
+            cv = entries(ndi.v2.valueCell(cfu{1}, 'concentration'));
             testCase.verifyEqual(cv{1}.particles_per_liter, 500 * 2e10, 'RelTol', 1e-12);
             testCase.verifyEqual(cv{1}.source_numeric, 500 * 2e7, 'RelTol', 1e-12);
             testCase.verifyEqual(cv{1}.source_unit, ndi.setup.V2.sourceUnit('CFU/mL'));
@@ -999,7 +999,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             result = testCase.write("concentration_0001", ["metadata", "calculations"]);
             ge = result.written{1}.geometry;
             c = ge.counts;
-            testCase.verifyEqual([c.coordinate_system, c.arena, c.reference_mark, c.lawn], [4 4 3 4], ...
+            testCase.verifyEqual([ndi.v2.blockStruct(c, 'coordinate_system'), c.arena, c.reference_mark, c.lawn], [4 4 3 4], ...
                 'plate 14''s reference mark mask is empty, so none');
             testCase.verifyEqual(c.registration, 3, 'the three videos of plates with a lawn clip');
             testCase.verifyEqual(c.nearest_patch, 4);
@@ -1209,7 +1209,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 'signed distance to region boundary: the sign is the variable''s ([Haley terms general])');
             testCase.verifyEqual(conditionTerms(de{1}), {'bacterial patch'}, ...
                 'the region it is measured to: Location = bacterial patch');
-            testCase.verifyFalse(isfield(de{1}.statement, 'notes') && ~isempty(ndi.v2.blockOf(de{1}, 'statement', 'notes')), ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(de{1}, 'statement'), 'notes') && ~isempty(ndi.v2.blockOf(de{1}, 'statement', 'notes')), ...
                 'no sign convention in notes');
             v = testCase.bodyValues(sessionPath, docs, classes, ndi.document.idOf(de{1}), 'double');
             testCase.verifyEqual(v(:)', 2 * 1e-3 / 33 * ones(1, 5), 'AbsTol', 1e-15);
@@ -1267,7 +1267,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             % the worms' tracks (the patch centres are position calculations too)
             pos = docs(strcmp(classes, 'position_calculation') & cellfun(@(d) isfield(d, 'data') ...
-                && isfield(d.data, 'dimensions') && ~isempty(ndi.v2.blockOf(d, 'data', 'dimensions')), docs));
+                && isfield(ndi.v2.blockStruct(d, 'data'), 'dimensions') && ~isempty(ndi.v2.blockOf(d, 'data', 'dimensions')), docs));
             testCase.verifyNotEmpty(pos);
             k = axisEntries(pos{1});
             testCase.verifyEqual(k{2}.n, 2, 'midpoint and head');
@@ -1393,7 +1393,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % the onsets count from the START of the list's time reference,
             % which is the plate's first recording's start (tenet T14, decision
             % #118): no "seconds from" note
-            testCase.verifyFalse(isfield(list{1}.statement, 'notes') && ~isempty(ndi.v2.blockOf(list{1}, 'statement', 'notes')));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(list{1}, 'statement'), 'notes') && ~isempty(ndi.v2.blockOf(list{1}, 'statement', 'notes')));
             tref = docs(cellfun(@(d) any(strcmp(ndi.document.idOf(d), edgeAll(list{1}, 'time_reference_id'))), docs));
             testCase.verifyNumElements(tref, 1);
             % plate 12 was filmed once, from 2022-02-04 12:10:51 Los Angeles (its
@@ -1474,7 +1474,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyNumElements(gd, 1);
             testCase.verifyEqual(ndi.v2.valueCell(gd{1}, 'length').meters, -1.0e-3, 'AbsTol', 1e-15);
             testCase.verifyEqual(methodOf(gd{1}), 'minimum observed value');
-            testCase.verifyFalse(any(cellfun(@(d) isfield(d.statement, 'notes') && ...
+            testCase.verifyFalse(any(cellfun(@(d) isfield(ndi.v2.blockStruct(d, 'statement'), 'notes') && ...
                 ~isempty(ndi.v2.blockOf(d, 'statement', 'notes')), dist)), 'no sign convention in notes');
 
             % the patch in contact is read off the nearest-patch tracks (#122)
@@ -2031,8 +2031,18 @@ arguments
 end
 [name, block] = ndi.v2.leafName(d);
 if strcmp(block, 'entity') && ~strcmp(name, 'entity')
-    d.(name) = d.entity;
-    d = rmfield(d, 'entity');
+    if ndi.v2.isFlatDocument(d)
+        % a flat document has no entity block (did-schema #414): its entity
+        % fields are gathered under the leaf name, as the nested block was
+        own = struct();
+        for f = {'type', 'name', 'local_identifier', 'notes', 'global_identifier'}
+            if isfield(d, f{1}), own.(f{1}) = d.(f{1}); end
+        end
+        d.(name) = own;
+    else
+        d.(name) = d.entity;
+        d = rmfield(d, 'entity');
+    end
 end
 d.document_class.class_name = name;
 end
@@ -2104,7 +2114,7 @@ arguments
     doc struct
 end
 name = '';
-if isfield(doc, 'interaction') && isfield(doc.interaction, 'method') && isstruct(ndi.v2.blockOf(doc, 'interaction', 'method')) ...
+if isfield(doc, 'interaction') && isfield(ndi.v2.blockStruct(doc, 'interaction'), 'method') && isstruct(ndi.v2.blockOf(doc, 'interaction', 'method')) ...
         && isfield(ndi.v2.blockOf(doc, 'interaction', 'method'), 'term')   % did-schema #88: method {term, parameters}
     name = ndi.v2.blockOf(doc, 'interaction', 'method').term.name;
 end
@@ -2117,7 +2127,7 @@ arguments
     variable (1,:) char
 end
 name = '';
-if ~isfield(doc, 'statement') || ~isfield(doc.statement, 'conditions'), return; end
+if ~isfield(doc, 'statement') || ~isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions'), return; end
 c = entries(ndi.v2.blockOf(doc, 'statement', 'conditions'));
 for i = 1:numel(c)
     if strcmp(c{i}.variable.name, variable) && isfield(c{i}, 'term')
@@ -2130,7 +2140,7 @@ end
 function c = covariateNamed(doc, name)
 % the value's covariates whose variable is NAME
 c = {};
-if isfield(doc.data, 'covariates') && ~isempty(ndi.v2.blockOf(doc, 'data', 'covariates'))
+if isfield(ndi.v2.blockStruct(doc, 'data'), 'covariates') && ~isempty(ndi.v2.blockOf(doc, 'data', 'covariates'))
     covs = entries(ndi.v2.blockOf(doc, 'data', 'covariates'));
     c = covs(cellfun(@(x) strcmp(x.variable.name, name), covs));
 end
@@ -2147,7 +2157,7 @@ arguments
 end
 dims = entries(ndi.v2.blockOf(doc, 'data', 'dimensions'));
 covs = {};
-if isfield(doc.data, 'covariates') && ~isempty(ndi.v2.blockOf(doc, 'data', 'covariates'))
+if isfield(ndi.v2.blockStruct(doc, 'data'), 'covariates') && ~isempty(ndi.v2.blockOf(doc, 'data', 'covariates'))
     covs = entries(ndi.v2.blockOf(doc, 'data', 'covariates'));
 end
 c = cell(1, numel(dims));
@@ -2314,7 +2324,7 @@ arguments
     doc (1,1) struct
 end
 c = {};
-if isfield(doc, 'statement') && isfield(doc.statement, 'conditions') && ~isempty(ndi.v2.blockOf(doc, 'statement', 'conditions'))
+if isfield(doc, 'statement') && isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions') && ~isempty(ndi.v2.blockOf(doc, 'statement', 'conditions'))
     c = entries(ndi.v2.blockOf(doc, 'statement', 'conditions'));
 end
 end

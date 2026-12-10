@@ -124,15 +124,15 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
         function testAuthorsAreOrderedWithRoles(testCase)
             rels = relationsNamed(testCase.Result.documents, 'has_author');
             testCase.verifyEqual(numel(rels), 4);
-            seq = cellfun(@(r) r.directed_relation.order, rels);
+            seq = cellfun(@(r) ndi.v2.blockOf(r, 'directed_relation', 'order'), rels);
             % did-schema T20 renamed `sequence` to `order`; only `order` is emitted
-            testCase.verifyFalse(any(cellfun(@(r) isfield(r.directed_relation, 'sequence'), rels)));
+            testCase.verifyFalse(any(cellfun(@(r) isfield(ndi.v2.blockStruct(r, 'directed_relation'), 'sequence'), rels)));
             % 0-based: the first author is order 0 ([author order from 0])
             testCase.verifyEqual(sort(seq), 0:3);
             first = rels{seq == 0};
             testCase.verifyEqual(parentOf(first), testCase.Result.ids('haley'));
             testCase.verifyEqual(numel(ndi.v2.blockOf(first, 'directed_relation', 'roles')), 14);
-            corr = rels(cellfun(@(r) any(strcmp({r.directed_relation.roles.name}, ...
+            corr = rels(cellfun(@(r) any(strcmp({ndi.v2.blockOf(r, 'directed_relation', 'roles').name}, ...
                 'corresponding author')), rels));
             testCase.verifyEqual(sort(cellfun(@parentOf, corr, 'UniformOutput', false)), ...
                 sort({testCase.Result.ids('aoi'), testCase.Result.ids('chalasani')}));
@@ -181,7 +181,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             testCase.verifyNumElements(g, 1, 'one genotype assertion');
             testCase.verifyEqual(ndi.v2.blockOf(g{1}, 'statement', 'variable').name, 'Genotype');
             testCase.verifyEqual(ndi.v2.leafName(g{1}), 'text_assertion');
-            v = ndi.v2.blockOf(g{1}, 'text', 'value');
+            v = ndi.v2.valueCell(g{1}, 'text');
             if iscell(v), v = v{1}; end
             testCase.verifyEqual(v(1).text, 'osm-6(p811) V');
         end
@@ -431,7 +431,7 @@ arguments
 end
 isRel = cellfun(@(d) strcmp(d.document_class.class_name, 'directed_relation'), docs);
 rels = docs(isRel);
-rels = rels(cellfun(@(r) ndi.v2.vocabIs('relation', r.directed_relation.relation, name), rels));
+rels = rels(cellfun(@(r) ndi.v2.vocabIs('relation', ndi.v2.blockOf(r, 'directed_relation', 'relation'), name), rels));
 end
 
 function s = asStructs(f)

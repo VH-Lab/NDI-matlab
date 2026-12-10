@@ -48,11 +48,11 @@ classdef TestElementClassByNode < matlab.unittest.TestCase
 
         function testTheQueryMatchesTheNodeAndTheOldName(testCase)
             q = ndi.vintage.elementClassQuery();
-            testCase.verifyTrue(matches(nodeOnlyAssertion('a', 'e', 'c').statement, q.searchstructure, true), ...
+            testCase.verifyTrue(matches(ndi.v2.blockStruct(nodeOnlyAssertion('a', 'e', 'c'), 'statement'), q.searchstructure, true), ...
                 'only the node');
-            testCase.verifyTrue(matches(oldNameAssertion('a', 'e', 'c').statement, q.searchstructure, true), ...
+            testCase.verifyTrue(matches(ndi.v2.blockStruct(oldNameAssertion('a', 'e', 'c'), 'statement'), q.searchstructure, true), ...
                 'the old name');
-            testCase.verifyFalse(matches(otherAssertion('a', 'e', 'c').statement, q.searchstructure, true), ...
+            testCase.verifyFalse(matches(ndi.v2.blockStruct(otherAssertion('a', 'e', 'c'), 'statement'), q.searchstructure, true), ...
                 'another variable');
         end
 
@@ -144,6 +144,9 @@ for k = 1:numel(ss)
                 p2 = struct('statement', p);
                 r = logical(did.datastructures.fieldsearch(p2, e));
             else
+                if strcmp(char(e.field), 'base.id') && ~isfield(p, 'base') && isfield(p, 'id')
+                    e.field = 'id';   % a flat document's id, as did2's query layer reads `base.id`
+                end
                 r = logical(did.datastructures.fieldsearch(p, e));
             end
             neg = false;   % fieldsearch applies '~' itself

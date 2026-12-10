@@ -101,7 +101,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.document.idOf(part), ids.part);
             testCase.verifyEqual(ndi.v2.blockOf(part, 'entity', 'local_identifier'), ids.local_identifier);
             testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'assertion')), ids.kind);
-            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ids.relation);
+            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ndi.v2.blockStruct(ids, 'relation'));
             % with a side, the sided ids, laterality included
             structs = [{organism('animal_1'), device('probe_1')}, ...
                 probeWithSite('anch_p', 'probe_1', 'UBERON:0002436', 'primary visual cortex'), ...
@@ -115,7 +115,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             a = assertionsAbout(minted, ids.part);
             got = sort(cellfun(@(x) ndi.document.idOf(x), a, 'UniformOutput', false));
             testCase.verifyEqual(got, sort({ids.kind, ids.laterality}));
-            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ids.relation);
+            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ndi.v2.blockStruct(ids, 'relation'));
             testCase.verifyEqual(did2.convert.mintId('-depth'), 0, ...
                 'the pass left a mintId context open');
         end
@@ -136,7 +136,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             kind.statement = struct('variable', term('UBERON:0000061', 'anatomical structure'));
             kind.term = struct('value', term('UBERON:0001880', 'bed nucleus of stria terminalis'));
             rel = partOf(ids.part, 'animal_1');
-            rel.base = base(ids.relation);
+            rel.base = base(ndi.v2.blockStruct(ids, 'relation'));
             structs = [{organism('animal_1'), device('probe_1'), part, kind, rel}, ...
                 probeWithSite('anch_p', 'probe_1', 'UBERON:0001880', 'BNST'), ...
                 recording('rec_1', 'animal_1', 'probe_1', 'anch_r')];
@@ -163,7 +163,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             partId = ndi.document.idOf(part);
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(part, 'entity', 'type'), 'tissue'));
             testCase.verifyNotEmpty(ndi.v2.blockOf(part, 'entity', 'local_identifier'));
-            testCase.verifyFalse(isfield(part.base, 'name'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(part, 'base'), 'name'));
 
             dose = firstOfClass(kept, 'manipulation');
             testCase.verifyEqual(depValue(dose, 'entity_id'), partId);
@@ -241,7 +241,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(part, 'entity', 'type'), 'tissue'));
             moved = byId(kept, 'img_1');
             testCase.verifyEqual(depValue(moved, 'entity_id'), ndi.document.idOf(part));
-            testCase.verifyFalse(isfield(moved.statement, 'conditions'), ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(moved, 'statement'), 'conditions'), ...
                 'the anatomic-site condition must be dropped once the part says it');
             kinds = assertionsAbout(minted, ndi.document.idOf(part));
             testCase.verifyEqual(numel(kinds), 1, 'no laterality: the area only');
@@ -261,7 +261,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
                 {organism('animal_1'), obs, makeAnchor('img_anchor')}, 'Mode', 'sites');
             testCase.verifyFalse(changed);
             testCase.verifyEqual(report.site_conditions_not_uberon, 1);
-            testCase.verifyTrue(isfield(byId(kept, 'img_1').statement, 'conditions'));
+            testCase.verifyTrue(isfield(ndi.v2.blockStruct(byId(kept, 'img_1'), 'statement'), 'conditions'));
             % about a device: not moved, counted
             obs = conditionObs('img_1', 'probe_1', 'uberon:0002436', 'primary visual cortex');
             [~, ~, changed, report] = ndi.migrate.internal.pathSPromotion( ...
@@ -948,7 +948,7 @@ for k = 1:numel(structs)
     if any(strcmp(c, {'observation', 'manipulation'}))
         kind = sup{4};
         b.document_class = dc([kind '_' c], {['subject_' c], kind});
-        b.subject_statement = b.statement;
+        b.subject_statement = ndi.v2.blockStruct(b, 'statement');
         b = rmfield(b, 'statement');
         for d = 1:numel(b.depends_on)
             if strcmp(b.depends_on(d).name, 'entity_id'); b.depends_on(d).name = 'subject_id'; end

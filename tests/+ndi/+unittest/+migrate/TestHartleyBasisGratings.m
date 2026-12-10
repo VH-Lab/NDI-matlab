@@ -406,7 +406,7 @@ end
 
 function [v, u] = methodEntry(doc, variable)
 v = []; u = '';
-if ~isfield(doc.method, 'parameters'); return; end
+if ~isfield(ndi.v2.blockStruct(doc, 'method'), 'parameters'); return; end
 p = ndi.v2.blockOf(doc, 'method', 'parameters');
 if isstruct(p); p = num2cell(p); end
 for k = 1:numel(p)

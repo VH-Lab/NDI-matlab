@@ -117,7 +117,7 @@ classdef TestReadTimeseriesEquivalence < matlab.unittest.TestCase
             v1 = testCase.Plain.v1;
             w = testCase.Plain.written;
             testCase.assertEmpty(v1.lfp_demo.err, ['v1 element read: ' v1.lfp_demo.err]);
-            testCase.verifyEqual(v1.lfp_demo.data, w.element_d);
+            testCase.verifyEqual(ndi.v2.blockStruct(v1.lfp_demo, 'data'), w.element_d);
             testCase.verifyEqual(v1.lfp_demo.t(:), w.element_t, 'AbsTol', 1e-9);
             testCase.assertEmpty(v1.unit_demo.err, ['v1 neuron read: ' v1.unit_demo.err]);
             testCase.verifyEqual(v1.unit_demo.t(:), w.spikes, 'AbsTol', 1e-9);
@@ -271,7 +271,7 @@ classdef TestReadTimeseriesEquivalence < matlab.unittest.TestCase
                 r.epoch_id, ndi.unittest.migrate.TestReadTimeseriesEquivalence.describe(a), ...
                 ndi.unittest.migrate.TestReadTimeseriesEquivalence.describe(b));
             testCase.assertEmpty(a.err, sprintf('%s/%s v1 read raised: %s', which, name, a.err));
-            testCase.assertNotEmpty(a.data, sprintf('%s/%s v1 read returned no samples', which, name));
+            testCase.assertNotEmpty(ndi.v2.blockStruct(a, 'data'), sprintf('%s/%s v1 read returned no samples', which, name));
             testCase.assertEmpty(b.err, sprintf('%s/%s read on the MIGRATED session raised: %s', ...
                 which, name, b.err));
             testCase.verifyEqual(b.subject_id, a.subject_id, ...
@@ -280,9 +280,9 @@ classdef TestReadTimeseriesEquivalence < matlab.unittest.TestCase
                 sprintf('%s/%s: the underlying element differs after migration', which, name));
             testCase.verifyEqual(b.epochtable, a.epochtable, ...
                 sprintf('%s/%s: the epoch table differs after migration', which, name));
-            testCase.verifyEqual(size(b.data), size(a.data), ...
+            testCase.verifyEqual(size(ndi.v2.blockStruct(b, 'data')), size(ndi.v2.blockStruct(a, 'data')), ...
                 sprintf('%s/%s: sample array size differs after migration', which, name));
-            testCase.verifyEqual(b.data, a.data, ...
+            testCase.verifyEqual(ndi.v2.blockStruct(b, 'data'), ndi.v2.blockStruct(a, 'data'), ...
                 sprintf('%s/%s: samples differ after migration', which, name));
             if timeTol == 0
                 testCase.verifyEqual(b.t, a.t, ...
@@ -539,7 +539,7 @@ classdef TestReadTimeseriesEquivalence < matlab.unittest.TestCase
                     end
                     r.epochtable = P.normalizeEpochTable(o.epochtable());
                     tic;
-                    [r.data, r.t] = o.readtimeseries(epochId, -Inf, Inf);
+                    [ndi.v2.blockStruct(r, 'data'), r.t] = o.readtimeseries(epochId, -Inf, Inf);
                     r.seconds = toc;
                 catch ME
                     r.err = P.errorText(ME);
@@ -603,7 +603,7 @@ classdef TestReadTimeseriesEquivalence < matlab.unittest.TestCase
                 return;
             end
             s = sprintf('%s samples, %d time(s), %d epoch(s), %.2f s; %s', ...
-                mat2str(size(r.data)), numel(r.t), numel(r.epochtable), r.seconds, r.underlying);
+                mat2str(size(ndi.v2.blockStruct(r, 'data'))), numel(r.t), numel(r.epochtable), r.seconds, r.underlying);
         end
 
         function removeDir(d)
