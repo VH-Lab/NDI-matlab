@@ -51,8 +51,10 @@ docs = docs(:)';
 % organism stays, whatever it is part_of; an entity whose walk reaches no
 % organism, or more than one, stays ([part_of walk with several or no
 % organisms]: unchanged). v2 reads (ndi.entity.search) still see the parts.
-docs = withoutOrganismParts(ndi_session_obj, docs);
+% The epoch groups go first: they are part_of nothing, so walking them for
+% an organism only costs reads (VH-Lab/NDI-matlab#1385).
 docs = withoutEpochGroups(ndi_session_obj, docs);
+docs = withoutOrganismParts(ndi_session_obj, docs);
 
 untyped = false;
 for i = 1:numel(docs)
@@ -92,16 +94,20 @@ if ~any(isGroup)
     return;
 end
 ids = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
-rels = S.database_search(ndi.query('', 'isa', 'directed_relation', '') & ...
-    ndi.vintage.edgeIn('parent_id', ids(isGroup)));
+% the groups' member_of relations, matched in the query (RO:0002350, or a
+% name the relation has had: ndi.v2.vocabQuery) and read as edges where the
+% database can (ndi.vintage.edgeDocs): only their child and parent are used,
+% and Dab holds about 1,600 of them (VH-Lab/NDI-matlab#1385)
+q = ndi.query('', 'isa', 'directed_relation', '') & ...
+    ndi.v2.vocabQuery({'directed_relation', 'relation'}, 'relation', 'member_of') & ...
+    ndi.vintage.edgeIn('parent_id', ids(isGroup));
+rels = ndi.vintage.edgeDocs(S, q, {'child_id', 'parent_id'}, 'directed_relation');
+if ~iscell(rels)
+    rels = S.database_search(q);
+end
 childrenOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
 children = {};
 for k = 1:numel(rels)
-    dr = ndi.v2.blockStruct(rels{k}.document_properties, 'directed_relation');
-    if isempty(dr) || ~isfield(dr, 'relation') || ~isstruct(dr.relation) ...
-            || ~isfield(dr.relation, 'node') || ~strcmpi(char(dr.relation.node), 'RO:0002350')
-        continue;
-    end
     c = ndi.vintage.edgeTargets(rels{k}, 'child_id');
     for g = reshape(ndi.vintage.edgeTargets(rels{k}, 'parent_id'), 1, [])
         if isKey(childrenOf, g{1}); childrenOf(g{1}) = [childrenOf(g{1}), c]; else; childrenOf(g{1}) = c; end

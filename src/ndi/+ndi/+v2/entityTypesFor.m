@@ -29,6 +29,14 @@ end
 % the classes merged into `entity`, each the type of its own name
 merged = {'strain', 'product', 'software', 'person', 'organization', 'funding', ...
     'web_resource', 'dataset', 'study', 'publication', 'session', 'epoch', 'protocol'};
+className = char(className);
+if ~strcmp(className, 'subject') && ~any(strcmp(className, merged))
+    % any other name maps to no type whatever the registry holds: answered
+    % without reading it (ndi.v2.blockOf asks this for every block it reads;
+    % VH-Lab/NDI-matlab#1385)
+    types = {};
+    return;
+end
 registered = registeredTypes(schemaPath);
 if isempty(registered)
     % no entity_type_bindings: the list NDI hard-coded before the registry gave it
@@ -39,7 +47,6 @@ else
     known = registered;
 end
 
-className = char(className);
 if strcmp(className, 'subject')
     types = physical;
 elseif any(strcmp(className, merged)) && any(strcmp(className, known))
