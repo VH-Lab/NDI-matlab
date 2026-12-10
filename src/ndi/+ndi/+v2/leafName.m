@@ -25,7 +25,8 @@ if any(strcmp(name, directions))
     supers = p.document_class.superclasses;
     if iscell(supers), supers = [supers{:}]; end
     names = arrayfun(@(s) char(s.class_name), supers, 'UniformOutput', false);
-    k = find(strcmp(names, 'base'), 1);
+    % the root, under either name (`base`; `document` after the flat switch)
+    k = find(strcmp(names, 'base') | strcmp(names, 'document'), 1);
     if ~isempty(k) && k < numel(names) && ~strcmp(names{k + 1}, 'value')
         name = [names{k + 1} '_' name];
     end
