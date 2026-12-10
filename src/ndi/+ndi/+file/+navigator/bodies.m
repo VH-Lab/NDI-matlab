@@ -208,21 +208,30 @@ classdef bodies < ndi.file.navigator
         end
 
         function id = statementEpoch(obj, st)
-            % The epoch a statement's relative time reference points at.
+            % The epoch a statement's relative time reference points at:
+            % its shared time's, or its inline time's own frame ([an
+            % interaction's time is shared or inline, and names its frame],
+            % Jess Haley, 2026-12-10; ndi.v2.timeClock reads either).
             arguments
                 obj (1,1) ndi.file.navigator.bodies
                 st (1,1) ndi.document
             end
             S = obj.session;
             refs = ndi.vintage.edge_n(st, 'time_reference_id');
+            times = cell(1, 0);
             for r = 1:numel(refs)
                 d = S.database_search(ndi.query('base.id', 'exact_string', refs{r}, ''));
-                if numel(d) ~= 1
-                    continue;
+                if numel(d) == 1
+                    times{end+1} = d{1}; %#ok<AGROW>
                 end
+            end
+            if isempty(refs)
+                times = {st};   % an inline time: the statement names its frame
+            end
+            for r = 1:numel(times)
                 % today's relative_time_reference (referent_id) or the time
                 % model's time_reference (frame_id; did-schema #449)
-                tr = ndi.v2.timeClock(d{1});
+                tr = ndi.v2.timeClock(times{r});
                 if isempty(tr.shape) || isempty(tr.onto)
                     continue;
                 end
