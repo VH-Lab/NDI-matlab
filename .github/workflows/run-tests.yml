@@ -42,6 +42,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.sha }}-${{ inputs.matlab_release }}
   cancel-in-progress: true
 
+# THROWAWAY (not for merge): the binding check armed, to measure it
+env:
+  DID_ENFORCE_BINDING_CONFORMANCE: '1'
+
 jobs:
   run_tests:
     name: Run tests (MATLAB ${{ inputs.matlab_release || 'latest' }})
