@@ -80,8 +80,16 @@ sessionOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:numel(ids)
     s = db.get(ids{k}).toStruct();
     sid = edgeOf(s, 'session_id');
-    if isempty(sid) && isfield(s.base, 'session_id')
-        sid = char(s.base.session_id);
+    if isempty(sid) && isfield(s, 'base') && isstruct(s.base) && isfield(s.base, 'session_id')
+        sid = char(s.base.session_id);   % a nested (v1-shaped) body's field
+    end
+    if isempty(sid) && ndi.v2.sessionIsStated()
+        % membership is stated (did-schema [session membership is stated,
+        % not stored]): a flat v2 element stores no session; its sessions
+        % are the database's session index
+        stated = db.sessionsOf(ids{k});
+        testCase.assertNotEmpty(stated, sprintf('%s: element %s is in no session', label, ids{k}));
+        sid = char(stated{1});
     end
     sessionOf(ids{k}) = sid;
 end

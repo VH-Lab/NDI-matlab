@@ -198,10 +198,19 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
                 m = db.get(ids{k});
                 verifyEqual(testCase, m.className(), 'migration');
                 ms = m.toStruct();
-                anchors{k} = char(ms.depends_on(strcmp({ms.depends_on.name}, 'session_id')).document_id);
                 report = jsondecode(fileread(db.filePath( ...
                     result.migrationRecord.report_ids{k}, 'body_data_0')));
-                verifyEqual(testCase, report.anchor, anchors{k});
+                if ndi.v2.sessionIsStated()
+                    % membership is stated (did-schema [session membership
+                    % is stated, not stored]): the record stores no session
+                    % edge, and its report names the session it anchors
+                    verifyEmpty(testCase, ndi.v2.edgeIds(ms, 'session_id'), ...
+                        'a stated-membership migration record stores no session_id edge');
+                    anchors{k} = char(report.anchor);
+                else
+                    anchors{k} = char(ms.depends_on(strcmp({ms.depends_on.name}, 'session_id')).document_id);
+                    verifyEqual(testCase, report.anchor, anchors{k});
+                end
                 verifyEqual(testCase, report.counts.run.source_documents, 3);
             end
             verifyEqual(testCase, sort(anchors), sort({'aabb1122ccdd3344_9900aabbccddeeff', ...
