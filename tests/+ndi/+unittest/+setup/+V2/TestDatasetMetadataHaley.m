@@ -132,7 +132,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             first = rels{seq == 0};
             testCase.verifyEqual(parentOf(first), testCase.Result.ids('haley'));
             testCase.verifyEqual(numel(ndi.v2.blockOf(first, 'directed_relation', 'roles')), 14);
-            corr = rels(cellfun(@(r) any(strcmp({ndi.v2.blockOf(r, 'directed_relation', 'roles').name}, ...
+            corr = rels(cellfun(@(r) any(strcmp(arrayfun(@(x) x.name, reshape(ndi.v2.blockOf(r, 'directed_relation', 'roles'), 1, []), 'UniformOutput', false), ...
                 'corresponding author')), rels));
             testCase.verifyEqual(sort(cellfun(@parentOf, corr, 'UniformOutput', false)), ...
                 sort({testCase.Result.ids('aoi'), testCase.Result.ids('chalasani')}));
@@ -292,7 +292,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             % the dataset's experimental approaches, by their InterLex nodes
             ea = st(strcmp(vars, 'experimental approach'));
             testCase.verifyNumElements(ea, 1);
-            testCase.verifyEqual(sort({ndi.v2.valueCell(ea{1}, 'term').node}), ...
+            testCase.verifyEqual(sort(arrayfun(@(x) x.node, reshape(ndi.v2.valueCell(ea{1}, 'term'), 1, []), 'UniformOutput', false)), ...
                 sort({'ILX:0739413', 'ILX:0739388', 'ILX:0739404'}));
             acc = st(strcmp(vars, 'Open or Controlled Data Access Indicator') | strcmp(vars, 'accessibility'));
             testCase.verifyNumElements(acc, 1);

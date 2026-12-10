@@ -1182,7 +1182,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(k1{2}.n, 1, 'only the midpoint was tracked');
             testCase.verifyEqual(k1{2}.term(1).node, 'EMPTY:0000137', 'body midpoint');
             testCase.verifyEqual(k1{3}.variable.node, 'NCIT:C44465', 'coordinate');
-            testCase.verifyEqual({ndi.v2.blockOf(k1{3}, 'term', 'node')}, {'NCIT:C44477', 'NCIT:C44478'});
+            testCase.verifyEqual({k1{3}.term.node}, {'NCIT:C44477', 'NCIT:C44478'});
             mp = entries(ndi.v2.blockOf(p, 'interaction', 'method').parameters);
             names = cellfun(@(m) m.variable.name, mp, 'UniformOutput', false);
             testCase.verifyEqual(sort(names(:)'), {'interpolation method', 'maximum gap filled'});
@@ -1271,8 +1271,8 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyNotEmpty(pos);
             k = axisEntries(pos{1});
             testCase.verifyEqual(k{2}.n, 2, 'midpoint and head');
-            testCase.verifyEqual({ndi.v2.blockOf(k{2}, 'term', 'node')}, {'EMPTY:0000137', 'EMPTY:0000352'});
-            testCase.verifyEqual({ndi.v2.blockOf(k{2}, 'term', 'name')}, {'body midpoint', 'anterior end point'});
+            testCase.verifyEqual({k{2}.term.node}, {'EMPTY:0000137', 'EMPTY:0000352'});
+            testCase.verifyEqual({k{2}.term.name}, {'body midpoint', 'anterior end point'});
         end
 
         function testDensityAppliesThePlatePeptoneCorrection(testCase)
@@ -1434,7 +1434,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             keys = axisEntries(sp{1});
             testCase.verifyNumElements(keys, 2);
             testCase.verifyEqual(keys{2}.variable.name, 'encounter period');
-            testCase.verifyEqual({ndi.v2.blockOf(keys{2}, 'term', 'name')}, {'during the encounter', 'after the encounter'});
+            testCase.verifyEqual({keys{2}.term.name}, {'during the encounter', 'after the encounter'});
             % the layout is declared, not noted (did-schema 59cd34b, decision #120)
             testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'data', 'datum_order'), 'F', 'the encounter fastest');
             testCase.verifyFalse(contains(ndi.v2.blockOf(sp{1}, 'statement', 'notes'), 'column-major'));

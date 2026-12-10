@@ -440,7 +440,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.valueCell(l{1}, 'text').text, 'CGC');
             y = assertionAbout(minted, 'n2_doc', 'synonym');
             testCase.verifyNumElements(y, 1);
-            testCase.verifyEqual({ndi.v2.valueCell(y{1}, 'text').text}, {'Bristol', 'wild isolate'});
+            testCase.verifyEqual(arrayfun(@(x) x.text, reshape(ndi.v2.valueCell(y{1}, 'text'), 1, []), 'UniformOutput', false), {'Bristol', 'wild isolate'});
             testCase.verifyEqual(report.assertions_minted, 4);
         end
 
