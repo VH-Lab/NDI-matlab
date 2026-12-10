@@ -34,9 +34,9 @@ function [tf, sid] = recordOf(b)
 tf = false; sid = '';
 if ~isstruct(b) || ~isfield(b, 'document_class'); return; end
 cn = b.document_class.class_name;
-if strcmp(cn, 'entity') && isfield(b, 'entity') && isfield(b.entity, 'type') ...
-        && isfield(b.entity.type, 'name') ...
-        && any(ndi.v2.vocabIs('entity_type', b.entity.type, {'session', 'dataset'}))
+t = ndi.v2.blockOf(b, 'entity', 'type', []);   % either layout
+if strcmp(cn, 'entity') && isstruct(t) && isfield(t, 'name') ...
+        && any(ndi.v2.vocabIs('entity_type', t, {'session', 'dataset'}))
     tf = true; sid = char(ndi.document.idOf(b));
 elseif strcmp(cn, 'session') && isfield(b.base, 'session_id')
     tf = true; sid = char(b.base.session_id);
