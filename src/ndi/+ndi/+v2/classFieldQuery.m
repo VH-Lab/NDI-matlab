@@ -45,7 +45,9 @@ end
 className = char(className);
 fieldPath = char(fieldPath);
 if ndi.v2.isFlat() && isVetaClass(className)
-    q = ndi.query('', 'isa', className, '') & ndi.query(fieldPath, char(op), param1, param2);
+    % a field renamed with the flat layout is asked for by its flat name
+    q = ndi.query('', 'isa', className, '') & ...
+        ndi.query(ndi.v2.fieldName(fieldPath), char(op), param1, param2);
 else
     q = ndi.query([className '.' fieldPath], char(op), param1, param2);
 end

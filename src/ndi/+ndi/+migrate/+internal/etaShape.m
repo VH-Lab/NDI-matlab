@@ -128,7 +128,8 @@ classdef etaShape
                 end
                 g = g(~cellfun(@isempty, g));
                 if ~isempty(g)
-                    ent.global_identifier = reshape(g, 1, []);
+                    % global_identifiers on a flat schema (ndi.v2.fieldName)
+                    ent.(ndi.v2.fieldName('global_identifier')) = reshape(g, 1, []);
                 end
             end
             body.entity = ent;

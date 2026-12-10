@@ -142,7 +142,7 @@ description = char(options.Description);
 if isempty(description)
     description = sprintf('The raw recording, %s, where the source keeps it.', [stem ext]);
 end
-f = struct('format', options.Format, 'filename', [stem ext], 'size_bytes', info.bytes, ...
+f = struct('format', options.Format, ndi.v2.fieldName('filename'), [stem ext], 'size_bytes', info.bytes, ...
     'notes', description);
 if options.Checksums
     f.content_hash = ndi.fun.file.MD5(file);
