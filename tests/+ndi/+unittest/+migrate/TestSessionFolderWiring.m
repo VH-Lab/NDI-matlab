@@ -295,7 +295,7 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                     if isempty(an); continue; end
                     ep = ndi.unittest.migrate.TestSessionFolderWiring.byId(S, ...
                         ndi.vintage.anchorTargets(an));   % referent_id, or frame_id (the time model)
-                    if isempty(ep) || ~isfield(ep.document_properties, 'entity'); continue; end
+                    if isempty(ep) || ~ndi.v2.hasBlock(ep.document_properties, 'entity'); continue; end
                     e = ndi.v2.blockStruct(ep.document_properties, 'entity');
                     if isfield(e, 'local_identifier')
                         epochs = {char(e.local_identifier)};

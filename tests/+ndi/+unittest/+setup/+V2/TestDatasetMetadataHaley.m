@@ -132,7 +132,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             first = rels{seq == 0};
             testCase.verifyEqual(parentOf(first), testCase.Result.ids('haley'));
             testCase.verifyEqual(numel(ndi.v2.blockOf(first, 'directed_relation', 'roles')), 14);
-            corr = rels(cellfun(@(r) any(strcmp({ndi.v2.blockOf(r, 'directed_relation', 'roles').name}, ...
+            corr = rels(cellfun(@(r) any(strcmp(arrayfun(@(x) x.name, reshape(ndi.v2.blockOf(r, 'directed_relation', 'roles'), 1, []), 'UniformOutput', false), ...
                 'corresponding author')), rels));
             testCase.verifyEqual(sort(cellfun(@parentOf, corr, 'UniformOutput', false)), ...
                 sort({testCase.Result.ids('aoi'), testCase.Result.ids('chalasani')}));
@@ -283,7 +283,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             testCase.verifyFalse(isfield(testCase.Spec.dataset, 'ethics_assessment'));
             testCase.verifyFalse(isfield(testCase.Spec.dataset, 'ethics_jurisdiction'));
             docs = testCase.Result.documents;
-            st = docs(cellfun(@(d) isfield(d, 'statement'), docs));
+            st = docs(cellfun(@(d) ndi.v2.hasBlock(d, 'statement'), docs));
             vars = cellfun(@(d) ndi.v2.blockOf(d, 'statement', 'variable').name, st, 'UniformOutput', false);
             testCase.verifyFalse(any(strcmp(vars, 'ethics assessment')));
             testCase.verifyFalse(any(strcmp(vars, 'ethics jurisdiction')));
@@ -292,7 +292,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             % the dataset's experimental approaches, by their InterLex nodes
             ea = st(strcmp(vars, 'experimental approach'));
             testCase.verifyNumElements(ea, 1);
-            testCase.verifyEqual(sort({ndi.v2.valueCell(ea{1}, 'term').node}), ...
+            testCase.verifyEqual(sort(arrayfun(@(x) x.node, reshape(ndi.v2.valueCell(ea{1}, 'term'), 1, []), 'UniformOutput', false)), ...
                 sort({'ILX:0739413', 'ILX:0739388', 'ILX:0739404'}));
             acc = st(strcmp(vars, 'Open or Controlled Data Access Indicator') | strcmp(vars, 'accessibility'));
             testCase.verifyNumElements(acc, 1);
@@ -328,7 +328,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             % (a text assertion), not terms with no node; its licence is the
             % registered term spdx:CC-BY-4.0 (no ontology has licence terms)
             docs = testCase.Result.documents;
-            st = docs(cellfun(@(d) isfield(d, 'statement'), docs));
+            st = docs(cellfun(@(d) ndi.v2.hasBlock(d, 'statement'), docs));
             nodes = cellfun(@(d) ndi.v2.blockOf(d, 'statement', 'variable').node, st, 'UniformOutput', false);
             kw = st(strcmp(nodes, 'EDAM:data_0968'));
             testCase.verifyNumElements(kw, 1, 'one keyword statement');
@@ -357,7 +357,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             spec.dataset.copyright_year = 2025;   % a JSON number, as a spec writes it
             r = ndi.setup.V2.datasetMetadata(spec, did.ido.unique_id());
             docs = r.documents;
-            st = docs(cellfun(@(d) isfield(d, 'statement'), docs));
+            st = docs(cellfun(@(d) ndi.v2.hasBlock(d, 'statement'), docs));
             nodes = cellfun(@(d) ndi.v2.blockOf(d, 'statement', 'variable').node, st, 'UniformOutput', false);
             cy = st(strcmp(nodes, 'schema:copyrightYear'));
             testCase.verifyNumElements(cy, 1, 'one copyright year statement');
@@ -378,7 +378,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
                 testCase.verifyEqual(char(dv.precision), 'year');
             end
             % it is about the dataset entity
-            ds = docs(cellfun(@(d) isfield(d, 'entity') && ...
+            ds = docs(cellfun(@(d) ndi.v2.hasBlock(d, 'entity') && ...
                 ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(d, 'entity', 'type'), 'dataset'), docs));
             testCase.verifyNumElements(ds, 1);
             testCase.verifyEqual(ndi.v2.edgeIds(cy{1}, 'entity_id'), {ndi.document.idOf(ds{1})});

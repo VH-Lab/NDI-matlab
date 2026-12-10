@@ -409,14 +409,18 @@ for i = 1:numel(aks)
             continue;
         end
         cp = structs{k};
-        cp.base.id = did.ido.unique_id();
+        if ndi.v2.isFlatDocument(cp)
+            cp.id = did.ido.unique_id();   % flat: the id is top-level (did-schema #414)
+        else
+            cp.base.id = did.ido.unique_id();
+        end
         % the copy is a new V2 document, and V2 `base` has no `name`: a v1
         % name goes to the class's own name field, and a relation or a
         % statement has none ([v1 name goes to the class's own name field],
         % [base.name kept until retire classes leave], Jess Haley,
         % did-schema did_v2_go_forward_class_audit.md). A pass-1 body that
         % still carries an (empty) base.name does not pass it on.
-        if isfield(cp.base, 'name')
+        if isfield(cp, 'base') && isfield(cp.base, 'name')
             cp.base = rmfield(cp.base, 'name');
         end
         if isStrainRelation
@@ -1119,7 +1123,14 @@ end
 end
 
 function b = blockOf(s, name)
+% S's block NAME, or a flat v2 document itself when NAME is in its class
+% chain (ndi.v2.blockStruct; did-schema #414)
 b = struct();
+if isstruct(s) && isscalar(s) && ndi.v2.isFlatDocument(s)
+    x = ndi.v2.blockStruct(s, name);
+    if isstruct(x); b = x; end
+    return;
+end
 if isstruct(s) && isfield(s, name) && isstruct(s.(name)); b = s.(name); end
 end
 
@@ -1196,7 +1207,7 @@ end
 function nm = relationName(s)
 % NDI's handle for the relation, read by node (Jess Haley 2026-10-22
 % [vocabulary nodes] L1)
-r = blockOf(blockOf(s, 'directed_relation'), 'relation');
+r = ndi.v2.blockOf(s, 'directed_relation', 'relation', struct());   % either layout
 nm = char(ndi.v2.vocabHandle('relation', r));
 end
 
@@ -1210,7 +1221,9 @@ if strcmp(which, 'variable')
     v = ndi.migrate.internal.etaShape.variable(s);
     node = v.node;
 else
-    node = charField(blockOf(blockOf(s, 'term'), 'value'), 'node');
+    cellv = ndi.v2.valueCell(s, 'term', struct());   % either layout, either cell name
+    if ~isstruct(cellv) || isempty(cellv); cellv = struct(); end
+    node = charField(cellv(1), 'node');
 end
 end
 

@@ -77,7 +77,7 @@ classdef TestIngestedStimulusRead < matlab.unittest.TestCase
             d = testCase.Reader.get_ingested_document({'epochid://t00074'}, testCase.Session);
             testCase.assertNotEmpty(d, 'the migrated ingested stimulus file is found');
             testCase.verifyEqual(d.id(), 'ing_74', 'the body keeps the v1 id');
-            testCase.verifyTrue(isfield(d.document_properties, 'data_body'), ...
+            testCase.verifyTrue(ndi.v2.hasBlock(d.document_properties, 'data_body'), ...
                 'what is found is the data body');
         end
 

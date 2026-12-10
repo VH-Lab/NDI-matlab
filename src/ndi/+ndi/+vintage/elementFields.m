@@ -187,14 +187,14 @@ entityName = '';
 entityType = '';
 % did-schema #88 (T1): the element is an `entity`; #73: a `subject`
 for blk = {'entity', 'subject'}
-    if isfield(props, blk{1}) && isstruct(props.(blk{1})) ...
-            && isfield(props.(blk{1}), 'local_identifier')
-        localId = props.(blk{1}).local_identifier;
-        if isfield(props.(blk{1}), 'name')
-            entityName = props.(blk{1}).name;
+    if ndi.v2.hasBlock(props, blk{1}) ...
+            && isfield(ndi.v2.blockStruct(props, blk{1}), 'local_identifier')
+        localId = ndi.v2.blockStruct(props, blk{1}).local_identifier;
+        if isfield(ndi.v2.blockStruct(props, blk{1}), 'name')
+            entityName = ndi.v2.blockStruct(props, blk{1}).name;
         end
-        if isfield(props.(blk{1}), 'type')
-            entityType = props.(blk{1}).type;
+        if isfield(ndi.v2.blockStruct(props, blk{1}), 'type')
+            entityType = ndi.v2.blockStruct(props, blk{1}).type;
         end
         break;
     end

@@ -111,7 +111,7 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
                     % `name` field at all, so `name` is read only where the
                     % block has one.
                     members = docs(cellfun(@(d) ismember(ndi.document.idOf(d), children) ...
-                        && isfield(d, 'method'), docs));
+                        && ndi.v2.hasBlock(d, 'method'), docs));
                     testCase.assertNumElements(members, 2, ...
                         'fixture: the pipeline has two member methods, the filter and the settings');
                     hasName = @(d) isfield(ndi.v2.blockStruct(d, 'method'), 'name') && ~isempty(ndi.v2.blockOf(d, 'method', 'name'));

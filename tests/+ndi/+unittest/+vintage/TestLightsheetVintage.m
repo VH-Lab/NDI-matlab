@@ -107,13 +107,16 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             % fixture's shape, read in the test above)
             F = ndi.unittest.vintage.LightsheetFixtures;
             s = F.level('lvl_max2', 'pyr_ls_1', 2, 'max', {});
-            ndi.v2.blockOf(s, 'data_body', 'conditions').variable = struct('node', 'STATO:0000039', 'name', 'statistic');
+            c = ndi.v2.blockOf(s, 'data_body', 'conditions'); c.variable = struct('node', 'STATO:0000039', 'name', 'statistic');
+            s = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);   % either layout
             testCase.verifyEqual(ndi.vintage.lightsheetLevel(ndi.document(s)).reduction_function, ...
                 'max', 'by node and name');
-            ndi.v2.blockOf(s, 'data_body', 'conditions').variable = struct('node', 'STATO:0000039', 'name', '');
+            c = ndi.v2.blockOf(s, 'data_body', 'conditions'); c.variable = struct('node', 'STATO:0000039', 'name', '');
+            s = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);   % either layout
             testCase.verifyEqual(ndi.vintage.lightsheetLevel(ndi.document(s)).reduction_function, ...
                 'max', 'by node alone');
-            ndi.v2.blockOf(s, 'data_body', 'conditions').variable = struct('node', 'NCIT:C25393', 'name', 'Description');
+            c = ndi.v2.blockOf(s, 'data_body', 'conditions'); c.variable = struct('node', 'NCIT:C25393', 'name', 'Description');
+            s = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);   % either layout
             testCase.verifyEqual(ndi.vintage.lightsheetLevel(ndi.document(s)).reduction_function, ...
                 'none', 'another variable is not the statistic');
         end
@@ -263,7 +266,7 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             if ndi.v2.isFlatDocument(s)   % the notes field goes, in either layout
                 s = rmfield(s, 'notes');
             else
-                s.statement = rmfield(s.statement, 'notes');
+                s.statement = rmfield(ndi.v2.blockStruct(s, 'statement'), 'notes');
             end
             p = ndi.vintage.lightsheetPyramid(ndi.document(s));
             testCase.verifyEqual(p.label, '', 'no notes, no label');

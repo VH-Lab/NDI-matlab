@@ -1001,8 +1001,7 @@ classdef TestObjectLayer < matlab.unittest.TestCase
                 ndi.v2.blockOf(inline, 'interaction', 'method').parameters, 'Name', 'house transfer', 'SessionId', sid);
             clear restore;
             byEdge = inline;
-            byEdge.base.id = char(ndi.ido.unique_id());
-            byEdge.interaction = rmfield(ndi.v2.blockStruct(byEdge, 'interaction'), 'method');
+            byEdge = withoutInlineMethod(withNewId(byEdge));   % either layout
             dep = byEdge.depends_on;
             if iscell(dep), dep = [dep{:}]; end
             dep = struct('name', [{dep.name}, {'method_id'}], ...
@@ -1042,13 +1041,11 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             dep = inline.depends_on;
             if iscell(dep), dep = [dep{:}]; end
             byEdge = inline;
-            byEdge.base.id = char(ndi.ido.unique_id());
-            byEdge.interaction = rmfield(ndi.v2.blockStruct(byEdge, 'interaction'), 'method');
+            byEdge = withoutInlineMethod(withNewId(byEdge));   % either layout
             byEdge.depends_on = struct('name', [{dep.name}, {'method_id'}], ...
                 'document_id', [{dep.document_id}, {ndi.document.idOf(m)}]);
             neither = inline;
-            neither.base.id = char(ndi.ido.unique_id());
-            neither.interaction = rmfield(ndi.v2.blockStruct(neither, 'interaction'), 'method');
+            neither = withoutInlineMethod(withNewId(neither));   % either layout
             neither.depends_on = struct('name', {dep.name}, 'document_id', {dep.document_id});
             folder = fullfile(testCase.Root, ['methodsearch_' char(ndi.ido.unique_id())]);
             copyfile(testCase.Session.getpath(), folder);
@@ -1262,4 +1259,22 @@ end
 function p = strainProp()
 % the strain's property name: the strain type entity's own name (T17)
 p = 'strain';
+end
+
+function p = withNewId(p)
+% P with a new id, in its layout (did-schema #414: `id` flat, `base.id` nested)
+if ndi.v2.isFlatDocument(p)
+    p.id = char(ndi.ido.unique_id());
+else
+    p.base.id = char(ndi.ido.unique_id());
+end
+end
+
+function p = withoutInlineMethod(p)
+% P with no inline method, in its layout
+if ndi.v2.isFlatDocument(p)
+    p = rmfield(p, 'method');
+else
+    p.interaction = rmfield(p.interaction, 'method');
+end
 end

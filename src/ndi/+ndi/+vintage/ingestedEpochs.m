@@ -1119,8 +1119,8 @@ end
 function lid = localIdentifier(p)
 lid = '';
 for blk = {'entity', 'subject'}
-    if isfield(p, blk{1}) && isstruct(p.(blk{1})) && isfield(p.(blk{1}), 'local_identifier')
-        lid = char(p.(blk{1}).local_identifier);
+    if ndi.v2.hasBlock(p, blk{1}) && isfield(ndi.v2.blockStruct(p, blk{1}), 'local_identifier')
+        lid = char(ndi.v2.blockStruct(p, blk{1}).local_identifier);
         return;
     end
 end

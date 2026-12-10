@@ -344,14 +344,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 t = edgeAll(r{1}, 'time_reference_id');
                 testCase.verifyNumElements(t, 1);
                 ref = byId(t{1});
-                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').utc, '2022-02-04T20:10:51.000Z');
-                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').approximate), ...
+                testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
                     'the transfer was a few minutes before filming: the start is approximate');
-                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').approximate), ...
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate), ...
                     'an approximate start makes the extent approximate');
-                testCase.verifyNotEmpty(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').utc, ...
+                testCase.verifyNotEmpty(ref.absolute_time_reference.value.end.utc, ...
                     'the window records its end: the end of filming');
-                testCase.verifyFalse(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').approximate), ...
+                testCase.verifyFalse(logical(ref.absolute_time_reference.value.end.approximate), ...
                     'the end of filming is a video time: exact (CHANGE 6)');
                 % CHANGE 7: T is only ever EARLY of the video it is read off --
                 % [minus 0], minus at most the protocol's 5 min (lawn first: or
@@ -371,13 +371,13 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyNumElements(r, 1);
                 t = edgeAll(r{1}, 'time_reference_id');
                 ref = byId(t{1});
-                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').utc, '2022-02-03T20:10:51.000Z');
-                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').seconds, 86400, 'AbsTol', 1e-6);
-                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').utc, '2022-02-04T20:10:51.000Z');
-                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').approximate), ...
+                testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-03T20:10:51.000Z');
+                testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 86400, 'AbsTol', 1e-6);
+                testCase.verifyEqual(ref.absolute_time_reference.value.end.utc, '2022-02-04T20:10:51.000Z');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.end.approximate), ...
                     'it ends at the transfer T, which is approximate');
-                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').approximate));
-                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').approximate), ...
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate));
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
                     'the pick time was written by hand: approximate');
                 v = ref.absolute_time_reference.value;
                 testCase.verifyEqual(v.start.tolerance, struct('minus', 60, 'plus', 60), ...
@@ -397,22 +397,22 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyNumElements(r, 1);
                 t = edgeAll(r{1}, 'time_reference_id');
                 ref = byId(t{1});
-                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').utc, '2022-02-04T20:17:10.000Z');
-                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').seconds, 3 * 3600, 'AbsTol', 1e-6);
-                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').utc, '2022-02-04T23:17:10.000Z');
-                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').approximate), ...
+                testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-04T20:17:10.000Z');
+                testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 3 * 3600, 'AbsTol', 1e-6);
+                testCase.verifyEqual(ref.absolute_time_reference.value.end.utc, '2022-02-04T23:17:10.000Z');
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.end.approximate), ...
                     'it ends at the transfer T, which is approximate');
-                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').approximate), ...
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
                     'starvedTime was read off a clock too: approximate');
-                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').tolerance, ...
+                testCase.verifyEqual(ref.absolute_time_reference.value.start.tolerance, ...
                     struct('minus', 60, 'plus', 60));
                 r = find1('concentration_assayPlate0014_worms', 'concentration_0001_acclimationPlate0003', 'contained_in');
                 testCase.verifyNumElements(r, 1);
                 t = edgeAll(r{1}, 'time_reference_id');
                 ref = byId(t{1});
-                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').seconds, 21 * 3600, 'AbsTol', 1e-6, ...
+                testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 21 * 3600, 'AbsTol', 1e-6, ...
                     'the acclimation window ends when the worms move to the food deprivation plate');
-                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').approximate), ...
+                testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate), ...
                     'the pick (its start) is approximate, so the extent is');
             end
 
@@ -463,7 +463,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % the species: once, on the strain entity the cohort is an
             % instance_of (decision #112)
             md = cellfun(@newNames, result.metadata.documents, 'UniformOutput', false);
-            speciesOf = @(id) md(cellfun(@(d) isfield(d, 'statement') && ...
+            speciesOf = @(id) md(cellfun(@(d) ndi.v2.hasBlock(d, 'statement') && ...
                 strcmp(edge(d, 'entity_id'), id) && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, 'NCIT:C45293'), md));
             a = about('concentration_assayPlate0012_worms', 'species');
             testCase.verifyEmpty(a, 'not repeated on the cohort: its strain states it');
@@ -1078,7 +1078,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(edge(a, 'interpreter_id'), ids('matlab'));
             testCase.verifyEqual(edge(a, 'operating_system_id'), ids('macos'));
             % `datum_type` was renamed `data_type` on 2026-10-08
-            testCase.verifyEqual(ndi.v2.blockOf(a, 'value', 'data_type', ndi.v2.blockOf(a, 'value', 'datum_type')), 'bool');
+            testCase.verifyEqual(ndi.v2.blockOf(a, 'value', 'data_type', a.value.datum_type), 'bool');
             mp = entries(ndi.v2.blockOf(a, 'interaction', 'method').parameters);
             % [Haley terms general]: PATO:0001334 diameter (EMPTY:0000122 obsolete)
             testCase.verifyEqual(mp{1}.variable.name, 'diameter');
@@ -1266,7 +1266,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             docs = testCase.documents(result.sessions.path{1});
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             % the worms' tracks (the patch centres are position calculations too)
-            pos = docs(strcmp(classes, 'position_calculation') & cellfun(@(d) isfield(d, 'data') ...
+            pos = docs(strcmp(classes, 'position_calculation') & cellfun(@(d) ndi.v2.hasBlock(d, 'data') ...
                 && isfield(ndi.v2.blockStruct(d, 'data'), 'dimensions') && ~isempty(ndi.v2.blockOf(d, 'data', 'dimensions')), docs));
             testCase.verifyNotEmpty(pos);
             k = axisEntries(pos{1});
@@ -1375,7 +1375,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
                 cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             named = @(cls, local, var) docs(strcmp(classes, cls) & cellfun(@(d) ...
-                strcmp(edge(d, 'entity_id'), idOf(local)) && isfield(d, 'statement') ...
+                strcmp(edge(d, 'entity_id'), idOf(local)) && ndi.v2.hasBlock(d, 'statement') ...
                 && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, var), docs));
 
             fr = 2.9991;
@@ -1412,7 +1412,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyTrue(ismember(edge(tref{1}, 'frame_id'), ...
                     framesOf(docs, [recRefs{:}])), 'the video''s own time: framed by its epoch');
             else
-                testCase.verifyEqual(ndi.v2.blockOf(tref{1}.absolute_time_reference, 'value', 'start').utc, '2022-02-04T20:10:51.000Z', ...
+                testCase.verifyEqual(tref{1}.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z', ...
                     'the list''s time reference starts at the plate''s first behaviour recording');
                 testCase.verifyTrue(ismember(ndi.document.idOf(tref{1}), [recRefs{:}]), 'the video''s own reference');
             end
@@ -1748,7 +1748,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             locals = cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false);
             idOf = containers.Map(locals, cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             about = @(id) docs(strcmp(classes, 'intensity_calculation') & cellfun(@(d) ...
-                strcmp(edge(d, 'entity_id'), id) && isfield(d, 'statement') ...
+                strcmp(edge(d, 'entity_id'), id) && ndi.v2.hasBlock(d, 'statement') ...
                 && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, 'Fluorescence Intensity'), docs));
             e12 = about(idOf('concentration_assayPlate0012_patch0001'));
             testCase.verifyNumElements(e12, 1);
@@ -2040,7 +2040,7 @@ if strcmp(block, 'entity') && ~strcmp(name, 'entity')
         end
         d.(name) = own;
     else
-        d.(name) = d.entity;
+        d.(name) = ndi.v2.blockStruct(d, 'entity');
         d = rmfield(d, 'entity');
     end
 end
@@ -2114,7 +2114,7 @@ arguments
     doc struct
 end
 name = '';
-if isfield(doc, 'interaction') && isfield(ndi.v2.blockStruct(doc, 'interaction'), 'method') && isstruct(ndi.v2.blockOf(doc, 'interaction', 'method')) ...
+if ndi.v2.hasBlock(doc, 'interaction') && isfield(ndi.v2.blockStruct(doc, 'interaction'), 'method') && isstruct(ndi.v2.blockOf(doc, 'interaction', 'method')) ...
         && isfield(ndi.v2.blockOf(doc, 'interaction', 'method'), 'term')   % did-schema #88: method {term, parameters}
     name = ndi.v2.blockOf(doc, 'interaction', 'method').term.name;
 end
@@ -2127,7 +2127,7 @@ arguments
     variable (1,:) char
 end
 name = '';
-if ~isfield(doc, 'statement') || ~isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions'), return; end
+if ~ndi.v2.hasBlock(doc, 'statement') || ~isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions'), return; end
 c = entries(ndi.v2.blockOf(doc, 'statement', 'conditions'));
 for i = 1:numel(c)
     if strcmp(c{i}.variable.name, variable) && isfield(c{i}, 'term')
@@ -2242,7 +2242,7 @@ function txt = endText(d)
 if strcmp(d.document_class.class_name, 'time_reference')
     txt = cellUtc(ndi.v2.blockOf(d, 'time_reference', 'value').('end'));
 else
-    txt = ndi.v2.blockOf(d.absolute_time_reference, 'value', 'end').utc;
+    txt = d.absolute_time_reference.value.end.utc;
 end
 end
 
@@ -2324,7 +2324,7 @@ arguments
     doc (1,1) struct
 end
 c = {};
-if isfield(doc, 'statement') && isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions') && ~isempty(ndi.v2.blockOf(doc, 'statement', 'conditions'))
+if ndi.v2.hasBlock(doc, 'statement') && isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions') && ~isempty(ndi.v2.blockOf(doc, 'statement', 'conditions'))
     c = entries(ndi.v2.blockOf(doc, 'statement', 'conditions'));
 end
 end

@@ -180,7 +180,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                     ref = refs{cellfun(@(x) strcmp(did2.document.idOf(x), dep(ms{k}, 'time_reference_id')), refs)};
                     tr = ndi.v2.blockStruct(ref, 'time_reference');
                     verifyEqual(testCase, char(tr.origin_relation.node), 'BFO:0000062');
-                    verifyEqual(testCase, ndi.v2.blockOf(tr, 'value', 'start').seconds, 0);
+                    verifyEqual(testCase, tr.value.start.seconds, 0);
                     verifyGreaterThan(testCase, tr.value.('end').seconds, 0);
                     verifyLessThan(testCase, tr.value.('end').seconds, 10 * 60);
                     verifyTrue(testCase, any(strcmp(dep(ref, 'origin_id'), ...

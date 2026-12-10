@@ -21,6 +21,11 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             % complete document". Nothing after the bath assembler adds a
             % block, so every document it writes carries a block for its class
             % and for each class its superclass list names.
+            % The premise is the nested layout: a flat document has no blocks
+            % (did-schema #414, [flat document layout is the target]); there
+            % the validator checks it whole, in testCanonicalsAndGapsPassTheValidator.
+            testCase.assumeFalse(ndi.v2.isFlat(), ...
+                'class blocks are the nested layout; a flat document has none');
             v1 = stimulusBathDoc('stim_1', 't00001');
             r  = mockResolver('animal_1', 'dev_local_time');
             [dose, timeRef, extra] = ...
@@ -676,7 +681,7 @@ function out = siteOf(bodies)
 out = {};
 for k = 1:numel(bodies)
     b = bodies{k};
-    if strcmp(b.document_class.class_name, 'observation') && isfield(b, 'statement') ...
+    if strcmp(b.document_class.class_name, 'observation') && ndi.v2.hasBlock(b, 'statement') ...
             && (strcmpi(ndi.v2.blockOf(b, 'statement', 'variable').node, 'NCIT:C13717') ...
                 || strcmp(ndi.v2.blockOf(b, 'statement', 'variable').name, 'anatomical location'))
         out{end+1} = b; %#ok<AGROW>
