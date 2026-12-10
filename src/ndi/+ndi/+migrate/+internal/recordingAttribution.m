@@ -455,8 +455,12 @@ tf = isempty(nodeOf(getVariable(body)));
 end
 
 function value = baseField(body, name)
+% the root's field in either layout (ndi.v2.rootField: `base.<name>` nested,
+% top-level flat; did-schema #414)
 value = '';
-if isfield(body, 'base') && isstruct(body.base) && isfield(body.base, name)
-    value = char(body.base.(name));
+x = ndi.v2.rootField(body, name, []);
+if isempty(x)
+    return;
 end
+value = char(x);
 end

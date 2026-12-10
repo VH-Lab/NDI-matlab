@@ -522,10 +522,7 @@ if iscell(have) || (isempty(have) && iscell(add))
             out{end+1} = addc{k}; %#ok<AGROW>
         end
     end
-    if ~isfield(s, 'entity') || ~isstruct(s.entity)
-        s.entity = struct();
-    end
-    s.entity.global_identifier = out;
+    s = ndi.v2.setBlockField(s, 'entity', 'global_identifier', out);   % either layout
     return;
 end
 if iscell(add)
@@ -548,17 +545,13 @@ for k = 1:numel(add)
         out(end+1) = add(k); %#ok<AGROW>
     end
 end
-if ~isfield(s, 'entity') || ~isstruct(s.entity)
-    s.entity = struct();
-end
-s.entity.global_identifier = out;
+s = ndi.v2.setBlockField(s, 'entity', 'global_identifier', out);   % either layout
 end
 
 function g = gidsOf(s)
 g = struct('scheme', {}, 'value', {});
-if isfield(s, 'entity') && isstruct(s.entity) && isscalar(s.entity) ...
-        && isfield(s.entity, 'global_identifier')
-    x = s.entity.global_identifier;
+x = ndi.v2.blockOf(s, 'entity', 'global_identifier', []);   % either layout
+if ~isempty(x)
     if isstruct(x) || iscell(x)
         g = x;
     elseif ischar(x) && ~isempty(x)
@@ -647,21 +640,14 @@ if ~isempty(version)
 end
 % the handle lives on the `software` block before #88, `entity` on #88
 blk = 'software';
-if ~isfield(s, 'software') && isfield(s, 'entity')
+if ~isfield(s, 'software') && (isfield(s, 'entity') || ndi.v2.isFlatDocument(s))
     blk = 'entity';
 end
-have = '';
-if isfield(s, blk) && isstruct(s.(blk)) && isscalar(s.(blk)) ...
-        && isfield(s.(blk), 'local_identifier')
-    have = char(s.(blk).local_identifier);
-end
+have = char(ndi.v2.blockOf(s, blk, 'local_identifier', ''));   % either layout
 if strcmp(have, want)
     return;
 end
-if ~isfield(s, blk) || ~isstruct(s.(blk))
-    s.(blk) = struct();
-end
-s.(blk).local_identifier = want;
+s = ndi.v2.setBlockField(s, blk, 'local_identifier', want);
 fixed = 1;
 end
 
@@ -702,10 +688,9 @@ end
 function t = textValue(s)
 %TEXTVALUE The first text of a text assertion's value, '' when none.
 t = '';
-if isfield(s, 'text') && isstruct(s.text) && isfield(s.text, 'value') ...
-        && isstruct(s.text.value) && ~isempty(s.text.value) ...
-        && isfield(s.text.value, 'text')
-    x = s.text.value(1).text;
+x = ndi.v2.valueCell(s, 'text', []);   % either layout, either cell name
+if isstruct(x) && ~isempty(x) && isfield(x, 'text')
+    x = x(1).text;
     if iscell(x) && ~isempty(x); x = x{1}; end
     if ischar(x) || (isstring(x) && isscalar(x)); t = char(x); end
 end
@@ -722,6 +707,11 @@ end
 
 function v = baseField(s, name, default)
 v = default;
+if strcmp(name, 'id')
+    x = ndi.document.idOf(s);   % `id` (flat) or `base.id` (nested)
+    if ~isempty(x); v = x; end
+    return;
+end
 if isfield(s, 'base') && isstruct(s.base) && isscalar(s.base) ...
         && isfield(s.base, name) && ~isempty(s.base.(name))
     v = char(s.base.(name));
@@ -730,9 +720,9 @@ end
 
 function v = blockField(s, block, name, default)
 v = default;
-if isfield(s, block) && isstruct(s.(block)) && isscalar(s.(block)) ...
-        && isfield(s.(block), name) && ~isempty(s.(block).(name))
-    v = char(s.(block).(name));
+x = ndi.v2.blockOf(s, block, name, []);   % either layout
+if ~isempty(x)
+    v = char(x);
 end
 end
 

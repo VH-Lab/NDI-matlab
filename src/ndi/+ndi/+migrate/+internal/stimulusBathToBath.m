@@ -349,6 +349,7 @@ for i = 1:numel(mixture)
     c.chemical = struct('value', struct('substance', sub));
     c = S.classBlocks(c);
     c = ndi.migrate.internal.withSessionId(c, sessionId);
+    c = ndi.v2.layoutBody(c);   % flat on a flat schema (did-schema #414)
     extra{end+1} = c; %#ok<AGROW>
     ids{end+1} = ndi.document.idOf(c); %#ok<AGROW>
     e = struct();
@@ -395,13 +396,14 @@ fv.ingredients = rowsToStructArray(entries);
 f.formulation = struct('value', fv);
 f = S.classBlocks(f);
 f = ndi.migrate.internal.withSessionId(f, sessionId);
+f = ndi.v2.layoutBody(f);   % flat on a flat schema (did-schema #414)
 extra{end+1} = f;
 % the gaps go in the run's migration report under the formulation's id
 % ([gap accepted when the report lists it]), as did2.build.document's 'Gaps'
 % option lists them for DID-matlab's assembler
 for k = 1:numel(gaps)
     did2.convert.migrationReport('gap', ndi.document.idOf(f), 'formulation', ...
-        gaps(k).field, gaps(k).reason);
+        did2.build.gapPath(gaps(k).field, 'formulation'), gaps(k).reason);   % the schema's layout
 end
 
 % A bath is NOT a dose: "A bath is a manipulation whose value is the
@@ -559,10 +561,14 @@ end
 end
 
 function v = baseField(body, name, default)
+% the root's field in either layout (ndi.v2.rootField: `base.<name>` nested,
+% top-level flat; did-schema #414)
 v = default;
-if isfield(body, 'base') && isstruct(body.base) && isfield(body.base, name)
-    v = body.base.(name);
+x = ndi.v2.rootField(body, name, []);
+if isempty(x)
+    return;
 end
+v = x;
 end
 
 function term = locationTerm(body)
