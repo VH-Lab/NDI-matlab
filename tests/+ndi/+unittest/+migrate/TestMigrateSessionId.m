@@ -21,6 +21,10 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
 
     methods (TestMethodSetup)
         function scratchSchema(testCase)
+            % the premise is the nested layout (the `base.session_id` field
+            % shape beside the edge shape): on a flat run the nested set at
+            % DID_NESTED_SCHEMA_PATH is loaded (did-schema #414)
+            ndi.unittest.flat.useNestedSchema(testCase);
             testCase.Dir = tempname;
             mkdir(testCase.Dir);
             testCase.addTeardown(@() rmdir(testCase.Dir, 's'));
@@ -98,14 +102,7 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
         end
 
         function testPathSPromotionMintsTheShapeOfTheSchema(testCase)
-            shapes = [true, false];
-            if ndi.v2.isFlat()
-                % the `base.session_id` field shape is the nested layout's; a
-                % flat schema keeps the session as the `session_id` edge
-                % (did-schema #414), so only the edge shape is minted there
-                shapes = false;
-            end
-            for hasField = shapes
+            for hasField = [true, false]
                 useSchema(testCase, hasField);
                 [~, minted, changed] = ndi.migrate.internal.pathSPromotion( ...
                     treatmentWithSite());

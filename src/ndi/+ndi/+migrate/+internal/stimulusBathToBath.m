@@ -439,7 +439,7 @@ if ~isempty(anchorInfo)
     % the v1 document it carries
     ids = {char(ndi.document.idOf(dose))};
     for k = 1:numel(extra)
-        if isstruct(extra{k}) && isfield(extra{k}, 'base')
+        if isstruct(extra{k}) && ~isempty(ndi.document.idOf(extra{k}))   % either layout
             ids{end+1} = char(ndi.document.idOf(extra{k})); %#ok<AGROW>
         end
     end

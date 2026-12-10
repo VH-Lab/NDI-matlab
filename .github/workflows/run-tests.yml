@@ -94,6 +94,24 @@ jobs:
           ref: claude/flat-kind-cells  # THROWAWAY flat measurement
           path: did-schema
 
+      # The nested schema set for the tests whose premise is a nested schema
+      # (ndi.unittest.flat.useNestedSchema): did-schema main, nested until the
+      # flat-layout switch (did-schema #414), whichever did-schema this job
+      # loads, so those tests run (and are not filtered) on either schema.
+      - name: Check out did-schema main as the nested schema set
+        uses: actions/checkout@v4
+        with:
+          repository: Waltham-Data-Science/did-schema
+          ref: main
+          path: did-schema-nested
+
+      - name: Assemble did-schema main as the nested schema set (DID_NESTED_SCHEMA_PATH)
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/eta-schemas-nested"
+          bash .github/scripts/assemble_did_schema_set.sh did-schema-nested "${GITHUB_WORKSPACE}/eta-schemas-nested"
+          echo "DENOMINATOR: $(ls "${GITHUB_WORKSPACE}/eta-schemas-nested" | wc -l) nested schema file(s) from did-schema@$(git -C did-schema-nested rev-parse --short HEAD)"
+          echo "DID_NESTED_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas-nested" >> "$GITHUB_ENV"
+
       - name: Assemble the did_v2 schema set (did-schema main, final classes only)
         run: |
           mkdir -p "${GITHUB_WORKSPACE}/eta-schemas"
