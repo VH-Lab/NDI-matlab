@@ -240,6 +240,20 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 dev{i} = ndi.database.fun.ndi_document2ndi_object(dev_doc{i},ndi_session_obj);
             end
 
+            % A RIG STATED BY ASSERTIONS (did-schema [DAQ setup is statements
+            % about the rig], Jess Haley, 2026-12-10): a device with a
+            % recording file format assertion is a daq system too, built from
+            % its statements (ndi.daq.rigSystems). Both shapes until the
+            % switch: a rig the old documents describe stays on the path
+            % above. Asked only by name (the old documents' other fields have
+            % no statement counterpart).
+            [rigName, onlyName] = ndi.session.daqsystemNameArg(varargin);
+            if onlyName
+                oldNames = cellfun(@(d) d.name, dev, 'UniformOutput', false);
+                dev = [dev, ndi.daq.rigSystems(ndi_session_obj, ...
+                    'Name', rigName, 'ExceptNames', oldNames)];
+            end
+
             if numel(dev)==1
                 dev = dev{1};
             end
@@ -1789,6 +1803,24 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
 
         end % all_docs_in_session
+
+        function [name, onlyName] = daqsystemNameArg(args)
+            % DAQSYSTEMNAMEARG - the 'name' daqsystem_load was asked for, and whether it was the only parameter
+            %
+            %   [NAME, ONLYNAME] = ndi.session.daqsystemNameArg(ARGS): ARGS is
+            %   daqsystem_load's VARARGIN. NAME is the value of its 'name'
+            %   (or 'base.name') parameter ('' when absent); ONLYNAME is true
+            %   when no other parameter was given.
+            name = '';
+            onlyName = true;
+            for i = 1:2:numel(args)
+                if (strcmpi(args{i}, 'name') || strcmp(args{i}, 'base.name')) && i < numel(args)
+                    name = char(args{i+1});
+                else
+                    onlyName = false;
+                end
+            end
+        end
 
         function b = isMatchAllRegexp(value)
             % ISMATCHALLREGEXP - does a regular expression match every string?
