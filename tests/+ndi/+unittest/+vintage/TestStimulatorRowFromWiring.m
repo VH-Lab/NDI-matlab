@@ -613,9 +613,9 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
 
         function id = idOf(d)
             % a built document's base.id
-            if isa(d, 'did2.document'); id = char(d.documentProperties.base.id);
+            if isa(d, 'did2.document'); id = char(ndi.document.idOf(d.documentProperties));
             elseif isa(d, 'ndi.document'); id = char(d.id());
-            else; id = char(d.base.id); end
+            else; id = char(ndi.document.idOf(d)); end
         end
 
         function ids = observesIds(S, stimId)
@@ -728,8 +728,8 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             % a directed_relation `connected to` (RO:0002170)
             tf = false;
             p = d.document_properties;
-            if ~isfield(p, 'directed_relation') || ~isfield(p.directed_relation, 'relation'); return; end
-            r = p.directed_relation.relation;
+            if ~ndi.v2.hasBlock(p, 'directed_relation') || ~isfield(ndi.v2.blockStruct(p, 'directed_relation'), 'relation'); return; end
+            r = ndi.v2.blockOf(p, 'directed_relation', 'relation');
             tf = isstruct(r) && isfield(r, 'node') && strcmpi(char(r.node), 'RO:0002170');
         end
 

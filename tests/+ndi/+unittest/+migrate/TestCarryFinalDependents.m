@@ -85,7 +85,7 @@ classdef TestCarryFinalDependents < matlab.unittest.TestCase
             testCase.verifyEqual(rep.carried_by_sweep, 1);
             testCase.verifyEqual(rep.outputs_dropped, 1);
             testCase.verifyEqual(rep.outputs_kept_referenced, 1);
-            outIds = cellfun(@(d) d.toStruct().base.id, out, 'UniformOutput', false);
+            outIds = cellfun(@(d) ndi.document.idOf(d.toStruct()), out, 'UniformOutput', false);
             testCase.verifyFalse(any(strcmp(outIds, idOf('stmt'))));
             testCase.verifyTrue(any(strcmp(outIds, idOf('meth'))));
         end
@@ -183,16 +183,16 @@ function so = sourceOutputs(bodies, extraOutputs)
 so = struct('input_index', {}, 'id', {}, 'class_name', {}, 'done', {}, ...
     'carried', {}, 'output_ids', {});
 for k = 1:numel(bodies)
-    so(end+1) = struct('input_index', k, 'id', bodies{k}.base.id, ...
+    so(end+1) = struct('input_index', k, 'id', ndi.document.idOf(bodies{k}), ...
         'class_name', 'demo_a', 'done', true, 'carried', false, ...
-        'output_ids', {[{bodies{k}.base.id}, extraOutputs{k}]}); %#ok<AGROW>
+        'output_ids', {[{ndi.document.idOf(bodies{k})}, extraOutputs{k}]}); %#ok<AGROW>
 end
 end
 
 function d = findById(docs, id)
 d = [];
 for k = 1:numel(docs)
-    if strcmp(docs{k}.toStruct().base.id, id)
+    if strcmp(ndi.document.idOf(docs{k}.toStruct()), id)
         d = docs{k};
         return;
     end

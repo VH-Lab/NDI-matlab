@@ -117,8 +117,8 @@ classdef TestV1FileReader < matlab.unittest.TestCase
             names = cellfun(@(d) char(d.document_class.class_name), docs, 'UniformOutput', false);
             testCase.verifyEqual(sort(names), sort({'directed_relation', 'logical', 'opaque_body'}));
             val = docs{strcmp(names, 'logical')};
-            testCase.verifyEqual(double(val.data.dimensions.n), 3);
-            covs = val.data.covariates;
+            testCase.verifyEqual(double(ndi.v2.blockOf(val, 'data', 'dimensions').n), 3);
+            covs = ndi.v2.blockOf(val, 'data', 'covariates');
             testCase.verifyEqual(double(covs(1).index(:)'), [0 1 1]);
             testCase.verifyEqual(double(covs(2).index(:)'), [5 7 9]);
         end

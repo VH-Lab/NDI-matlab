@@ -211,7 +211,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                     b = jsondecode(char(b));
                 end
                 if isstruct(b) && strcmp(b.document_class.class_name, 'control_stimulus_ids')
-                    sourceIds{end+1} = char(b.base.id); %#ok<AGROW>
+                    sourceIds{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
                 end
             end
             verifyNumElements(testCase, sourceIds, n);
@@ -220,7 +220,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             for k = 1:numel(dst)
                 d = dst{k};
                 cls = d.document_class.class_name;
-                if any(strcmp(char(d.base.id), sourceIds))
+                if any(strcmp(char(ndi.document.idOf(d)), sourceIds))
                     if strcmp(cls, 'control_stimulus_ids')
                         leftover = leftover + 1;
                     elseif strcmp(cls, 'calculation')
@@ -493,7 +493,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 'no entity of type session in the migrated database');
             vlt.file.str2text( ...
                 fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), ...
-                sessionDoc.base.id);
+                ndi.document.idOf(sessionDoc));
 
             s = ndi.session.dir(testCase.SessionRoot);
             assertTrue(testCase, isa(s, 'ndi.session.dir'), ...
@@ -610,12 +610,12 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 b = migrated{k};
                 if ~isstruct(b) || ~isfield(b, 'document_class'); continue; end
                 cn = char(b.document_class.class_name);
-                if strcmp(cn, 'entity') && isfield(b, 'entity') && isfield(b.entity, 'type') ...
-                        && strcmp(char(ndi.v2.vocabHandle('entity_type', b.entity.type)), 'device')
-                    devices{end+1} = char(b.base.id); %#ok<AGROW>
+                if strcmp(cn, 'entity') && ndi.v2.hasBlock(b, 'entity') && isfield(ndi.v2.blockStruct(b, 'entity'), 'type') ...
+                        && strcmp(char(ndi.v2.vocabHandle('entity_type', ndi.v2.blockOf(b, 'entity', 'type'))), 'device')
+                    devices{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
                     nm = '';
-                    if isfield(b.entity, 'name'); nm = char(b.entity.name); end
-                    deviceName(char(b.base.id)) = nm;
+                    if isfield(ndi.v2.blockStruct(b, 'entity'), 'name'); nm = char(ndi.v2.blockOf(b, 'entity', 'name')); end
+                    deviceName(char(ndi.document.idOf(b))) = nm;
                     continue;
                 end
                 names = {cn};
@@ -638,8 +638,8 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                     cn = [cn ' (carried v1)'];
                 elseif any(strcmp(names, 'interaction'))
                     by = ndi.v2.edgeIds(b, 'instrument_id');
-                elseif strcmp(cn, 'directed_relation') && isfield(b, 'directed_relation') ...
-                        && strcmp(char(ndi.v2.vocabHandle('relation', b.directed_relation.relation)), 'connected_to')
+                elseif strcmp(cn, 'directed_relation') && ndi.v2.hasBlock(b, 'directed_relation') ...
+                        && strcmp(char(ndi.v2.vocabHandle('relation', ndi.v2.blockOf(b, 'directed_relation', 'relation'))), 'connected_to')
                     by = [ndi.v2.edgeIds(b, 'child_id'), ndi.v2.edgeIds(b, 'child')];
                 end
                 for i = 1:numel(by)
@@ -655,7 +655,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             sessionDoc = findSessionEntity(migrated);
             assertNotEmpty(testCase, sessionDoc, 'no entity of type session in the migrated database');
             vlt.file.str2text(fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), ...
-                sessionDoc.base.id);
+                ndi.document.idOf(sessionDoc));
             vintage = ndi.vintage.elementSubjectIds(ndi.session.dir(testCase.SessionRoot));
             fprintf(['\n  [any instrument is a link] 20211116: DENOMINATOR %d migrated ' ...
                 'document(s), %d device entit(ies); %d v1 element(s)\n'], numel(migrated), ...
@@ -888,7 +888,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 j = jsondecode(testCase.Bodies{k});
                 if isfield(j, 'document_class') && isfield(j.document_class, 'class_name') ...
                         && strcmp(j.document_class.class_name, 'element_epoch')
-                    srcIds{end+1} = char(j.base.id); %#ok<AGROW>
+                    srcIds{end+1} = char(ndi.document.idOf(j)); %#ok<AGROW>
                 end
             end
             mint = testCase.Result.secondPass.epochMint;
@@ -898,11 +898,11 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             end
             left = [findAllByClass(migrated, 'acquisition_epoch'), ...
                 findAllByClass(migrated, 'element_epoch')];
-            leftIds = cellfun(@(d) char(d.base.id), left, 'UniformOutput', false);
+            leftIds = cellfun(@(d) char(ndi.document.idOf(d)), left, 'UniformOutput', false);
             byId = containers.Map('KeyType', 'char', 'ValueType', 'any');
             owned = containers.Map('KeyType', 'char', 'ValueType', 'logical');
             for k = 1:numel(migrated)
-                byId(char(migrated{k}.base.id)) = migrated{k};
+                byId(char(ndi.document.idOf(migrated{k}))) = migrated{k};
                 c = migrated{k}.document_class.class_name;
                 if any(strcmp(c, {'opaque_body', 'sampled_body'}))
                     ow = depValues(migrated{k}, 'owner_id');
@@ -918,8 +918,8 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 if isKey(byId, srcIds{k})
                     d = byId(srcIds{k});
                     if strcmp(d.document_class.class_name, 'observation') ...
-                            && isfield(d, 'statement') ...
-                            && strcmp(char(d.statement.variable.node), 'GO:0001508')
+                            && ndi.v2.hasBlock(d, 'statement') ...
+                            && strcmp(char(ndi.v2.blockOf(d, 'statement', 'variable').node), 'GO:0001508')
                         asTrain = asTrain + 1;
                         withBody = withBody + isKey(owned, srcIds{k});
                         continue;
@@ -972,7 +972,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 end
             end
             migrated = destinationBodies(testCase.Result.destination);
-            allIds = cellfun(@(d) string(d.base.id), migrated(:)');
+            allIds = cellfun(@(d) string(ndi.document.idOf(d)), migrated(:)');
             verifyTrue(testCase, all(ismember(string(srcPres), allIds)), ...
                 'a stimulus_presentation id is missing from the destination');
             fprintf('\n  HARTLEY PRESENTATIONS (20211116): %d read, %d refused for unplaced keys\n', ...
@@ -1006,8 +1006,8 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             methods = findAllByClass(migrated, 'method');
             nBasis = 0;
             for k = 1:numel(methods)
-                if isfield(methods{k}, 'method') && isfield(methods{k}.method, 'term') ...
-                        && strcmp(methods{k}.method.term.name, 'Hartley basis grating')
+                if ndi.v2.hasBlock(methods{k}, 'method') && isfield(ndi.v2.blockStruct(methods{k}, 'method'), 'term') ...
+                        && strcmp(ndi.v2.blockOf(methods{k}, 'method', 'term').name, 'Hartley basis grating')
                     nBasis = nBasis + 1;
                 end
             end
@@ -1016,7 +1016,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             nFolded = 0;
             for k = 1:numel(migrated)
                 d = migrated{k};
-                if any(strcmp(char(d.base.id), hartley)) ...
+                if any(strcmp(char(ndi.document.idOf(d)), hartley)) ...
                         && any(strcmp(d.document_class.class_name, {'manipulation', 'item'}))
                     nFolded = nFolded + 1;
                 end
@@ -1036,7 +1036,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             [~, hartley] = presentationIds(testCase.Bodies);
             verifyNumElements(testCase, hartley, 10);
             migrated = destinationBodies(testCase.Result.destination);
-            allIds = cellfun(@(d) string(d.base.id), migrated(:)');
+            allIds = cellfun(@(d) string(ndi.document.idOf(d)), migrated(:)');
             for k = 1:numel(hartley)
                 hit = migrated(allIds == string(hartley{k}));
                 verifyNotEmpty(testCase, hit, ...
@@ -1069,14 +1069,14 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                     cn = j.document_class.class_name;
                 end
                 if any(strcmp(cn, {'tuningcurve_calc','oridirtuning_calc','hartley_calc'}))
-                    srcIds{end+1} = j.base.id; %#ok<AGROW>
+                    srcIds{end+1} = ndi.document.idOf(j); %#ok<AGROW>
                 end
             end
             verifyNotEmpty(testCase, srcIds, ...
                 'no calculator documents found in the corpus to check');
 
             migrated = destinationBodies(testCase.Result.destination);
-            dstIds = cellfun(@(d) string(d.base.id), migrated(:)');
+            dstIds = cellfun(@(d) string(ndi.document.idOf(d)), migrated(:)');
             missing = srcIds(~ismember(string(srcIds), dstIds));
             verifyEmpty(testCase, missing, sprintf( ...
                 ['%d of %d calculator id(s) are absent from the migrated ' ...
@@ -1198,9 +1198,9 @@ for k = 1:numel(bodies)
     j = jsondecode(bodies{k});
     if isfield(j, 'document_class') && isfield(j.document_class, 'class_name') ...
             && strcmp(j.document_class.class_name, 'stimulus_presentation')
-        srcPres{end+1} = char(j.base.id); %#ok<AGROW>
+        srcPres{end+1} = char(ndi.document.idOf(j)); %#ok<AGROW>
         if isHartleyGenerator(j)
-            hartley{end+1} = char(j.base.id); %#ok<AGROW>
+            hartley{end+1} = char(ndi.document.idOf(j)); %#ok<AGROW>
         end
     end
 end
@@ -1210,11 +1210,11 @@ function tf = hasInlineParameter(d, variable)
 %HASINLINEPARAMETER True when an interaction's inline method has a parameter
 %   whose variable is named VARIABLE.
 tf = false;
-if ~isfield(d, 'interaction') || ~isfield(d.interaction, 'method') ...
-        || ~isfield(d.interaction.method, 'parameters')
+if ~ndi.v2.hasBlock(d, 'interaction') || ~ndi.v2.hasBlock(ndi.v2.blockStruct(d, 'interaction'), 'method') ...
+        || ~isfield(ndi.v2.blockOf(d, 'interaction', 'method'), 'parameters')
     return;
 end
-p = d.interaction.method.parameters;
+p = ndi.v2.blockOf(d, 'interaction', 'method').parameters;
 if isstruct(p); p = num2cell(p); end
 for k = 1:numel(p)
     if isstruct(p{k}) && isfield(p{k}, 'variable') && isstruct(p{k}.variable) ...
@@ -1228,8 +1228,8 @@ end
 function tf = hasCovariate(d, name)
 %HASCOVARIATE True when the document has a covariate whose variable is NAME.
 tf = false;
-if ~isfield(d, 'data') || ~isstruct(d.data) || ~isfield(d.data, 'covariates'); return; end
-cs = ndi.v2.entries(d.data.covariates);
+if ~ndi.v2.hasBlock(d, 'data') || ~isstruct(ndi.v2.blockStruct(d, 'data')) || ~isfield(ndi.v2.blockStruct(d, 'data'), 'covariates'); return; end
+cs = ndi.v2.entries(ndi.v2.blockOf(d, 'data', 'covariates'));
 for j = 1:numel(cs)
     v = cs{j}.variable;
     if iscell(v), v = v{1}; end
@@ -1279,8 +1279,8 @@ end
 function [v, u] = methodEntry(doc, variable)
 %METHODENTRY A `method` document's parameter VARIABLE: value and unit name.
 v = []; u = '';
-if ~isfield(doc.method, 'parameters'); return; end
-p = doc.method.parameters;
+if ~isfield(ndi.v2.blockStruct(doc, 'method'), 'parameters'); return; end
+p = ndi.v2.blockOf(doc, 'method', 'parameters');
 if isstruct(p); p = num2cell(p); end
 for k = 1:numel(p)
     e = p{k};
@@ -1334,8 +1334,8 @@ for k = 1:numel(bodies)
     d = bodies{k};
     if isstruct(d) && isfield(d, 'document_class') ...
             && strcmp(d.document_class.class_name, 'entity') ...
-            && isfield(d, 'entity') && isfield(d.entity, 'type') ...
-            && isfield(d.entity.type, 'name') && ndi.v2.vocabIs('entity_type', d.entity.type, 'session')
+            && ndi.v2.hasBlock(d, 'entity') && isfield(ndi.v2.blockStruct(d, 'entity'), 'type') ...
+            && isfield(ndi.v2.blockOf(d, 'entity', 'type'), 'name') && ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(d, 'entity', 'type'), 'session')
         doc = d;
         return;
     end
@@ -1345,8 +1345,8 @@ end
 function c = controlCovariate(d)
 %CONTROLCOVARIATE The document's `control condition` covariate, or [].
 c = [];
-if ~isfield(d, 'data') || ~isstruct(d.data) || ~isfield(d.data, 'covariates'); return; end
-cs = ndi.v2.entries(d.data.covariates);
+if ~ndi.v2.hasBlock(d, 'data') || ~isstruct(ndi.v2.blockStruct(d, 'data')) || ~isfield(ndi.v2.blockStruct(d, 'data'), 'covariates'); return; end
+cs = ndi.v2.entries(ndi.v2.blockOf(d, 'data', 'covariates'));
 for j = 1:numel(cs)
     v = cs{j}.variable;
     if iscell(v), v = v{1}; end

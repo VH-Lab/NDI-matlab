@@ -23,7 +23,14 @@ arguments
 end
 
 ABSENT = struct('manifestFilesAbsent', true);   % a value no manifest holds
-old = ndi.v2.blockOf(p, 'ingestion_manifest', 'files', ABSENT);
+old = ABSENT;
+if ~ndi.v2.isFlatDocument(p)
+    % the old name `files` is read only in a nested document: in a flat one
+    % the top-level `files` is the document's own file list, the envelope
+    % key the manifest's list was renamed away from (did-schema #523,
+    % [manifest file list is file_paths]; did-schema #414)
+    old = ndi.v2.blockOf(p, 'ingestion_manifest', 'files', ABSENT);
+end
 if ~isequal(old, ABSENT) && ~isempty(old)
     files = asCellstr(old);
     return;

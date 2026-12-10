@@ -134,6 +134,7 @@ classdef etaShape
             body.entity = ent;
             body = ndi.migrate.internal.etaShape.classBlocks(body);
             body = ndi.migrate.internal.withSessionId(body, opts.SessionId);
+            body = ndi.v2.layoutBody(body);   % flat on a flat schema (did-schema #414)
         end
 
         function body = statement(direction, kind, entityId, variable, value, varargin)
@@ -196,6 +197,7 @@ classdef etaShape
             end
             body = ndi.migrate.internal.etaShape.classBlocks(body);
             body = ndi.migrate.internal.withSessionId(body, opts.SessionId);
+            body = ndi.v2.layoutBody(body);   % flat on a flat schema (did-schema #414)
         end
 
         function body = relation(childId, parentId, relationTerm, varargin)
@@ -241,6 +243,7 @@ classdef etaShape
             end
             body = ndi.migrate.internal.etaShape.classBlocks(body);
             body = ndi.migrate.internal.withSessionId(body, opts.SessionId);
+            body = ndi.v2.layoutBody(body);   % flat on a flat schema (did-schema #414)
         end
 
         function body = relativeTimeReference(referentId, value, varargin)
@@ -258,6 +261,7 @@ classdef etaShape
             body.relative_time_reference = struct('value', value);
             body = ndi.migrate.internal.etaShape.classBlocks(body);
             body = ndi.migrate.internal.withSessionId(body, opts.SessionId);
+            body = ndi.v2.layoutBody(body);   % flat on a flat schema (did-schema #414)
         end
 
         function opts = options(defaults, args)
@@ -493,9 +497,12 @@ classdef etaShape
             %ENTITYTYPE NDI's handle for the `entity.type` ('organism'), read by
             %   node (Jess Haley 2026-10-22 [vocabulary nodes] L2); '' when none.
             t = '';
-            if isstruct(s) && isfield(s, 'entity') && isstruct(s.entity) ...
-                    && isfield(s.entity, 'type')
-                t = char(ndi.v2.vocabHandle('entity_type', s.entity.type));
+            if ~isstruct(s)
+                return;
+            end
+            type = ndi.v2.blockOf(s, 'entity', 'type', []);   % either layout
+            if ~isempty(type)
+                t = char(ndi.v2.vocabHandle('entity_type', type));
             end
         end
 
@@ -503,11 +510,13 @@ classdef etaShape
             %LOCALIDENTIFIER entity.local_identifier (subject.local_identifier
             %   before #88).
             lid = '';
+            if ~isstruct(s)
+                return;
+            end
             for blk = {'entity', 'subject'}
-                if isstruct(s) && isfield(s, blk{1}) && isstruct(s.(blk{1})) ...
-                        && isfield(s.(blk{1}), 'local_identifier') ...
-                        && ~isempty(s.(blk{1}).local_identifier)
-                    lid = char(s.(blk{1}).local_identifier);
+                x = ndi.v2.blockOf(s, blk{1}, 'local_identifier', '');   % either layout
+                if ~isempty(x)
+                    lid = char(x);
                     return;
                 end
             end
@@ -593,10 +602,14 @@ classdef etaShape
         function v = variable(s)
             %VARIABLE The statement's variable term ({node,name}, blank when none).
             v = struct('node', '', 'name', '');
+            if ~isstruct(s)
+                return;
+            end
+            missing = {'ndi:etaShape:none'};
             for blk = {'statement', 'subject_statement'}
-                if isstruct(s) && isfield(s, blk{1}) && isstruct(s.(blk{1})) ...
-                        && isfield(s.(blk{1}), 'variable')
-                    v = ndi.migrate.internal.etaShape.asTerm(s.(blk{1}).variable);
+                x = ndi.v2.blockOf(s, blk{1}, 'variable', missing);   % either layout
+                if ~isequal(x, missing)
+                    v = ndi.migrate.internal.etaShape.asTerm(x);
                     return;
                 end
             end
@@ -605,16 +618,20 @@ classdef etaShape
         function t = termValue(s)
             %TERMVALUE The first term of a term statement's value.
             t = struct('node', '', 'name', '');
-            blk = struct();
-            if isstruct(s) && isfield(s, 'term') && isstruct(s.term)
-                blk = s.term;
-            elseif isstruct(s) && isfield(s, 'term_assertion') && isstruct(s.term_assertion)
-                blk = s.term_assertion;
-            end
-            if ~isfield(blk, 'value') || ~isstruct(blk.value) || isempty(blk.value)
+            if ~isstruct(s)
                 return;
             end
-            v = blk.value(1);
+            % the term kind's cell in either layout and under either name
+            % (ndi.v2.valueCell); `term_assertion` is the pre-#88 block
+            x = ndi.v2.valueCell(s, 'term', []);
+            if isempty(x) && isfield(s, 'term_assertion') && isstruct(s.term_assertion) ...
+                    && isfield(s.term_assertion, 'value')
+                x = s.term_assertion.value;
+            end
+            if ~isstruct(x) || isempty(x)
+                return;
+            end
+            v = x(1);
             t = ndi.migrate.internal.etaShape.asTerm(v);
         end
 
@@ -649,9 +666,12 @@ classdef etaShape
             %RELATIONNAME NDI's handle for the relation ('part_of'), read by node
             %   (Jess Haley 2026-10-22 [vocabulary nodes] L1); '' when none.
             n = '';
-            if isstruct(s) && isfield(s, 'directed_relation') && isstruct(s.directed_relation) ...
-                    && isfield(s.directed_relation, 'relation')
-                n = char(ndi.v2.vocabHandle('relation', s.directed_relation.relation));
+            if ~isstruct(s)
+                return;
+            end
+            r = ndi.v2.blockOf(s, 'directed_relation', 'relation', []);   % either layout
+            if ~isempty(r)
+                n = char(ndi.v2.vocabHandle('relation', r));
             end
         end
 

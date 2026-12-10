@@ -203,7 +203,7 @@ if strcmp(label, ndi.vintage.elementLabel('class'))
     statementQuery = ndi.vintage.elementClassStatementQuery();
 else
     statementQuery = ndi.v2.statementQuery('assertion', 'term') & ...
-        ndi.v2.fieldQuery('statement.variable.name', 'exact_string', label);
+        ndi.v2.fieldQuery({'statement', 'variable.name'}, 'exact_string', label);
 end
 q = statementQuery & ndi.v2.entityQuery(docId);
 docs = ndi_session_obj.database_search(q);

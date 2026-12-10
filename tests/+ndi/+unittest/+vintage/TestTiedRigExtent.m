@@ -263,7 +263,7 @@ for k = 1:numel(r.migrated)
     d = r.migrated{k};
     if ~isstruct(d); d = d.toStruct(); end
     out.structs{end+1} = d;
-    out.byId(char(d.base.id)) = d;
+    out.byId(char(ndi.document.idOf(d))) = d;
 end
 end
 

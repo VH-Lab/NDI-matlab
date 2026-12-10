@@ -296,7 +296,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 did2.schema.cache.shared().hasClass('entity'), ...
                 'no V_eta schema set (did-schema #88, `entity`) where did2.schema.cache looks');
             m = ndi.migrate.internal.stimulusMethod(r, 'sess_1', '2025-01-01T00:00:00.000Z');
-            prm = m.method.parameters;
+            prm = ndi.v2.blockOf(m, 'method', 'parameters');
             if iscell(prm); prm = [prm{:}]; end
             k = find(arrayfun(@(e) strcmp(e.variable.name, 'spatial phase'), prm), 1);
             testCase.verifyNotEmpty(k);

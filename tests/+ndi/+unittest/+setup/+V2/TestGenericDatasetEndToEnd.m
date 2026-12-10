@@ -242,7 +242,7 @@ classdef TestGenericDatasetEndToEnd < matlab.unittest.TestCase
             testCase.verifyEqual(src.source_value, 20);
             testCase.verifyEqual(src.source_unit, "degree Celsius");
             p = m.document_properties();
-            testCase.verifyEqual(p.interaction.method.term.node, 'EMPTY:0000333', ...
+            testCase.verifyEqual(ndi.v2.blockOf(p, 'interaction', 'method').term.node, 'EMPTY:0000333', ...
                 'the method is inline, {term, parameters}');
             testCase.verifyEmpty(ndi.v2.edgeIds(p, 'method_id'));
             testCase.verifyEqual(m.method_name(), 'incubation');
@@ -313,7 +313,7 @@ classdef TestGenericDatasetEndToEnd < matlab.unittest.TestCase
             ok = did2.build.statement('assertion', testCase.Id.organism, ...
                 ndi.setup.V2.registeredTerm('NCIT:C45293'), ...
                 ndi.setup.V2.registeredTerm('NCBITaxon:6239'), 'SessionId', sid, 'ValueKind', 'term');
-            testCase.verifyEqual(ok.statement.variable.name, 'Species');
+            testCase.verifyEqual(ndi.v2.blockOf(ok, 'statement', 'variable').name, 'Species');
         end
 
         function testAttachFileRefusesAnUndeclaredName(testCase)
@@ -349,21 +349,21 @@ dsDocs = ndi.setup.V2.entityDocuments('dataset', struct('name', 'A made-up datas
     struct(), D{:}, 'Id', id.dataset);
 abbrev = did2.build.statement('assertion', id.dataset, T('NCIT:C42610'), ...
     did2.build.valueCell('text', {'E2E'}), D{:}, 'ValueKind', 'text');
-id.abbreviation = abbrev.base.id;
+id.abbreviation = ndi.document.idOf(abbrev);
 strain = ndi.setup.V2.entityDocuments('strain', struct('name', 'N2'), struct(), D{:});
-id.strain = strain{1}.base.id;
+id.strain = ndi.document.idOf(strain{1});
 species = did2.build.statement('assertion', id.strain, T('NCIT:C45293'), ...
     T('NCBITaxon:6239'), D{:}, 'ValueKind', 'term');
-id.species = species.base.id;
+id.species = ndi.document.idOf(species);
 % a calculation names the software that computed it (software_id) and the
 % operating system it ran on (operating_system_id); both are required, and
 % both are shared software entities
 app = ndi.setup.V2.entityDocuments('software', struct('name', 'e2e analysis', 'version', '1.0'), ...
     struct(), D{:});
-id.software = app{1}.base.id;
+id.software = ndi.document.idOf(app{1});
 os = ndi.setup.V2.entityDocuments('software', struct('name', 'Linux', 'version', '6.8'), ...
     struct(), D{:});
-id.os = os{1}.base.id;
+id.os = ndi.document.idOf(os{1});
 dsDocs = [dsDocs, {abbrev}, strain, {species}, app, os];
 
 % ---- the session, included_in the dataset; its id is the session id
@@ -374,17 +374,17 @@ included = did2.build.directedRelation(id.session, id.dataset, 'included_in', S{
 % ---- entities: an organism of the strain, a tissue part of it, a camera
 worm = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'worm1', ...
     'type', did2.build.term('', 'organism')), struct(), S{:});
-id.organism = worm{1}.base.id;
+id.organism = ndi.document.idOf(worm{1});
 head = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'worm1 head', ...
     'type', did2.build.term('', 'tissue')), struct(), S{:});
-id.tissue = head{1}.base.id;
+id.tissue = ndi.document.idOf(head{1});
 camera = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'camera1', ...
     'type', did2.build.term('', 'device')), struct(), S{:});
-id.camera = camera{1}.base.id;
+id.camera = ndi.document.idOf(camera{1});
 instanceOf = did2.build.directedRelation(id.organism, id.strain, 'instance_of', S{:});
-id.instanceOf = instanceOf.base.id;
+id.instanceOf = ndi.document.idOf(instanceOf);
 partOf = did2.build.directedRelation(id.tissue, id.organism, 'part_of', S{:});
-id.partOf = partOf.base.id;
+id.partOf = ndi.document.idOf(partOf);
 stage = did2.build.statement('assertion', id.organism, T('NCIT:C43531'), ...
     T('WBls:0000038'), S{:}, 'ValueKind', 'term');
 
@@ -407,10 +407,10 @@ obs = did2.build.statement('observation', id.organism, T('PATO:0000008'), [], ..
     'Dimensions', time, 'Covariates', timeOf, 'DataBody', true, ...
     'DatumType', did2.build.datumType('double'), ...
     'InstrumentId', id.camera, when{:}, S{:}, 'ValueKind', 'velocity');
-id.observation = obs.base.id;
-body = did2.build.sampledBody(id.observation, time, 'ByteOrder', 'little', ...
+id.observation = ndi.document.idOf(obs);
+body = did2.build.sampledBody(ndi.v2.blockStruct(id, 'observation'), time, 'ByteOrder', 'little', ...
     'Format', T('EDAM:format_2333'), S{:});
-id.body = body.base.id;
+id.body = ndi.document.idOf(body);
 bytes = fullfile(root, 'speed.bin');
 fid = fopen(bytes, 'w', 'ieee-le');
 fwrite(fid, speed, 'double');
@@ -425,21 +425,21 @@ manip = did2.build.statement('manipulation', id.organism, T('NCIT:C90380'), ...
     'MethodParameters', did2.build.parameter(T('om:Time'), 'Value', 3600, 'Unit', second, ...
         'SourceValue', '1', 'SourceUnit', T('om:hour')), ...
     when{:}, S{:}, 'ValueKind', 'temperature');
-id.manipulation = manip.base.id;
+id.manipulation = ndi.document.idOf(manip);
 
 % ---- a calculation from the observation, its method a standalone document
 method = did2.build.method(T('NCIT:C53319'), did2.build.list( ...
         did2.build.parameter(T('EMPTY:0000281'), 'Value', 0, 'Unit', second), ...
         did2.build.parameter(T('EMPTY:0000282'), 'Value', 2, 'Unit', second)), ...
     'Name', 'mean speed', S{:});
-id.method = method.base.id;
+id.method = ndi.document.idOf(method);
 calc = did2.build.statement('calculation', id.organism, T('PATO:0000008'), ...
     did2.build.valueCell('velocity', mean(speed), 'SourceValue', mean(speed) * 1e6, ...
         'SourceUnit', T('om:micrometrePerSecond-Time')), ...
-    'MethodId', id.method, 'InputIds', {id.observation}, 'SoftwareId', id.software, ...
+    'MethodId', ndi.v2.blockStruct(id, 'method'), 'InputIds', {ndi.v2.blockStruct(id, 'observation')}, 'SoftwareId', id.software, ...
     'OperatingSystemId', id.os, ...
     when{:}, S{:}, 'ValueKind', 'velocity');
-id.calculation = calc.base.id;
+id.calculation = ndi.document.idOf(calc);
 
 sessDocs = [sess, {included}, worm, head, camera, {instanceOf, partOf, stage, ref, ...
     obs, body, manip, method, calc}];

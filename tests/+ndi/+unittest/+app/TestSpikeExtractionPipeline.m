@@ -75,7 +75,8 @@ classdef TestSpikeExtractionPipeline < matlab.unittest.TestCase
 
         function testAnUnknownFilterStepIsNotGuessed(testCase)
             step = chebyStep();
-            step.method.term = struct('node', 'EMPTY:9999999', 'name', 'some other filter');
+            step = ndi.v2.setBlockField(step, 'method', 'term', ...
+                struct('node', 'EMPTY:9999999', 'name', 'some other filter'));   % either layout
             se = ndi.app.spikeextractor(session(pipelineDocs(step)));
             testCase.verifyEmpty(se.find_appdoc('extraction_parameters', 'default'));
         end
@@ -139,6 +140,7 @@ function p = group(id, name)
 p = base(id, 'entity', {}, struct('name', {}, 'value', {}));
 p.entity = struct('type', struct('node', 'NCIT:C43359', 'name', 'Group'), ...
     'local_identifier', '', 'name', name);
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = memberOf(id, childId, parentId, order)
@@ -146,11 +148,13 @@ p = base(id, 'directed_relation', {'relation'}, ...
     [struct('name', 'child_id', 'value', childId), struct('name', 'parent_id', 'value', parentId)]);
 p.directed_relation = struct('relation', struct('node', 'RO:0002350', 'name', 'member of'), ...
     'order', order);
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = methodDoc(id, name, term, params)
 p = base(id, 'method', {}, struct('name', {}, 'value', {}));
 p.method = struct('name', name, 'term', term, 'parameters', {params});
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = settingsMethod(id)
@@ -217,6 +221,9 @@ for k = 1:numel(ss)
         case 'depends_on'
             r = dependsOn(p, char(e.param1), e.param2);
         otherwise
+            if strcmp(char(e.field), 'base.id') && ~isfield(p, 'base') && isfield(p, 'id')
+                e.field = 'id';   % a flat document's id, as did2's query layer reads `base.id`
+            end
             r = logical(did.datastructures.fieldsearch(p, e));
             neg = false;   % fieldsearch applies '~' itself
     end

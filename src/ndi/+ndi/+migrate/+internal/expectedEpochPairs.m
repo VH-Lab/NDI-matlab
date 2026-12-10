@@ -76,9 +76,9 @@ for k = 1:n
     if strcmp(cls{k}, 'epoch')
         lid = '';
         for blk = {'entity', 'epoch'}
-            if isempty(lid) && isfield(b, blk{1}) && isstruct(b.(blk{1})) ...
-                    && isfield(b.(blk{1}), 'local_identifier')
-                lid = char(b.(blk{1}).local_identifier);
+            if isempty(lid) && ndi.v2.hasBlock(b, blk{1}) ...
+                    && isfield(ndi.v2.blockStruct(b, blk{1}), 'local_identifier')
+                lid = char(ndi.v2.blockStruct(b, blk{1}).local_identifier);
             end
         end
         if ~isempty(lid)
@@ -124,9 +124,8 @@ if isfield(b, 'document_class') && isstruct(b.document_class) ...
         && isfield(b.document_class, 'class_name')
     c = char(b.document_class.class_name);
 end
-if strcmp(c, 'entity') && isfield(b, 'entity') && isstruct(b.entity) ...
-        && isfield(b.entity, 'type')
-    t = did2.build.vocabularyHandle('entity_type', b.entity.type);
+if strcmp(c, 'entity') && ~isempty(ndi.v2.blockOf(b, 'entity', 'type', []))   % either layout
+    t = did2.build.vocabularyHandle('entity_type', ndi.v2.blockOf(b, 'entity', 'type', []));
     if ~isempty(t); c = char(t); end
 end
 end

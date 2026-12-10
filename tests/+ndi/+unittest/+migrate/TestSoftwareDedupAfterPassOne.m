@@ -106,8 +106,8 @@ verifyEqual(testCase, rEarly.references.orphan_count, rEnd.references.orphan_cou
 stable = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(bodies)
     b = jsondecode(bodies{k});
-    if isfield(b, 'base') && isfield(b.base, 'id') && ~isempty(b.base.id)
-        stable(char(b.base.id)) = true;
+    if ~isempty(ndi.document.idOf(b))
+        stable(char(ndi.document.idOf(b))) = true;
     end
 end
 [sigA, sigB, clsA, clsB] = canonicalPair(early, endOnly, stable, 6);
@@ -244,7 +244,7 @@ function [txt, tok, cls, idx, isStable, ids] = prepare(docs, stable)
 n = numel(docs);
 txt = cell(1, n); tok = cell(1, n); cls = cell(1, n); ids = cell(1, n);
 for k = 1:n
-    ids{k} = char(docs{k}.base.id);
+    ids{k} = char(ndi.document.idOf(docs{k}));
     cls{k} = char(docs{k}.document_class.class_name);
     txt{k} = jsonencode(docs{k});
     [m, s, e] = regexp(txt{k}, '[0-9a-f]{16}_[0-9a-f]{16}', 'match', 'start', 'end');

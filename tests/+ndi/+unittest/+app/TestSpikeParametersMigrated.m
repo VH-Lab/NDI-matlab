@@ -74,7 +74,7 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
             % stored stamped 'did_v1' as ndi.migrate.internal.carryUnchangedAsV1
             % stores a carried document
             for id = {testCase.ExtractionId, testCase.SortingId}
-                at = find(cellfun(@(d) strcmp(d.base.id, id{1}), docs));
+                at = find(cellfun(@(d) strcmp(ndi.document.idOf(d), id{1}), docs));
                 testCase.assertNumElements(at, 1, 'fixture: the migrated document is missing');
                 m = docs{at};
                 if strcmp(id{1}, testCase.SortingId) ...
@@ -110,29 +110,29 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
                     % jSpikeFilterStep, built by did2.build.method) has no
                     % `name` field at all, so `name` is read only where the
                     % block has one.
-                    members = docs(cellfun(@(d) ismember(d.base.id, children) ...
-                        && isfield(d, 'method'), docs));
+                    members = docs(cellfun(@(d) ismember(ndi.document.idOf(d), children) ...
+                        && ndi.v2.hasBlock(d, 'method'), docs));
                     testCase.assertNumElements(members, 2, ...
                         'fixture: the pipeline has two member methods, the filter and the settings');
-                    hasName = @(d) isfield(d.method, 'name') && ~isempty(d.method.name);
+                    hasName = @(d) isfield(ndi.v2.blockStruct(d, 'method'), 'name') && ~isempty(ndi.v2.blockOf(d, 'method', 'name'));
                     named = members(cellfun(@(d) hasName(d) ...
-                        && strcmp(char(d.method.name), 'default'), members));
+                        && strcmp(char(ndi.v2.blockOf(d, 'method', 'name')), 'default'), members));
                     testCase.assertNumElements(named, 1, ...
                         'fixture: one member method of the pipeline keeps the preset name');
-                    testCase.assertFalse(isfield(named{1}.base, 'name') && ~isempty(named{1}.base.name), ...
+                    testCase.assertFalse((isfield(named{1}, 'base') && isfield(named{1}.base, 'name')) && ~isempty(named{1}.base.name), ...
                         'fixture: a migrated method writes no base.name');
                     filter = members(cellfun(@(d) ~hasName(d), members));
                     testCase.assertNumElements(filter, 1, ...
                         'fixture: the other member is the unnamed filter step');
-                    ft = filter{1}.method.term;
+                    ft = ndi.v2.blockOf(filter{1}, 'method', 'term');
                     if iscell(ft), ft = ft{1}; end
                     testCase.assertEqual(upper(char(ft.node)), 'EMPTY:0000387', ...
                         'fixture: the filter step is the Chebyshev type I filter method');
                     continue;
                 end
                 testCase.assertEqual(char(m.document_class.class_name), 'method');
-                testCase.assertEqual(char(m.method.name), 'default');
-                testCase.assertFalse(isfield(m.base, 'name') && ~isempty(m.base.name), ...
+                testCase.assertEqual(char(ndi.v2.blockOf(m, 'method', 'name')), 'default');
+                testCase.assertFalse((isfield(m, 'base') && isfield(m.base, 'name')) && ~isempty(m.base.name), ...
                     'fixture: a migrated method writes no base.name');
             end
             testCase.Session = ndi.setup.V2.createSession(testCase.Dir, 'migrated', ...

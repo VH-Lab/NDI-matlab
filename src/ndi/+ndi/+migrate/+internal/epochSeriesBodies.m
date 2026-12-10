@@ -87,9 +87,8 @@ units = ndi.migrate.internal.recordingObservation.unitIds(structs);
 for k = 1:numel(structs)
     b = structs{k};
     if ~strcmp(className(b), 'opaque_body'); continue; end
-    if ~isfield(b, 'data_body') || ~isstruct(b.data_body) ...
-            || ~isfield(b.data_body, 'filename') ...
-            || ~strcmp(char(b.data_body.filename), 'epoch_binary_data.vhsb')
+    if ~strcmp(char(ndi.v2.blockOf(b, 'data_body', 'filename', '')), ...
+            'epoch_binary_data.vhsb')   % either layout
         continue;
     end
     report.train_bodies_seen = report.train_bodies_seen + 1;
@@ -124,12 +123,11 @@ for k = 1:numel(structs)
 
     sid = char(did2.schema.cache.sessionIdOf(b));
     ts = '';
-    if isfield(b.base, 'creation_timestamp'); ts = char(b.base.creation_timestamp); end
-    if isempty(ts) && isfield(b.base, 'datestamp'); ts = char(b.base.datestamp); end
+    ts = char(ndi.v2.rootField(b, 'creation_timestamp', ''));   % either layout, any name
     dims = did2.build.dimension(struct('node', 'GO:0001508', ...
         'name', 'action potential'), n);
     fmt = [];
-    if isfield(b.data_body, 'format'); fmt = b.data_body.format; end
+    fmt = ndi.v2.blockOf(b, 'data_body', 'format', fmt);   % either layout
     args = {'ByteOrder', 'little', 'Id', baseId(b), 'SessionId', sid, ...
         'Validate', false, ...
         'Fields', struct('filename', 'epoch_binary_data.vhsb')};
@@ -138,14 +136,14 @@ for k = 1:numel(structs)
         args = [args, {'Format', fmt}]; %#ok<AGROW>
     end
     % the free text, `notes` ([one free-text field: notes])
-    if ~isempty(ndi.v2.notesOf(b.data_body))
-        args = [args, {'Notes', ndi.v2.notesOf(b.data_body)}]; %#ok<AGROW>
+    if ~isempty(ndi.v2.notesOf(ndi.v2.blockStruct(b, 'data_body')))
+        args = [args, {'Notes', ndi.v2.notesOf(ndi.v2.blockStruct(b, 'data_body'))}]; %#ok<AGROW>
     end
     nb = did2.build.sampledBody(owners{1}, dims, args{:});
     if isfield(b, 'files')
         nb.files = b.files;
     end
-    o.value.data_type = dt;
+    o = ndi.v2.setBlockField(o, 'value', 'data_type', dt);   % either layout
     structs{k} = nb;
     structs{oi} = o;
     report.bodies_described = report.bodies_described + 1;
@@ -163,12 +161,12 @@ function tf = isSpikeTrain(o, units)
 tf = false;
 if ~ndi.migrate.internal.recordingObservation.isSpikeTimes(o, units); return; end
 if ~strcmp(className(o), 'observation'); return; end
-if ~isfield(o, 'statement') || ~isstruct(o.statement) || ~isfield(o.statement, 'variable')
+v = ndi.v2.blockOf(o, 'statement', 'variable', []);   % either layout
+if isempty(v)
     return;
 end
-v = o.statement.variable;
 tf = isstruct(v) && isfield(v, 'node') && strcmp(char(v.node), 'GO:0001508') ...
-    && isfield(o, 'time');
+    && ndi.v2.hasBlock(o, 'time');   % of the time kind, in either layout
 end
 
 function path = bytesHere(b, storeDir)

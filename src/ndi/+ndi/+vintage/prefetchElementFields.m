@@ -103,10 +103,10 @@ about = ndi.vintage.edgeIn('entity_id', ids) | ndi.vintage.edgeIn('subject_id', 
 % (ndi.vintage.elementClassStatementQuery)
 classQuery = ndi.vintage.elementClassStatementQuery() & about;
 typeQuery = ndi.v2.statementQuery('assertion', 'term') & ...
-    (ndi.v2.fieldQuery('statement.variable.name', 'exact_string', ...
+    (ndi.v2.fieldQuery({'statement', 'variable.name'}, 'exact_string', ...
         ndi.vintage.elementLabel('type')) | ...
-     ndi.v2.fieldQuery('statement.variable.node', 'exact_string', kindVar.node) | ...
-     ndi.v2.fieldQuery('statement.variable.name', 'exact_string', kindVar.name)) & about;
+     ndi.v2.fieldQuery({'statement', 'variable.node'}, 'exact_string', kindVar.node) | ...
+     ndi.v2.fieldQuery({'statement', 'variable.name'}, 'exact_string', kindVar.name)) & about;
 % The assertions are read for four short texts and their entity edge: as
 % light documents built from the database's text and edge indexes where it
 % can (no document decoded), else the documents themselves, as before.
@@ -116,7 +116,7 @@ children = ndi.vintage.edgeIn('child_id', ids) | ndi.vintage.edgeIn('child', ids
 % the relations are read for their child and parent edges only
 relEdges = {'child_id', 'child', 'parent_id', 'parent'};
 derivedDocs = edgesOrDocs(S, ndi.query('', 'isa', 'directed_relation', '') & ...
-    ndi.v2.vocabQuery('directed_relation.relation', 'relation', 'derived_from') & children, ...
+    ndi.v2.vocabQuery({'directed_relation', 'relation'}, 'relation', 'derived_from') & children, ...
     relEdges);
 % The observations are only asked which entity the FIRST one made with each
 % element is about: read as edges where the database can (no document
@@ -454,6 +454,12 @@ paths = {'statement.variable.node', 'statement.variable.name', ...
 if withText
     paths{end+1} = 'text.value[*].text';
 end
+if ndi.v2.isFlat()
+    % the same values at their flat paths (did-schema #414): no class block,
+    % and each kind's cell under the name the schema gives it
+    % ([a quantity cell is named for its kind])
+    paths = flatPaths(paths);
+end
 vals = [];
 edges = [];
 if ismethod(S, 'database_search_values') && ismethod(S, 'database_search_edges')
@@ -502,5 +508,20 @@ function docs = edgesOrDocs(S, q, names)
 docs = ndi.vintage.edgeDocs(S, q, names, 'directed_relation');
 if ~iscell(docs)
     docs = S.database_search(q);
+end
+end
+
+function out = flatPaths(paths)
+% PATHS ('<block>.<field>...', '<kind>.value[*]...') at their flat paths
+out = paths;
+for k = 1:numel(paths)
+    parts = strsplit(paths{k}, '.');
+    if numel(parts) >= 3 && startsWith(parts{2}, 'value')
+        % a kind's cell: '<kind>.value[*].x' -> '<cell>[*].x'
+        cellName = ndi.v2.valueCellName(parts{1});
+        out{k} = strjoin([{[cellName parts{2}(numel('value') + 1:end)]}, parts(3:end)], '.');
+    else
+        out{k} = strjoin(parts(2:end), '.');   % '<block>.x' -> 'x'
+    end
 end
 end

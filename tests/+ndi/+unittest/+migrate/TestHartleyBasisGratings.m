@@ -162,7 +162,7 @@ classdef TestHartleyBasisGratings < matlab.unittest.TestCase
             basis = struct('kx', 3, 'ky', 4, 's', 1, 'order', 1);
             bodies = presentationAndCalcs('pres_a', basis, 0);
             gratings = ndi.migrate.internal.hartleyBasisGratings(bodies);
-            p = gratings{1}.method.parameters;
+            p = ndi.v2.blockOf(gratings{1}, 'method', 'parameters');
             if isstruct(p); p = num2cell(p); end
             got = cellfun(@(e) [char(e.variable.name) ' ' char(e.variable.node)], p, ...
                 'UniformOutput', false);
@@ -177,9 +177,9 @@ classdef TestHartleyBasisGratings < matlab.unittest.TestCase
             gratings = ndi.migrate.internal.hartleyBasisGratings(bodies);
             g = gratings{1};
             testCase.verifyEqual(g.document_class.class_name, 'method');
-            testCase.verifyEqual(g.method.term.name, 'Hartley basis grating');
-            testCase.verifyNotEmpty(g.base.id);
-            testCase.verifyNotEmpty(g.base.creation_timestamp);
+            testCase.verifyEqual(ndi.v2.blockOf(g, 'method', 'term').name, 'Hartley basis grating');
+            testCase.verifyNotEmpty(ndi.document.idOf(g));
+            testCase.verifyNotEmpty(char(ndi.v2.rootField(g, 'creation_timestamp', '')));
             % a stimulus recipe names no entity: it is a method, not a statement
             if isfield(g, 'depends_on') && ~isempty(g.depends_on)
                 testCase.verifyFalse(any(strcmp({g.depends_on.name}, 'entity_id')));
@@ -406,14 +406,14 @@ end
 
 function [v, u] = methodEntry(doc, variable)
 v = []; u = '';
-if ~isfield(doc.method, 'parameters'); return; end
-p = doc.method.parameters;
+if ~isfield(ndi.v2.blockStruct(doc, 'method'), 'parameters'); return; end
+p = ndi.v2.blockOf(doc, 'method', 'parameters');
 if isstruct(p); p = num2cell(p); end
 for k = 1:numel(p)
     e = p{k};
     if strcmp(e.variable.name, variable)
         if isfield(e, 'numeric') && ~isempty(e.numeric); v = e.numeric;
-        elseif isfield(e, 'term') && ~isempty(e.term); v = e.term.name; end
+        elseif isfield(e, 'term') && ~isempty(e.term); v = ndi.v2.blockOf(e, 'term', 'name'); end
         if isfield(e, 'unit') && isstruct(e.unit) && ~isempty(e.unit); u = e.unit.name; end
         return;
     end

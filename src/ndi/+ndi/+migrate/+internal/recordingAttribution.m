@@ -319,7 +319,11 @@ for k = 1:numel(candidates)
     if ~viaSubject && isUnresolvedVariable(out) && isempty(nameOf(getVariable(out)))
         donorVar = donorVariable(probeId);
         if ~isempty(donorVar) && ~isempty(nodeOf(donorVar))
-            out.(variableBlock(out)).variable = donorVar;
+            if ndi.v2.isFlatDocument(out)
+                out.variable = donorVar;   % flat: top level (did-schema #414)
+            else
+                out.(variableBlock(out)).variable = donorVar;
+            end
             report.variable_carried = report.variable_carried + 1;
         end
     end
@@ -417,6 +421,10 @@ end
 
 function v = getVariable(body)
 v = [];
+if ndi.v2.isFlatDocument(body)
+    v = ndi.v2.blockOf(body, 'statement', 'variable', []);   % flat (did-schema #414)
+    return;
+end
 blk = variableBlock(body);
 if ~isempty(blk) && isfield(body.(blk), 'variable')
     v = body.(blk).variable;
@@ -427,7 +435,7 @@ function blk = variableBlock(body)
 % `statement` on did-schema #88, `subject_statement` before
 blk = '';
 for b = {'statement', 'subject_statement'}
-    if isfield(body, b{1}) && isstruct(body.(b{1}))
+    if ndi.v2.hasBlock(body, b{1})
         blk = b{1};
         return;
     end
@@ -455,8 +463,12 @@ tf = isempty(nodeOf(getVariable(body)));
 end
 
 function value = baseField(body, name)
+% the root's field in either layout (ndi.v2.rootField: `base.<name>` nested,
+% top-level flat; did-schema #414)
 value = '';
-if isfield(body, 'base') && isstruct(body.base) && isfield(body.base, name)
-    value = char(body.base.(name));
+x = ndi.v2.rootField(body, name, []);
+if isempty(x)
+    return;
 end
+value = char(x);
 end

@@ -443,13 +443,16 @@ end
 end
 
 function v = baseField(b, name)
+% the root's field in either layout (ndi.v2.rootField: `base.<name>` nested,
+% top-level flat; did-schema #414)
 v = '';
-if ~isfield(b, 'base') || ~isstruct(b.base) || ~isscalar(b.base) ...
-        || ~isfield(b.base, name)
+x = ndi.v2.rootField(b, name, []);
+if isempty(x)
     return;
 end
-x = b.base.(name);
-if ischar(x) || (isstring(x) && isscalar(x)); v = char(x); end
+if ischar(x) || (isstring(x) && isscalar(x))
+    v = char(x);
+end
 end
 
 function v = charField(s, names)

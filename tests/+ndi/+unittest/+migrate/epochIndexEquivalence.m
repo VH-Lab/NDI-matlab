@@ -179,7 +179,7 @@ docs = S.database_search(ndi.vintage.ingestedQuery(sys.nav, S.id()));
 for k = 1:numel(docs)
     p = docs{k}.document_properties;
     if ~isfield(p, 'ingestion_manifest'); continue; end
-    T.manifest = char(p.base.id);
+    T.manifest = char(ndi.document.idOf(p));
     T.epoch = char(docs{k}.dependency_value('epoch_id', 'ErrorIfNotFound', 0));
     break;
 end
@@ -193,9 +193,9 @@ for j = 1:numel(a)
         s = st{m}.toStruct();
         c = s.document_class.class_name;
         if strcmp(c, 'directed_relation') && isempty(T.wiring)
-            T.wiring = char(s.base.id);
+            T.wiring = char(ndi.document.idOf(s));
         elseif ~strcmp(c, 'directed_relation') && isempty(T.statement) && ~isempty(edge(s, 'instrument_id'))
-            T.statement = char(s.base.id);
+            T.statement = char(ndi.document.idOf(s));
             T.anchor = a{j};
             T.probe = edge(s, 'instrument_id');
             T.subject = edge(s, 'entity_id');
@@ -245,7 +245,7 @@ ndi.vintage.prefetchElementFields(S, docs, useIndex);
 sid = char(S.id());
 E = struct('ids', {{}}, 'f', {{}}, 'c', {{}});
 for k = 1:numel(docs)
-    id = char(docs{k}.document_properties.base.id);
+    id = char(ndi.document.idOf(docs{k}.document_properties));
     [f, hf] = ndi.vintage.elementFieldsScope('get', ['f|' sid '|' id]);
     [c, hc] = ndi.vintage.elementFieldsScope('get', ['c|' sid '|' id]);
     if ~hf; f = 'not read'; end
@@ -265,7 +265,7 @@ T = struct('element', '', 'class_assertion', '', 'type_assertion', '', ...
     'derived_relation', '', 'observation', '', 'subject', '', 'manipulation', '');
 docs = ndi.vintage.elementSubjectDocs(S);
 for k = 1:numel(docs)
-    id = char(docs{k}.document_properties.base.id);
+    id = char(ndi.document.idOf(docs{k}.document_properties));
     as = db.search(did2.query('', 'isa', 'assertion') & did2.query('', 'depends_on', 'entity_id', id));
     rel = db.search(did2.query('', 'isa', 'directed_relation') & did2.query('', 'depends_on', 'child_id', id));
     obs = db.searchIds(did2.query('', 'isa', 'observation') & did2.query('', 'depends_on', 'instrument_id', id));
@@ -285,9 +285,9 @@ for k = 1:numel(docs)
             isClass = ndi.vintage.isElementClassVariable(s.statement.variable);
         end
         if isClass && isempty(T.class_assertion)
-            T.class_assertion = char(s.base.id);
+            T.class_assertion = char(ndi.document.idOf(s));
         elseif ~isClass && isempty(T.type_assertion)
-            T.type_assertion = char(s.base.id);
+            T.type_assertion = char(ndi.document.idOf(s));
         end
     end
     for r = 1:numel(rel)
@@ -298,7 +298,7 @@ for k = 1:numel(docs)
             n = char(s.directed_relation.relation.name);
         end
         if contains(lower(n), 'derived') && isempty(T.derived_relation)
-            T.derived_relation = char(s.base.id);
+            T.derived_relation = char(ndi.document.idOf(s));
         end
     end
     if ~isempty(obs) && isempty(T.observation)

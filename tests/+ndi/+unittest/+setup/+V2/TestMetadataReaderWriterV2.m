@@ -61,7 +61,7 @@ classdef TestMetadataReaderWriterV2 < matlab.unittest.TestCase
 
             r = testCase.onlyDoc(stored, md.id(), 'epoch_parameter_reader');
             testCase.verifyTrue(did2.schema.isV2Stamp(r), 'stamped v2 (not did_v1)');
-            testCase.verifyEqual(char(r.epoch_parameter_reader.file_regex), 'stims.tsv');
+            testCase.verifyEqual(char(ndi.v2.blockOf(r, 'epoch_parameter_reader', 'file_regex')), 'stims.tsv');
             testCase.verifyEqual(testCase.softwareName(stored, r), 'ndi.daq.metadatareader');
 
             % and the daq system loads again with that metadata reader
@@ -85,7 +85,7 @@ classdef TestMetadataReaderWriterV2 < matlab.unittest.TestCase
 
     methods
         function doc = onlyDoc(testCase, stored, id, className)
-            hit = cellfun(@(s) strcmp(s.base.id, id), stored);
+            hit = cellfun(@(s) strcmp(ndi.document.idOf(s), id), stored);
             testCase.assertEqual(nnz(hit), 1, sprintf( ...
                 'expected one document with id %s', id));
             doc = stored{find(hit, 1)};
@@ -95,10 +95,10 @@ classdef TestMetadataReaderWriterV2 < matlab.unittest.TestCase
         function name = softwareName(testCase, stored, doc)
             swId = ndi.document(doc).dependency_value('software_id', 'ErrorIfNotFound', 0);
             testCase.assertNotEmpty(swId, 'the document names no software');
-            sw = stored(cellfun(@(s) strcmp(s.base.id, swId), stored));
+            sw = stored(cellfun(@(s) strcmp(ndi.document.idOf(s), swId), stored));
             testCase.assertNumElements(sw, 1);
             testCase.verifyEqual(sw{1}.document_class.class_name, 'entity');
-            name = char(sw{1}.entity.name);
+            name = char(ndi.v2.blockOf(sw{1}, 'entity', 'name'));
         end
 
         function s = storedBodies(~, sessionPath)

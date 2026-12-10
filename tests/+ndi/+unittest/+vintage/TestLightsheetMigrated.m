@@ -73,7 +73,7 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
             % for character, and at that path.
             obs = [];
             for k = 1:numel(testCase.Out)
-                if strcmp(testCase.Out{k}.base.id, 'pyr_ls_1'), obs = testCase.Out{k}; end
+                if strcmp(ndi.document.idOf(testCase.Out{k}), 'pyr_ls_1'), obs = testCase.Out{k}; end
             end
             testCase.assertNotEmpty(obs, 'the pyramid''s observation');
             m = ndi.v2.blockOf(obs, 'interaction', 'method', []);
@@ -115,7 +115,7 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
             obs = [];
             for k = 1:numel(out.migrated)
                 d = out.migrated{k}.toStruct();
-                if strcmp(d.base.id, 'pyr_ls_1'), obs = d; end
+                if strcmp(ndi.document.idOf(d), 'pyr_ls_1'), obs = d; end
             end
             testCase.assertNotEmpty(obs);
             notes = char(ndi.v2.blockOf(obs, 'statement', 'notes', ''));

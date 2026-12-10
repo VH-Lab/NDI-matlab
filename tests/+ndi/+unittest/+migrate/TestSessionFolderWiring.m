@@ -295,12 +295,13 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                     if isempty(an); continue; end
                     ep = ndi.unittest.migrate.TestSessionFolderWiring.byId(S, ...
                         ndi.vintage.anchorTargets(an));   % referent_id, or frame_id (the time model)
-                    if isempty(ep) || ~isfield(ep.document_properties, 'entity'); continue; end
-                    e = ep.document_properties.entity;
-                    if isfield(e, 'local_identifier')
+                    if isempty(ep) || ~ndi.v2.hasBlock(ep.document_properties, 'entity'); continue; end
+                    e = ndi.v2.blockStruct(ep.document_properties, 'entity');
+                    isGroup = isfield(e, 'type') && isstruct(e.type) && isfield(e.type, 'node') ...
+                            && strcmpi(char(e.type.node), 'NCIT:C43359');
+                    if ~isGroup && isfield(e, 'local_identifier') && ~isempty(e.local_identifier)
                         epochs = {char(e.local_identifier)};
-                    elseif isfield(e, 'type') && isstruct(e.type) && isfield(e.type, 'node') ...
-                            && strcmpi(char(e.type.node), 'NCIT:C43359')
+                    elseif isGroup
                         % THE TIME MODEL ([a wiring names its epoch group
                         % through its time], Jess Haley, 2026-12-02;
                         % DID-matlab #484): the wiring is recorded once for
@@ -323,7 +324,7 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
             ents = S.database_search(ndi.query('', 'isa', 'entity', ''));
             epochIds = {};
             for k = 1:numel(ents)
-                e = ents{k}.document_properties.entity;
+                e = ndi.v2.blockStruct(ents{k}.document_properties, 'entity');
                 if isfield(e, 'type') && isstruct(e.type) && isfield(e.type, 'node') ...
                         && strcmp(char(e.type.node), 'EMPTY:0000383')
                     epochIds{end+1} = char(e.local_identifier); %#ok<AGROW>
@@ -343,8 +344,8 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                 if isempty(dr) || ~strcmpi(char(dr.relation.node), 'RO:0002350'); continue; end
                 ep = ndi.unittest.migrate.TestSessionFolderWiring.byId(S, ...
                     ndi.vintage.edgeTargets(rels{k}, 'child_id'));
-                if ~isempty(ep) && isfield(ep.document_properties.entity, 'local_identifier')
-                    lids{end+1} = char(ep.document_properties.entity.local_identifier); %#ok<AGROW>
+                if ~isempty(ep) && isfield(ndi.v2.blockStruct(ep.document_properties, 'entity'), 'local_identifier')
+                    lids{end+1} = char(ndi.v2.blockOf(ep.document_properties, 'entity', 'local_identifier')); %#ok<AGROW>
                 end
             end
         end

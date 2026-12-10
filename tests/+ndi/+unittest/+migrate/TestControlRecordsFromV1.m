@@ -25,8 +25,8 @@ classdef TestControlRecordsFromV1 < matlab.unittest.TestCase
             testCase.verifyEqual(sort(m.keys()), {'p1', 'p2'});
             p1 = m('p1');
             testCase.verifyEqual(numel(p1), 2);
-            testCase.verifyEqual(p1{1}.base.id, 'c1');
-            testCase.verifyEqual(p1{2}.base.id, 'c3');
+            testCase.verifyEqual(ndi.document.idOf(p1{1}), 'c1');
+            testCase.verifyEqual(ndi.document.idOf(p1{2}), 'c3');
         end
 
         function testTheRecordIsTheV1BodyUnchanged(testCase)
@@ -56,7 +56,7 @@ classdef TestControlRecordsFromV1 < matlab.unittest.TestCase
             testCase.verifyEqual(r.control_records_read, 1);
             held = m('p1');
             testCase.verifyEqual(numel(held), 1);
-            testCase.verifyEqual(held{1}.base.id, 'c1');
+            testCase.verifyEqual(ndi.document.idOf(held{1}), 'c1');
         end
 
         function testNoHandedOnListTakesEveryRecord(testCase)

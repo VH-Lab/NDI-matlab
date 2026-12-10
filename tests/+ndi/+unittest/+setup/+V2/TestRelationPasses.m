@@ -158,7 +158,7 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             other = ndi.ido.unique_id();
             d2 = d.set_session_id(other);
             testCase.verifyEqual(d2.session_id(), other);
-            testCase.verifyFalse(isfield(d2.document_properties.base, 'session_id'), ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(d2.document_properties, 'base'), 'session_id'), ...
                 'set_session_id moves the edge, adding no field');
             testCase.verifyEqual(ndi.v2.edgeIds(d2.document_properties, 'session_id'), {other});
 
@@ -174,10 +174,10 @@ classdef TestRelationPasses < matlab.unittest.TestCase
 
             % neither: a V_eta document gets the edge
             r = q;
-            r.base = rmfield(r.base, 'session_id');
+            r.base = rmfield(ndi.v2.blockStruct(r, 'base'), 'session_id');
             f = ndi.document(r).set_session_id(sid);
             testCase.verifyEqual(f.session_id(), sid);
-            testCase.verifyFalse(isfield(f.document_properties.base, 'session_id'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(f.document_properties, 'base'), 'session_id'));
             testCase.verifyEqual(ndi.v2.edgeIds(f.document_properties, 'session_id'), {sid});
         end
 
@@ -186,7 +186,7 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             sid = ndi.ido.unique_id();
             d = termAssertion(ndi.ido.unique_id(), 'short name', 'X', sid);
             testCase.verifyEqual(ndi.v2.sessionIdOf(d), sid);
-            testCase.verifyFalse(isfield(d.base, 'session_id'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(d, 'base'), 'session_id'));
             testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), {sid});
         end
     end

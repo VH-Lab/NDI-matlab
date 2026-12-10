@@ -51,7 +51,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             stimuli = { gratingStim(0, 0.04, 0.5), blankStim() };
             pres = presentationBody('pres_g', [1 2], stimuli);
             bodies = { pres, ...
-                responseScalar('resp_1', pres.base.id, 'elem_9'), ...
+                responseScalar('resp_1', ndi.document.idOf(pres), 'elem_9'), ...
                 docBody('element', 'elem_9', {'subject_id', 'animal_1'}) };
             r = ndi.migrate.internal.bodyResolver(bodies);
             [m, methods, report] = ndi.migrate.internal.stimulusPresentationToItem(pres, r);
@@ -73,13 +73,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyNotEmpty(paramEntry(methods{1}, 'background duration after stimulus'));
             % the registered terms reach the built document (did-schema #89)
             testCase.verifyEqual(paramEntry(methods{1}, 'Orientation').variable.node, 'NCIT:C165680');
-            testCase.verifyEqual(paramEntry(methods{1}, 'spatial waveform').term.node, 'wikidata:Q207527');
+            testCase.verifyEqual(ndi.v2.blockOf(paramEntry(methods{1}, 'spatial waveform'), 'term', 'node'), 'wikidata:Q207527');
             testCase.verifyEqual(paramEntry(methods{1}, 'profile smoothing width').variable.node, ...
                 'EMPTY:0000498');
             % the blank: still 'blank screen'; what was shown through the grid
             % rows ([stimulus parameter terms batch 1] T3), its other keys
             % carried (INVERTED 2026-12-09: N and angle were pinned as labels)
-            testCase.verifyEqual(methods{2}.method.term.name, 'blank screen');
+            testCase.verifyEqual(ndi.v2.blockOf(methods{2}, 'method', 'term').name, 'blank screen');
             testCase.verifyEqual(methodParam(methods{2}, 'stimulus background color'), [127.5 127.5 127.5]);
             testCase.verifyEqual(paramEntry(methods{2}, 'stimulus background color').variable.node, ...
                 'EMPTY:0000492');
@@ -94,7 +94,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % a presentation whose every parameter is an entry is still folded
             pres2 = presentationBody('pres_n', [1 2], { noiseStim(1), noiseStim(2) });
             bodies2 = { pres2, ...
-                responseScalar('resp_2', pres2.base.id, 'elem_9'), ...
+                responseScalar('resp_2', ndi.document.idOf(pres2), 'elem_9'), ...
                 docBody('element', 'elem_9', {'subject_id', 'animal_1'}) };
             r2 = ndi.migrate.internal.bodyResolver(bodies2);
             [m2, ~, report2] = ndi.migrate.internal.stimulusPresentationToItem(pres2, r2);
@@ -124,24 +124,24 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             for k = 1:numel(methods)
                 testCase.verifyEqual(methods{k}.document_class.class_name, 'method');
             end
-            testCase.verifyEqual(methods{2}.method.term.name, 'drifting sinusoidal grating');
+            testCase.verifyEqual(ndi.v2.blockOf(methods{2}, 'method', 'term').name, 'drifting sinusoidal grating');
             testCase.verifyEqual(methodParam(methods{2}, 'Orientation'), 45);
             testCase.verifyEqual(methodParam(methods{2}, 'Spatial Frequency'), 0.04);
             testCase.verifyEqual(methodParam(methods{2}, 'Temporal Frequency'), 0.5);
             testCase.verifyEqual(methodParam(methods{2}, 'Contrast'), 1);
-            testCase.verifyEqual(methods{4}.method.term.name, 'blank screen');
+            testCase.verifyEqual(ndi.v2.blockOf(methods{4}, 'method', 'term').name, 'blank screen');
 
             % item_id names the distinct methods, in order
             testCase.verifyEqual(depValues(m, 'item_id'), ...
-                cellfun(@(d) d.base.id, methods, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), methods, 'UniformOutput', false));
 
             % the playlist INDEXES those, 0-based (T14), in trial order
-            testCase.verifyEqual(m.item.value.item(:)', [0 3 1 3 2 0]);
+            testCase.verifyEqual(ndi.v2.valueCell(m, 'item').item(:)', [0 3 1 3 2 0]);
             % the blank is NOT made the control: [control as covariate] (Jess
             % Haley, 2026-10-22) takes the control from a v1 control record,
             % and this presentation has none -> no control covariate, and
             % item.value.control_item is gone (data_body plan AMENDMENT 6)
-            testCase.verifyFalse(isfield(m.item.value, 'control_item'));
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'control_item'));
             testCase.verifyEmpty(covariateOf(m, 'control condition'));
 
             % ONE dimension: a presentation per trial
@@ -149,14 +149,14 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyNumElements(d, 1);
             % Decided by Jess Haley, 2026-10-22 [presentation dimension term]
             testCase.verifyEqual(termName(d{1}.term), 'presentation of stimulus');
-            testCase.verifyEqual(char(d{1}.term.node), 'OBI:0000807');
+            testCase.verifyEqual(char(ndi.v2.blockOf(d{1}, 'term', 'node')), 'OBI:0000807');
             testCase.verifyEqual(double(d{1}.n), 6);
             % no timing in a real-shaped document -> no onset or offset
             % covariate, and no item.value.offset
             testCase.verifyEmpty(covariateOf(m, 'onset time'));
             testCase.verifyEmpty(covariateOf(m, 'offset time'));
-            testCase.verifyFalse(isfield(m.item.value, 'offset'));
-            testCase.verifyFalse(isfield(m, 'data') && isfield(m.data, 'keys'), ...
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'offset'));
+            testCase.verifyFalse(ndi.v2.hasBlock(m, 'data') && isfield(ndi.v2.blockStruct(m, 'data'), 'keys'), ...
                 '`keys` is gone (data_body plan AMENDMENT 6)');
             testCase.verifyEqual(report.trials_with_timing, 0);
         end
@@ -167,9 +167,9 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             pres = presentationBody('4126943ebbdf85c2_c0d0b567f5cca85b', ...
                 [1 2], { gratingStim(0, 0.04, 0.5), gratingStim(90, 0.04, 0.5) });
             [m, methods] = emit(testCase, pres);
-            testCase.verifyEqual(m.base.id, '4126943ebbdf85c2_c0d0b567f5cca85b');
+            testCase.verifyEqual(ndi.document.idOf(m), '4126943ebbdf85c2_c0d0b567f5cca85b');
             for k = 1:numel(methods)
-                testCase.verifyNotEqual(methods{k}.base.id, m.base.id);
+                testCase.verifyNotEqual(ndi.document.idOf(methods{k}), ndi.document.idOf(m));
             end
         end
 
@@ -181,9 +181,9 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.distinct_stimuli, 2);
             testCase.verifyEqual(numel(methods), 2);
             % v1 order [1 2 3 2] over {A A B} -> distinct {A B} -> [0 0 1 0]
-            testCase.verifyEqual(m.item.value.item(:)', [0 0 1 0]);
+            testCase.verifyEqual(ndi.v2.valueCell(m, 'item').item(:)', [0 0 1 0]);
             testCase.verifyEqual(numel(depValues(m, 'item_id')), 2);
-            testCase.verifyFalse(isfield(m.item.value, 'control_item'));
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'control_item'));
             testCase.verifyEmpty(covariateOf(m, 'control condition'), ...
                 'no control record, so no control covariate');
         end
@@ -202,7 +202,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(numel(methods), 2);
             testCase.verifyEqual(methodParam(methods{1}, 'temporal cycle count'), 1);
             testCase.verifyEqual(methodParam(methods{2}, 'temporal cycle count'), 64);
-            testCase.verifyEqual(m.item.value.item(:)', [0 1]);
+            testCase.verifyEqual(ndi.v2.valueCell(m, 'item').item(:)', [0 1]);
         end
 
         function testAFieldOutsideTheTemplateIsCarriedUnderCarry100(testCase)
@@ -215,7 +215,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             pres = presentationBody('pres_x', 1, { s });
             pres.stimulus_presentation.extra = 1;
             bodies = { pres, ...
-                responseScalar('resp_1', pres.base.id, 'elem_9'), ...
+                responseScalar('resp_1', ndi.document.idOf(pres), 'elem_9'), ...
                 docBody('element', 'elem_9', {'subject_id', 'animal_1'}) };
             r = ndi.migrate.internal.bodyResolver(bodies);
             [m, methods, report] = ndi.migrate.internal.stimulusPresentationToItem(pres, r);
@@ -238,7 +238,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % through the real lossless check (LeaveUnplaced defaults true).
             pres = presentationBody('pres_hartley', 1, hartleyGeneratorStim());
             bodies = { pres, ...
-                responseScalar('resp_1', pres.base.id, 'elem_9'), ...
+                responseScalar('resp_1', ndi.document.idOf(pres), 'elem_9'), ...
                 docBody('element', 'elem_9', {'subject_id', 'animal_1'}) };
             r = ndi.migrate.internal.bodyResolver(bodies);
             seq = struct('item_ids', {{'g_a', 'g_b'}}, 'order', [1 2 1]);
@@ -248,8 +248,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyTrue(isItemManipulation(m));
             testCase.verifyEmpty(methods, 'the shared basis is minted by the caller');
             testCase.verifyEqual(depValues(m, 'item_id'), {'g_a', 'g_b'});
-            own = struct('method', m.interaction.method);
-            testCase.verifyEqual(own.method.term.name, 'visual stimulation');
+            own = struct('method', ndi.v2.blockOf(m, 'interaction', 'method'));
+            testCase.verifyEqual(ndi.v2.blockOf(own, 'method', 'term').name, 'visual stimulation');
             % the generator spec's keys beyond M, K_absmax, L_absmax, sfmax,
             % contrast and fps: rect, windowShape, distance, chromhigh,
             % chromlow, background, backdrop, reps, randState, and dispprefs'
@@ -282,7 +282,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             pres = presentationBody('pres_hartley', 1, hartleyGeneratorStim());
             seq = struct('item_ids', {{'g_a', 'g_b'}}, 'order', [1 2 1]);
             m = emit(testCase, pres, seq);
-            own = struct('method', m.interaction.method);
+            own = struct('method', ndi.v2.blockOf(m, 'interaction', 'method'));
             for v = {'M', 'K_absmax', 'L_absmax', 'fps', 'frame rate', 'Contrast', ...
                     'sfmax', 'Orientation', 'spatial phase', 'Spatial Frequency', 'Duration'}
                 testCase.verifyEmpty(paramEntry(own, v{1}), v{1});
@@ -310,7 +310,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             stim.parameters.contrast = [1 0.5];
             pres = presentationBody('pres_hartley', 1, stim);
             bodies = { pres, ...
-                responseScalar('resp_1', pres.base.id, 'elem_9'), ...
+                responseScalar('resp_1', ndi.document.idOf(pres), 'elem_9'), ...
                 docBody('element', 'elem_9', {'subject_id', 'animal_1'}) };
             r = ndi.migrate.internal.bodyResolver(bodies);
             seq = struct('item_ids', {{'g_a', 'g_b'}}, 'order', [1 2 1]);
@@ -330,16 +330,16 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(depValue(m, 'entity_id'), 'animal_1');
             % [presentation and control pairing variables] (Jess Haley,
             % 2026-12-09): INVERTED, was the label 'visual stimulus'
-            testCase.verifyEqual(char(m.statement.variable.node), 'NCIT:C41210');
-            testCase.verifyEqual(char(m.statement.variable.name), 'Stimulus');
-            testCase.verifyEqual(m.interaction.method.term.name, 'visual stimulation');
+            testCase.verifyEqual(char(ndi.v2.blockOf(m, 'statement', 'variable').node), 'NCIT:C41210');
+            testCase.verifyEqual(char(ndi.v2.blockOf(m, 'statement', 'variable').name), 'Stimulus');
+            testCase.verifyEqual(ndi.v2.blockOf(m, 'interaction', 'method').term.name, 'visual stimulation');
             % the time reference is minted by the pass ("during the session");
             % here the manipulation carries the transient marker on its own id
             testCase.verifyEmpty(depValues(m, 'time_reference_id'));
             testCase.verifyEqual(depValue(m, ...
                 did2.convert.mintSessionDuring('marker')), 'pres_req');
-            testCase.verifyFalse(isfield(m.statement, 'distributive') ...
-                && isequal(m.statement.distributive, true), ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(m, 'statement'), 'distributive') ...
+                && isequal(ndi.v2.blockOf(m, 'statement', 'distributive'), true), ...
                 'a single-animal manipulation is not distributive');
             verifyNoEmptyEdges(testCase, m);
         end
@@ -360,16 +360,16 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyNumElements(sw, 6);
             e = sw{1};
             testCase.verifyEqual(e.document_class.class_name, 'entity');
-            testCase.verifyEqual(e.entity.name, 'ndi_app_stimulus_decoder');
-            testCase.verifyEqual(e.entity.local_identifier, ...
+            testCase.verifyEqual(ndi.v2.blockOf(e, 'entity', 'name'), 'ndi_app_stimulus_decoder');
+            testCase.verifyEqual(ndi.v2.blockOf(e, 'entity', 'local_identifier'), ...
                 'ndi_app_stimulus_decoder@fa67d45d0d957ce9ab3bb2e272a6799f02333996');
-            testCase.verifySubstring(jsonencode(e.entity.global_identifier), ...
+            testCase.verifySubstring(jsonencode(ndi.v2.blockOf(e, 'entity', 'global_identifier')), ...
                 'https://github.com/VH-lab/NDI-matlab');
             testCase.verifyEqual(sw{2}.document_class.class_name, 'assertion');
-            testCase.verifyEqual(depValue(sw{2}, 'entity_id'), e.base.id);
+            testCase.verifyEqual(depValue(sw{2}, 'entity_id'), ndi.document.idOf(e));
             testCase.verifySubstring(jsonencode(sw{2}), ...
                 'fa67d45d0d957ce9ab3bb2e272a6799f02333996');
-            testCase.verifyEqual(depValue(m, 'software_id'), e.base.id);
+            testCase.verifyEqual(depValue(m, 'software_id'), ndi.document.idOf(e));
             testCase.verifyEqual(report.software_minted, 1);
             testCase.verifyTrue(report.software_referenced);
             testCase.verifyEqual(report.software_unreferenced, 0);
@@ -378,11 +378,11 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % did-schema #131) puts operating_system_id / interpreter_id on
             % `interaction`: the app's OS and interpreter are software
             % entities on the manipulation's two edges
-            ids = cellfun(@(d) d.base.id, sw, 'UniformOutput', false);
+            ids = cellfun(@(d) ndi.document.idOf(d), sw, 'UniformOutput', false);
             os = sw{strcmp(ids, depValue(m, 'operating_system_id'))};
-            testCase.verifyEqual(os.entity.local_identifier, 'MACA64@15.6.1');
+            testCase.verifyEqual(ndi.v2.blockOf(os, 'entity', 'local_identifier'), 'MACA64@15.6.1');
             it = sw{strcmp(ids, depValue(m, 'interpreter_id'))};
-            testCase.verifyEqual(it.entity.local_identifier, 'MATLAB@24.2');
+            testCase.verifyEqual(ndi.v2.blockOf(it, 'entity', 'local_identifier'), 'MATLAB@24.2');
             testCase.verifyEqual(report.run_environment_written, 2);
             testCase.verifyEmpty(report.run_environment_unplaced);
             verifyNoEmptyEdges(testCase, m);
@@ -409,7 +409,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             pres.app = struct('app_name', 'ndi_app_stimulus_decoder', ...
                 'app_version', 'abc', 'url', '');
             bodies = { pres, ...
-                responseScalar('resp_1', pres.base.id, 'elem_9'), ...
+                responseScalar('resp_1', ndi.document.idOf(pres), 'elem_9'), ...
                 docBody('element', 'elem_9', {'subject_id', 'animal_1'}) };
             r = ndi.migrate.internal.bodyResolver(bodies);
             [m, ~, report] = ndi.migrate.internal.stimulusPresentationToItem(pres, r);
@@ -421,8 +421,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             pres.app = struct('name', 'ndi_app_stimulus_decoder', ...
                 'version', 'abc', 'url', '');
             [m, ~, ~, sw] = emit(testCase, pres);
-            testCase.verifyEqual(sw{1}.entity.local_identifier, 'ndi_app_stimulus_decoder@abc');
-            testCase.verifyEqual(depValue(m, 'software_id'), sw{1}.base.id);
+            testCase.verifyEqual(ndi.v2.blockOf(sw{1}, 'entity', 'local_identifier'), 'ndi_app_stimulus_decoder@abc');
+            testCase.verifyEqual(depValue(m, 'software_id'), ndi.document.idOf(sw{1}));
         end
 
         function testNoAppGivesNoSoftware(testCase)
@@ -438,7 +438,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             [m, ~, report, sw] = emit(testCase, pres);
             testCase.verifyNumElements(sw, 1, 'the OS entity (no version stated)');
             testCase.verifyEmpty(depValues(m, 'software_id'));
-            testCase.verifyEqual(depValue(m, 'operating_system_id'), sw{1}.base.id);
+            testCase.verifyEqual(depValue(m, 'operating_system_id'), ndi.document.idOf(sw{1}));
             testCase.verifyEqual(report.run_environment_written, 1);
             % an interpreter version with no interpreter names nothing
             pres.app = struct('name', '', 'interpreter_version', '24.2');
@@ -508,7 +508,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             off = covariateOf(m, 'offset time');
             testCase.verifyEqual(double(off.along(:)'), 0);
             testCase.verifyEqual(off.numeric(:)', [4 9 14]);
-            testCase.verifyFalse(isfield(m.item.value, 'offset'), ...
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'offset'), ...
                 'item.value.offset is gone (AMENDMENT 6)');
         end
 
@@ -630,7 +630,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEmpty(covariateOf(m, 'offset time'));
             testCase.verifyNumElements(dimensionsOf(m), 1, ...
                 'the presentation dimension is there with or without times');
-            testCase.verifyFalse(isfield(m.item.value, 'offset'));
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'offset'));
             testCase.verifyEqual(report.trials_with_timing, 1);
         end
 
@@ -651,13 +651,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.stimulus_kinds.hartleystim, 1);
             testCase.verifyTrue(report.hartley_without_enumeration);
             testCase.verifyEqual(numel(methods), 1);
-            testCase.verifyEqual(methods{1}.method.term.name, 'Hartley stimulus');
+            testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').name, 'Hartley stimulus');
             testCase.verifyEmpty(paramEntry(methods{1}, 'M'));
             testCase.verifyEqual(carriedValue(report, methods{1}, 'M'), 200);
             testCase.verifyEqual(carriedValue(report, methods{1}, 'K_absmax'), 20);
-            testCase.verifySubstring(m.statement.notes, 'not listed in the source');
+            testCase.verifySubstring(ndi.v2.blockOf(m, 'statement', 'notes'), 'not listed in the source');
             testCase.verifyFalse(isfield(methods{1}, 'notes') ...
-                || (isfield(methods{1}, 'method') && isfield(methods{1}.method, 'notes')), ...
+                || (ndi.v2.hasBlock(methods{1}, 'method') && isfield(ndi.v2.blockStruct(methods{1}, 'method'), 'notes')), ...
                 'the method document carries no note');
         end
 
@@ -669,7 +669,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyNotEmpty(m);
             testCase.verifyEqual(numel(methods), 2);
             testCase.verifyEqual(report.stimulus_kinds.grating, 1);
-            testCase.verifyEqual(methods{1}.method.term.name, 'drifting square-wave grating');
+            testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').name, 'drifting square-wave grating');
         end
 
         % ================= every kind is a method ==========================
@@ -690,8 +690,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.non_grating_stimuli, 2);
             testCase.verifyEqual(numel(methods), 3);
             testCase.verifyEqual(methods{1}.document_class.class_name, 'method');
-            testCase.verifyEqual(methods{1}.method.term.name, 'flashed bar');
-            testCase.verifyEqual(methods{1}.method.term.node, 'EMPTY:0000366');
+            testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').name, 'flashed bar');
+            testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').node, 'EMPTY:0000366');
             testCase.verifyEqual(report.flashed_bars, 2);
             testCase.verifyEqual(report.uniform_fields_kept, 0);
             % lineoffset and windowShape are carried, each on its own method
@@ -701,14 +701,14 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(carriedValue(report, methods{1}, 'lineoffset'), -196);
             testCase.verifyEqual(carriedValue(report, methods{2}, 'lineoffset'), -189);
             testCase.verifyEqual(methodParam(methods{1}, 'spatial waveform'), 'Uniform');
-            testCase.verifyEqual(paramEntry(methods{1}, 'spatial waveform').term.node, 'NCIT:C73944');
+            testCase.verifyEqual(ndi.v2.blockOf(paramEntry(methods{1}, 'spatial waveform'), 'term', 'node'), 'NCIT:C73944');
             testCase.verifyEqual(methodParam(methods{1}, 'Ordinal Position'), 1);
             testCase.verifyEqual(carriedValue(report, methods{1}, 'windowShape'), 2);
             testCase.verifyEqual(methodParam(methods{1}, 'stimulus rectangle'), ...
                 [-57 336 743 343]);
-            testCase.verifyEqual(methods{3}.method.term.name, 'blank screen');
-            testCase.verifyEqual(m.item.value.item(:)', [0 1 2 0]);
-            testCase.verifyFalse(isfield(m.item.value, 'control_item'));
+            testCase.verifyEqual(ndi.v2.blockOf(methods{3}, 'method', 'term').name, 'blank screen');
+            testCase.verifyEqual(ndi.v2.valueCell(m, 'item').item(:)', [0 1 2 0]);
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'control_item'));
             testCase.verifyEmpty(covariateOf(m, 'control condition'), ...
                 'a blank is not a control without a v1 control record');
         end
@@ -719,7 +719,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             wide.parameters.rect = [0 0 800 600];
             pres = presentationBody('pres_field', [1 2], { wide, blankStim() });
             [~, methods, report] = emit(testCase, pres);
-            testCase.verifyEqual(methods{1}.method.term.name, 'uniform luminance field');
+            testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').name, 'uniform luminance field');
             testCase.verifyEqual(report.uniform_fields_kept, 1);
             testCase.verifyEqual(report.flashed_bars, 0);
         end
@@ -731,16 +731,16 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 { shapeMovieStim('angle', 0), blankStim() });
             [m, methods, report] = emit(testCase, pres);
             testCase.verifyTrue(report.shape_movie_note);
-            testCase.verifyEqual(m.statement.notes, ['The shape movies in this ' ...
+            testCase.verifyEqual(ndi.v2.blockOf(m, 'statement', 'notes'), ['The shape movies in this ' ...
                 'presentation are recorded by their settings only (NewStim ' ...
                 'shapemoviestim SMSparams); the shapes drawn on each frame ' ...
                 '(nframemovies) are not in the v1 record.']);
-            testCase.verifyFalse(isfield(methods{1}.method, 'notes'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(methods{1}, 'method'), 'notes'));
             % and a presentation without one has no note
             [m2, ~, report2] = emit(testCase, presentationBody('pres_g', [1 2], ...
                 { gratingStim(0, 0.04, 0.5), blankStim() }));
             testCase.verifyFalse(report2.shape_movie_note);
-            testCase.verifyTrue(~isfield(m2.statement, 'notes') || isempty(m2.statement.notes));
+            testCase.verifyTrue(~isfield(ndi.v2.blockStruct(m2, 'statement'), 'notes') || isempty(ndi.v2.blockOf(m2, 'statement', 'notes')));
         end
 
         function testStochasticGridNoiseFoldsAsDenseNoiseMethods(testCase)
@@ -752,7 +752,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.stimulus_kinds.stochasticgridstim, 3);
             testCase.verifyEqual(numel(methods), 3, 'only randState differs: 3 distinct');
             d = methods{1};
-            testCase.verifyEqual(d.method.term.name, 'dense noise');
+            testCase.verifyEqual(ndi.v2.blockOf(d, 'method', 'term').name, 'dense noise');
             testCase.verifyEqual(methodParam(d, 'grid color set'), [0 0 0; 255 255 255]);
             testCase.verifyEqual(methodParam(d, 'grid color weights'), [1 1]);
             testCase.verifyEqual(methodParam(d, 'stimulus background color'), [128 128 128]);
@@ -769,7 +769,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(paramEntry(d, 'grid color set').unit.node, 'NCIT:C75765');
             testCase.verifyEqual(paramEntry(d, 'frame rate').unit.node, 'om:hertz');
             testCase.verifyNotEmpty(paramEntry(d, 'background duration before stimulus'));
-            testCase.verifyEqual(m.item.value.item(:)', [0 1 2 0]);
+            testCase.verifyEqual(ndi.v2.valueCell(m, 'item').item(:)', [0 1 2 0]);
         end
 
         function testBlinkingstimFoldsAsSparseNoiseMethod(testCase)
@@ -779,10 +779,10 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.stimulus_kinds.blinkingstim, 1);
             testCase.verifyEqual(numel(methods), 1);
             d = methods{1};
-            testCase.verifyEqual(d.method.term.name, 'sparse noise');
+            testCase.verifyEqual(ndi.v2.blockOf(d, 'method', 'term').name, 'sparse noise');
             testCase.verifyEqual(methodParam(d, 'flashed square color'), [0 0 0]);
             testCase.verifyEqual(methodParam(d, 'presentation order'), 'Random');
-            testCase.verifyEqual(paramEntry(d, 'presentation order').term.node, 'NCIT:C60702');
+            testCase.verifyEqual(ndi.v2.blockOf(paramEntry(d, 'presentation order'), 'term', 'node'), 'NCIT:C60702');
             testCase.verifyEqual(methodParam(d, 'repetition count'), 30);
             testCase.verifyEqual(methodParam(d, 'inter-flash background duration'), 0);
             testCase.verifyEqual(paramEntry(d, 'inter-flash background duration').unit.node, 'EMPTY:0000260');
@@ -796,7 +796,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyTrue(isItemManipulation(m));
             testCase.verifyEqual(report.stimulus_kinds.shapemoviestim, 2);
             testCase.verifyEqual(numel(methods), 3);
-            testCase.verifyEqual(methods{1}.method.term.name, 'shape movie');
+            testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').name, 'shape movie');
             testCase.verifyEqual(methodParam(methods{1}, 'Orientation'), 0);
             % disparity is carried (INVERTED 2026-12-09; row T73 is open)
             testCase.verifyEmpty(paramEntry(methods{2}, 'disparity'));
@@ -805,7 +805,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(methodParam(methods{2}, 'Number of Frames'), 160);
             testCase.verifyEqual(methodParam(methods{2}, 'interstimulus interval'), 0.01);
             testCase.verifyEqual(methodParam(methods{2}, 'stimulus rectangle'), [0 0 800 600]);
-            testCase.verifyFalse(isfield(m.item.value, 'control_item'));
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'control_item'));
             testCase.verifyEmpty(covariateOf(m, 'control condition'), ...
                 'a blank is not a control without a v1 control record');
         end
@@ -818,7 +818,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             [m, methods, report] = emit(testCase, pres);
             testCase.verifyNotEmpty(m);
             testCase.verifyEmpty(report.reason);
-            terms = cellfun(@(d) d.method.term.name, methods, 'UniformOutput', false);
+            terms = cellfun(@(d) ndi.v2.blockOf(d, 'method', 'term').name, methods, 'UniformOutput', false);
             testCase.verifyEqual(terms, {'drifting sinusoidal grating', ...
                 'flashed bar', 'dense noise', 'blank screen'});
         end
@@ -927,7 +927,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
 
         function testTheResponseRouteIsStillPreferredOverTheStimulator(testCase)
             pres = presentationBody('pres_resp', 1, { gratingStim(0, 0.04, 0.5) });
-            bodies = { pres, responseScalar('resp_1', pres.base.id, 'elem_9'), ...
+            bodies = { pres, responseScalar('resp_1', ndi.document.idOf(pres), 'elem_9'), ...
                 docBody('element', 'elem_9', {'subject_id', 'animal_resp'}), ...
                 stimulatorElement(stimulatorIdOf(pres), 'animal_stim', pres.base.session_id) };
             r = ndi.migrate.internal.bodyResolver(bodies);
@@ -952,12 +952,12 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'stimulator element names no subject');
             testCase.verifyEmpty(report.reason, 'a standalone item is not a refusal');
             testCase.verifyEqual(d.document_class.class_name, 'item');
-            testCase.verifyEqual(d.base.id, 'pres_nosub');
+            testCase.verifyEqual(ndi.document.idOf(d), 'pres_nosub');
             testCase.verifyEqual(numel(methods), 2);
             testCase.verifyEqual(depValues(d, 'item_id'), ...
-                cellfun(@(x) x.base.id, methods, 'UniformOutput', false));
-            testCase.verifyEqual(d.item.value.item(:)', [0 1 0]);
-            testCase.verifyFalse(isfield(d.item.value, 'control_item'));
+                cellfun(@(x) ndi.document.idOf(x), methods, 'UniformOutput', false));
+            testCase.verifyEqual(ndi.v2.valueCell(d, 'item').item(:)', [0 1 0]);
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(d, 'item'), 'control_item'));
             dd = dimensionsOf(d);
             testCase.verifyNumElements(dd, 1);
             testCase.verifyEqual(double(dd{1}.n), 3);
@@ -996,7 +996,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             for k = 1:numel(methods)
                 testCase.verifyWarningFree(@() cache.validateDocument(methods{k}), ...
                     sprintf('the %s method does not validate against did-schema #88', ...
-                        methods{k}.method.term.name));
+                        ndi.v2.blockOf(methods{k}, 'method', 'term').name));
             end
         end
 
@@ -1026,8 +1026,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 report.stimulus_kinds.ambiguous], [1 1 1 1 0 0], ...
                 'the kinds count the stimuli list (4), not the playlist (7 trials)');
             testCase.verifyEqual(numel(methods), 4);
-            testCase.verifyEqual(m.item.value.item(:)', [0 1 2 3 2 1 0]);
-            terms = cellfun(@(d) d.method.term.name, methods, 'UniformOutput', false);
+            testCase.verifyEqual(ndi.v2.valueCell(m, 'item').item(:)', [0 1 2 3 2 1 0]);
+            terms = cellfun(@(d) ndi.v2.blockOf(d, 'method', 'term').name, methods, 'UniformOutput', false);
             testCase.verifyEqual(terms, {'centre-surround spot', 'glider noise', ...
                 'polygon', 'blank screen'});
             maps = {centreSurroundVariables(), gliderVariables(), polygonVariables()};
@@ -1073,7 +1073,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                         sprintf('%s: %s does not read back', terms{k}, fn{f}));
                     carried = carried + 1;
                 end
-                prm = methods{k}.method.parameters;
+                prm = ndi.v2.blockOf(methods{k}, 'method', 'parameters');
                 testCase.verifyEqual(numel(prm), carried + 1, ...
                     sprintf('%s: every v1 parameter and the colour depth, nothing else', terms{k}));
                 testCase.verifyEqual(numel(fieldnames(restoreFrom(report, methods{k}))), nCarried, ...
@@ -1112,7 +1112,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 report.stimulus_kinds.ambiguous], [0 0], ...
                 'a quicktimestim holds a wavsound''s fields and is not ambiguous');
             testCase.verifyEqual(numel(methods), 6);
-            terms = cellfun(@(d) d.method.term.name, methods, 'UniformOutput', false);
+            terms = cellfun(@(d) ndi.v2.blockOf(d, 'method', 'term').name, methods, 'UniformOutput', false);
             testCase.verifyEqual(terms, {'sound stimulus', 'image sequence', ...
                 'flashed image sequence', 'buffered image sequence', 'movie', ...
                 'combined movie'});
@@ -1141,13 +1141,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'combinemoviestim: its script is carried, whatever v1 holds');
             % the note, once, naming the five image and movie kinds present
             testCase.verifyTrue(report.image_file_note);
-            testCase.verifySubstring(m.statement.notes, ['the images themselves ' ...
+            testCase.verifySubstring(ndi.v2.blockOf(m, 'statement', 'notes'), ['the images themselves ' ...
                 'are in those files, not in the v1 record']);
-            testCase.verifySubstring(m.statement.notes, ['imageseq, ' ...
+            testCase.verifySubstring(ndi.v2.blockOf(m, 'statement', 'notes'), ['imageseq, ' ...
                 'flashimageseqstim, imagebufferstim, quicktimestim, combinemoviestim']);
             testCase.verifyFalse(report.rcgrating_without_enumeration);
             for k = 1:numel(methods)
-                testCase.verifyFalse(isfield(methods{k}.method, 'notes'));
+                testCase.verifyFalse(isfield(ndi.v2.blockStruct(methods{k}, 'method'), 'notes'));
                 verifyNoRepeatedVariable(testCase, methods{k});
             end
             cache = did2.schema.cache.shared();
@@ -1160,7 +1160,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             [m2, ~, report2] = emit(testCase, presentationBody('pres_wav', 1, stims(1)));
             testCase.verifyEmpty(report2.reason);
             testCase.verifyFalse(report2.image_file_note);
-            testCase.verifyTrue(~isfield(m2.statement, 'notes') || isempty(m2.statement.notes));
+            testCase.verifyTrue(~isfield(ndi.v2.blockStruct(m2, 'statement'), 'notes') || isempty(ndi.v2.blockOf(m2, 'statement', 'notes')));
         end
 
         function testRcgratingIsOneMethodWithItsListsAndTheBaseGrating(testCase)
@@ -1174,7 +1174,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.stimulus_kinds.rcgratingstim, 1);
             testCase.verifyEqual(numel(methods), 1);
             d = methods{1};
-            testCase.verifyEqual(d.method.term.name, 'reverse-correlation grating');
+            testCase.verifyEqual(ndi.v2.blockOf(d, 'method', 'term').name, 'reverse-correlation grating');
             testCase.verifyEqual(flat(methodParam(d, 'Orientation')), 0:22.5:180-22.5);
             testCase.verifyEqual(flat(methodParam(d, 'Spatial Frequency')), ...
                 [0.025 0.05 0.1 0.2 0.4 0.8]);
@@ -1193,7 +1193,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(base.imageType, 2);
             verifyNoRepeatedVariable(testCase, d);
             testCase.verifyTrue(report.rcgrating_without_enumeration);
-            testCase.verifySubstring(m.statement.notes, ...
+            testCase.verifySubstring(ndi.v2.blockOf(m, 'statement', 'notes'), ...
                 'are not listed in the v1 record (NewStim rcgratingstim)');
             cache = did2.schema.cache.shared();
             restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
@@ -1257,7 +1257,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifySubstring(report.no_subject_reason, 'resolve to no subject');
             testCase.verifyEmpty(report.reason, 'a standalone item is not a refusal');
             testCase.verifyEqual(m.document_class.class_name, 'item');
-            testCase.verifyEqual(m.base.id, 'pres_nosubj_el');
+            testCase.verifyEqual(ndi.document.idOf(m), 'pres_nosubj_el');
         end
 
         function testStimulatorLinksToDifferentAnimalsAreRefused(testCase)
@@ -1307,7 +1307,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             [m, methods, report] = emit(testCase, pres);
             testCase.verifyEqual(report.stimuli_read, 1);
             testCase.verifyEqual(numel(methods), 1);
-            testCase.verifyEqual(double(m.item.value.item), 0);
+            testCase.verifyEqual(double(ndi.v2.valueCell(m, 'item').item), 0);
         end
 
         function testAHeterogeneousStimuliCellIsHandled(testCase)
@@ -1362,7 +1362,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(ok.epoch_id, 't00001');
             % per trial, its item position
             [m, ~, rep2] = emit(testCase, pres);
-            testCase.verifyEqual(rep2.trial_positions(:)', m.item.value.item(:)');
+            testCase.verifyEqual(rep2.trial_positions(:)', ndi.v2.valueCell(m, 'item').item(:)');
         end
 
         function testADocumentThatIsNotAResponseIsStillNotSweptIn(testCase)
@@ -1386,8 +1386,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyTrue(isItemManipulation(m));
             testCase.verifyEmpty(methods, 'the shared basis is minted by the caller');
             testCase.verifyEqual(depValues(m, 'item_id'), {'g_a', 'g_b', 'g_c'});
-            testCase.verifyEqual(m.item.value.item(:)', [0 2 1 2 0]);
-            testCase.verifyEqual(m.base.id, 'pres_hartley');
+            testCase.verifyEqual(ndi.v2.valueCell(m, 'item').item(:)', [0 2 1 2 0]);
+            testCase.verifyEqual(ndi.document.idOf(m), 'pres_hartley');
             testCase.verifyEqual(report.basis_source, 'supplied enumeration (hartley_calc)');
             testCase.verifyEqual(report.shared_refs, 3);
             testCase.verifyEqual(report.frames, 5);
@@ -1399,7 +1399,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(on.numeric(:)', [0 0.1 0.2 0.3 0.4], 'AbsTol', 1e-12);
             off = covariateOf(m, 'offset time');
             testCase.verifyEqual(off.numeric(:)', [0.1 0.2 0.3 0.4 0.5], 'AbsTol', 1e-12);
-            testCase.verifyFalse(isfield(m.item.value, 'offset'));
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'offset'));
             testCase.verifyEqual(report.trials_with_timing, 5);
         end
 
@@ -1437,7 +1437,7 @@ if nargin < 3
     sequence = [];
 end
 bodies = { pres, ...
-    responseScalar('resp_1', pres.base.id, 'elem_9'), ...
+    responseScalar('resp_1', ndi.document.idOf(pres), 'elem_9'), ...
     docBody('element', 'elem_9', {'subject_id', 'animal_1'}) };
 r = ndi.migrate.internal.bodyResolver(bodies);
 [manipBody, methodBodies, report, software] = ...
@@ -1688,12 +1688,12 @@ end
 
 function verifyNoRepeatedVariable(testCase, doc)
 % a method's parameters may not repeat a variable
-if ~isfield(doc.method, 'parameters'); return; end   % a method with none (all carried)
-p = doc.method.parameters;
+if ~isfield(ndi.v2.blockStruct(doc, 'method'), 'parameters'); return; end   % a method with none (all carried)
+p = ndi.v2.blockOf(doc, 'method', 'parameters');
 if isstruct(p); p = num2cell(p); end
 names = cellfun(@(e) char(e.variable.name), p, 'UniformOutput', false);
 testCase.verifyEqual(numel(unique(names)), numel(names), ...
-    sprintf('%s: a variable repeats', doc.method.term.name));
+    sprintf('%s: a variable repeats', ndi.v2.blockOf(doc, 'method', 'term').name));
 end
 
 function t = centreSurroundVariables()
@@ -1756,13 +1756,13 @@ function verifyNoNameOnlyParameter(testCase, docs)
 % [stimulus parameters by a closed mapping]: every parameter variable of
 % every method document names its registered term (a node)
 for k = 1:numel(docs)
-    if ~isfield(docs{k}, 'method') || ~isfield(docs{k}.method, 'parameters'); continue; end
-    p = docs{k}.method.parameters;
+    if ~ndi.v2.hasBlock(docs{k}, 'method') || ~isfield(ndi.v2.blockStruct(docs{k}, 'method'), 'parameters'); continue; end
+    p = ndi.v2.blockOf(docs{k}, 'method', 'parameters');
     if isstruct(p); p = num2cell(p); end
     for j = 1:numel(p)
         v = p{j}.variable;
         testCase.verifyTrue(isstruct(v) && isfield(v, 'node') && ~isempty(v.node), ...
-            sprintf('%s: parameter %s is name-only', docs{k}.method.term.name, char(v.name)));
+            sprintf('%s: parameter %s is name-only', ndi.v2.blockOf(docs{k}, 'method', 'term').name, char(v.name)));
     end
 end
 end
@@ -1826,15 +1826,15 @@ e = paramEntry(doc, variable);
 if isempty(e); return; end
 if isfield(e, 'numeric') && ~isempty(e.numeric); v = e.numeric;
 elseif isfield(e, 'count') && ~isempty(e.count); v = e.count;
-elseif isfield(e, 'term') && ~isempty(e.term) && ~isempty(e.term.name); v = e.term.name;
+elseif isfield(e, 'term') && ~isempty(e.term) && ~isempty(ndi.v2.blockOf(e, 'term', 'name')); v = ndi.v2.blockOf(e, 'term', 'name');
 elseif isfield(e, 'text') && ~isempty(e.text); v = e.text; end
 end
 
 function e = paramEntry(doc, variable)
 %PARAMENTRY The entry of a `method` document whose variable's name is VARIABLE.
 e = [];
-if ~isfield(doc.method, 'parameters'); return; end   % a method with none
-p = doc.method.parameters;
+if ~isfield(ndi.v2.blockStruct(doc, 'method'), 'parameters'); return; end   % a method with none
+p = ndi.v2.blockOf(doc, 'method', 'parameters');
 if isstruct(p); p = num2cell(p); end
 for k = 1:numel(p)
     if strcmp(p{k}.variable.name, variable)
@@ -1847,16 +1847,16 @@ end
 function d = dimensionsOf(b)
 %DIMENSIONSOF The document's data.dimensions, as a cell (AMENDMENT 6).
 d = {};
-if isfield(b, 'data') && isfield(b.data, 'dimensions')
-    d = ndi.v2.entries(b.data.dimensions);
+if ndi.v2.hasBlock(b, 'data') && isfield(ndi.v2.blockStruct(b, 'data'), 'dimensions')
+    d = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'dimensions'));
 end
 end
 
 function c = covariateOf(b, name)
 %COVARIATEOF The document's covariate whose variable's name is NAME, or [].
 c = [];
-if ~isfield(b, 'data') || ~isfield(b.data, 'covariates'); return; end
-cs = ndi.v2.entries(b.data.covariates);
+if ~ndi.v2.hasBlock(b, 'data') || ~isfield(ndi.v2.blockStruct(b, 'data'), 'covariates'); return; end
+cs = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'covariates'));
 for k = 1:numel(cs)
     if strcmp(termName(cs{k}.variable), name)
         c = cs{k};

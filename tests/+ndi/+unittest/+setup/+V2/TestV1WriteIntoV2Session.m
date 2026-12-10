@@ -124,7 +124,7 @@ classdef TestV1WriteIntoV2Session < matlab.unittest.TestCase
             testCase.verifyEqual(did2.schema.stampOf(same), did2.schema.v2Stamp());
 
             testCase.Session.database_add(ndi.document(d));
-            stored = testCase.storedBody(d.base.id);
+            stored = testCase.storedBody(ndi.document.idOf(d));
             testCase.verifyEqual(did2.schema.stampOf(stored), did2.schema.v2Stamp(), ...
                 'a v2 document keeps its v2 stamp');
 

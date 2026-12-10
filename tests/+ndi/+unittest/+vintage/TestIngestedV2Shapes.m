@@ -174,9 +174,9 @@ classdef TestIngestedV2Shapes < matlab.unittest.TestCase
             E = ndi.vintage.ingestedEventChannels(st, bodies);
             testCase.verifyEqual({E.type}, {'event', 'marker', 'marker'});
             testCase.verifyEqual([E.number], [1 2 1]);
-            testCase.verifyEqual(E(1).times.base.id, 'b_e1', 'an event channel''s body is its times');
-            testCase.verifyEqual(E(2).values.base.id, 'b_mk2');
-            testCase.verifyEqual(E(2).times.base.id, 'b_t_mk2', ...
+            testCase.verifyEqual(ndi.document.idOf(E(1).times), 'b_e1', 'an event channel''s body is its times');
+            testCase.verifyEqual(ndi.document.idOf(E(2).values), 'b_mk2');
+            testCase.verifyEqual(ndi.document.idOf(E(2).times), 'b_t_mk2', ...
                 'a marker channel''s times are the body of the time value it keys to');
             got = ndi.vintage.ingestedChannelList({groupBody('ai', 1, ai, true)}, E);
             testCase.verifyTrue(isequaln(got, want), describe(got, want));
@@ -265,14 +265,14 @@ end
 function b = labelChannelNumber(b)
 % the channel-number covariate as the second pass wrote it before [ingested
 % block terms confirmed] was built: the label "channel number", no node
-covs = b.data.covariates;
+covs = ndi.v2.blockOf(b, 'data', 'covariates');
 if ~iscell(covs); covs = num2cell(covs); end
 for k = 1:numel(covs)
     if isfield(covs{k}, 'count') && ~isempty(covs{k}.count)
         covs{k}.variable = struct('node', '', 'name', 'channel number');
     end
 end
-b.data.covariates = covs;
+b = ndi.v2.setBlockField(b, 'data', 'covariates', covs);   % either layout
 end
 
 function b = oldShapeBody(b)
@@ -280,7 +280,7 @@ function b = oldShapeBody(b)
 % hand: a flat origin/spacing becomes the {value, source_value} block, a
 % `numeric` the `quantity` {value, source_value} wrapper (did-schema
 % did_v2_numeric_shape_plan.md section 4, "Today")
-covs = b.data.covariates;
+covs = ndi.v2.blockOf(b, 'data', 'covariates');
 if ~iscell(covs); covs = num2cell(covs); end
 for k = 1:numel(covs)
     e = covs{k};
@@ -300,7 +300,7 @@ for k = 1:numel(covs)
     end
     covs{k} = o;
 end
-b.data.covariates = covs;
+b = ndi.v2.setBlockField(b, 'data', 'covariates', covs);   % either layout
 end
 
 function d = statementDoc(id, kind, conds)
