@@ -34,6 +34,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.sha }}
   cancel-in-progress: true
 
+# THROWAWAY (not for merge): the binding check armed, to measure it
+env:
+  DID_ENFORCE_BINDING_CONFORMANCE: '1'
+
 jobs:
   eta-migrate:
     name: V_eta migrate assemblers (fast)
