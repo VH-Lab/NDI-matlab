@@ -167,8 +167,8 @@ function results = importLi2008Study(parentDir, options)
                 'Experiment %s: %s', expName, ME.message);
         end
         clear S;
-        % close the progress bar windows that the steps above leave open
-        delete(findall(0, 'Type', 'figure', 'Tag', 'progressbar'));
+        % close the progress bars that the steps above leave open
+        ndi.setup.conv.vhlab.closeProgressBars();
     end
 
     results = table(experimentDate, status, message, numSyncProblems, maxSyncResidual, numROIs, ...
