@@ -261,9 +261,9 @@ classdef TestImportHelpers < matlab.unittest.TestCase
             testCase.verifyEqual(classes{3}, 'relative_time_reference');
             testCase.verifyEqual(classes{5}, 'opaque_body');
             testCase.verifyEqual(ids.time_reference_id, did2.document.idOf(docs{1}));
-            testCase.verifyEqual(ids.epoch_id, docs{2}.base.id);
-            testCase.verifyEqual(ids.statement_id, docs{4}.base.id);
-            testCase.verifyEqual(ids.body_id, docs{5}.base.id);
+            testCase.verifyEqual(ids.epoch_id, ndi.document.idOf(docs{2}));
+            testCase.verifyEqual(ids.statement_id, ndi.document.idOf(docs{4}));
+            testCase.verifyEqual(ids.body_id, ndi.document.idOf(docs{5}));
             st = jsonencode(docs{4});
             testCase.verifyTrue(contains(st, ids.time_reference_id) && ...
                 contains(st, ids.epoch_time_reference_id), 'timed by both clocks');
@@ -330,7 +330,7 @@ classdef TestImportHelpers < matlab.unittest.TestCase
                 links = [links{:}];
                 testCase.verifyNumElements(links, 1, 'one linking relation per session');
                 if isempty(links), continue; end
-                testCase.verifyEqual(links(1).parent_id, dsDoc{1}.base.id);
+                testCase.verifyEqual(links(1).parent_id, ndi.document.idOf(dsDoc{1}));
                 testCase.verifyEqual(links(1).software_class, 'ndi.session.dir');
                 testCase.verifyEqual(links(1).path, ...
                     ndi.v2.linkPath(fullfile(testCase.Root, refs{k}), dsPath));

@@ -1173,13 +1173,12 @@ function [value, body, written] = keyedTime(tb, kq, t0, storeDir)
 written = {};
 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
 sid = char(did2.schema.cache.sessionIdOf(tb));
-ts = '';
-if isfield(tb.base, 'creation_timestamp'); ts = char(tb.base.creation_timestamp); end
+ts = char(ndi.v2.rootField(tb, 'creation_timestamp', ''));   % either layout
 tsArg = {};
 if ~isempty(ts); tsArg = {'CreationTimestamp', ts}; end
 value = did2.build.document('time', struct('data_body', true), ...
     'Id', kq.id, 'SessionId', sid, 'Validate', false, tsArg{:});
-db = tb.data_body;
+db = ndi.v2.blockStruct(tb, 'data_body');   % either layout
 timeTerm = struct('node', 'om:Time', 'name', 'time');
 splitNote = '';
 if kq.split
@@ -1334,10 +1333,9 @@ covs = did2.build.list(covList{:});
 scaleField = 'data.covariates(4).unit';
 conds = did2.build.condition(channelTerm, 'Term', struct('node', node, 'name', label));
 
-db = b.data_body;
+db = ndi.v2.blockStruct(b, 'data_body');   % either layout
 sid = char(did2.schema.cache.sessionIdOf(b));
-ts = '';
-if isfield(b.base, 'creation_timestamp'); ts = char(b.base.creation_timestamp); end
+ts = char(ndi.v2.rootField(b, 'creation_timestamp', ''));   % either layout
 args = {'Covariates', covs, 'Conditions', conds, 'DatumOrder', 'F', keyArgs{:}, ...
     'Id', baseId(b), 'SessionId', sid, 'Validate', false, ...
     'Fields', struct('filename', bodyFilename(b)), ...
@@ -1689,8 +1687,8 @@ end
 found = {};
 for k = 1:numel(structs)
     s = structs{k};
-    if ~strcmp(className(s), 'directed_relation') || ~isfield(s, 'directed_relation'); continue; end
-    dr = s.directed_relation;
+    if ~strcmp(className(s), 'directed_relation') || ~ndi.v2.hasBlock(s, 'directed_relation'); continue; end
+    dr = ndi.v2.blockStruct(s, 'directed_relation');   % either layout
     if ~isfield(dr, 'relation') || ~isstruct(dr.relation) || ~isfield(dr.relation, 'node') ...
             || ~strcmpi(char(dr.relation.node), 'RO:0002170')
         continue;
@@ -1736,8 +1734,8 @@ written = {};
 srcId = baseId(b);
 sid = char(did2.schema.cache.sessionIdOf(b));
 tsArg = {};
-if isfield(b.base, 'creation_timestamp') && ~isempty(b.base.creation_timestamp)
-    tsArg = {'CreationTimestamp', char(b.base.creation_timestamp)};
+if ~isempty(ndi.v2.rootField(b, 'creation_timestamp', ''))   % either layout
+    tsArg = {'CreationTimestamp', char(ndi.v2.rootField(b, 'creation_timestamp', ''))};
 end
 timeTerm = struct('node', 'om:Time', 'name', 'time');
 binary = struct('node', 'EDAM:format_2333', 'name', 'Binary format');
@@ -2041,7 +2039,8 @@ block = struct('term', struct('node', schemes{r, 2}, 'name', schemes{r, 3}));
 block.parameters = struct('variable', struct('node', 'NCIT:C42645', 'name', 'Data Type'), ...
     'text', dtype);
 try
-    body.data_body.compression = did2.build.compression(block);
+    body = ndi.v2.setBlockField(body, 'data_body', 'compression', ...
+        did2.build.compression(block));   % either layout
 catch err
     why = sprintf('%s: the block is not built (%s: %s)', baseId(body), err.identifier, err.message);
 end
@@ -2322,7 +2321,7 @@ function key = archiveKeyOf(b, systemsOf)
 owners = sort(edgeValues(b, 'owner_id'));
 sid = char(did2.schema.cache.sessionIdOf(b));
 note = '';
-if isfield(b, 'data_body'); note = ndi.v2.notesOf(b.data_body); end
+if ndi.v2.hasBlock(b, 'data_body'); note = ndi.v2.notesOf(ndi.v2.blockStruct(b, 'data_body')); end
 tok = regexp(note, 'recording of epoch (.*?): v1 attached', 'tokens', 'once');
 ep = '';
 if ~isempty(tok); ep = tok{1}; end
@@ -2356,16 +2355,14 @@ end
 function tf = isStimulusLog(b)
 % a body whose notes open as ndi.vintage.ingestedStimulusLogKey writes them
 tf = false;
-if isfield(b, 'data_body') && isstruct(b.data_body)
-    tf = startsWith(char(ndi.v2.notesOf(b.data_body)), 'The stimulus log of epoch ');
+if ndi.v2.hasBlock(b, 'data_body')   % either layout
+    tf = startsWith(char(ndi.v2.notesOf(ndi.v2.blockStruct(b, 'data_body'))), 'The stimulus log of epoch ');
 end
 end
 
 function fn = bodyFilename(b)
 fn = '';
-if isfield(b, 'data_body') && isstruct(b.data_body) && isfield(b.data_body, 'filename')
-    fn = char(b.data_body.filename);
-end
+fn = char(ndi.v2.blockOf(b, 'data_body', 'filename', ''));   % either layout
 end
 
 function c = className(b)

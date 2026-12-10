@@ -58,7 +58,7 @@ classdef ingestionIntan < matlab.unittest.TestCase
                 expectedDoc = jsondecode(rawDocJson);
 
                 % Find the corresponding document in the session by base.id
-                expectedId = expectedDoc.base.id;
+                expectedId = ndi.document.idOf(expectedDoc);
                 found = false;
                 for j = 1:numel(actualDocs)
                     if strcmp(actualDocs{j}.id(), expectedId)

@@ -42,11 +42,13 @@ end
 function v = firstOf(p, blk, field)
 % the text at p.(blk).value(1).(field), '' when there is none
 v = '';
-if ~isfield(p, blk) || ~isstruct(p.(blk)) || isempty(p.(blk)) ...
-        || ~isfield(p.(blk), 'value')
+% the value cell of kind BLK in either layout and under either name
+% (ndi.v2.valueCell: `value` in its block, or the cell named for its kind at
+% the top level of a flat document; did-schema #414)
+x = ndi.v2.valueCell(p, blk, []);
+if isempty(x)
     return;
 end
-x = p.(blk)(1).value;
 if iscell(x)
     if isempty(x); return; end
     x = x{1};

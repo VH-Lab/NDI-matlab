@@ -625,10 +625,10 @@ function [k, area] = siteCondition(s)
 %   is empty) and that carries a term.
 k = 0;
 area = [];
-if ~(isfield(s, 'statement') && isstruct(s.statement) && isfield(s.statement, 'conditions'))
+c = ndi.v2.blockOf(s, 'statement', 'conditions', []);   % either layout
+if isempty(c)
     return;
 end
-c = s.statement.conditions;
 want = ndi.migrate.internal.etaShape.anatomicalLocationVariable();
 for j = 1:numel(c)
     if iscell(c); e = c{j}; else; e = c(j); end
@@ -651,12 +651,16 @@ end
 
 function s = dropCondition(s, k)
 %DROPCONDITION S without its K-th condition (the field goes when none is left).
-c = s.statement.conditions;
+c = ndi.v2.blockOf(s, 'statement', 'conditions', []);   % either layout
 c(k) = [];
 if isempty(c)
-    s.statement = rmfield(s.statement, 'conditions');
+    if ndi.v2.isFlatDocument(s)
+        s = rmfield(s, 'conditions');
+    else
+        s.statement = rmfield(s.statement, 'conditions');
+    end
 else
-    s.statement.conditions = c;
+    s = ndi.v2.setBlockField(s, 'statement', 'conditions', c);
 end
 end
 
@@ -947,9 +951,9 @@ t = struct('node', '', 'name', '');
 % a term observation's value lives on the `term` value-kind block. Accept the
 % pre-composite shape too, so a body migrated before that change still
 % resolves.
-if isfield(s, 'term') && isstruct(s.term) ...
-        && isfield(s.term, 'value') && isstruct(s.term.value)
-    t = ndi.migrate.internal.etaShape.asTerm(s.term.value(1));
+x = ndi.v2.valueCell(s, 'term', []);   % either layout, either cell name
+if isstruct(x) && ~isempty(x)
+    t = ndi.migrate.internal.etaShape.asTerm(x(1));
 elseif isfield(s, 'term_observation') && isstruct(s.term_observation) ...
         && isfield(s.term_observation, 'value') && isstruct(s.term_observation.value)
     t = ndi.migrate.internal.etaShape.asTerm(s.term_observation.value(1));
@@ -957,9 +961,12 @@ end
 end
 
 function v = baseField(s, name, default)
+% the root's field in either layout (ndi.v2.rootField: `base.<name>` nested,
+% top-level flat; did-schema #414)
 v = default;
-if isfield(s, 'base') && isstruct(s.base) && isfield(s.base, name) ...
-        && ~isempty(s.base.(name))
-    v = s.base.(name);
+x = ndi.v2.rootField(s, name, []);
+if isempty(x)
+    return;
 end
+v = x;
 end

@@ -160,7 +160,7 @@ classdef TestProbeSubjectFromRecordings < matlab.unittest.TestCase
             % NDI's from the batch's sorted units
             R = ndi.migrate.internal.recordingObservation;
             fixture = base();
-            byId = containers.Map(cellfun(@(x) char(x.base.id), fixture, 'UniformOutput', false), fixture);
+            byId = containers.Map(cellfun(@(x) char(ndi.document.idOf(x)), fixture, 'UniformOutput', false), fixture);
             units = R.unitIds(fixture);
             cases = {spikeTimes('s', 'unit_1', 'p'), spikeTimes('a', 'rat_1', 'p'), ...
                 recording('r', 'rat_1', 'p', 'time'), ...
@@ -168,9 +168,9 @@ classdef TestProbeSubjectFromRecordings < matlab.unittest.TestCase
             want = [true, false, false, false, false];
             for k = 1:numel(cases)
                 b = cases{k};
-                testCase.verifyEqual(R.isSpikeTimes(b, units), want(k), b.base.id);
+                testCase.verifyEqual(R.isSpikeTimes(b, units), want(k), ndi.document.idOf(b));
                 testCase.verifyEqual(R.isSpikeTimes(b, units), ...
-                    logical(did2.convert.isSpikeTimesObservation(b, byId)), b.base.id);
+                    logical(did2.convert.isSpikeTimesObservation(b, byId)), ndi.document.idOf(b));
             end
         end
     end

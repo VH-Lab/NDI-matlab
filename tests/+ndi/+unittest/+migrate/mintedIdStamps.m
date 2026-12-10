@@ -41,7 +41,7 @@ for k = 1:numel(docs)
         end
     end
     if ~(isstruct(d) && isscalar(d) && isfield(d, 'base') && isstruct(d.base) ...
-            && isfield(d.base, 'id') && ~isempty(d.base.id))
+            && isfield(d.base, 'id') && ~isempty(ndi.document.idOf(d)))
         continue;
     end
     stamp = '';
@@ -50,7 +50,7 @@ for k = 1:numel(docs)
     elseif isfield(d.base, 'datestamp') && ~isempty(d.base.datestamp)
         stamp = char(d.base.datestamp);
     end
-    rows{end+1} = [char(d.base.id) ' ' stamp]; %#ok<AGROW>
+    rows{end+1} = [char(ndi.document.idOf(d)) ' ' stamp]; %#ok<AGROW>
 end
 rows = unique(rows);
 rows = reshape(rows, 1, []);

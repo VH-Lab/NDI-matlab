@@ -67,7 +67,7 @@ classdef TestDaqReaderWriterV2 < matlab.unittest.TestCase
             testCase.verifyEqual(testCase.softwareName(stored, r), 'ndi.daq.reader.mfdaq.intan');
 
             r2 = testCase.onlyDoc(stored, ndrRdr.id(), 'acquisition_reader');
-            testCase.verifyEqual(char(r2.acquisition_reader.reader_string), ...
+            testCase.verifyEqual(char(ndi.v2.blockOf(r2, 'acquisition_reader', 'reader_string')), ...
                 ndrRdr.ndr_reader_string);
             testCase.verifyEqual(testCase.softwareName(stored, r2), 'ndi.daq.reader.mfdaq.ndr');
 
@@ -98,7 +98,7 @@ classdef TestDaqReaderWriterV2 < matlab.unittest.TestCase
 
     methods
         function doc = onlyDoc(testCase, stored, id, className)
-            hit = cellfun(@(s) strcmp(s.base.id, id), stored);
+            hit = cellfun(@(s) strcmp(ndi.document.idOf(s), id), stored);
             testCase.assertEqual(nnz(hit), 1, sprintf( ...
                 'expected one document with id %s', id));
             doc = stored{find(hit, 1)};
@@ -108,10 +108,10 @@ classdef TestDaqReaderWriterV2 < matlab.unittest.TestCase
         function name = softwareName(testCase, stored, doc)
             swId = ndi.document(doc).dependency_value('software_id', 'ErrorIfNotFound', 0);
             testCase.assertNotEmpty(swId, 'the document names no software');
-            sw = stored(cellfun(@(s) strcmp(s.base.id, swId), stored));
+            sw = stored(cellfun(@(s) strcmp(ndi.document.idOf(s), swId), stored));
             testCase.assertNumElements(sw, 1);
             testCase.verifyEqual(sw{1}.document_class.class_name, 'entity');
-            name = char(sw{1}.entity.name);
+            name = char(ndi.v2.blockOf(sw{1}, 'entity', 'name'));
         end
 
         function s = storedBodies(~, sessionPath)

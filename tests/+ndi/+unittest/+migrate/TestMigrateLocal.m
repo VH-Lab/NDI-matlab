@@ -159,7 +159,7 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             verifyEqual(testCase, db.count(), 3 + 2);
             m = db.get(result.migrationRecord.migration_id);
             verifyEqual(testCase, m.className(), 'migration');
-            verifyEqual(testCase, char(m.get('migration.method').term.node), ...
+            verifyEqual(testCase, char(ndi.v2.blockOf(m.get('migration.method'), 'term', 'node')), ...
                 'EDAM:operation_3434');
             report = jsondecode(fileread(db.filePath( ...
                 result.migrationRecord.report_id, 'body_data_0')));
@@ -453,15 +453,15 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             % the unchanged document IS its v1 source, plus the stamp
             expected = jsondecode(jsonencode(alpha));
             expected.document_class.schema_version = 'did_v1';
-            got = db.get(alpha.base.id).toStruct();
+            got = db.get(ndi.document.idOf(alpha)).toStruct();
             verifyTrue(testCase, isequaln(got, expected), ...
                 'an unchanged document must be stored as its v1 source stamped did_v1');
 
             % the migrated document keeps its v2 stamp and its migrated shape
-            gotF = db.get(filt.base.id).toStruct();
+            gotF = db.get(ndi.document.idOf(filt)).toStruct();
             verifyEqual(testCase, gotF.document_class.schema_version, did2.schema.v2Stamp());
             verifyEqual(testCase, gotF.document_class.class_name, 'entity');
-            verifyEqual(testCase, gotF.entity.local_identifier, 'lowpass');
+            verifyEqual(testCase, ndi.v2.blockOf(gotF, 'entity', 'local_identifier'), 'lowpass');
         end
 
         function testCarryUnchangedAsV1ReportsEveryOutcome(testCase)
@@ -512,7 +512,7 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             a = makeV1Body('alpha');
             b = makeV1Body('beta');
             r = did2.convert.v1_to_v2({a, b}, 'Validate', false);
-            rows = struct('id', {a.base.id, a.base.id, 'not-a-document'}, ...
+            rows = struct('id', {ndi.document.idOf(a), ndi.document.idOf(a), 'not-a-document'}, ...
                 'row', {'carry-080', 'carry-083', 'carry-088'});
             [~, rep] = ndi.migrate.internal.carryUnchangedAsV1(r.migrated, ...
                 r.passthrough, {a, b}, rows);
@@ -537,9 +537,9 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             a = makeV1Body('alpha');
             b = makeV1Body('beta');
             r = did2.convert.v1_to_v2({a, b}, 'Validate', false);
-            rows = struct('id', {a.base.id, b.base.id}, ...
+            rows = struct('id', {ndi.document.idOf(a), ndi.document.idOf(b)}, ...
                 'row', {'carry-096', 'carry-096'}, ...
-                'dependency', {b.base.id, 'not-a-document'});
+                'dependency', {ndi.document.idOf(b), 'not-a-document'});
             [~, rep] = ndi.migrate.internal.carryUnchangedAsV1(r.migrated, ...
                 r.passthrough, {a, b}, rows);
             verifyEqual(testCase, rep.carried_with_second_pass_row, 2);

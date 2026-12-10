@@ -296,7 +296,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 did2.schema.cache.shared().hasClass('entity'), ...
                 'no V_eta schema set (did-schema #88, `entity`) where did2.schema.cache looks');
             m = ndi.migrate.internal.stimulusMethod(r, 'sess_1', '2025-01-01T00:00:00.000Z');
-            prm = m.method.parameters;
+            prm = ndi.v2.blockOf(m, 'method', 'parameters');
             if iscell(prm); prm = [prm{:}]; end
             k = find(arrayfun(@(e) strcmp(e.variable.name, 'spatial phase'), prm), 1);
             testCase.verifyNotEmpty(k);
@@ -636,7 +636,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 e = entryOf(ndi.migrate.internal.stimulusRecipe(p, 'periodicstim_other'), ...
                     'spatial waveform');
                 testCase.verifyEqual(e.form, 'term');
-                testCase.verifyEqual(e.value.node, want{k, 2}, sprintf('imageType %d', want{k, 1}));
+                testCase.verifyEqual(ndi.v2.blockOf(e, 'value', 'node'), want{k, 2}, sprintf('imageType %d', want{k, 1}));
             end
             % a code no decision names is carried (INVERTED 2026-12-09: the
             % label 'image type' was pinned)
@@ -653,7 +653,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             q = rcgrating();
             q.order = 0; q.test = 1;
             r = ndi.migrate.internal.stimulusRecipe(q, 'rcgratingstim');
-            testCase.verifyEqual(entryOf(r, 'presentation order').value.node, 'EMPTY:0000544');
+            testCase.verifyEqual(ndi.v2.blockOf(entryOf(r, 'presentation order'), 'value', 'node'), 'EMPTY:0000544');
             e = entryOf(r, 'single-element test mode');
             testCase.verifyEqual(e.form, 'logical');
             testCase.verifyEqual(e.value, true);

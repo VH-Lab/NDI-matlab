@@ -77,7 +77,7 @@ classdef TestCreateSession < matlab.unittest.TestCase
             testCase.verifyNumElements(found, 1);
             testCase.verifyEqual(found{1}.session_id(), sid, ...
                 'the accessor reads the edge');
-            testCase.verifyEqual(own.base.id, sid);
+            testCase.verifyEqual(ndi.document.idOf(own), sid);
             testCase.verifyFalse(isfield(own.base, 'session_id'), 'no base.session_id field');
             testCase.verifyEqual(ndi.v2.edgeIds(own, 'session_id'), {sid}, 'it points at itself');
             testCase.verifyEqual(found{1}.id(), sid);

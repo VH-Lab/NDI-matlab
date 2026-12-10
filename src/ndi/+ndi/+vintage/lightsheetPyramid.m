@@ -162,6 +162,14 @@ arguments
     name {mustBeText}
 end
 v = [];
+if ndi.v2.isFlatDocument(props)
+    % a flat v2 document keeps every field at the top level (did-schema
+    % #414, [flat document layout is the target])
+    if isfield(props, name) && ~isempty(props.(name))
+        v = props.(name);
+    end
+    return;
+end
 skip = {'base', 'document_class', 'depends_on', 'files'};
 names = fieldnames(props);
 for i = 1:numel(names)

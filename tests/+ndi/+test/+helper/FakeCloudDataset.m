@@ -142,7 +142,7 @@ classdef FakeCloudDataset < handle
             ok = false;
             answer = struct('message', 'no such document in the fake');
             for i = 1:numel(obj.docs)
-                if strcmp(obj.docs{i}.base.id, ndiId)
+                if strcmp(ndi.document.idOf(obj.docs{i}), ndiId)
                     obj.docs{i} = jsondecode(char(json));
                     ok = true;
                     answer = struct('id', 'fake');
@@ -152,7 +152,7 @@ classdef FakeCloudDataset < handle
         end
 
         function tf = hasDocument(obj, ndiId)
-            tf = any(cellfun(@(d) strcmp(d.base.id, ndiId), obj.docs));
+            tf = any(cellfun(@(d) strcmp(ndi.document.idOf(d), ndiId), obj.docs));
         end
 
         function [ok, msg] = uploadSingleFile(obj, ~, uid, p)
@@ -289,7 +289,7 @@ classdef FakeCloudDataset < handle
             % as a download from NDI Cloud returns it.
             doc = [];
             for k = 1:numel(obj.docs)
-                if strcmp(obj.docs{k}.base.id, ndiId)
+                if strcmp(ndi.document.idOf(obj.docs{k}), ndiId)
                     doc = ndi.document(obj.docs{k});
                     return
                 end

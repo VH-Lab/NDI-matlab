@@ -401,7 +401,7 @@ classdef TestLightsheetManager < matlab.unittest.TestCase
             testCase.verifyGreaterThan(info.cloud.files, 0);
             pyr = cloud.docsOfClass('lightsheetZarrPyramid');
             testCase.verifyNumElements(pyr, 1);
-            testCase.verifyEqual(pyr{1}.base.id, P.id());
+            testCase.verifyEqual(ndi.document.idOf(pyr{1}), P.id());
             testCase.verifyEqual(pyr{1}.base.session_id, sid);
             testCase.verifyEmpty(ndi.gui.app.LightsheetManager.pyramidRows(testCase.session), ...
                 'nothing is added to the local session');

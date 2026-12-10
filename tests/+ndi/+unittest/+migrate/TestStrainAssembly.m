@@ -63,7 +63,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
 
             op50 = strainWithId(minted, 'op50_doc');
             testCase.verifyNotEmpty(op50);
-            testCase.verifyEqual(op50.base.id, 'op50_doc');
+            testCase.verifyEqual(ndi.document.idOf(op50), 'op50_doc');
             testCase.verifyEqual(op50.document_class.class_name, 'entity');
             testCase.verifyEqual(op50.document_class.schema_version, 'did_v2');
             supers = {op50.document_class.superclasses.class_name};
@@ -163,7 +163,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             % openMINDS Strain set stands in for "no place".
             structs = haleyBacteria();
             for k = 1:numel(structs)
-                if strcmp(structs{k}.base.id, 'op50_doc')
+                if strcmp(ndi.document.idOf(structs{k}), 'op50_doc')
                     structs{k}.openminds.fields.notAStrainField = 'x';
                 end
             end
@@ -236,7 +236,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
         function testAnInlineStockNumberIsACatalogNumber(testCase)
             structs = haleyBacteria();
             for k = 1:numel(structs)
-                if strcmp(structs{k}.base.id, 'op50_doc')
+                if strcmp(ndi.document.idOf(structs{k}), 'op50_doc')
                     structs{k}.openminds.fields.stockNumber = 'CGC-OP50';
                 end
             end
@@ -336,7 +336,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             a = stockFixture('CGC', 'OP50');
             b = stockFixture('CGC', 'OP51');
             for k = 1:numel(b)
-                b{k}.base.id = [b{k}.base.id '_b'];
+                b{k}.base.id = [ndi.document.idOf(b{k}) '_b'];
                 b{k}.base.session_id = 'sess_2';
             end
             b{1}.openminds.fields.stockNumber = {'ndi://stock_doc_b'};
@@ -513,7 +513,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
                 testCase.verifyEqual(ndi.v2.sessionIdOf(minted{k}), 'ds_1');
             end
             % the remap: the edge AND the table cell
-            out = kept{cellfun(@(b) strcmp(b.base.id, 'row_2'), kept)};
+            out = kept{cellfun(@(b) strcmp(ndi.document.idOf(b), 'row_2'), kept)};
             testCase.verifyEqual(depValue(out, 'document_id'), 'op50_doc');
             testCase.verifyEqual(out.ontology_table_row.values{1}, 'op50_doc');
             testCase.verifyEqual(report.references_remapped, 2);
@@ -717,7 +717,7 @@ b = [];
 for k = 1:numel(bodies)
     if strcmp(bodies{k}.document_class.class_name, 'entity') ...
             && ndi.v2.vocabIs('entity_type', bodies{k}.entity.type, 'strain') ...
-            && strcmp(bodies{k}.base.id, id)
+            && strcmp(ndi.document.idOf(bodies{k}), id)
         b = bodies{k}; return;
     end
 end
@@ -758,14 +758,14 @@ end
 function tf = anyId(bodies, id)
 tf = false;
 for k = 1:numel(bodies)
-    if strcmp(bodies{k}.base.id, id); tf = true; return; end
+    if strcmp(ndi.document.idOf(bodies{k}), id); tf = true; return; end
 end
 end
 
 function bodies = dropId(bodies, id)
 out = {};
 for k = 1:numel(bodies)
-    if strcmp(bodies{k}.base.id, id); continue; end
+    if strcmp(ndi.document.idOf(bodies{k}), id); continue; end
     out{end+1} = bodies{k}; %#ok<AGROW>
 end
 bodies = out;

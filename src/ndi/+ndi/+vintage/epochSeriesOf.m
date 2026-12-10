@@ -163,7 +163,7 @@ if isempty(docs)
 end
 % a sampled_body (the bytes described) before an opaque_body (carried)
 for k = 1:numel(docs)
-    if isfield(docs{k}.document_properties, 'sampled_body')
+    if ndi.v2.hasBlock(docs{k}.document_properties, 'sampled_body')   % either layout
         b = docs{k};
         return;
     end

@@ -161,7 +161,7 @@ classdef TestEpochAnchorFold < matlab.unittest.TestCase
             testCase.verifyEqual(report.bath_anchors_seen, 1);
             testCase.verifyEqual(numel(plan), 1);
             b = plan(1).body;
-            testCase.verifyEqual(b.base.id, 'bath_anchor_1');
+            testCase.verifyEqual(ndi.document.idOf(b), 'bath_anchor_1');
             testCase.verifyEqual(b.document_class.class_name, 'relative_time_reference');
             testCase.verifyEqual(depValue(b, 'referent_id'), 'epoch_doc_A');
             ndi.unittest.migrate.verifyClock(testCase, b.relative_time_reference.value.clock, 'dev_global_time');   % by node [clock terms get nodes]
@@ -196,7 +196,7 @@ classdef TestEpochAnchorFold < matlab.unittest.TestCase
             % failure the calculator dissolution produced.
             [docs, idx] = oneFoldableAnchor();
             [plan, ~] = ndi.migrate.internal.epochAnchorFold(docs, idx);
-            testCase.verifyEqual(plan(1).body.base.id, 'anchor_1');
+            testCase.verifyEqual(ndi.document.idOf(plan(1).body), 'anchor_1');
             testCase.verifyEqual(plan(1).source_id, 'anchor_1');
         end
 

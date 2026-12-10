@@ -76,11 +76,11 @@ classdef TestReferenceDataSetSessions < matlab.unittest.TestCase
             D = {'SessionId', id.dataset};
             ref2 = did2.build.document('entity', struct('type', ...
                 ndi.setup.V2.registeredTerm('NCIT:C47824'), 'name', 'Xenium panel v1'), D{:});
-            id.reference2 = ref2.base.id;
+            id.reference2 = ndi.document.idOf(ref2);
             worm2 = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'worm2', ...
                 'type', did2.build.term('', 'organism')), struct(), D{:});
             worm2 = worm2(1);
-            derived2 = did2.build.directedRelation(worm2{1}.base.id, id.reference2, ...
+            derived2 = did2.build.directedRelation(ndi.document.idOf(worm2{1}), id.reference2, ...
                 ndi.v2.vocabTerm('relation', 'derived_from'), D{:});
             atDataset = cellfun(@(d) strcmp(ndi.v2.sessionIdOf(d), id.dataset), docs);
             dsDocs = [docs(atDataset), {ref2}, worm2, {derived2}];
@@ -157,11 +157,11 @@ end
 % and an entity derived from it, stored with the session
 ref = did2.build.document('entity', struct('type', ...
     ndi.setup.V2.registeredTerm('NCIT:C47824'), 'name', 'GRCm39'), S{:});
-id.reference = ref.base.id;
+id.reference = ndi.document.idOf(ref);
 child = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'worm1', ...
     'type', did2.build.term('', 'organism')), struct(), S{:});
 child = child(1);
-id.child = child{1}.base.id;
+id.child = ndi.document.idOf(child{1});
 derived = did2.build.directedRelation(id.child, id.reference, ...
     ndi.v2.vocabTerm('relation', 'derived_from'), S{:});
 docs = [dsDocs, sessDocs, {ref}, child, {derived}];

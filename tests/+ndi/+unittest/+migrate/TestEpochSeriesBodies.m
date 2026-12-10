@@ -45,12 +45,12 @@ classdef TestEpochSeriesBodies < matlab.unittest.TestCase
             testCase.verifyEqual(rep.bytes_not_here, 0);
             b = out{2};
             testCase.verifyEqual(b.document_class.class_name, 'sampled_body');
-            testCase.verifyEqual(b.base.id, 'body_1', 'the body keeps its id');
-            testCase.verifyEqual(numel(b.data.dimensions), 1);
+            testCase.verifyEqual(ndi.document.idOf(b), 'body_1', 'the body keeps its id');
+            testCase.verifyEqual(numel(ndi.v2.blockOf(b, 'data', 'dimensions')), 1);
             testCase.verifyEqual(double(b.data.dimensions(1).n), 4);
-            testCase.verifyEqual(char(b.data.dimensions(1).term.node), 'GO:0001508');
+            testCase.verifyEqual(char(ndi.v2.blockOf(b.data.dimensions(1), 'term', 'node')), 'GO:0001508');
             testCase.verifyEqual(char(b.files.file_info(1).locations.uid), 'u_train');
-            testCase.verifyEqual(out{1}.value.data_type, 'float64');
+            testCase.verifyEqual(ndi.v2.blockOf(out{1}, 'value', 'data_type'), 'float64');
             testCase.verifyEqual(sort(rep.changed_ids), sort({'body_1', 'ee_1'}));
             % the pair validates against the real schema (the unit beside it
             % is the fixture's context, trainPair)
@@ -69,7 +69,8 @@ classdef TestEpochSeriesBodies < matlab.unittest.TestCase
 
         function testAnOwnerThatIsNotASpikeTrainIsLeftAndCounted(testCase)
             structs = trainPair('u_x');
-            structs{1}.statement.variable = struct('node', '', 'name', 'position');
+            structs{1} = ndi.v2.setBlockField(structs{1}, 'statement', 'variable', ...
+                struct('node', '', 'name', 'position'));   % either layout
             [~, rep] = ndi.migrate.internal.epochSeriesBodies(structs, testCase.Dir);
             testCase.verifyEqual(rep.other_owner, 1);
             testCase.verifyEqual(rep.bodies_described, 0);

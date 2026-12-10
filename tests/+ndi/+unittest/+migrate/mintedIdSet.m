@@ -38,8 +38,8 @@ for k = 1:numel(docs)
         end
     end
     if isstruct(d) && isscalar(d) && isfield(d, 'base') && isstruct(d.base) ...
-            && isfield(d.base, 'id') && ~isempty(d.base.id)
-        ids{end+1} = char(d.base.id); %#ok<AGROW>
+            && isfield(d.base, 'id') && ~isempty(ndi.document.idOf(d))
+        ids{end+1} = char(ndi.document.idOf(d)); %#ok<AGROW>
     end
 end
 ids = unique(ids);

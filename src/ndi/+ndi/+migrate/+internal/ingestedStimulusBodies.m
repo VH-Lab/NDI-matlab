@@ -239,8 +239,12 @@ if ~isempty(cls); t = [' (' cls ')']; end
 end
 
 function v = baseField(s, name)
+% the root's field in either layout (ndi.v2.rootField: `base.<name>` nested,
+% top-level flat; did-schema #414)
 v = '';
-if isfield(s, 'base') && isstruct(s.base) && isfield(s.base, name) && ~isempty(s.base.(name))
-    v = char(s.base.(name));
+x = ndi.v2.rootField(s, name, []);
+if isempty(x)
+    return;
 end
+v = char(x);
 end

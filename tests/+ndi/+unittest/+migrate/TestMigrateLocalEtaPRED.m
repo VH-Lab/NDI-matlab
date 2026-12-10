@@ -444,7 +444,7 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             % did-schema #449): ndi.v2.timeClock reads either
             onEpoch = cellfun(@(r) any(strcmp(r.document_class.class_name, ...
                 {'relative_time_reference', 'time_reference'})) ...
-                && isequal(ndi.v2.timeClock(r).onto, {epochDoc.base.id}), refs);
+                && isequal(ndi.v2.timeClock(r).onto, {ndi.document.idOf(epochDoc)}), refs);
             verifyEqual(testCase, sum(onEpoch), 1, ...
                 ['exactly one of the observation''s time references must be a ' ...
                  'time reference onto the minted epoch. ' resultDiag(result)]);
@@ -493,7 +493,7 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             verifyEqual(testCase, ra.candidates, 1, resultDiag(result));
             verifyEqual(testCase, ra.skipped_not_a_recording, 0, resultDiag(result));
             probe = findById(docs, depValue(obs, 'instrument_id'));
-            verifyEqual(testCase, depValue(obs, 'entity_id'), organism.base.id, ...
+            verifyEqual(testCase, depValue(obs, 'entity_id'), ndi.document.idOf(organism), ...
                 ['pyraview''s observation is not about the specimen. ' ...
                  resultDiag(result)]);
             verifyNotEmpty(testCase, probe, ...
@@ -577,7 +577,7 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
                  'ndi.session.dir has nothing to identify the session by']);
             vlt.file.str2text( ...
                 fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), ...
-                sessionDoc.base.id);
+                ndi.document.idOf(sessionDoc));
 
             % THE HEADLINE. If this errors, NDI cannot open a migrated session
             % and every assertion below is moot.
@@ -630,7 +630,7 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             sub = subs{1}.document_properties;
             assertTrue(testCase, isfield(sub, 'entity') ...
                 && isfield(sub.entity, 'local_identifier') ...
-                && ~isempty(sub.entity.local_identifier), ...
+                && ~isempty(ndi.v2.blockOf(sub, 'entity', 'local_identifier')), ...
                 ['the subject read back has no entity.local_identifier -- ' ...
                  'either the V_eta database was not the one opened, or the ' ...
                  'signed rename did not survive the round trip']);
@@ -935,7 +935,7 @@ pyrIds = {};
 for k = 1:numel(sourceBodies)
     j = jsondecode(sourceBodies{k});
     if isfield(j, 'document_class') && strcmp(j.document_class.class_name, 'pyraview')
-        pyrIds{end+1} = char(j.base.id); %#ok<AGROW>
+        pyrIds{end+1} = char(ndi.document.idOf(j)); %#ok<AGROW>
     end
 end
 assertEqual(testCase, numel(pyrIds), 1, sprintf( ...
@@ -968,7 +968,7 @@ if carried
     src = [];
     for k = 1:numel(sourceBodies)
         j = jsondecode(sourceBodies{k});
-        if isfield(j, 'base') && strcmp(char(j.base.id), pyrIds{1}); src = j; break; end
+        if isfield(j, 'base') && strcmp(char(ndi.document.idOf(j)), pyrIds{1}); src = j; break; end
     end
     verifyTrue(testCase, ~isempty(src) && isfield(src, 'filter') ...
         && isfield(src.filter, 'parameters') ...
@@ -994,7 +994,7 @@ function src = sourceById(sourceBodies, docId)
 src = [];
 for k = 1:numel(sourceBodies)
     j = jsondecode(sourceBodies{k});
-    if isfield(j, 'base') && strcmp(char(j.base.id), docId); src = j; return; end
+    if isfield(j, 'base') && strcmp(char(ndi.document.idOf(j)), docId); src = j; return; end
 end
 end
 
@@ -1084,7 +1084,7 @@ for k = 1:numel(bodies)
     if isstruct(d) && isfield(d, 'document_class') ...
             && strcmp(d.document_class.class_name, 'entity') ...
             && isfield(d, 'entity') && isfield(d.entity, 'type') ...
-            && isfield(d.entity.type, 'name') && ndi.v2.vocabIs('entity_type', d.entity.type, typeName)
+            && isfield(ndi.v2.blockOf(d, 'entity', 'type'), 'name') && ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(d, 'entity', 'type'), typeName)
         doc = d;
         return;
     end
@@ -1112,7 +1112,7 @@ if isempty(docId); return; end
 for k = 1:numel(bodies)
     d = bodies{k};
     if isstruct(d) && isfield(d, 'base') && isfield(d.base, 'id') ...
-            && strcmp(d.base.id, docId)
+            && strcmp(ndi.document.idOf(d), docId)
         doc = d;
         return;
     end
@@ -1147,7 +1147,7 @@ for blk = {'relative_time_reference', 'absolute_time_reference', 'relative_refer
     b = doc.(blk{1});
     if isstruct(b) && isfield(b, 'value') && isstruct(b.value) ...
             && isfield(b.value, 'clock')
-        c = clockString(b.value.clock);
+        c = clockString(ndi.v2.blockOf(b, 'value', 'clock'));
         return;
     end
 end

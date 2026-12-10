@@ -74,7 +74,7 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
             % stored stamped 'did_v1' as ndi.migrate.internal.carryUnchangedAsV1
             % stores a carried document
             for id = {testCase.ExtractionId, testCase.SortingId}
-                at = find(cellfun(@(d) strcmp(d.base.id, id{1}), docs));
+                at = find(cellfun(@(d) strcmp(ndi.document.idOf(d), id{1}), docs));
                 testCase.assertNumElements(at, 1, 'fixture: the migrated document is missing');
                 m = docs{at};
                 if strcmp(id{1}, testCase.SortingId) ...
@@ -110,7 +110,7 @@ classdef TestSpikeParametersMigrated < matlab.unittest.TestCase
                     % jSpikeFilterStep, built by did2.build.method) has no
                     % `name` field at all, so `name` is read only where the
                     % block has one.
-                    members = docs(cellfun(@(d) ismember(d.base.id, children) ...
+                    members = docs(cellfun(@(d) ismember(ndi.document.idOf(d), children) ...
                         && isfield(d, 'method'), docs));
                     testCase.assertNumElements(members, 2, ...
                         'fixture: the pipeline has two member methods, the filter and the settings');

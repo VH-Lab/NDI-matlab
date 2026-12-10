@@ -73,7 +73,7 @@ classdef testNdiQuery < matlab.unittest.TestCase
 
             % Pick a document (e.g. the first one)
             target_doc = docs{1};
-            target_id = target_doc.document_properties.base.id;
+            target_id = ndi.document.idOf(target_doc.document_properties);
 
             narrative(end+1) = "Target Document ID: " + target_id;
 

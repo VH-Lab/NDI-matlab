@@ -379,9 +379,9 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, r.deferred_seen, 1, ['the denominator. ' resultDiag(result)]);
             verifyEqual(testCase, r.baths_carried_no_clock, 1);
             verifyEqual(testCase, r.baths_carried_unread_unit, 0);
-            verifyEqual(testCase, {r.carry_rows.id}, {bath.base.id});
+            verifyEqual(testCase, {r.carry_rows.id}, {ndi.document.idOf(bath)});
             verifyEqual(testCase, {r.carry_rows.row}, {'carry-157'});
-            d = findById(result.destination, bath.base.id);
+            d = findById(result.destination, ndi.document.idOf(bath));
             verifyNotEmpty(testCase, d, resultDiag(result));
             if ~isempty(d)
                 verifyEqual(testCase, d.document_class.class_name, 'stimulus_bath');
@@ -433,9 +433,9 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 resultDiag(result));
             if did2.convert.timeModel()
                 verifyEqual(testCase, fold.carried_no_epoch_time, 1, resultDiag(result));
-                verifyEqual(testCase, {fold.carry_rows.id}, {bath.base.id}, resultDiag(result));
+                verifyEqual(testCase, {fold.carry_rows.id}, {ndi.document.idOf(bath)}, resultDiag(result));
                 verifyEqual(testCase, {fold.carry_rows.row}, {'carry-157'}, resultDiag(result));
-                d = findById(result.destination, bath.base.id);
+                d = findById(result.destination, ndi.document.idOf(bath));
                 verifyNotEmpty(testCase, d, ['the bath is not in the destination. ' resultDiag(result)]);
                 if ~isempty(d)
                     verifyEqual(testCase, d.document_class.class_name, 'stimulus_bath');
@@ -455,8 +455,8 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ref = findById(result.destination, depValue(dose, 'time_reference_id'));
                 verifyNotEmpty(testCase, ref, resultDiag(result));
                 if isempty(ref); return; end
-                verifyEqual(testCase, depValue(ref, 'referent_id'), epochDoc.base.id);
-                ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
+                verifyEqual(testCase, depValue(ref, 'referent_id'), ndi.document.idOf(epochDoc));
+                ndi.unittest.migrate.verifyClock(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'clock'), ...
                     'dev_global_time');
             end
         end
@@ -502,9 +502,9 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, r.baths_carried_no_clock, 0);
             verifyEqual(testCase, r.baths_carried_unread_unit, 0);
             verifyEqual(testCase, r.baths_chemicals_not_measured, 0);
-            verifyEqual(testCase, {r.carry_rows.id}, {bath.base.id});
+            verifyEqual(testCase, {r.carry_rows.id}, {ndi.document.idOf(bath)});
             verifyEqual(testCase, {r.carry_rows.row}, {'carry-180'});
-            d = findById(result.destination, bath.base.id);
+            d = findById(result.destination, ndi.document.idOf(bath));
             verifyNotEmpty(testCase, d, resultDiag(result));
             if ~isempty(d)
                 verifyEqual(testCase, d.document_class.class_name, 'stimulus_bath');
@@ -523,7 +523,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                     end
                 end
             end
-            hit = carried(strcmp({carried.document_id}, bath.base.id));
+            hit = carried(strcmp({carried.document_id}, ndi.document.idOf(bath)));
             assertNumElements(testCase, hit, 1, 'the bath is in the report''s carried_as_v1');
             verifyTrue(testCase, startsWith(hit.reason, '[carry-180] needs_mapping:'), hit.reason);
             verifyTrue(testCase, contains(hit.reason, 'tetrodotoxin (CHEBI:9506)'), hit.reason);
@@ -595,12 +595,12 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyNotEmpty(testCase, part, ['the bath names no part. ' resultDiag(result)]);
             if ~isempty(part)
                 verifyEqual(testCase, part.document_class.class_name, 'entity');
-                verifyTrue(testCase, ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
+                verifyTrue(testCase, ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(part, 'entity', 'type'), 'tissue'));
             end
             partOf = {};
             for r = findAllByClass(result.destination, 'directed_relation')
                 rel = r{1};
-                if ndi.v2.vocabIs('relation', rel.directed_relation.relation, 'part_of') ...
+                if ndi.v2.vocabIs('relation', ndi.v2.blockOf(rel, 'directed_relation', 'relation'), 'part_of') ...
                         && strcmp(depValue(rel, 'child_id'), depValue(dose, 'entity_id'))
                     partOf{end+1} = depValue(rel, 'parent_id'); %#ok<AGROW>
                 end
@@ -618,8 +618,8 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             % 2026-10-26 / 2026-10-27, did-schema
             % V_eta_go_forward_class_audit.md): the variable is the general
             % bath-solution term, EMPTY:0000409, not the first mixture row
-            verifyEqual(testCase, dose.statement.variable.node, 'EMPTY:0000409');
-            verifyEqual(testCase, dose.statement.variable.name, 'bath solution');
+            verifyEqual(testCase, ndi.v2.blockOf(dose, 'statement', 'variable').node, 'EMPTY:0000409');
+            verifyEqual(testCase, ndi.v2.blockOf(dose, 'statement', 'variable').name, 'bath solution');
             % the chemical now lives where the value is: the formulation's one
             % ingredient, a `chemical` document. CHANGED 2026-11-30: the
             % fixture's chemical is sodium chloride, CHEBI:26710 (registered in
@@ -636,8 +636,8 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ['the ingredient is not in the destination. ' resultDiag(result)]);
             if isempty(chem); return; end
             verifyEqual(testCase, chem.document_class.class_name, 'chemical');
-            verifyEqual(testCase, chem.chemical.value.substance.name, 'sodium chloride');
-            verifyEqual(testCase, chem.chemical.value.substance.node, 'CHEBI:26710');
+            verifyEqual(testCase, ndi.v2.valueCell(chem, 'chemical').substance.name, 'sodium chloride');
+            verifyEqual(testCase, ndi.v2.valueCell(chem, 'chemical').substance.node, 'CHEBI:26710');
         end
 
         function testEpochAnchorFoldsToRelativeReferenceWithItsIdPreserved(testCase)
@@ -706,7 +706,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 verifyNotEmpty(testCase, epochDoc, ['no `epoch` entity. ' resultDiag(result)]);
                 if isempty(dose) || isempty(epochDoc); return; end
                 ref = findById(result.destination, depValue(dose, 'time_reference_id'));
-                verifyEpochTime(testCase, ref, epochDoc.base.id, 'dev_local_time', result);
+                verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
                 return;
             end
             verifyTrue(testCase, ...
@@ -735,15 +735,15 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             epochDoc = findEntity(result.destination, 'epoch');
             verifyNotEmpty(testCase, epochDoc, ['no `epoch` entity. ' resultDiag(result)]);
             if isempty(epochDoc); return; end
-            verifyEqual(testCase, depValue(ref, 'referent_id'), epochDoc.base.id);
+            verifyEqual(testCase, depValue(ref, 'referent_id'), ndi.document.idOf(epochDoc));
             verifyFalse(testCase, isfield(ref, 'epochid'));
 
             % --- the signed value shape ------------------------------------
-            verifyEqual(testCase, ref.relative_time_reference.value.relation.node, ...
+            verifyEqual(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'relation').node, ...
                 'time:intervalDuring');
             % the clock is read from the element_epoch document above and
             % handed over by the bath assembler, so this pins that hand-off
-            ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
+            ndi.unittest.migrate.verifyClock(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'clock'), ...
                 'dev_local_time');   % by node [clock terms get nodes]
             % the source states no offsets, so none are invented
             verifyFalse(testCase, ...
@@ -773,14 +773,14 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, mint.epoch_extent_carried_sources, 0, resultDiag(result));
             extent = {};
             for r = allRefs
-                if ~strcmp(r{1}.base.id, anchorId); extent{end+1} = r{1}; end %#ok<AGROW>
+                if ~strcmp(ndi.document.idOf(r{1}), anchorId); extent{end+1} = r{1}; end %#ok<AGROW>
             end
             verifyNumElements(testCase, extent, 1, resultDiag(result));
             if numel(extent) == 1
                 verifyEqual(testCase, depValue(extent{1}, 'referent_id'), ...
                     depValue(epochDoc, 'session_id'), ...
                     'the untied extent is anchored on the session the epoch belongs to');
-                clk = extent{1}.relative_time_reference.value.clock;
+                clk = ndi.v2.blockOf(extent{1}.relative_time_reference, 'value', 'clock');
                 ndi.unittest.migrate.verifyClock(testCase, clk, 'dev_local_time', ...
                     'the extent keeps the clock the element_epoch states:');   % by node [clock terms get nodes]
             end
@@ -926,14 +926,14 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             nameOnly = 0;
             for k = 1:numel(methods)
                 if ~isfield(methods{k}.method, 'parameters'); continue; end
-                p = methods{k}.method.parameters;
+                p = ndi.v2.blockOf(methods{k}, 'method', 'parameters');
                 if isstruct(p); p = num2cell(p); end
                 names = cellfun(@variableName, p, 'UniformOutput', false);
                 for j = 1:numel(p)
                     v = p{j}.variable;
                     nameOnly = nameOnly + ~(isstruct(v) && isfield(v, 'node') && ~isempty(v.node));
                 end
-                mine = carried(strcmp({carried.document_id}, char(methods{k}.base.id)));
+                mine = carried(strcmp({carried.document_id}, char(ndi.document.idOf(methods{k}))));
                 if any(strcmp(names, 'Orientation')) && any(strcmp(names, 'pattern high color')) ...
                         && ~any(strcmp(names, 'animation type')) ...
                         && any(strcmp({mine.field}, 'stimuli.parameters.animType'))
@@ -1072,14 +1072,14 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 'the manipulation does not list the `item` value kind');
             verifyEqual(testCase, depValue(manip, 'entity_id'), subjId);
             verifyEqual(testCase, depValue(manip, 'instrument_id'), stimEl);
-            verifyEqual(testCase, manip.item.value.item(:)', [0 1]);
+            verifyEqual(testCase, ndi.v2.valueCell(manip, 'item').item(:)', [0 1]);
             % data_body plan AMENDMENT 6: one presentation dimension, the
             % onsets and ends its `onset time` / `offset time` covariates
-            verifyFalse(testCase, isfield(manip.item.value, 'offset'));
-            dims = ndi.v2.entries(manip.data.dimensions);
+            verifyFalse(testCase, isfield(ndi.v2.valueCell(manip, 'item'), 'offset'));
+            dims = ndi.v2.entries(ndi.v2.blockOf(manip, 'data', 'dimensions'));
             verifyNumElements(testCase, dims, 1);
             verifyEqual(testCase, double(dims{1}.n), 2);
-            covs = ndi.v2.entries(manip.data.covariates);
+            covs = ndi.v2.entries(ndi.v2.blockOf(manip, 'data', 'covariates'));
             names = cellfun(@(c) char(c.variable.name), covs, 'UniformOutput', false);
             on = covs{strcmp(names, 'onset time')};
             off = covs{strcmp(names, 'offset time')};
@@ -1104,7 +1104,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ['%d method document(s) for a 2-stimulus sequence (two noise ' ...
                  'seeds). %s'], numel(methods), resultDiag(result)));
             for k = 1:numel(methods)
-                verifyEqual(testCase, methods{k}.method.term.name, 'dense noise');
+                verifyEqual(testCase, ndi.v2.blockOf(methods{k}, 'method', 'term').name, 'dense noise');
             end
 
             % none of the classes #88 deleted
@@ -1183,16 +1183,16 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             if did2.convert.timeModel()
                 % the time model (did-schema #449): re-pointed at the epoch's
                 % time on the stimulator's clock (epochAnchorFold)
-                verifyEpochTime(testCase, ref, epochDoc.base.id, 'dev_local_time', result);
+                verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
             else
             verifyEqual(testCase, ref.document_class.class_name, 'relative_time_reference');
 
             % --- the referent is the epoch entity epochMint minted ---------
-            verifyEqual(testCase, depValue(ref, 'referent_id'), epochDoc.base.id, ...
+            verifyEqual(testCase, depValue(ref, 'referent_id'), ndi.document.idOf(epochDoc), ...
                 ['the presentation''s manipulation is not anchored to its ' ...
                  'epoch. ' resultDiag(result)]);
             % the stimulator's clock for that epoch (the element_epoch above)
-            ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
+            ndi.unittest.migrate.verifyClock(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'clock'), ...
                 'dev_local_time');   % by node [clock terms get nodes]
             end
             % read from the clock record, first in the order (Jess Haley,
@@ -1250,7 +1250,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             manip = findById(result.destination, presId);
             verifyNotEmpty(testCase, manip, resultDiag(result));
             if isempty(manip); return; end
-            covs = ndi.v2.entries(manip.data.covariates);
+            covs = ndi.v2.entries(ndi.v2.blockOf(manip, 'data', 'covariates'));
             names = cellfun(@(c) char(c.variable.name), covs, 'UniformOutput', false);
             on = covs{strcmp(names, 'onset time')};
             off = covs{strcmp(names, 'offset time')};
@@ -1262,7 +1262,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ref = findById(result.destination, depValue(manip, 'time_reference_id'));
                 verifyNotEmpty(testCase, ref, resultDiag(result));
                 if isempty(ref); return; end
-                verifyEpochTime(testCase, ref, epochDoc.base.id, 'dev_local_time', result);
+                verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
                 verifyEqual(testCase, ndi.v2.timeClock(ref).t0, 5, resultDiag(result));
                 verifyEqual(testCase, o.shifted, 1, resultDiag(result));
                 verifyEqual(testCase, on.numeric(:)', [1 2], resultDiag(result));
@@ -1319,7 +1319,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ref = findById(result.destination, depValue(manip, 'time_reference_id'));
                 verifyNotEmpty(testCase, ref, resultDiag(result));
                 if isempty(ref); return; end
-                ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
+                ndi.unittest.migrate.verifyClock(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'clock'), ...
                     'dev_global_time');
             end
             verifyEqual(testCase, result.references.orphan_count, 0, resultDiag(result));
@@ -1454,7 +1454,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, t.file_located, 1);
             manip = findById(result.destination, presId);
             verifyNotEmpty(testCase, manip, resultDiag(result));
-            covs = ndi.v2.entries(manip.data.covariates);
+            covs = ndi.v2.entries(ndi.v2.blockOf(manip, 'data', 'covariates'));
             names = cellfun(@(c) char(c.variable.name), covs, 'UniformOutput', false);
             on = covs{strcmp(names, 'onset time')};
             off = covs{strcmp(names, 'offset time')};
@@ -1462,8 +1462,8 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, char(on.variable.node), 'EMPTY:0000368');
             verifyEqual(testCase, off.numeric(:)', [3 9]);
             verifyEqual(testCase, char(off.variable.node), 'EMPTY:0000369');
-            dims = ndi.v2.entries(manip.data.dimensions);
-            verifyEqual(testCase, char(dims{1}.term.node), 'OBI:0000807');
+            dims = ndi.v2.entries(ndi.v2.blockOf(manip, 'data', 'dimensions'));
+            verifyEqual(testCase, char(ndi.v2.blockOf(dims{1}, 'term', 'node')), 'OBI:0000807');
             % the raw source stays attached, pointing at the bytes in the store
             verifyTrue(testCase, isfield(manip, 'files') && ...
                 any(strcmp(cellstr(manip.files.file_list), 'presentation_time.bin')), ...
@@ -1792,7 +1792,7 @@ ids = db.allIds();
 for k = 1:numel(ids)
     doc = db.get(ids{k});
     s = doc.toStruct();
-    if isfield(s, 'base') && isfield(s.base, 'id') && strcmp(s.base.id, wantId)
+    if isfield(s, 'base') && isfield(s.base, 'id') && strcmp(ndi.document.idOf(s), wantId)
         body = s;
         return;
     end
@@ -1805,8 +1805,8 @@ body = [];
 for b = findAllByClass(dstPath, 'entity')
     s = b{1};
     if isfield(s, 'entity') && isfield(s.entity, 'type') ...
-            && isstruct(s.entity.type) && isfield(s.entity.type, 'name') ...
-            && ndi.v2.vocabIs('entity_type', s.entity.type, typeName)
+            && isstruct(ndi.v2.blockOf(s, 'entity', 'type')) && isfield(ndi.v2.blockOf(s, 'entity', 'type'), 'name') ...
+            && ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(s, 'entity', 'type'), typeName)
         body = s;
         return;
     end
@@ -1839,7 +1839,7 @@ key = strrep(variableName, ' ', '_');
 for d = findAllByClass(dstPath, 'observation')
     x = d{1};
     if ~(isfield(x, 'statement') && isfield(x.statement, 'variable')); continue; end
-    v = x.statement.variable;
+    v = ndi.v2.blockOf(x, 'statement', 'variable');
     byNode = isfield(nodes, key) && isfield(v, 'node') && strcmpi(v.node, nodes.(key));
     if byNode || strcmp(v.name, variableName)
         body = x;
@@ -1981,7 +1981,7 @@ ids = cell(1, numel(allIds));
 classes = cell(1, numel(allIds));
 for k = 1:numel(allIds)
     st = db.get(allIds{k}).toStruct();
-    ids{k} = char(st.base.id);
+    ids{k} = char(ndi.document.idOf(st));
     classes{k} = char(st.document_class.class_name);
 end
 [ids, o] = sort(ids);
@@ -1998,16 +1998,16 @@ ents = findAllByClass(dstPath, 'entity');
 for k = 1:numel(ents)
     e = ents{k};
     if isfield(e, 'entity') && isfield(e.entity, 'local_identifier') ...
-            && startsWith(char(e.entity.local_identifier), 'session cohort ')
-        cohortIds{end+1} = char(e.base.id); %#ok<AGROW>
-        rows{end+1} = [char(e.base.id) ' ' char(e.base.creation_timestamp)]; %#ok<AGROW>
+            && startsWith(char(ndi.v2.blockOf(e, 'entity', 'local_identifier')), 'session cohort ')
+        cohortIds{end+1} = char(ndi.document.idOf(e)); %#ok<AGROW>
+        rows{end+1} = [char(ndi.document.idOf(e)) ' ' char(char(ndi.v2.rootField(e, 'creation_timestamp', '')))]; %#ok<AGROW>
     end
 end
 rels = findAllByClass(dstPath, 'directed_relation');
 for k = 1:numel(rels)
     r = rels{k};
     if any(strcmp(char(depValue(r, 'parent_id')), cohortIds))
-        rows{end+1} = [char(r.base.id) ' ' char(r.base.creation_timestamp)]; %#ok<AGROW>
+        rows{end+1} = [char(ndi.document.idOf(r)) ' ' char(r.base.creation_timestamp)]; %#ok<AGROW>
     end
 end
 rows = sort(rows);
