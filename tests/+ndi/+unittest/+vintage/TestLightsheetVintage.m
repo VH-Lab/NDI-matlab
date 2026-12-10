@@ -263,7 +263,7 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             if ndi.v2.isFlatDocument(s)   % the notes field goes, in either layout
                 s = rmfield(s, 'notes');
             else
-                s.statement = rmfield(s.statement, 'notes');
+                s.statement = rmfield(ndi.v2.blockStruct(s, 'statement'), 'notes');
             end
             p = ndi.vintage.lightsheetPyramid(ndi.document(s));
             testCase.verifyEqual(p.label, '', 'no notes, no label');

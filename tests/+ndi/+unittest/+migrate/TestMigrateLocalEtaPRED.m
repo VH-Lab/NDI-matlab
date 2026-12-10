@@ -1147,7 +1147,7 @@ for blk = {'relative_time_reference', 'absolute_time_reference', 'relative_refer
     b = doc.(blk{1});
     if isstruct(b) && isfield(b, 'value') && isstruct(b.value) ...
             && isfield(b.value, 'clock')
-        c = clockString(ndi.v2.blockOf(b, 'value', 'clock'));
+        c = clockString(b.value.clock);
         return;
     end
 end

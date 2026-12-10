@@ -636,7 +636,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 e = entryOf(ndi.migrate.internal.stimulusRecipe(p, 'periodicstim_other'), ...
                     'spatial waveform');
                 testCase.verifyEqual(e.form, 'term');
-                testCase.verifyEqual(ndi.v2.blockOf(e, 'value', 'node'), want{k, 2}, sprintf('imageType %d', want{k, 1}));
+                testCase.verifyEqual(e.value.node, want{k, 2}, sprintf('imageType %d', want{k, 1}));
             end
             % a code no decision names is carried (INVERTED 2026-12-09: the
             % label 'image type' was pinned)
@@ -653,7 +653,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             q = rcgrating();
             q.order = 0; q.test = 1;
             r = ndi.migrate.internal.stimulusRecipe(q, 'rcgratingstim');
-            testCase.verifyEqual(ndi.v2.blockOf(entryOf(r, 'presentation order'), 'value', 'node'), 'EMPTY:0000544');
+            testCase.verifyEqual(entryOf(r, 'presentation order').value.node, 'EMPTY:0000544');
             e = entryOf(r, 'single-element test mode');
             testCase.verifyEqual(e.form, 'logical');
             testCase.verifyEqual(e.value, true);

@@ -456,7 +456,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 verifyNotEmpty(testCase, ref, resultDiag(result));
                 if isempty(ref); return; end
                 verifyEqual(testCase, depValue(ref, 'referent_id'), ndi.document.idOf(epochDoc));
-                ndi.unittest.migrate.verifyClock(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'clock'), ...
+                ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
                     'dev_global_time');
             end
         end
@@ -739,11 +739,11 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyFalse(testCase, isfield(ref, 'epochid'));
 
             % --- the signed value shape ------------------------------------
-            verifyEqual(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'relation').node, ...
+            verifyEqual(testCase, ref.relative_time_reference.value.relation.node, ...
                 'time:intervalDuring');
             % the clock is read from the element_epoch document above and
             % handed over by the bath assembler, so this pins that hand-off
-            ndi.unittest.migrate.verifyClock(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'clock'), ...
+            ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
                 'dev_local_time');   % by node [clock terms get nodes]
             % the source states no offsets, so none are invented
             verifyFalse(testCase, ...
@@ -780,7 +780,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 verifyEqual(testCase, depValue(extent{1}, 'referent_id'), ...
                     depValue(epochDoc, 'session_id'), ...
                     'the untied extent is anchored on the session the epoch belongs to');
-                clk = ndi.v2.blockOf(extent{1}.relative_time_reference, 'value', 'clock');
+                clk = extent{1}.relative_time_reference.value.clock;
                 ndi.unittest.migrate.verifyClock(testCase, clk, 'dev_local_time', ...
                     'the extent keeps the clock the element_epoch states:');   % by node [clock terms get nodes]
             end
@@ -1192,7 +1192,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ['the presentation''s manipulation is not anchored to its ' ...
                  'epoch. ' resultDiag(result)]);
             % the stimulator's clock for that epoch (the element_epoch above)
-            ndi.unittest.migrate.verifyClock(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'clock'), ...
+            ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
                 'dev_local_time');   % by node [clock terms get nodes]
             end
             % read from the clock record, first in the order (Jess Haley,
@@ -1319,7 +1319,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ref = findById(result.destination, depValue(manip, 'time_reference_id'));
                 verifyNotEmpty(testCase, ref, resultDiag(result));
                 if isempty(ref); return; end
-                ndi.unittest.migrate.verifyClock(testCase, ndi.v2.blockOf(ref.relative_time_reference, 'value', 'clock'), ...
+                ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
                     'dev_global_time');
             end
             verifyEqual(testCase, result.references.orphan_count, 0, resultDiag(result));
