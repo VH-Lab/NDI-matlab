@@ -297,10 +297,11 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                         ndi.vintage.anchorTargets(an));   % referent_id, or frame_id (the time model)
                     if isempty(ep) || ~ndi.v2.hasBlock(ep.document_properties, 'entity'); continue; end
                     e = ndi.v2.blockStruct(ep.document_properties, 'entity');
-                    if isfield(e, 'local_identifier')
+                    isGroup = isfield(e, 'type') && isstruct(e.type) && isfield(e.type, 'node') ...
+                            && strcmpi(char(e.type.node), 'NCIT:C43359');
+                    if ~isGroup && isfield(e, 'local_identifier') && ~isempty(e.local_identifier)
                         epochs = {char(e.local_identifier)};
-                    elseif isfield(e, 'type') && isstruct(e.type) && isfield(e.type, 'node') ...
-                            && strcmpi(char(e.type.node), 'NCIT:C43359')
+                    elseif isGroup
                         % THE TIME MODEL ([a wiring names its epoch group
                         % through its time], Jess Haley, 2026-12-02;
                         % DID-matlab #484): the wiring is recorded once for
@@ -340,7 +341,7 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                 ndi.query('', 'depends_on', 'parent_id', groupId));
             for k = 1:numel(rels)
                 dr = ndi.v2.blockStruct(rels{k}.document_properties, 'directed_relation');
-                if isempty(dr) || ~strcmpi(char(ndi.v2.blockOf(dr, 'relation', 'node')), 'RO:0002350'); continue; end
+                if isempty(dr) || ~strcmpi(char(dr.relation.node), 'RO:0002350'); continue; end
                 ep = ndi.unittest.migrate.TestSessionFolderWiring.byId(S, ...
                     ndi.vintage.edgeTargets(rels{k}, 'child_id'));
                 if ~isempty(ep) && isfield(ndi.v2.blockStruct(ep.document_properties, 'entity'), 'local_identifier')

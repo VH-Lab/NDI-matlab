@@ -117,7 +117,12 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             % its own value stays empty: the formulation document holds it.
             % The kind's block is there, empty, because the document is
             % complete as built ([early migration pieces fixed] (2))
-            testCase.verifyEqual(dose.formulation, struct());
+            if ndi.v2.isFlatDocument(dose)
+                % flat (did-schema #414): no blocks, and an empty value is no cell
+                testCase.verifyEmpty(ndi.v2.valueCell(dose, 'formulation'));
+            else
+                testCase.verifyEqual(dose.formulation, struct());
+            end
             testCase.verifyFalse(isfield(dose, 'dose'));
             testCase.verifyEqual(depValue(f, 'ingredient_id'), ndi.document.idOf(c));
             testCase.verifyEqual(ndi.v2.valueCell(c, 'chemical').substance.name, 'muscimol');

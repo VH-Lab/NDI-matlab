@@ -40,7 +40,7 @@ n = numel(bodies);
 byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:n
     p = bodies{k};
-    if isstruct(p) && isfield(p, 'base') && isfield(p.base, 'id')
+    if isstruct(p) && ~isempty(ndi.document.idOf(p))   % either layout
         id = char(ndi.document.idOf(p));
         if ~isKey(byId, id); byId(id) = k; end
     end

@@ -1792,7 +1792,7 @@ ids = db.allIds();
 for k = 1:numel(ids)
     doc = db.get(ids{k});
     s = doc.toStruct();
-    if isfield(s, 'base') && isfield(ndi.v2.blockStruct(s, 'base'), 'id') && strcmp(ndi.document.idOf(s), wantId)
+    if strcmp(ndi.document.idOf(s), wantId)
         body = s;
         return;
     end

@@ -46,6 +46,11 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
                 'DID-matlab has no isFlat / idOf (VH-Lab/DID-matlab#576)');
             testCase.Src = nested.schemaPath;
             testCase.NestedIsFlat = nested.isFlat();
+            % the premise is a NESTED loaded schema beside a flat copy of it;
+            % on a flat did-schema the writers' flat output is what every other
+            % test of the suite reads (did-schema #414)
+            testCase.assumeFalse(testCase.NestedIsFlat, ...
+                'the loaded schema is flat: there is no nested schema to compare with');
             prev = did2.schema.cache.strictMode('TermRegistry', false);
             testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
             d = tempname;

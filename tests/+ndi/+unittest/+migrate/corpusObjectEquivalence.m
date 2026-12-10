@@ -1237,7 +1237,7 @@ end
 
 function id = docId(b)
 id = '';
-if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
+if isstruct(b) && ~isempty(ndi.document.idOf(b))   % either layout
     id = char(ndi.document.idOf(b));
 end
 end

@@ -101,7 +101,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.document.idOf(part), ids.part);
             testCase.verifyEqual(ndi.v2.blockOf(part, 'entity', 'local_identifier'), ids.local_identifier);
             testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'assertion')), ids.kind);
-            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ndi.v2.blockStruct(ids, 'relation'));
+            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ids.relation);
             % with a side, the sided ids, laterality included
             structs = [{organism('animal_1'), device('probe_1')}, ...
                 probeWithSite('anch_p', 'probe_1', 'UBERON:0002436', 'primary visual cortex'), ...
@@ -115,7 +115,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             a = assertionsAbout(minted, ids.part);
             got = sort(cellfun(@(x) ndi.document.idOf(x), a, 'UniformOutput', false));
             testCase.verifyEqual(got, sort({ids.kind, ids.laterality}));
-            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ndi.v2.blockStruct(ids, 'relation'));
+            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ids.relation);
             testCase.verifyEqual(did2.convert.mintId('-depth'), 0, ...
                 'the pass left a mintId context open');
         end
@@ -136,7 +136,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             kind.statement = struct('variable', term('UBERON:0000061', 'anatomical structure'));
             kind.term = struct('value', term('UBERON:0001880', 'bed nucleus of stria terminalis'));
             rel = partOf(ids.part, 'animal_1');
-            rel.base = base(ndi.v2.blockStruct(ids, 'relation'));
+            rel.base = base(ids.relation);
             structs = [{organism('animal_1'), device('probe_1'), part, kind, rel}, ...
                 probeWithSite('anch_p', 'probe_1', 'UBERON:0001880', 'BNST'), ...
                 recording('rec_1', 'animal_1', 'probe_1', 'anch_r')];

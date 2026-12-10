@@ -714,7 +714,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             stamp = containers.Map('KeyType', 'char', 'ValueType', 'char');
             for k = 1:numel(dst)
                 b = dst{k};
-                if isfield(b, 'base') && isfield(b.base, 'id') && any(strcmp(expected, char(ndi.document.idOf(b))))
+                if any(strcmp(expected, char(ndi.document.idOf(b))))
                     stamp(char(ndi.document.idOf(b))) = char(b.document_class.schema_version);
                 end
             end
