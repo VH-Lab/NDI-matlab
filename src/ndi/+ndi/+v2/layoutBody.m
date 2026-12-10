@@ -17,6 +17,10 @@ function body = layoutBody(body)
 %     - every other block's fields move to the top level, one namespace; a
 %       name two blocks hold with different values is an error
 %       ('ndi:v2:layoutBody:ambiguousField'), as did2.build refuses it;
+%     - `base.session_id` becomes the root's field where the root declares
+%       it, a `session_id` edge where it does not, and nothing where
+%       membership is stated (ndi.v2.sessionIsStated: the root declares
+%       neither; [session membership is stated, not stored], 2026-11-30);
 %     - a value kind's cell, `<kind>.value`, is written under the field the
 %       schema names for the kind (ndi.v2.valueCellName: `mass`, `term`, ...;
 %       [a quantity cell is named for its kind], 2026-12-02);
@@ -77,10 +81,13 @@ if isstruct(b) && isscalar(b)
         if rootDeclares(c, rest{k})
             flat.(rest{k}) = b.(rest{k});
             from.(rest{k}) = 'base';
-        elseif strcmp(rest{k}, 'session_id') && ~isempty(b.session_id)
+        elseif strcmp(rest{k}, 'session_id') && ~isempty(b.session_id) ...
+                && ~ndi.v2.sessionIsStated()
             % the session as the root's `session_id` edge, where the schema
             % keeps it as an edge (as ndi.migrate.internal.withSessionId
-            % writes it)
+            % writes it). Where membership is stated (ndi.v2.sessionIsStated;
+            % did-schema [session membership is stated, not stored], Jess
+            % Haley, 2026-11-30) the session is not stored: it is dropped.
             flat = withSessionEdge(flat, char(b.session_id));
         end
     end
@@ -131,7 +138,25 @@ end
 if isfield(body, 'files')
     flat.files = body.files;
 end
+if ndi.v2.sessionIsStated()
+    flat = withoutSessionEdge(flat);   % a stated membership is never stored
+end
 body = flat;
+end
+
+function body = withoutSessionEdge(body)
+% BODY without a `session_id` depends_on entry
+if ~isfield(body, 'depends_on') || isempty(body.depends_on)
+    return;
+end
+deps = body.depends_on;
+if iscell(deps), deps = [deps{:}]; end
+if isstruct(deps) && isfield(deps, 'name')
+    keep = ~strcmp(arrayfun(@(d) char(d.name), deps, 'UniformOutput', false), 'session_id');
+    if ~all(keep)
+        body.depends_on = deps(keep);
+    end
+end
 end
 
 function name = rootStampName(~)

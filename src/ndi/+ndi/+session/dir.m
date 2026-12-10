@@ -262,7 +262,7 @@ classdef dir < ndi.session
             % one sat in the database. Silently: a session that opened fine
             % and had lost its synchronisation.
             syncgraph_doc = ndi_session_dir_obj.database_search( ndi.vintage.isaQuery('syncgraph') & ...
-                ndi.query('base.session_id', 'exact_string', ndi_session_dir_obj.id(), ''));
+                ndi.v2.sessionScopeQuery(ndi_session_dir_obj.id()));
 
             if isempty(syncgraph_doc)
                 ndi_session_dir_obj.syncgraph = ndi.time.syncgraph(ndi_session_dir_obj);

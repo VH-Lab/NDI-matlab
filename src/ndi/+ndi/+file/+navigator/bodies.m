@@ -131,7 +131,7 @@ classdef bodies < ndi.file.navigator
             if isempty(S)
                 return;
             end
-            inSession = ndi.query('base.session_id', 'exact_string', S.id(), '');
+            inSession = ndi.v2.sessionScopeQuery(S.id());   % none where membership is stated
             pattern = '';
             if ~isempty(obj.fileparameters) && ~isempty(obj.fileparameters.filematch)
                 pattern = obj.fileparameters.filematch{1};
@@ -186,7 +186,7 @@ classdef bodies < ndi.file.navigator
             S = obj.session;
             bodies = S.database_search(ndi.query('', 'isa', 'data_body', '') & ...
                 ndi.query('', 'depends_on', 'owner_id', st.id()) & ...
-                ndi.query('base.session_id', 'exact_string', S.id(), ''));
+                ndi.v2.sessionScopeQuery(S.id()));
             for b = 1:numel(bodies)
                 p = bodies{b}.document_properties;
                 name = char(ndi.v2.blockOf(p, 'data_body', 'filename', ''));   % either layout

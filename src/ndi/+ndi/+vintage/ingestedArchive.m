@@ -150,7 +150,7 @@ arguments
     options.Channels (1,1) logical = true
 end
 
-inSession = ndi.query('base.session_id', 'exact_string', S.id(), '');
+inSession = ndi.v2.sessionScopeQuery(S.id());   % none where membership is stated
 
 % ---- the epoch -------------------------------------------------------
 epochs = S.database_search(ndi.query('', 'isa', 'entity', '') & ...

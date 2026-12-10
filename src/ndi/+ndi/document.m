@@ -132,8 +132,20 @@ classdef document < did.document
             % entity, whose base.id is the session id). A V_eta document with
             % neither gets the edge; any other document gets the field.
             %
-            % See also ndi.document/session_id, ndi.v2.sessionIdOf.
+            % Where session membership is stated (ndi.v2.sessionIsStated: a
+            % flat schema whose root declares no session_id field or edge;
+            % did-schema [session membership is stated, not stored], Jess
+            % Haley, 2026-11-30), a v2 document is returned unchanged: its
+            % session comes from what it states (its time's frame, its
+            % relations, the documents that use it), never from a stored id.
+            % A did_v1 document still gets base.session_id.
+            %
+            % See also ndi.document/session_id, ndi.v2.sessionIdOf,
+            % ndi.v2.sessionIsStated.
             p = ndi_document_obj.document_properties;
+            if did2.schema.isV2Stamp(p) && ndi.v2.sessionIsStated()
+                return;
+            end
             hasField = isfield(p, 'base') && isstruct(p.base) && isfield(p.base, 'session_id');
             useEdge = false;
             if ~hasField
