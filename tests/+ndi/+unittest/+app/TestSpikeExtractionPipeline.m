@@ -75,7 +75,8 @@ classdef TestSpikeExtractionPipeline < matlab.unittest.TestCase
 
         function testAnUnknownFilterStepIsNotGuessed(testCase)
             step = chebyStep();
-            step.method.term = struct('node', 'EMPTY:9999999', 'name', 'some other filter');
+            step = ndi.v2.setBlockField(step, 'method', 'term', ...
+                struct('node', 'EMPTY:9999999', 'name', 'some other filter'));   % either layout
             se = ndi.app.spikeextractor(session(pipelineDocs(step)));
             testCase.verifyEmpty(se.find_appdoc('extraction_parameters', 'default'));
         end

@@ -237,8 +237,8 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             body = jsondecode(jsonencode(props{2}));
             testCase.verifyEqual(ndi.v2.edgeIds(body, 'owner_id'), {termId});
             testCase.verifyEqual(char(ndi.v2.blockOf(body, 'data_body', 'format').node), 'EDAM:format_3475');
-            testCase.verifyEqual(double(body.data.dimensions(1).n), numel(ids));
-            testCase.verifyEqual(char(ndi.v2.blockOf(body.data.dimensions(1), 'term', 'node')), 'NCIT:C16612');
+            testCase.verifyEqual(double(ndi.unittest.flat.elem(ndi.v2.blockOf(body, 'data', 'dimensions'), 1).n), numel(ids));
+            testCase.verifyEqual(char(ndi.v2.blockOf(ndi.unittest.flat.elem(ndi.v2.blockOf(body, 'data', 'dimensions'), 1), 'term', 'node')), 'NCIT:C16612');
             testCase.verifyEqual(char(ndi.v2.blockOf(body, 'data_body', 'notes')), 'test genes');
             f = S.database_openbinarydoc(ndi.document.idOf(body), 'genes.tsv');
             text = fileread(f.fullpathfilename);

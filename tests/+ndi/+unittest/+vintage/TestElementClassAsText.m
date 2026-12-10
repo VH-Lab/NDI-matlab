@@ -32,7 +32,7 @@ classdef TestElementClassAsText < matlab.unittest.TestCase
             testCase.verifyEqual(v(ndi.document(textAssertion('a', 'e', 'x.y'))), 'x.y', ...
                 'an ndi.document');
             t = textAssertion('a', 'e', 'x.y');
-            t.text.value = {struct('text', {{'x.y'}}, 'language', '')};
+            t = ndi.v2.setBlockField(t, 'text', 'value', {struct('text', {{'x.y'}}, 'language', '')});
             testCase.verifyEqual(v(t), 'x.y', 'a cell value and a cell text (a JSON round trip)');
             testCase.verifyEqual(v(device('e')), '', 'no value');
         end

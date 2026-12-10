@@ -99,7 +99,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
                 term('uberon:0002436', 'primary visual cortex'), []);
             part = firstOfClass(minted, 'entity');
             testCase.verifyEqual(ndi.document.idOf(part), ids.part);
-            testCase.verifyEqual(part.entity.local_identifier, ids.local_identifier);
+            testCase.verifyEqual(ndi.v2.blockOf(part, 'entity', 'local_identifier'), ids.local_identifier);
             testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'assertion')), ids.kind);
             testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ids.relation);
             % with a side, the sided ids, laterality included
@@ -128,7 +128,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             ids = did2.convert.regionPartIds('animal_1', ...
                 term('UBERON:0001880', 'bed nucleus of stria terminalis'), []);
             part = tissue(ids.part);
-            part.entity.local_identifier = ids.local_identifier;
+            part = ndi.v2.setBlockField(part, 'entity', 'local_identifier', ids.local_identifier);
             kind = struct();
             kind.document_class = dc('assertion', {'statement', 'base', 'term', 'value', 'data'});
             kind.depends_on = dep('entity_id', ids.part);
@@ -161,8 +161,8 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
 
             part = firstOfClass(minted, 'entity');
             partId = ndi.document.idOf(part);
-            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
-            testCase.verifyNotEmpty(part.entity.local_identifier);
+            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(part, 'entity', 'type'), 'tissue'));
+            testCase.verifyNotEmpty(ndi.v2.blockOf(part, 'entity', 'local_identifier'));
             testCase.verifyFalse(isfield(part.base, 'name'));
 
             dose = firstOfClass(kept, 'manipulation');
@@ -170,16 +170,16 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             rel = firstOfClass(minted, 'directed_relation');
             testCase.verifyEqual(depValue(rel, 'child_id'), partId);
             testCase.verifyEqual(depValue(rel, 'parent_id'), 'animal_1');
-            testCase.verifyTrue(ndi.v2.vocabIs('relation', rel.directed_relation.relation, 'part_of'));
+            testCase.verifyTrue(ndi.v2.vocabIs('relation', ndi.v2.blockOf(rel, 'directed_relation', 'relation'), 'part_of'));
             testCase.verifyEqual({rel.document_class.superclasses.class_name}, ...
                 {'relation', 'base'});
 
             assertion = firstOfClass(minted, 'assertion');
-            testCase.verifyEqual(assertion.term.value.node, 'uberon:0002436');
+            testCase.verifyEqual(ndi.v2.valueCell(assertion, 'term').node, 'uberon:0002436');
             % the registered variable (did-schema #88 term registry), not the
             % label-only form older documents carry
-            testCase.verifyEqual(assertion.statement.variable.node, 'UBERON:0000061');
-            testCase.verifyEqual(assertion.statement.variable.name, 'anatomical structure');
+            testCase.verifyEqual(ndi.v2.blockOf(assertion, 'statement', 'variable').node, 'UBERON:0000061');
+            testCase.verifyEqual(ndi.v2.blockOf(assertion, 'statement', 'variable').name, 'anatomical structure');
             testCase.verifyEqual(depValue(assertion, 'entity_id'), partId);
             testCase.verifyEqual({assertion.document_class.superclasses.class_name}, ...
                 {'statement', 'base', 'term', 'value', 'data'});
@@ -198,8 +198,8 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             dose = firstOfClass(kept, 'dose_manipulation');
             testCase.verifyEqual(depValue(dose, 'subject_id'), ndi.document.idOf(part));
             assertion = firstOfClass(minted, 'assertion');
-            testCase.verifyEqual(assertion.term.value.node, 'uberon:0002436');
-            testCase.verifyEqual(assertion.term.value.name, ...
+            testCase.verifyEqual(ndi.v2.valueCell(assertion, 'term').node, 'uberon:0002436');
+            testCase.verifyEqual(ndi.v2.valueCell(assertion, 'term').name, ...
                 'primary visual cortex');
         end
 
@@ -209,17 +209,17 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             % of older documents is (the fixture's default form).
             structs = treatmentWithSite('anch_1', 'animal_1', ...
                 'uberon:0002436', 'primary visual cortex');
-            structs{2}.statement.variable = term('NCIT:C13717', 'Anatomic Site');
+            structs{2} = ndi.v2.setBlockField(structs{2}, 'statement', 'variable', term('NCIT:C13717', 'Anatomic Site'));
             [kept, minted, changed] = ndi.migrate.internal.pathSPromotion(structs);
             testCase.verifyTrue(changed);
             testCase.verifyFalse(anyStatement(kept, 'observation'));
             testCase.verifyTrue(anyClass(minted, 'entity'));
             % the node decides, whatever the label says
-            structs{2}.statement.variable = term('ncit:c13717', '');
+            structs{2} = ndi.v2.setBlockField(structs{2}, 'statement', 'variable', term('ncit:c13717', ''));
             [~, ~, changed] = ndi.migrate.internal.pathSPromotion(structs);
             testCase.verifyTrue(changed, 'the node alone, in another case, must match');
             % a different node with the old label is NOT a site
-            structs{2}.statement.variable = term('NCIT:C25185', 'anatomical location');
+            structs{2} = ndi.v2.setBlockField(structs{2}, 'statement', 'variable', term('NCIT:C25185', 'anatomical location'));
             [~, ~, changed] = ndi.migrate.internal.pathSPromotion(structs);
             testCase.verifyFalse(changed, 'a node other than C13717 is not the site variable');
         end
@@ -238,14 +238,14 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(report.site_conditions_seen, 1);
             testCase.verifyEqual(report.site_conditions_retargeted, 1);
             part = firstOfClass(minted, 'entity');
-            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
+            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(part, 'entity', 'type'), 'tissue'));
             moved = byId(kept, 'img_1');
             testCase.verifyEqual(depValue(moved, 'entity_id'), ndi.document.idOf(part));
             testCase.verifyFalse(isfield(moved.statement, 'conditions'), ...
                 'the anatomic-site condition must be dropped once the part says it');
             kinds = assertionsAbout(minted, ndi.document.idOf(part));
             testCase.verifyEqual(numel(kinds), 1, 'no laterality: the area only');
-            testCase.verifyEqual(kinds{1}.term.value.node, 'uberon:0002436');
+            testCase.verifyEqual(ndi.v2.valueCell(kinds{1}, 'term').node, 'uberon:0002436');
             % a second observation of the same area reuses the part
             obs2 = conditionObs('img_2', 'animal_1', 'UBERON:0002436', 'primary visual cortex');
             [kept2, minted2] = ndi.migrate.internal.pathSPromotion( ...
@@ -272,7 +272,8 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             % node'} (DID-matlab #218; [non-area image node] is NOT decided, so
             % no ontology term); it stays on the subject
             obs = conditionObs('img_1', 'animal_1', 'CL:0000540', 'neuron');
-            obs.statement.conditions(1).variable = term('', 'ontology node');
+            c = ndi.v2.blockOf(obs, 'statement', 'conditions'); c(1).variable = term('', 'ontology node');
+            obs = ndi.v2.setBlockField(obs, 'statement', 'conditions', c);
             [kept, ~, changed, report] = ndi.migrate.internal.pathSPromotion( ...
                 {organism('animal_1'), obs, makeAnchor('img_anchor')}, 'Mode', 'sites');
             testCase.verifyFalse(changed);
@@ -280,7 +281,8 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(depValue(byId(kept, 'img_1'), 'entity_id'), 'animal_1');
             % a condition with another variable is not a site
             obs = conditionObs('img_1', 'animal_1', 'uberon:0002436', 'primary visual cortex');
-            obs.statement.conditions(1).variable = term('NCIT:C25185', 'Laterality');
+            c = ndi.v2.blockOf(obs, 'statement', 'conditions'); c(1).variable = term('NCIT:C25185', 'Laterality');
+            obs = ndi.v2.setBlockField(obs, 'statement', 'conditions', c);
             [~, ~, changed] = ndi.migrate.internal.pathSPromotion( ...
                 {organism('animal_1'), obs, makeAnchor('img_anchor')}, 'Mode', 'sites');
             testCase.verifyFalse(changed);
@@ -293,7 +295,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
 
             testCase.verifyTrue(changed);
             assertion = firstOfClass(minted, 'assertion');
-            testCase.verifyEqual(assertion.term.value.node, 'uberon:0002436');
+            testCase.verifyEqual(ndi.v2.valueCell(assertion, 'term').node, 'uberon:0002436');
         end
 
         function testMerelyLocatedSiteUntouched(testCase)
@@ -341,7 +343,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
                 ndi.migrate.internal.pathSPromotion(structs, 'Mode', 'sites');
             testCase.verifyTrue(changed);
             part = firstOfClass(minted, 'entity');
-            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
+            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(part, 'entity', 'type'), 'tissue'));
             bath = firstOfClass(kept, 'manipulation');
             testCase.verifyEqual(depValue(bath, 'entity_id'), ndi.document.idOf(part));
             rel = firstOfClass(minted, 'directed_relation');
@@ -371,14 +373,14 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
                 ndi.migrate.internal.pathSPromotion(structs, 'Mode', 'located');
             testCase.verifyTrue(changed);
             part = firstOfClass(minted, 'entity');
-            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
+            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(part, 'entity', 'type'), 'tissue'));
             rec = byId(kept, 'rec_1');
             testCase.verifyEqual(depValue(rec, 'entity_id'), ndi.document.idOf(part));
             testCase.verifyEqual(depValue(rec, 'instrument_id'), 'probe_1');
             rel = firstOfClass(minted, 'directed_relation');
             testCase.verifyEqual(depValue(rel, 'parent_id'), 'animal_1');
             kind = firstOfClass(minted, 'assertion');
-            testCase.verifyEqual(kind.term.value.node, 'UBERON:0001880');
+            testCase.verifyEqual(ndi.v2.valueCell(kind, 'term').node, 'UBERON:0001880');
             % the probe's own location stays: it is a fact about the probe
             testCase.verifyNotEmpty(byId(kept, 'site_anch_p'));
             testCase.verifyEqual(depValue(byId(kept, 'site_anch_p'), 'entity_id'), 'probe_1');
@@ -437,15 +439,15 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), ndi.document.idOf(part));
             kinds = assertionsAbout(minted, ndi.document.idOf(part));
             testCase.verifyEqual(numel(kinds), 2);
-            v = cellfun(@(x) x.statement.variable.name, kinds, 'UniformOutput', false);
+            v = cellfun(@(x) ndi.v2.blockOf(x, 'statement', 'variable').name, kinds, 'UniformOutput', false);
             kind = kinds{strcmp(v, 'anatomical structure')};
             lat = kinds{strcmp(v, 'Laterality')};
-            testCase.verifyEqual(kind.term.value.node, 'UBERON:0002436');
-            testCase.verifyEqual(kind.statement.variable.node, 'UBERON:0000061');
-            testCase.verifyEqual(lat.statement.variable.node, 'NCIT:C25185');
+            testCase.verifyEqual(ndi.v2.valueCell(kind, 'term').node, 'UBERON:0002436');
+            testCase.verifyEqual(ndi.v2.blockOf(kind, 'statement', 'variable').node, 'UBERON:0000061');
+            testCase.verifyEqual(ndi.v2.blockOf(lat, 'statement', 'variable').node, 'NCIT:C25185');
             % the side is kept as the writer wrote it
-            testCase.verifyEqual(lat.term.value.node, 'UBERON:0002812');
-            testCase.verifyEqual(lat.term.value.name, 'left cerebral hemisphere');
+            testCase.verifyEqual(ndi.v2.valueCell(lat, 'term').node, 'UBERON:0002812');
+            testCase.verifyEqual(ndi.v2.valueCell(lat, 'term').name, 'left cerebral hemisphere');
             rel = firstOfClass(minted, 'directed_relation');
             testCase.verifyEqual(depValue(rel, 'parent_id'), 'animal_1');
             % both probe_location facts stay on the probe
@@ -524,7 +526,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), ndi.document.idOf(part));
             kinds = assertionsAbout(minted, ndi.document.idOf(part));
             testCase.verifyEqual(numel(kinds), 1);
-            testCase.verifyEqual(kinds{1}.term.value.node, 'UBERON:0002812');
+            testCase.verifyEqual(ndi.v2.valueCell(kinds{1}, 'term').node, 'UBERON:0002812');
             testCase.verifyEqual(report.instruments_laterality_only, 1);
             testCase.verifyEqual(report.laterality_assertions_minted, 0);
         end
@@ -756,7 +758,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             kinds = {};
             for k = 1:numel(minted)
                 if strcmp(minted{k}.document_class.class_name, 'assertion')
-                    kinds{end+1} = minted{k}.term.value; %#ok<AGROW>
+                    kinds{end+1} = ndi.v2.valueCell(minted{k}, 'term'); %#ok<AGROW>
                 end
             end
             testCase.verifyEqual(numel(kinds), 3);
@@ -846,8 +848,8 @@ function node = sideOf(bodies, partId)
 node = '';
 a = assertionsAbout(bodies, partId);
 for k = 1:numel(a)
-    if strcmp(a{k}.statement.variable.name, 'Laterality')
-        node = a{k}.term.value.node;
+    if strcmp(ndi.v2.blockOf(a{k}, 'statement', 'variable').name, 'Laterality')
+        node = ndi.v2.valueCell(a{k}, 'term').node;
     end
 end
 end
@@ -960,7 +962,7 @@ end
 function structs = withPreCompositeSite(structs)
 for k = 1:numel(structs)
     if strcmp(structs{k}.document_class.class_name, 'term_observation')
-        structs{k}.term_observation = struct('value', structs{k}.term.value);
+        structs{k}.term_observation = struct('value', ndi.v2.valueCell(structs{k}, 'term'));
         structs{k} = rmfield(structs{k}, 'term');
     end
 end

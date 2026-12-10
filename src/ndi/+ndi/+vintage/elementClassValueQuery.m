@@ -14,6 +14,10 @@ arguments
     operation (1,:) char
     value
 end
-q = ndi.query('term.value.name', operation, value, '') | ...
-    ndi.query('text.value.text', operation, value, '');
+% the term kind's cell and the text kind's cell, in the layout the documents
+% are stored in (ndi.v2.classFieldQuery, ndi.v2.valueCellName: `term.value.name`
+% nested, `term.name` flat with the cell named for its kind; did-schema #414,
+% [queries rewritten to flat paths by hand], Jess Haley, 2026-12-02)
+q = ndi.v2.classFieldQuery('term', [ndi.v2.valueCellName('term') '.name'], operation, value, '') | ...
+    ndi.v2.classFieldQuery('text', [ndi.v2.valueCellName('text') '.text'], operation, value, '');
 end

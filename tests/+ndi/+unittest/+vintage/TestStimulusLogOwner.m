@@ -244,7 +244,7 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
             testCase.assertNumElements(hit, 1);
             p = ndi.v2.props(hit{1});
             testCase.verifyEqual(char(p.document_class.class_name), 'manipulation');
-            testCase.verifyEqual(char(p.statement.variable.node), 'NCIT:C41210');
+            testCase.verifyEqual(char(ndi.v2.blockOf(p, 'statement', 'variable').node), 'NCIT:C41210');
             testCase.verifyEqual(ndi.v2.edgeIds(p, 'entity_id'), {'subject_test'});
             testCase.verifyEqual(ndi.v2.edgeIds(p, 'instrument_id'), {'stimulator_test'});
         end

@@ -102,7 +102,11 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             [v1, mig] = twoRatsSameGenotype();
             extra = assertionDoc('rat1_species_extra', 'sess_A', 'rat1', ...
                 'species', 'NCBITaxon:10116', 'Rattus norvegicus');
-            extra.base.creation_timestamp = '2024-05-01T00:00:00.000Z';
+            if isfield(extra, 'base')   % nested; flat keeps it at the top level (did-schema #414)
+                extra.base.creation_timestamp = '2024-05-01T00:00:00.000Z';
+            else
+                extra.(stampName(extra)) = '2024-05-01T00:00:00.000Z';
+            end
             mig{end+1} = extra;
             early = '2024-06-01T12:00:00.000Z';
             late  = '2024-06-02T09:30:00.000Z';
@@ -132,7 +136,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             strains = strainEntities(a);
             testCase.verifyNotEmpty(strains, 'the pass minted no strain entity');
             for k = 1:numel(strains)
-                testCase.verifyEqual(char(strains{k}.base.creation_timestamp), early, ...
+                testCase.verifyEqual(char(char(ndi.v2.rootField(strains{k}, 'creation_timestamp', ''))), early, ...
                     sprintf(['strain entity %s: not the earliest datestamp of ' ...
                      'the Strain documents it was assembled from'], ...
                     char(ndi.document.idOf(strains{k}))));
@@ -159,8 +163,8 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(isfield(creR.entity, 'global_identifier'), ...
                 isfield(creA.entity, 'global_identifier'));
             if isfield(creA.entity, 'global_identifier')
-                testCase.verifyEqual(creR.entity.global_identifier, ...
-                    creA.entity.global_identifier, ...
+                testCase.verifyEqual(ndi.v2.blockOf(creR, 'entity', 'global_identifier'), ...
+                    ndi.v2.blockOf(creA, 'entity', 'global_identifier'), ...
                     ['the reversed input ordered the strain''s ' ...
                      'global_identifier differently']);
             end
@@ -188,7 +192,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(report.strain_docs_collapsed, 2);
             e = strainEntities(minted);
             testCase.verifyEqual(numel(e), 2);
-            names = sort(cellfun(@(b) b.entity.name, e, 'UniformOutput', false));
+            names = sort(cellfun(@(b) ndi.v2.blockOf(b, 'entity', 'name'), e, 'UniformOutput', false));
             testCase.verifyEqual(names, {'OTR-IRES-Cre', 'SD'});
         end
 
@@ -198,8 +202,8 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(sd.document_class.class_name, 'entity');
             testCase.verifyEqual(sd.document_class.schema_version, 'did_v2');
             testCase.verifyEqual({sd.document_class.superclasses.class_name}, {'base'});
-            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', sd.entity.type, 'strain'));
-            testCase.verifyEqual(sd.entity.name, 'SD');
+            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(sd, 'entity', 'type'), 'strain'));
+            testCase.verifyEqual(ndi.v2.blockOf(sd, 'entity', 'name'), 'SD');
             testCase.verifyFalse(isfield(sd, 'strain'));
             testCase.verifyFalse(isfield(sd.base, 'name'), ...
                 'V_eta documents never write base.name (#73 item 54)');
@@ -211,15 +215,15 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             sd = strainNamed(minted, 'SD');
             sp = assertionsAbout(minted, ndi.document.idOf(sd), 'Species');
             testCase.verifyNumElements(sp, 1);
-            testCase.verifyEqual(sp{1}.statement.variable.node, 'NCIT:C45293');
+            testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'statement', 'variable').node, 'NCIT:C45293');
             testCase.verifyEqual({sp{1}.document_class.superclasses.class_name}, ...
                 {'statement', 'base', 'term', 'value', 'data'});
-            testCase.verifyEqual(sp{1}.term.value.node, 'NCBITaxon:10116');
-            testCase.verifyEqual(sp{1}.term.value.name, 'Rattus norvegicus');
+            testCase.verifyEqual(ndi.v2.valueCell(sp{1}, 'term').node, 'NCBITaxon:10116');
+            testCase.verifyEqual(ndi.v2.valueCell(sp{1}, 'term').name, 'Rattus norvegicus');
             g = assertionsAbout(minted, ndi.document.idOf(sd), 'genetic strain type');
             testCase.verifyNumElements(g, 1);
-            testCase.verifyEqual(g{1}.statement.variable.node, 'EMPTY:0000347');
-            testCase.verifyEqual(g{1}.term.value.name, 'wildtype');
+            testCase.verifyEqual(ndi.v2.blockOf(g{1}, 'statement', 'variable').node, 'EMPTY:0000347');
+            testCase.verifyEqual(ndi.v2.valueCell(g{1}, 'term').name, 'wildtype');
             % 2 strains x (species + genetic strain type)
             testCase.verifyEqual(report.strain_assertions_minted, 4);
         end
@@ -277,8 +281,8 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             r = relations(minted, ndi.document.idOf(cre), 'derived_from');
             testCase.verifyNumElements(r, 1);
             testCase.verifyEqual(depValue(r{1}, 'parent_id'), ndi.document.idOf(sd));
-            testCase.verifyEqual(r{1}.directed_relation.relation.node, ndi.v2.vocabTerm('relation', 'derived_from').node);   % [derived from general]
-            testCase.verifyTrue(ndi.v2.vocabIs('relation', r{1}.directed_relation.relation, 'derived_from'));
+            testCase.verifyEqual(ndi.v2.blockOf(r{1}, 'directed_relation', 'relation').node, ndi.v2.vocabTerm('relation', 'derived_from').node);   % [derived from general]
+            testCase.verifyTrue(ndi.v2.vocabIs('relation', ndi.v2.blockOf(r{1}, 'directed_relation', 'relation'), 'derived_from'));
             testCase.verifyEmpty(relations(minted, ndi.document.idOf(sd), 'derived_from'));
             testCase.verifyEqual(report.background_edges, 1);
             testCase.verifyEqual(report.background_unresolved, 0);
@@ -344,10 +348,10 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyFalse(anyId(kept, 'rat1_gst_sd'));
             sd = strainNamed(minted, 'SD');
             gsd = assertionsAbout(minted, ndi.document.idOf(sd), 'genetic strain type');
-            testCase.verifyEqual(gsd{1}.term.value.name, 'wildtype');
+            testCase.verifyEqual(ndi.v2.valueCell(gsd{1}, 'term').name, 'wildtype');
             cre = strainNamed(minted, 'OTR-IRES-Cre');
             g = assertionsAbout(minted, ndi.document.idOf(cre), 'genetic strain type');
-            testCase.verifyEqual(g{1}.term.value.name, 'knockin');
+            testCase.verifyEqual(ndi.v2.valueCell(g{1}, 'term').name, 'knockin');
         end
 
         function testTheSubjectCanStillReachTheGeneticStrainType(testCase)
@@ -356,7 +360,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             target = depValue(r{1}, 'parent_id');
             g = assertionsAbout(minted, target, 'genetic strain type');
             testCase.verifyNumElements(g, 1);
-            testCase.verifyEqual(g{1}.term.value.name, 'knockin');
+            testCase.verifyEqual(ndi.v2.valueCell(g{1}, 'term').name, 'knockin');
         end
 
         function testGeneticStrainTypeAssertionIsKeptWhenTheValueDisagrees(testCase)
@@ -396,8 +400,8 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(numel(kept), 2);
             n2 = strainNamed(minted, 'N2');
             g = assertionsAbout(minted, ndi.document.idOf(n2), 'genetic strain type');
-            testCase.verifyEqual(g{1}.term.value.name, 'wildtype');
-            testCase.verifyEqual(g{1}.term.value.node, '');
+            testCase.verifyEqual(ndi.v2.valueCell(g{1}, 'term').name, 'wildtype');
+            testCase.verifyEqual(ndi.v2.valueCell(g{1}, 'term').node, '');
         end
 
         % ---------------- species -----------------------------------------
@@ -675,10 +679,10 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
         function testGlobalIdentifierIsACurie(testCase)
             [~, minted, ~] = runOn(@twoRatsSameGenotype);
             sd = strainNamed(minted, 'SD');
-            testCase.verifyEqual(sd.entity.global_identifier, {'RRID:RGD_70508'});
+            testCase.verifyEqual(ndi.v2.blockOf(sd, 'entity', 'global_identifier'), {'RRID:RGD_70508'});
             [~, minted2, ~] = runOn(@inlineGeneticStrainType);
             n2 = strainNamed(minted2, 'N2');
-            testCase.verifyEqual(n2.entity.global_identifier, {'WormBase:WBStrain00000001'});
+            testCase.verifyEqual(ndi.v2.blockOf(n2, 'entity', 'global_identifier'), {'WormBase:WBStrain00000001'});
         end
 
         function testStrainLeftoversArePlacedOnTheStrain(testCase)
@@ -691,16 +695,16 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             % breedingType is NCIT:C28422; lookupLabel is not stored.
             [~, minted, report] = runOn(@strainWithLeftovers);
             n2 = strainNamed(minted, 'N2');
-            testCase.verifyEqual(n2.entity.global_identifier, ...
+            testCase.verifyEqual(ndi.v2.blockOf(n2, 'entity', 'global_identifier'), ...
                 {'WormBase:WBStrain00000001', 'RRID:WB-STRAIN:WBStrain00000001'});
             c = assertionsAbout(minted, ndi.document.idOf(n2), 'Catalog Number');
             testCase.verifyNumElements(c, 1);
-            testCase.verifyEqual(c{1}.statement.variable.node, 'NCIT:C99286');
-            testCase.verifyEqual(c{1}.text.value.text, 'N2');
+            testCase.verifyEqual(ndi.v2.blockOf(c{1}, 'statement', 'variable').node, 'NCIT:C99286');
+            testCase.verifyEqual(ndi.v2.valueCell(c{1}, 'text').text, 'N2');
             b = assertionsAbout(minted, ndi.document.idOf(n2), 'breeding');
             testCase.verifyNumElements(b, 1);
-            testCase.verifyEqual(b{1}.statement.variable.node, 'NCIT:C42877');
-            testCase.verifyEqual(b{1}.term.value.node, 'NCIT:C28422');
+            testCase.verifyEqual(ndi.v2.blockOf(b{1}, 'statement', 'variable').node, 'NCIT:C42877');
+            testCase.verifyEqual(ndi.v2.valueCell(b{1}, 'term').node, 'NCIT:C28422');
             testCase.verifyEqual(report.leftover_fields_unplaced, 0);
         end
 
@@ -711,7 +715,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             v1 = v1(~cellfun(@(b) strcmp(ndi.document.idOf(b), 'w1_rrid'), v1));
             [~, minted, report] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             n2 = strainNamed(minted, 'N2');
-            testCase.verifyEqual(n2.entity.global_identifier, {'WormBase:WBStrain00000001'});
+            testCase.verifyEqual(ndi.v2.blockOf(n2, 'entity', 'global_identifier'), {'WormBase:WBStrain00000001'});
             testCase.verifyEqual(report.leftover_fields_unplaced, 1);
             testCase.verifySubstring(report.leftover_unplaced_reasons{1}, 'digitalIdentifier');
         end
@@ -755,7 +759,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             % the term, not written ([openMINDS subject leftovers])
             [~, minted, ~] = runOn(@twoRatsSameGenotype);
             sd = strainNamed(minted, 'SD');
-            testCase.verifyEqual(sd.entity.global_identifier, {'RRID:RGD_70508'});
+            testCase.verifyEqual(ndi.v2.blockOf(sd, 'entity', 'global_identifier'), {'RRID:RGD_70508'});
         end
 
         function testAnAlternateIdentifierMakesAStrainNotLabMade(testCase)
@@ -771,7 +775,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             [~, minted, report] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             cre = strainNamed(minted, 'OTR-IRES-Cre');
             if isfield(cre.entity, 'global_identifier')
-                testCase.verifyFalse(any(startsWith(cre.entity.global_identifier, 'openminds:')));
+                testCase.verifyFalse(any(startsWith(ndi.v2.blockOf(cre, 'entity', 'global_identifier'), 'openminds:')));
             end
             testCase.verifyEqual(report.openminds_ids_not_kept, 0);
         end
@@ -842,7 +846,9 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
                 if ~S.isStatement(m, 'assertion', 'term'); continue; end
                 v = S.variable(m);
                 if strcmp(S.aboutId(m), ndi.document.idOf(cre)) && strcmpi(v.node, 'NCIT:C45293')
-                    minted{k}.term.value(1).node = 'NCBITaxon:10090';
+                    t = ndi.v2.valueCell(minted{k}, 'term');   % either layout
+                    t(1).node = 'NCBITaxon:10090';
+                    minted{k} = ndi.v2.setBlockField(minted{k}, 'term', 'value', t);
                     n = n + 1;
                 end
             end
@@ -1445,7 +1451,7 @@ end
 function mig = retermAssertion(mig, id, node, name)
 for k = 1:numel(mig)
     if strcmp(ndi.document.idOf(mig{k}), id)
-        mig{k}.term.value = struct('node', node, 'name', name);
+        mig{k} = ndi.v2.setBlockField(mig{k}, 'term', 'value', struct('node', node, 'name', name));
         return;
     end
 end
@@ -1544,7 +1550,7 @@ out = {};
 for k = 1:numel(minted)
     m = minted{k};
     if strcmp(m.document_class.class_name, 'entity') ...
-            && ndi.v2.vocabIs('entity_type', m.entity.type, 'strain')
+            && ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(m, 'entity', 'type'), 'strain')
         out{end+1} = m; %#ok<AGROW>
     end
 end
@@ -1554,7 +1560,7 @@ function b = strainNamed(minted, name)
 b = [];
 e = strainEntities(minted);
 for k = 1:numel(e)
-    if strcmp(e{k}.entity.name, name)
+    if strcmp(ndi.v2.blockOf(e{k}, 'entity', 'name'), name)
         b = e{k};
         return;
     end
@@ -1568,7 +1574,7 @@ for k = 1:numel(list)
     b = list{k};
     if strcmp(b.document_class.class_name, 'assertion') ...
             && strcmp(depValue(b, 'entity_id'), entityId) ...
-            && strcmpi(b.statement.variable.name, variableName)
+            && strcmpi(ndi.v2.blockOf(b, 'statement', 'variable').name, variableName)
         out{end+1} = b; %#ok<AGROW>
     end
 end
@@ -1580,7 +1586,7 @@ for k = 1:numel(list)
     b = list{k};
     if strcmp(b.document_class.class_name, 'directed_relation') ...
             && strcmp(depValue(b, 'child_id'), childId) ...
-            && ndi.v2.vocabIs('relation', b.directed_relation.relation, relationName)
+            && ndi.v2.vocabIs('relation', ndi.v2.blockOf(b, 'directed_relation', 'relation'), relationName)
         out{end+1} = b; %#ok<AGROW>
     end
 end
@@ -1631,4 +1637,10 @@ for k = 1:numel(b.depends_on)
     end
     return;
 end
+end
+
+function n = stampName(p)
+% the creation timestamp's field in a flat document
+n = 'creation_timestamp';
+if isfield(p, 'document_creation_timestamp'), n = 'document_creation_timestamp'; end
 end
