@@ -215,7 +215,7 @@ classdef syncrule < ndi.ido & ndi.documentservice
             %   ndi.document objects. The configuration's id is the rule's
             %   id; `software_id` names a `software` entity whose `name` is
             %   the rule's class; the rule's settings are its method
-            %   parameters ('minimum matching file paths', 'sync file name',
+            %   parameters ('minimum matching file paths', the sync file name (EDAM:data_1050 "File name"),
             %   'minimum embedded file overlap', the input and output
             %   trigger channels, and every other setting under its own
             %   name); `clock` is its epochclocktype; and a rule that names
@@ -312,7 +312,14 @@ classdef syncrule < ndi.ido & ndi.documentservice
                 consumed{end+1} = 'number_fullpath_matches';
             end
             if ~isempty(textParameter(p, 'syncfilename'))
-                entries{end+1} = {'sync file name', 'Text', textParameter(p, 'syncfilename')};
+                % EDAM:data_1050 "File name" (did-schema
+                % did_v2_go_forward_class_audit.md [term picks batch 2], Jess
+                % Haley, 2026-11-03), the node DID-matlab's syncrule migrator
+                % writes and ndi.vintage.syncruleParameters reads back; the
+                % label 'sync file name' has no node, which the binding check
+                % refuses (did-schema#89)
+                entries{end+1} = {did2.build.term('EDAM:data_1050', 'File name'), ...
+                    'Text', textParameter(p, 'syncfilename')};
                 consumed{end+1} = 'syncfilename';
             end
             if isfield(p, 'minEmbeddedFileOverlap') && isnumeric(p.minEmbeddedFileOverlap) ...
@@ -365,7 +372,7 @@ classdef syncrule < ndi.ido & ndi.documentservice
                 end
                 if ~isempty(entries)
                     built = cellfun(@(e) did2.build.parameter( ...
-                        ndi.setup.V2.registeredTerm('', e{1}), e{2:end}), entries, ...
+                        parameterTerm(e{1}), e{2:end}), entries, ...
                         'UniformOutput', false);
                     f.method = struct('parameters', did2.build.list(built{:}));
                 end
@@ -460,3 +467,13 @@ for n = 1:17
     end
 end
 end % shortestText()
+
+function t = parameterTerm(nameOrTerm)
+%PARAMETERTERM A setting's variable: a term given whole, or a registered term
+%   found by its label.
+if isstruct(nameOrTerm)
+    t = nameOrTerm;
+else
+    t = ndi.setup.V2.registeredTerm('', nameOrTerm);
+end
+end % parameterTerm()
