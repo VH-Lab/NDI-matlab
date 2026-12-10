@@ -365,12 +365,12 @@ end
 
 function n = entityName(doc)
 n = '';
-if isfield(doc, 'entity') && isfield(ndi.v2.blockStruct(doc, 'entity'), 'name'); n = char(ndi.v2.blockOf(doc, 'entity', 'name')); end
+if ndi.v2.hasBlock(doc, 'entity') && isfield(ndi.v2.blockStruct(doc, 'entity'), 'name'); n = char(ndi.v2.blockOf(doc, 'entity', 'name')); end
 end
 
 function n = localId(doc)
 n = '';
-if isfield(doc, 'entity') && isfield(ndi.v2.blockStruct(doc, 'entity'), 'local_identifier')
+if ndi.v2.hasBlock(doc, 'entity') && isfield(ndi.v2.blockStruct(doc, 'entity'), 'local_identifier')
     n = char(ndi.v2.blockOf(doc, 'entity', 'local_identifier'));
 end
 end
@@ -424,7 +424,7 @@ end
 
 function d = dimensionsOf(b)
 d = {};
-if isfield(b, 'data') && isfield(ndi.v2.blockStruct(b, 'data'), 'dimensions')
+if ndi.v2.hasBlock(b, 'data') && isfield(ndi.v2.blockStruct(b, 'data'), 'dimensions')
     d = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'dimensions'));
 end
 end
@@ -499,7 +499,7 @@ end
 
 function c = covariateOf(b, name)
 c = [];
-if ~isfield(b, 'data') || ~isfield(ndi.v2.blockStruct(b, 'data'), 'covariates'); return; end
+if ~ndi.v2.hasBlock(b, 'data') || ~isfield(ndi.v2.blockStruct(b, 'data'), 'covariates'); return; end
 cs = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'covariates'));
 for k = 1:numel(cs)
     v = cs{k}.variable;

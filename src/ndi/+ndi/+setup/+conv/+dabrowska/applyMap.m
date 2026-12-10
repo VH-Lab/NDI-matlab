@@ -193,13 +193,12 @@ rows = struct('session_id', {}, 'local_identifier', {}, 'epoch_document_id', {})
 for k = 1:numel(structs)
     b = structs{k};
     if ~isfield(b, 'document_class') || ~strcmp(char(b.document_class.class_name), 'entity') ...
-            || ~isfield(b, 'entity') || ~isstruct(b.entity) || ~isscalar(b.entity) ...
-            || ~isfield(b.entity, 'type') || ~isstruct(b.entity.type) ...
-            || ~did2.build.isVocabulary(b.entity.type, 'entity_type', 'epoch')
+            || ~isstruct(ndi.v2.blockOf(b, 'entity', 'type', [])) ...
+            || ~did2.build.isVocabulary(ndi.v2.blockOf(b, 'entity', 'type', []), 'entity_type', 'epoch')   % either layout
         continue;
     end
     lid = '';
-    if isfield(b.entity, 'local_identifier'); lid = char(b.entity.local_identifier); end
+    lid = char(ndi.v2.blockOf(b, 'entity', 'local_identifier', ''));   % either layout
     sid = char(did2.schema.cache.sessionIdOf(b));
     if isempty(lid) || isempty(sid); continue; end
     key = [sid '|' lid];

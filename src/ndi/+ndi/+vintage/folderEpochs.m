@@ -175,7 +175,7 @@ for g = 1:n
     d = referentDocs(found{1});
     D(g).found = true;
     D(g).epoch_doc_id = found{1};
-    D(g).epoch_id = char(ndi.v2.props(d).entity.local_identifier);
+    D(g).epoch_id = char(ndi.v2.blockOf(ndi.v2.props(d), 'entity', 'local_identifier', ''));   % either layout
     epochDocs{end+1} = d; %#ok<AGROW>
     at(end+1) = g; %#ok<AGROW>
 end

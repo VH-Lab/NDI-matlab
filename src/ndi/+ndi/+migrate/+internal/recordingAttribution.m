@@ -435,7 +435,7 @@ function blk = variableBlock(body)
 % `statement` on did-schema #88, `subject_statement` before
 blk = '';
 for b = {'statement', 'subject_statement'}
-    if isfield(body, b{1}) && isstruct(body.(b{1}))
+    if ndi.v2.hasBlock(body, b{1})
         blk = b{1};
         return;
     end

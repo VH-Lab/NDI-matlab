@@ -463,7 +463,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % the species: once, on the strain entity the cohort is an
             % instance_of (decision #112)
             md = cellfun(@newNames, result.metadata.documents, 'UniformOutput', false);
-            speciesOf = @(id) md(cellfun(@(d) isfield(d, 'statement') && ...
+            speciesOf = @(id) md(cellfun(@(d) ndi.v2.hasBlock(d, 'statement') && ...
                 strcmp(edge(d, 'entity_id'), id) && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, 'NCIT:C45293'), md));
             a = about('concentration_assayPlate0012_worms', 'species');
             testCase.verifyEmpty(a, 'not repeated on the cohort: its strain states it');
@@ -1182,7 +1182,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(k1{2}.n, 1, 'only the midpoint was tracked');
             testCase.verifyEqual(k1{2}.term(1).node, 'EMPTY:0000137', 'body midpoint');
             testCase.verifyEqual(k1{3}.variable.node, 'NCIT:C44465', 'coordinate');
-            testCase.verifyEqual({k1{3}.term.node}, {'NCIT:C44477', 'NCIT:C44478'});
+            testCase.verifyEqual({ndi.v2.blockOf(k1{3}, 'term', 'node')}, {'NCIT:C44477', 'NCIT:C44478'});
             mp = entries(ndi.v2.blockOf(p, 'interaction', 'method').parameters);
             names = cellfun(@(m) m.variable.name, mp, 'UniformOutput', false);
             testCase.verifyEqual(sort(names(:)'), {'interpolation method', 'maximum gap filled'});
@@ -1266,13 +1266,13 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             docs = testCase.documents(result.sessions.path{1});
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             % the worms' tracks (the patch centres are position calculations too)
-            pos = docs(strcmp(classes, 'position_calculation') & cellfun(@(d) isfield(d, 'data') ...
+            pos = docs(strcmp(classes, 'position_calculation') & cellfun(@(d) ndi.v2.hasBlock(d, 'data') ...
                 && isfield(ndi.v2.blockStruct(d, 'data'), 'dimensions') && ~isempty(ndi.v2.blockOf(d, 'data', 'dimensions')), docs));
             testCase.verifyNotEmpty(pos);
             k = axisEntries(pos{1});
             testCase.verifyEqual(k{2}.n, 2, 'midpoint and head');
-            testCase.verifyEqual({k{2}.term.node}, {'EMPTY:0000137', 'EMPTY:0000352'});
-            testCase.verifyEqual({k{2}.term.name}, {'body midpoint', 'anterior end point'});
+            testCase.verifyEqual({ndi.v2.blockOf(k{2}, 'term', 'node')}, {'EMPTY:0000137', 'EMPTY:0000352'});
+            testCase.verifyEqual({ndi.v2.blockOf(k{2}, 'term', 'name')}, {'body midpoint', 'anterior end point'});
         end
 
         function testDensityAppliesThePlatePeptoneCorrection(testCase)
@@ -1375,7 +1375,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
                 cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             named = @(cls, local, var) docs(strcmp(classes, cls) & cellfun(@(d) ...
-                strcmp(edge(d, 'entity_id'), idOf(local)) && isfield(d, 'statement') ...
+                strcmp(edge(d, 'entity_id'), idOf(local)) && ndi.v2.hasBlock(d, 'statement') ...
                 && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, var), docs));
 
             fr = 2.9991;
@@ -1434,7 +1434,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             keys = axisEntries(sp{1});
             testCase.verifyNumElements(keys, 2);
             testCase.verifyEqual(keys{2}.variable.name, 'encounter period');
-            testCase.verifyEqual({keys{2}.term.name}, {'during the encounter', 'after the encounter'});
+            testCase.verifyEqual({ndi.v2.blockOf(keys{2}, 'term', 'name')}, {'during the encounter', 'after the encounter'});
             % the layout is declared, not noted (did-schema 59cd34b, decision #120)
             testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'data', 'datum_order'), 'F', 'the encounter fastest');
             testCase.verifyFalse(contains(ndi.v2.blockOf(sp{1}, 'statement', 'notes'), 'column-major'));
@@ -1748,7 +1748,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             locals = cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false);
             idOf = containers.Map(locals, cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             about = @(id) docs(strcmp(classes, 'intensity_calculation') & cellfun(@(d) ...
-                strcmp(edge(d, 'entity_id'), id) && isfield(d, 'statement') ...
+                strcmp(edge(d, 'entity_id'), id) && ndi.v2.hasBlock(d, 'statement') ...
                 && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, 'Fluorescence Intensity'), docs));
             e12 = about(idOf('concentration_assayPlate0012_patch0001'));
             testCase.verifyNumElements(e12, 1);
@@ -2114,7 +2114,7 @@ arguments
     doc struct
 end
 name = '';
-if isfield(doc, 'interaction') && isfield(ndi.v2.blockStruct(doc, 'interaction'), 'method') && isstruct(ndi.v2.blockOf(doc, 'interaction', 'method')) ...
+if ndi.v2.hasBlock(doc, 'interaction') && isfield(ndi.v2.blockStruct(doc, 'interaction'), 'method') && isstruct(ndi.v2.blockOf(doc, 'interaction', 'method')) ...
         && isfield(ndi.v2.blockOf(doc, 'interaction', 'method'), 'term')   % did-schema #88: method {term, parameters}
     name = ndi.v2.blockOf(doc, 'interaction', 'method').term.name;
 end
@@ -2127,7 +2127,7 @@ arguments
     variable (1,:) char
 end
 name = '';
-if ~isfield(doc, 'statement') || ~isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions'), return; end
+if ~ndi.v2.hasBlock(doc, 'statement') || ~isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions'), return; end
 c = entries(ndi.v2.blockOf(doc, 'statement', 'conditions'));
 for i = 1:numel(c)
     if strcmp(c{i}.variable.name, variable) && isfield(c{i}, 'term')
@@ -2324,7 +2324,7 @@ arguments
     doc (1,1) struct
 end
 c = {};
-if isfield(doc, 'statement') && isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions') && ~isempty(ndi.v2.blockOf(doc, 'statement', 'conditions'))
+if ndi.v2.hasBlock(doc, 'statement') && isfield(ndi.v2.blockStruct(doc, 'statement'), 'conditions') && ~isempty(ndi.v2.blockOf(doc, 'statement', 'conditions'))
     c = entries(ndi.v2.blockOf(doc, 'statement', 'conditions'));
 end
 end

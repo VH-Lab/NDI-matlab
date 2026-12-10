@@ -593,9 +593,8 @@ end
 bodies = session.database_search(ndi.query('', 'depends_on', 'owner_id', geneListDoc.id()));
 for k = 1:numel(bodies)
     q = bodies{k}.document_properties;
-    if isfield(q, 'data') && isstruct(q.data) && isfield(q.data, 'dimensions') ...
-            && ~isempty(q.data.dimensions)
-        d = q.data.dimensions;
+    if ~isempty(ndi.v2.blockOf(q, 'data', 'dimensions', []))   % either layout
+        d = ndi.v2.blockOf(q, 'data', 'dimensions', []);
         if iscell(d)
             d = d{1};
         end

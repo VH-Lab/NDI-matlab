@@ -156,7 +156,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEmpty(covariateOf(m, 'onset time'));
             testCase.verifyEmpty(covariateOf(m, 'offset time'));
             testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'offset'));
-            testCase.verifyFalse(isfield(m, 'data') && isfield(ndi.v2.blockStruct(m, 'data'), 'keys'), ...
+            testCase.verifyFalse(ndi.v2.hasBlock(m, 'data') && isfield(ndi.v2.blockStruct(m, 'data'), 'keys'), ...
                 '`keys` is gone (data_body plan AMENDMENT 6)');
             testCase.verifyEqual(report.trials_with_timing, 0);
         end
@@ -657,7 +657,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(carriedValue(report, methods{1}, 'K_absmax'), 20);
             testCase.verifySubstring(ndi.v2.blockOf(m, 'statement', 'notes'), 'not listed in the source');
             testCase.verifyFalse(isfield(methods{1}, 'notes') ...
-                || (isfield(methods{1}, 'method') && isfield(ndi.v2.blockStruct(methods{1}, 'method'), 'notes')), ...
+                || (ndi.v2.hasBlock(methods{1}, 'method') && isfield(ndi.v2.blockStruct(methods{1}, 'method'), 'notes')), ...
                 'the method document carries no note');
         end
 
@@ -1756,7 +1756,7 @@ function verifyNoNameOnlyParameter(testCase, docs)
 % [stimulus parameters by a closed mapping]: every parameter variable of
 % every method document names its registered term (a node)
 for k = 1:numel(docs)
-    if ~isfield(docs{k}, 'method') || ~isfield(ndi.v2.blockStruct(docs{k}, 'method'), 'parameters'); continue; end
+    if ~ndi.v2.hasBlock(docs{k}, 'method') || ~isfield(ndi.v2.blockStruct(docs{k}, 'method'), 'parameters'); continue; end
     p = ndi.v2.blockOf(docs{k}, 'method', 'parameters');
     if isstruct(p); p = num2cell(p); end
     for j = 1:numel(p)
@@ -1847,7 +1847,7 @@ end
 function d = dimensionsOf(b)
 %DIMENSIONSOF The document's data.dimensions, as a cell (AMENDMENT 6).
 d = {};
-if isfield(b, 'data') && isfield(ndi.v2.blockStruct(b, 'data'), 'dimensions')
+if ndi.v2.hasBlock(b, 'data') && isfield(ndi.v2.blockStruct(b, 'data'), 'dimensions')
     d = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'dimensions'));
 end
 end
@@ -1855,7 +1855,7 @@ end
 function c = covariateOf(b, name)
 %COVARIATEOF The document's covariate whose variable's name is NAME, or [].
 c = [];
-if ~isfield(b, 'data') || ~isfield(ndi.v2.blockStruct(b, 'data'), 'covariates'); return; end
+if ~ndi.v2.hasBlock(b, 'data') || ~isfield(ndi.v2.blockStruct(b, 'data'), 'covariates'); return; end
 cs = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'covariates'));
 for k = 1:numel(cs)
     if strcmp(termName(cs{k}.variable), name)

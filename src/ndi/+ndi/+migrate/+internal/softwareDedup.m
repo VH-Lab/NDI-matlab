@@ -601,8 +601,8 @@ function c = contentBlock(s)
 %CONTENTBLOCK The software entity's own fields, without global_identifier.
 c = struct();
 for blk = {'software', 'entity'}
-    if isfield(s, blk{1}) && isstruct(s.(blk{1})) && isscalar(s.(blk{1}))
-        c = s.(blk{1});
+    if ndi.v2.hasBlock(s, blk{1}) && isscalar(ndi.v2.blockStruct(s, blk{1}))
+        c = ndi.v2.blockStruct(s, blk{1});
         break;
     end
 end
@@ -616,9 +616,9 @@ function tf = isDerivedHandle(s, name, version)
 %   private/jSoftware.m writes), so recomputing it loses nothing.
 have = '';
 for blk = {'software', 'entity'}
-    if isfield(s, blk{1}) && isstruct(s.(blk{1})) && isscalar(s.(blk{1})) ...
-            && isfield(s.(blk{1}), 'local_identifier')
-        have = char(s.(blk{1}).local_identifier);
+    if ndi.v2.hasBlock(s, blk{1}) && isscalar(ndi.v2.blockStruct(s, blk{1})) ...
+            && isfield(ndi.v2.blockStruct(s, blk{1}), 'local_identifier')
+        have = char(ndi.v2.blockStruct(s, blk{1}).local_identifier);
         break;
     end
 end

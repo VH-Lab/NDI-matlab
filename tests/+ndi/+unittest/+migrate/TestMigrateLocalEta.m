@@ -1804,7 +1804,7 @@ function body = findEntity(dstPath, typeName)
 body = [];
 for b = findAllByClass(dstPath, 'entity')
     s = b{1};
-    if isfield(s, 'entity') && isfield(ndi.v2.blockStruct(s, 'entity'), 'type') ...
+    if ndi.v2.hasBlock(s, 'entity') && isfield(ndi.v2.blockStruct(s, 'entity'), 'type') ...
             && isstruct(ndi.v2.blockOf(s, 'entity', 'type')) && isfield(ndi.v2.blockOf(s, 'entity', 'type'), 'name') ...
             && ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(s, 'entity', 'type'), typeName)
         body = s;
@@ -1838,7 +1838,7 @@ nodes = struct('anatomical_location', 'NCIT:C13717', ...
 key = strrep(variableName, ' ', '_');
 for d = findAllByClass(dstPath, 'observation')
     x = d{1};
-    if ~(isfield(x, 'statement') && isfield(ndi.v2.blockStruct(x, 'statement'), 'variable')); continue; end
+    if ~(ndi.v2.hasBlock(x, 'statement') && isfield(ndi.v2.blockStruct(x, 'statement'), 'variable')); continue; end
     v = ndi.v2.blockOf(x, 'statement', 'variable');
     byNode = isfield(nodes, key) && isfield(v, 'node') && strcmpi(v.node, nodes.(key));
     if byNode || strcmp(v.name, variableName)
@@ -1997,7 +1997,7 @@ cohortIds = {};
 ents = findAllByClass(dstPath, 'entity');
 for k = 1:numel(ents)
     e = ents{k};
-    if isfield(e, 'entity') && isfield(ndi.v2.blockStruct(e, 'entity'), 'local_identifier') ...
+    if ndi.v2.hasBlock(e, 'entity') && isfield(ndi.v2.blockStruct(e, 'entity'), 'local_identifier') ...
             && startsWith(char(ndi.v2.blockOf(e, 'entity', 'local_identifier')), 'session cohort ')
         cohortIds{end+1} = char(ndi.document.idOf(e)); %#ok<AGROW>
         rows{end+1} = [char(ndi.document.idOf(e)) ' ' char(char(ndi.v2.rootField(e, 'creation_timestamp', '')))]; %#ok<AGROW>

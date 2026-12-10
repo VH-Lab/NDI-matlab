@@ -539,7 +539,7 @@ classdef TestReadTimeseriesEquivalence < matlab.unittest.TestCase
                     end
                     r.epochtable = P.normalizeEpochTable(o.epochtable());
                     tic;
-                    [r.data, r.t] = o.readtimeseries(epochId, -Inf, Inf);
+                    [ndi.v2.blockStruct(r, 'data'), r.t] = o.readtimeseries(epochId, -Inf, Inf);
                     r.seconds = toc;
                 catch ME
                     r.err = P.errorText(ME);

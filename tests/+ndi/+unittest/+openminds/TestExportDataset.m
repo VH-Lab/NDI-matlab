@@ -140,7 +140,7 @@ classdef TestExportDataset < matlab.unittest.TestCase
             nRoleEdges = 0;
             for k = 1:numel(docs)
                 p = ndi.v2.props(docs{k});
-                if ~isfield(p, 'directed_relation') || ...
+                if ~ndi.v2.hasBlock(p, 'directed_relation') || ...
                         ~ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'directed_relation', 'relation'), 'has_author')
                     continue;
                 end
