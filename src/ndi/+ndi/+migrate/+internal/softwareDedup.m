@@ -599,15 +599,38 @@ end
 
 function c = contentBlock(s)
 %CONTENTBLOCK The software entity's own fields, without global_identifier.
+%   On the flat layout ndi.v2.blockStruct is the whole document (its id,
+%   creation timestamp and edges are top-level beside the entity's fields),
+%   so only the fields the class itself declares are kept: what the nested
+%   block holds. Two mints of one program always differ in their ids, so
+%   comparing the whole flat document would never merge any.
 c = struct();
 for blk = {'software', 'entity'}
     if ndi.v2.hasBlock(s, blk{1}) && isscalar(ndi.v2.blockStruct(s, blk{1}))
         c = ndi.v2.blockStruct(s, blk{1});
+        if ndi.v2.isFlatDocument(s)
+            c = declaredFields(c, blk{1});
+        end
         break;
     end
 end
 if isfield(c, 'global_identifier')
     c = rmfield(c, 'global_identifier');
+end
+end
+
+function c = declaredFields(p, className)
+%DECLAREDFIELDS The fields of the flat document P that CLASSNAME declares
+%   itself (did2.schema.cache/ownFields), as its nested block held them.
+c = struct();
+own = did2.schema.cache.shared().ownFields(className);
+for k = 1:numel(own)
+    if isstruct(own{k}) && isfield(own{k}, 'name')
+        f = char(own{k}.name);
+        if isfield(p, f)
+            c.(f) = p.(f);
+        end
+    end
 end
 end
 

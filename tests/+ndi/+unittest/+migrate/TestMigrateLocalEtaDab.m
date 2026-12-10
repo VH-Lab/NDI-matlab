@@ -736,13 +736,11 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             for k = 1:numel(dst)
                 b = dst{k};
                 cn = b.document_class.class_name;
-                if strcmp(cn, 'manipulation') && isfield(b, 'statement') ...
-                        && isfield(b.statement, 'variable') && isfield(b.statement.variable, 'node') ...
-                        && strcmp(b.statement.variable.node, 'EMPTY:0000358')
+                if strcmp(cn, 'manipulation') && isTetanusVariable(b)
                     tet = tet + 1;
-                elseif strcmp(cn, 'entity') && isfield(b, 'entity') && isfield(b.entity, 'type') ...
-                        && ndi.v2.vocabIs('entity_type', b.entity.type, 'tissue') ...
-                        && startsWith(ndi.v2.notesOf(b.entity), 'brain slice')
+                elseif strcmp(cn, 'entity') && ~isempty(entityTypeOf(b)) ...
+                        && ndi.v2.vocabIs('entity_type', entityTypeOf(b), 'tissue') ...
+                        && startsWith(entityNotes(b), 'brain slice')
                     slices = slices + 1;
                 elseif strcmp(cn, 'openminds_stimulus')
                     if strcmp(char(b.document_class.schema_version), 'did_v1')
@@ -1053,16 +1051,13 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             for k = 1:numel(migrated)
                 b = migrated{k};
                 cn = b.document_class.class_name;
-                if strcmp(cn, 'manipulation') && isfield(b, 'statement') ...
-                        && isfield(b.statement, 'variable') && isfield(b.statement.variable, 'node') ...
-                        && strcmp(b.statement.variable.node, 'EMPTY:0000358')
+                if strcmp(cn, 'manipulation') && isTetanusVariable(b)
                     tet{end+1} = b; %#ok<AGROW>
-                elseif strcmp(cn, 'entity') && isfield(b, 'entity') && isfield(b.entity, 'type')
-                    desc = '';
-                    desc = ndi.v2.notesOf(b.entity);   % [one free-text field: notes]
-                    if ndi.v2.vocabIs('entity_type', b.entity.type, 'tissue') && startsWith(desc, 'brain slice')
+                elseif strcmp(cn, 'entity') && ~isempty(entityTypeOf(b))
+                    desc = entityNotes(b);   % [one free-text field: notes]
+                    if ndi.v2.vocabIs('entity_type', entityTypeOf(b), 'tissue') && startsWith(desc, 'brain slice')
                         sliceIds{end+1} = ndi.document.idOf(b); %#ok<AGROW>
-                    elseif ndi.v2.vocabIs('entity_type', b.entity.type, 'organism') && contains(desc, 'nested inside')
+                    elseif ndi.v2.vocabIs('entity_type', entityTypeOf(b), 'organism') && contains(desc, 'nested inside')
                         animals = animals + 1;
                     end
                 end
@@ -1075,7 +1070,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             for k = 1:numel(migrated)
                 b = migrated{k};
                 if strcmp(b.document_class.class_name, 'directed_relation') ...
-                        && ndi.v2.vocabIs('relation', b.directed_relation.relation, 'part_of') ...
+                        && ndi.v2.vocabIs('relation', ndi.v2.blockOf(b, 'directed_relation', 'relation', []), 'part_of') ...
                         && any(strcmp(edgeOf(b, 'child_id'), sliceIds))
                     sliceParts = sliceParts + 1;
                 end
@@ -1118,7 +1113,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                     du = tr.value.('end').seconds - st; fromEnd = true;
                 end
                 win(end+1) = struct('stim', edgeOf(m, 'instrument_id'), ...
-                    'session', edgeOf(ep, 'session_id'), 'epoch', ep.entity.local_identifier, ...
+                    'session', edgeOf(ep, 'session_id'), 'epoch', ndi.v2.blockOf(ep, 'entity', 'local_identifier', ''), ...
                     'start', st, 'duration', du, 'fromEnd', fromEnd); %#ok<AGROW>
             end
 
@@ -1427,8 +1422,24 @@ end
 
 function tf = isSliceBody(b)
 % a Dabrowska slice the map minted: a tissue entity whose notes say so
-tf = ndi.migrate.internal.etaShape.isEntity(b, {'tissue'}) && isfield(b, 'entity') ...
-    && startsWith(ndi.v2.notesOf(b.entity), 'brain slice');
+tf = ndi.migrate.internal.etaShape.isEntity(b, {'tissue'}) ...
+    && startsWith(entityNotes(b), 'brain slice');
+end
+
+function t = entityTypeOf(b)
+% the entity's `type` term, either layout ([] when none)
+t = ndi.v2.blockOf(b, 'entity', 'type', []);
+end
+
+function s = entityNotes(b)
+% the entity's notes, either layout ('' when none)
+s = ndi.v2.notesOf(ndi.v2.blockStruct(b, 'entity'));
+end
+
+function tf = isTetanusVariable(b)
+% the statement's variable is EMPTY:0000358 "optogenetic tetanus stimulation"
+v = ndi.v2.blockOf(b, 'statement', 'variable', []);   % either layout
+tf = isstruct(v) && isscalar(v) && isfield(v, 'node') && strcmp(v.node, 'EMPTY:0000358');
 end
 
 function rows = probemapRows(s)

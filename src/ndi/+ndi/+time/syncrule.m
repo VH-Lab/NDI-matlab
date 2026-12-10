@@ -439,7 +439,7 @@ if isempty(name)
     return;
 end
 docs = ndi_session_obj.database_search(ndi.vintage.isaQuery('daqsystem') & ...
-    ndi.query('base.session_id', 'exact_string', ndi_session_obj.id(), ''));
+    ndi.v2.sessionScopeQuery(ndi_session_obj.id()));
 hit = cellfun(@(d) strcmp(ndi.vintage.objectName(d), name), docs);
 switch nnz(hit)
     case 1
