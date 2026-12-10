@@ -66,6 +66,10 @@
 %                          presentation id and a 0-based playlist into them.
 %                          Several animals: one manipulation of the session's
 %                          cohort, `distributive` (sessionCohort).
+%                          A stimulus key with no registered term, and a
+%                          control rule field, is carried in the run's
+%                          migration report (carry-201, carry-202;
+%                          restoreCarriedFields puts it back).
 %     hartleyBasisGratings
 %                        - the half of the Hartley decomposition the
 %                          presentation does not contain. Ten of the eleven

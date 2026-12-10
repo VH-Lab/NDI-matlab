@@ -467,8 +467,17 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 ndi_session_obj (1,1) ndi.session
                 searchparameters {mustBeA(searchparameters,{'ndi.query','did.query'})}
             end
-            inSession = ndi.query('base.session_id','exact_string',ndi_session_obj.id());
-            ndi_document_obj = ndi_session_obj.database.search(searchparameters&inSession);
+            % A v2 database finds the session's documents by STATED
+            % membership, the did2 `member_of_session` operator answered from
+            % its session_membership index (Decided by Jess Haley,
+            % 2026-12-09 [session query is member_of_session], did-schema
+            % did_v2_go_forward_class_audit.md, #414; built in DID-matlab
+            % #618): a flat v2 document has no base.session_id, and a
+            % supporting document belongs to every session that uses it. A
+            % carried v1 document still matches through its own
+            % base.session_id. A v1 database keeps the base.session_id query.
+            ndi_document_obj = ndi_session_obj.database.search( ...
+                ndi_session_obj.inSessionQuery(searchparameters));
             if nargout > 1
                 counts = ndi.v2.layoutCounts(ndi_document_obj);
             end
@@ -582,11 +591,35 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     || ~ismethod(db.db, 'searchEdges')
                 return;
             end
-            inSession = ndi.query('base.session_id','exact_string',ndi_session_obj.id());
-            q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
-                searchparameters & inSession);
+            q2 = ndi_session_obj.inSessionQuery(searchparameters);
             edges = db.db.searchEdges(q2, names);
         end % database_search_edges()
+
+        function q = inSessionQuery(ndi_session_obj, searchparameters)
+            % INSESSIONQUERY - SEARCHPARAMETERS restricted to this session
+            %
+            % Q = INSESSIONQUERY(NDI_SESSION_OBJ, SEARCHPARAMETERS)
+            %
+            % On a v2 database (ndi.database.implementations.database.did2sqlite
+            % whose DID-matlab knows the operator), the did2.query
+            % SEARCHPARAMETERS AND member_of_session(<this session's id>):
+            % stated session membership ([session query is
+            % member_of_session], Jess Haley, 2026-12-09). Otherwise
+            % SEARCHPARAMETERS AND base.session_id = <this session's id>, as
+            % before.
+            arguments
+                ndi_session_obj (1,1) ndi.session
+                searchparameters {mustBeA(searchparameters,{'ndi.query','did.query','did2.query'})}
+            end
+            db = ndi_session_obj.database;
+            if isa(db, 'ndi.database.implementations.database.did2sqlite') ...
+                    && ndi.session.membershipQueryKnown()
+                q = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
+                    searchparameters) & did2.query('', 'member_of_session', ndi_session_obj.id());
+            else
+                q = searchparameters & ndi.query('base.session_id','exact_string',ndi_session_obj.id());
+            end
+        end % inSessionQuery()
 
         function rows = database_search_values(ndi_session_obj, searchparameters, paths, varargin)
             % DATABASE_SEARCH_VALUES - text values of the documents a search matches
@@ -1524,6 +1557,23 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
     end % methods (Protected)
 
     methods (Static) % regular static methods
+        function tf = membershipQueryKnown()
+            % MEMBERSHIPQUERYKNOWN - true when DID-matlab's did2.query knows
+            % `member_of_session` (DID-matlab #618 and later); read once per
+            % MATLAB session. A DID-matlab without it keeps database_search on
+            % base.session_id.
+            persistent known
+            if isempty(known)
+                try
+                    did2.query('', 'member_of_session', 'probe');
+                    known = true;
+                catch
+                    known = false;
+                end
+            end
+            tf = known;
+        end % membershipQueryKnown()
+
 
         function doc_list = docinput2docs(ndi_session_obj, doc_input)
             % DOCINPUT2DOCS - convert an array of ndi.documents or doc_ids to documents
