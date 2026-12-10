@@ -13,6 +13,12 @@ function body = withSessionId(body, sessionId)
 %       base.session_id field. A `session_id` edge already on BODY is replaced,
 %       not repeated. An empty SESSIONID writes no edge: an edge with no id
 %       names no document.
+%     - nowhere, where membership is stated (ndi.v2.sessionIsStated: a flat
+%       schema whose root declares no session_id field or edge; did-schema
+%       [session membership is stated, not stored], Jess Haley,
+%       2026-11-30): a base.session_id and a `session_id` edge already on
+%       BODY are removed, and none is written. The database's session index
+%       derives the session from what BODY states.
 %   The edge is written in the shape BODY's depends_on already uses (`value`,
 %   as every second-pass builder writes, or `document_id`).
 %
@@ -30,7 +36,13 @@ if isempty(sessionId)
 end
 sessionId = char(sessionId);
 
-if ~isEdge()
+stated = ndi.v2.sessionIsStated();
+if stated
+    % stored nowhere, but kept for this migration run's second pass
+    % (ndi.migrate.internal.bodySessions, read by sessionOf)
+    ndi.migrate.internal.bodySessions('record', body, sessionId);
+end
+if ~stated && ~isEdge()
     if ~isfield(body, 'base') || ~isstruct(body.base)
         body.base = struct();
     end
@@ -57,7 +69,7 @@ end
 if isstruct(deps) && isfield(deps, 'name') && ~isempty(deps)
     deps = deps(~strcmp(arrayfun(@(d) char(d.name), deps, 'UniformOutput', false), 'session_id'));
 end
-if ~isempty(sessionId)
+if ~isempty(sessionId) && ~stated
     e = struct('name', 'session_id', valueField, sessionId);
     if isempty(deps)
         deps = e;

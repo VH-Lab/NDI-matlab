@@ -681,8 +681,12 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             %
             % Returns SQ, an ndi.query object that searches the database for the ndi.daq.system object
             %
-            sq = ndi.query({'base.id',ndi_daqsystem_obj.id(), ...  % really this is the only one necessary
-                'base.session_id', ndi_daqsystem_obj.session.id()});
+            sq = ndi.query({'base.id',ndi_daqsystem_obj.id()});  % really this is the only one necessary
+            if ~ndi.v2.sessionIsStated()
+                % a stated-membership v2 document has no base.session_id;
+                % the session's database_search scopes it
+                sq = sq & ndi.query({'base.session_id', ndi_daqsystem_obj.session.id()});
+            end
             % The name in either home: the class's own `acquisition_system.name`
             % (did-schema #73 item 54; [carried v1 validates against NDI
             % templates], Jess Haley, 2026-10-27) or base.name (v1, and v2

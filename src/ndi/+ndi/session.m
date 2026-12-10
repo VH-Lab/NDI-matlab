@@ -201,9 +201,11 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % against a migrated session therefore matched nothing and this
             % function returned {} with no error, which reads exactly like a
             % session that has no daq systems.
-            q1 = ndi.vintage.isaQuery('daqsystem');
-            q2 = ndi.query('base.session_id','exact_string',ndi_session_obj.id(),'');
-            q = q1 & q2;
+            % No session term here: database_search scopes the search to this
+            % session (inSessionQuery: stated membership on a v2 database, a
+            % flat v2 document having no base.session_id; base.session_id
+            % on a v1 one).
+            q = ndi.vintage.isaQuery('daqsystem');
             if numel(varargin)>0
                 rest = {};
                 for i=1:2:numel(varargin)
@@ -354,6 +356,14 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             session_id_list = cellfun(@(x) session_id(x),document,'UniformOutput',false);
             I = ~strcmp(session_id_list,current_session_id);
             J = strcmp(session_id_list,ndi.session.empty_id);
+            % Where membership is stated (ndi.v2.sessionIsStated), a v2
+            % document carries no session id: it belongs to this session by
+            % what it states, and the database's session index records that
+            % on add (did-schema [session membership is stated, not stored],
+            % Jess Haley, 2026-11-30). It is neither refused nor given one.
+            S = ndi.session.statedDocuments(document, session_id_list);
+            I = I & ~S;
+            J = J & ~S;
             E = find(I&~J); % these are non-empty, non-matching documents
             if ~isempty(E)
                 error([int2str(numel(E)) ' ndi.document objects, including that with id==' ...
@@ -420,6 +430,21 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
 
             if iscell(doc_list)
                 dependent_docs = ndi.database.fun.findalldependencies(ndi_session_obj,[],doc_list{:});
+                % Where membership is stated, a dependent found through this
+                % session's search may also belong to another session (a
+                % subject seen in two sessions, a method both use, a relation
+                % that falls back to every session of its ends). Only the
+                % dependents whose stated memberships are ALL in this session
+                % are removed with it (did-schema
+                % did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+                % 2026-11-30 [session membership is stated, not stored]: "a
+                % session's delete or export acts only on documents whose
+                % stated memberships are all in it"; 2026-12-02 [a timed
+                % relation falls back to all its ends' sessions]: "deletion
+                % still needs all memberships in the session"). A document
+                % named in DOC_UNIQUE_ID itself is still removed. Elsewhere
+                % each document has one session and nothing changes.
+                dependent_docs = ndi_session_obj.ownedDependents(dependent_docs);
                 if numel(dependent_docs)>1
                     warning('NDISESSION:deletingDependents',['Also deleting ' int2str(numel(dependent_docs)) ' dependent docs.']);
                 end
@@ -528,7 +553,16 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 catch
                     return;   % no document with that id
                 end
-                if options.AnySession || strcmp(char(did2.schema.cache.sessionIdOf(d.toStruct())), char(ndi_session_obj.id()))
+                sid = char(ndi_session_obj.id());
+                inSession = options.AnySession || ...
+                    strcmp(char(did2.schema.cache.sessionIdOf(d.toStruct())), sid);
+                if ~inSession && ismethod(db.db, 'sessionsOf')
+                    % by stated membership, as database_search finds it (a
+                    % flat v2 document stores no session id; a supporting
+                    % document belongs to every session that uses it)
+                    inSession = any(strcmp(db.db.sessionsOf(id), sid));
+                end
+                if inSession
                     doc = ndi.database.internal.applyReadNormalization(d);
                 end
                 return;
@@ -629,6 +663,54 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
         end % inSessionQuery()
 
+        function tf = statedMember(ndi_session_obj, doc)
+            % STATEDMEMBER - is a document a stated member of this session (or of none)?
+            %
+            % TF = STATEDMEMBER(NDI_SESSION_OBJ, DOC): DOC (an ndi.document or
+            % an id) is a member of this session in the database's session
+            % index, or of no session at all (as an empty session id matches
+            % any session in VALIDATE_DOCUMENTS). False when the database
+            % keeps no session index.
+            tf = false;
+            db = ndi_session_obj.database;
+            if ~isa(db, 'ndi.database.implementations.database.did2sqlite') ...
+                    || ~ismethod(db.db, 'sessionsOf')
+                return;
+            end
+            sids = db.sessionsOf(doc);
+            tf = isempty(sids) || any(strcmp(sids, ndi_session_obj.id()));
+        end % statedMember()
+
+        function docs = ownedDependents(ndi_session_obj, docs)
+            % OWNEDDEPENDENTS - the documents of DOCS that this session alone holds
+            %
+            % DOCS = OWNEDDEPENDENTS(NDI_SESSION_OBJ, DOCS): where membership
+            % is stated (ndi.v2.sessionIsStated) and the database keeps a
+            % session index, DOCS (a cell of ndi.documents) less those that
+            % are also a stated member of another session: the 'Owned'
+            % rule of ndi.v2.sessionMembers, asked per document. What
+            % DATABASE_RM removes along with a document ([session membership
+            % is stated, not stored]: "a session's delete or export acts only
+            % on documents whose stated memberships are all in it"). A
+            % document with no membership is kept in DOCS, as before.
+            % Anywhere else DOCS is returned unchanged.
+            if isempty(docs) || ~ndi.v2.sessionIsStated()
+                return;
+            end
+            db = ndi_session_obj.database;
+            if ~isa(db, 'ndi.database.implementations.database.did2sqlite') ...
+                    || ~ismethod(db.db, 'sessionsOf')
+                return;
+            end
+            me = ndi_session_obj.id();
+            keep = true(1, numel(docs));
+            for i = 1:numel(docs)
+                sids = cellstr(db.sessionsOf(docs{i}));
+                keep(i) = all(strcmp(sids, me));
+            end
+            docs = docs(keep);
+        end % ownedDependents()
+
         function rows = database_search_values(ndi_session_obj, searchparameters, paths, varargin)
             % DATABASE_SEARCH_VALUES - text values of the documents a search matches
             %
@@ -655,9 +737,9 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     || ~ismethod(db.db, 'searchValues')
                 return;
             end
-            inSession = ndi.query('base.session_id','exact_string',ndi_session_obj.id());
+            % scoped as database_search is (inSessionQuery)
             q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
-                searchparameters & inSession);
+                ndi_session_obj.inSessionQuery(searchparameters));
             % VARARGIN: searchValues' name/value options ('AllElements')
             rows = db.db.searchValues(q2, paths, varargin{:});
         end % database_search_values()
@@ -727,9 +809,9 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     || ~ismethod(db.db, 'searchJson')
                 return;
             end
-            inSession = ndi.query('base.session_id','exact_string',ndi_session_obj.id());
+            % scoped as database_search is (inSessionQuery)
             q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
-                searchparameters & inSession);
+                ndi_session_obj.inSessionQuery(searchparameters));
             rows = db.db.searchJson(q2, paths);
         end % database_search_json()
 
@@ -739,12 +821,19 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % ROWS = DATABASE_READ_JSON_IDS(NDI_SESSION_OBJ, IDS, PATHS)
             %
             % For each id in IDS (each once, in order) whose document is in
-            % this session (the documents.session_id column, as a
-            % `base.session_id` search reads it), a row with fields doc_id,
+            % this session, a row with fields doc_id,
             % session_id and values: the value at each dot-path in PATHS as
             % jsondecode reads it, not rebuilt (did2.database.sqlitedb/
             % jsonById). Read by key, with no query to compile. ROWS is []
             % when the session's database cannot answer this way.
+            %
+            % "In this session": the row's documents.session_id is this
+            % session's id (a v1 document, and a v2 one on a schema that
+            % stores the session); on a schema where membership is stated
+            % (ndi.v2.sessionIsStated) a v2 document has none, and the row
+            % is kept when the document is a stated member of this session
+            % (the session index; did-schema [session membership is stated,
+            % not stored], Jess Haley, 2026-11-30).
             arguments
                 ndi_session_obj (1,1) ndi.session
                 ids
@@ -758,7 +847,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
             rows = db.db.jsonById(ids, paths);
             if ~isempty(rows)
-                rows = rows(strcmp({rows.session_id}, char(ndi_session_obj.id())));
+                sid = char(ndi_session_obj.id());
+                keep = strcmp({rows.session_id}, sid);
+                if ~all(keep) && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionMembers')
+                    keep = keep | ismember({rows.doc_id}, db.sessionMembers(sid));
+                end
+                rows = rows(keep);
             end
         end % database_read_json_ids()
 
@@ -830,6 +924,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 b_ = strcmp(session_id_here,ndi_session_obj.id());
                 if ~b_
                     b_= strcmp(session_id_here,ndi.session.empty_id());
+                end
+                if ~b_ && ndi.session.statedDocuments(document(i), {session_id_here})
+                    % a v2 document with no session id, where membership is
+                    % stated: it belongs here when the session index says it
+                    % is a member of this session, or of none
+                    b_ = ndi_session_obj.statedMember(document{i});
                 end
                 b = b & b_;
                 if ~b
@@ -1566,6 +1666,25 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
     end % methods (Protected)
 
     methods (Static) % regular static methods
+        function S = statedDocuments(documents, sessionIds)
+            % STATEDDOCUMENTS - which documents carry no session id because membership is stated
+            %
+            % S = ndi.session.statedDocuments(DOCUMENTS, SESSIONIDS): a
+            % logical array, true for each ndi.document of the cell array
+            % DOCUMENTS that is a did_v2 document with no session id (its
+            % entry of the cellstr SESSIONIDS is empty) on a schema where
+            % membership is stated (ndi.v2.sessionIsStated). All false on
+            % any other schema, so nothing changes there.
+            S = false(size(documents));
+            empty = cellfun(@isempty, sessionIds);
+            if ~any(empty(:)) || ~ndi.v2.sessionIsStated()
+                return;
+            end
+            for k = reshape(find(empty), 1, [])
+                S(k) = did2.schema.isV2Stamp(documents{k}.document_properties);
+            end
+        end % statedDocuments()
+
         function tf = membershipQueryKnown()
             % MEMBERSHIPQUERYKNOWN - true when DID-matlab's did2.query knows
             % `member_of_session` (DID-matlab #618 and later); read once per

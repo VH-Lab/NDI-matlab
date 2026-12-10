@@ -57,7 +57,7 @@ catch
     % to its own session anyway (ndi.session/database_search)
 end
 if ~isempty(sid)
-    q = q & ndi.query('base.session_id', 'exact_string', sid, '');
+    q = q & ndi.v2.sessionScopeQuery(sid);   % none where membership is stated
 end
 hits = session.database_search(q);
 keep = {};

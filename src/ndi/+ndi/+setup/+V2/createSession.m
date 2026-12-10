@@ -101,7 +101,11 @@ docs = sessionRecord(reference, sid, 'Name', options.Name, ...
     'StudyIds', options.StudyIds, 'Id', docId);
 
 docs = [docs, reshape(options.Documents, 1, [])];
+stated = ndi.v2.sessionIsStated();
 for k = 1:numel(docs)
+    if stated && isempty(ndi.v2.sessionIdOf(docs{k})) && did2.schema.isV2Stamp(docs{k})
+        continue;   % membership is stated: a v2 document stores no session id
+    end
     if ~strcmp(ndi.v2.sessionIdOf(docs{k}), sid)
         error('ndi:setup:V2:wrongSession', ...
             'Document %d (%s) has session_id %s, not this session''s %s.', ...
