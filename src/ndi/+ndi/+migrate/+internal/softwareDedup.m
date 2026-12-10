@@ -58,7 +58,8 @@ function [kept, report] = softwareDedup(structs)
 %   as the native import writes dataset-level documents
 %   (REPORT.moved_to_dataset_level). Where membership is stated
 %   (ndi.v2.sessionIsStated) nothing stores a session, so the move writes
-%   nothing: those entities are counted in REPORT.dataset_level_not_moved,
+%   nothing for a v2 document (a did_v1 one keeps base.session_id, which
+%   is written): those v2 entities are counted in REPORT.dataset_level_not_moved,
 %   not in moved_to_dataset_level, and REPORT.dataset_level_move reads
 %   'NOT MEASURED' (how dataset-level membership is stated in flat mode is
 %   an open question). Otherwise the scope is the entity's
@@ -425,6 +426,8 @@ if scope.is_dataset
         end
         if ~strcmp(ndi.migrate.internal.sessionOf(structs{i}), scope.dataset_id)
             structs{i} = ndi.migrate.internal.withSessionId(structs{i}, scope.dataset_id);
+            % a did_v1 body gets base.session_id even where membership is
+            % stated (withSessionId), so only a v2 body is not moved
             if stated && did2.schema.isV2Stamp(structs{i})
                 % TODO(flat switch, did-schema#414): where membership is
                 % stated, withSessionId stores no session (it only records

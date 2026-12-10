@@ -69,6 +69,20 @@ classdef TestStatedSessionMembership < matlab.unittest.TestCase
             testCase.verifyEqual(out, b, 'a v1 body is returned unchanged');
         end
 
+        function testWithSessionIdWritesAV1BodysSession(testCase)
+            % a did_v1 body keeps base.session_id on every schema, so a move
+            % (softwareDedup's dataset level) writes it, in place
+            useStatedSchema(testCase);
+            b = struct();
+            b.document_class = struct('class_name', 'subject', 'schema_version', 'did_v1');
+            b.base = struct('id', 's_1', 'session_id', 'sess_1', 'name', '');
+            b.depends_on = struct('name', {}, 'value', {});
+            out = ndi.migrate.internal.withSessionId(b, 'ds_1');
+            testCase.verifyEqual(out.base.session_id, 'ds_1', 'base.session_id written');
+            testCase.verifyEqual(fieldnames(out.base), fieldnames(b.base), 'field order kept');
+            testCase.verifyEqual(out.depends_on, b.depends_on, 'no edge added');
+        end
+
         function testLayoutBodyStoresNoSession(testCase)
             useStatedSchema(testCase);
             b = struct();
