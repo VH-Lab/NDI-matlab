@@ -144,7 +144,7 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             testCase.verifyGreaterThanOrEqual(sum(T.relation == "contained_in" & T.direction == "in" & ...
                 T.start_id == a.document_id), 2, 'its cohort and its patch contained_in it (decision #107)');
             In = relations([a b], 'contained_in', 'Direction', 'in');
-            testCase.verifyEqual(unique(ndi.v2.blockStruct(In, 'relation')), "contained_in");
+            testCase.verifyEqual(unique(In.relation), "contained_in");
             testCase.verifyEqual(sort(unique(In.start_id)), sort(string({a.document_id; b.document_id})));
             testCase.verifyEqual(height(relations([a a])), height(Ta), 'an entity given twice is read once');
         end
@@ -1076,7 +1076,7 @@ classdef TestObjectLayer < matlab.unittest.TestCase
                 struct('variable', 'location', 'method', M));
             [docs1, info1] = ndi.v2.searchStatements(S, 'manipulation', ...
                 struct('variable', 'location', 'method', M));
-            ids1 = cellfun(@(d) char(subsref(ndi.v2.props(d), substruct('.', 'base', '.', 'id'))), ...
+            ids1 = cellfun(@(d) char(ndi.document.idOf(ndi.v2.props(d))), ...
                 docs1, 'UniformOutput', false);
             testCase.verifyTrue(any(strcmp(ids1, ndi.document.idOf(byEdge))), 'searchStatements finds the method_id statement');
             testCase.verifyFalse(any(strcmp(ids1, ndi.document.idOf(neither))), 'searchStatements: no method, not found');

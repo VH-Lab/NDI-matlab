@@ -379,7 +379,10 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             c = cell(size(props));
             for k = 1:numel(props)
                 p = jsondecode(jsonencode(props{k}));
-                p = rmfield(p, intersect(fieldnames(p), {'base', 'files'}));
+                % the root's fields (`base` nested; `id` and the creation
+                % timestamp at the top level of a flat document, did-schema #414)
+                p = rmfield(p, intersect(fieldnames(p), {'base', 'files', 'id', ...
+                    'creation_timestamp', 'document_creation_timestamp'}));
                 if isfield(p, 'depends_on') && ~isempty(p.depends_on)
                     dep = p.depends_on;
                     if isstruct(dep), dep = num2cell(dep); end

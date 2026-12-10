@@ -351,7 +351,7 @@ if isempty(name)
     return;
 end
 found = E.database_search(ndi.query('', 'isa', 'entity', '') & ...
-    ndi.query('entity.name', 'exact_string', char(name), ''));
+    ndi.v2.classFieldQuery('entity', 'name', 'exact_string', char(name), ''))   % either layout;
 for k = 1:numel(found)
     if ~any(strcmp(char(found{k}.id()), known))
         docs{end+1} = found{k}; %#ok<AGROW>
