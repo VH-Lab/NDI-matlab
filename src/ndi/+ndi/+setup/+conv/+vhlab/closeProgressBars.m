@@ -1,37 +1,63 @@
-function closeProgressBars()
-% CLOSEPROGRESSBARS - Close the progress bars that import steps leave open
+function numClosed = closeProgressBars(before)
+% CLOSEPROGRESSBARS - Close the progress bars that a job made, leaving all others
 %
-% ndi.setup.conv.vhlab.closeProgressBars()
+% NUMCLOSED = ndi.setup.conv.vhlab.closeProgressBars(BEFORE)
 %
 % Several steps of an import (making stimulus documents, ingesting a session)
 % show their progress with ndi.gui.component.ProgressBarWindow and leave the
-% finished bars on screen. This closes them, wherever they are shown:
+% finished bars on screen, in their own window or in the progress pane of an
+% open NDI navigator.
 %
-%   - in their own window (a figure with the tag 'progressbar'), which is
-%     deleted;
-%   - in the progress pane of an open NDI navigator, which is emptied. The
-%     navigator itself is left open.
+% BEFORE is the list of bars that were open before the job started, from
+% ndi.setup.conv.vhlab.openProgressBars. This function removes every bar that
+% is open now and is not in BEFORE, so the bars of other programs stay. A
+% window, or the navigator's pane, closes by itself when its last bar goes.
+% The navigator is never closed.
 %
-% It does nothing if there are no bars, and never gives an error.
+% If BEFORE is not given, no bar counts as someone else's and all are closed.
+%
+% NUMCLOSED is the number of bars that were removed. This function never
+% gives an error.
+%
+% Example:
+%   before = ndi.setup.conv.vhlab.openProgressBars();
+%   S.ingest();
+%   ndi.setup.conv.vhlab.closeProgressBars(before);
+%
+% See also: ndi.setup.conv.vhlab.openProgressBars
 
-    try
-        delete(findall(0, 'Type', 'figure', 'Tag', 'progressbar'));
-    catch
+    arguments
+        before struct = struct('app', {}, 'tag', {})
     end
 
-    try
-        nav = ndi.gui.navigator.findOpen();
-        for i = 1:numel(nav)
-            pane = nav(i).progressPaneHandle();
-            if isempty(pane) || ~isvalid(pane)
-                continue;
-            end
-            app = pane.ActiveApp;
-            pane.releaseBars();
-            if ~isempty(app) && isvalid(app)
-                delete(app);
+    numClosed = 0;
+    current = ndi.setup.conv.vhlab.openProgressBars();
+    % a bar that is removed before it is complete gives this warning
+    oldState = warning('off', 'ProgressBarWindow:BarRemoved');
+    restore = onCleanup(@() warning(oldState));
+    for i = 1:numel(current)
+        app = current(i).app;
+        wasThere = false;
+        for j = 1:numel(before)
+            if isvalid(before(j).app) && before(j).app == app && strcmp(before(j).tag, current(i).tag)
+                wasThere = true;
+                break;
             end
         end
-    catch
+        if wasThere
+            continue;
+        end
+        try
+            if ~isvalid(app) % its last bar went and it closed itself
+                continue;
+            end
+            b = app.ProgressBars;
+            index = find(strcmp({b.Tag}, current(i).tag) & ~strcmpi({b.State}, 'Closed'), 1);
+            if ~isempty(index)
+                app.removeBar(index);
+                numClosed = numClosed + 1;
+            end
+        catch
+        end
     end
 end

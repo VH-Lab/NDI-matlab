@@ -110,6 +110,7 @@ function results = importLi2008Study(parentDir, options)
             continue;
         end
         fprintf('\n===== %s =====\n', expName);
+        barsBefore = ndi.setup.conv.vhlab.openProgressBars();
         try
             [S, report] = ndi.setup.conv.vhlab.importLi2008Experiment(dirname, ...
                 'ImportROIs', options.ImportROIs, 'Overwrite', options.Overwrite, ...
@@ -167,8 +168,8 @@ function results = importLi2008Study(parentDir, options)
                 'Experiment %s: %s', expName, ME.message);
         end
         clear S;
-        % close the progress bars that the steps above leave open
-        ndi.setup.conv.vhlab.closeProgressBars();
+        % close the progress bars that the steps above made, and no others
+        ndi.setup.conv.vhlab.closeProgressBars(barsBefore);
     end
 
     results = table(experimentDate, status, message, numSyncProblems, maxSyncResidual, numROIs, ...
