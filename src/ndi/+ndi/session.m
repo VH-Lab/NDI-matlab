@@ -404,7 +404,8 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             %   dependents_found     dependents found (findalldependencies)
             %   dependents_removed   removed with the documents
             %   dependents_kept      kept because they are also a stated
-            %                        member of another session (only where
+            %                        member of another session, or depend
+            %                        only on such a kept one (only where
             %                        membership is stated; ownedDependents)
             %   dangling_edges       depends_on edges of the kept dependents
             %                        that name a removed document
@@ -461,7 +462,8 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 % named in DOC_UNIQUE_ID itself is still removed. Elsewhere
                 % each document has one session and nothing changes.
                 found_docs = dependent_docs;
-                dependent_docs = ndi_session_obj.ownedDependents(dependent_docs);
+                root_ids = cellfun(@(d) d.id(), doc_list, 'UniformOutput', false);
+                dependent_docs = ndi_session_obj.ownedDependents(dependent_docs, root_ids);
                 if numel(dependent_docs)>1
                     warning('NDISESSION:deletingDependents',['Also deleting ' int2str(numel(dependent_docs)) ' dependent docs.']);
                 end
@@ -738,10 +740,10 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             tf = isempty(sids) || any(strcmp(sids, ndi_session_obj.id()));
         end % statedMember()
 
-        function docs = ownedDependents(ndi_session_obj, docs)
+        function docs = ownedDependents(ndi_session_obj, docs, rootIds)
             % OWNEDDEPENDENTS - the documents of DOCS that this session alone holds
             %
-            % DOCS = OWNEDDEPENDENTS(NDI_SESSION_OBJ, DOCS): where membership
+            % DOCS = OWNEDDEPENDENTS(NDI_SESSION_OBJ, DOCS, ROOTIDS): where membership
             % is stated (ndi.v2.sessionIsStated) and the database keeps a
             % session index, DOCS (a cell of ndi.documents) less those that
             % are also a stated member of another session: the 'Owned'
@@ -750,7 +752,15 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % is stated, not stored]: "a session's delete or export acts only
             % on documents whose stated memberships are all in it"). A
             % document with no membership is kept in DOCS, as before.
+            % Of those, only the ones that still depend on something being
+            % removed are returned (ndi.session.removalClosure, from
+            % ROOTIDS, the ids DATABASE_RM was asked to remove): a document
+            % found only through a kept dependent (one also in another
+            % session) names nothing that is removed, so it stays.
             % Anywhere else DOCS is returned unchanged.
+            if nargin < 3
+                rootIds = {};
+            end
             if isempty(docs) || ~ndi.v2.sessionIsStated()
                 return;
             end
@@ -766,6 +776,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 keep(i) = all(strcmp(sids, me));
             end
             docs = docs(keep);
+            docs = ndi.session.removalClosure(docs, rootIds);
         end % ownedDependents()
 
         function rows = database_search_values(ndi_session_obj, searchparameters, paths, varargin)
@@ -1745,6 +1756,42 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 end
             end
         end % edgeTargets()
+
+        function docs = removalClosure(docs, rootIds)
+            % REMOVALCLOSURE - the dependents that still depend on something removed
+            %
+            % DOCS = ndi.session.removalClosure(DOCS, ROOTIDS), DOCS a cell
+            % of ndi.documents (candidate dependents), ROOTIDS a cellstr of
+            % the ids being removed: the documents of DOCS with a depends_on
+            % edge (ndi.session.edgeTargets) to an id in ROOTIDS or to
+            % another returned document, iterated to a fixed point; order
+            % kept. A candidate reached only through a document that is not
+            % removed (a dependent kept because it is also in another
+            % session) is dropped, so it is not removed with nothing it
+            % names removed.
+            if isempty(docs)
+                return;
+            end
+            removed = cellstr(rootIds);
+            removed = reshape(removed, 1, []);
+            take = false(1, numel(docs));
+            targets = cell(1, numel(docs));
+            for i = 1:numel(docs)
+                targets{i} = ndi.session.edgeTargets(docs{i});
+            end
+            changed = true;
+            while changed
+                changed = false;
+                for i = 1:numel(docs)
+                    if ~take(i) && any(ismember(targets{i}, removed))
+                        take(i) = true;
+                        removed{end+1} = docs{i}.id(); %#ok<AGROW>
+                        changed = true;
+                    end
+                end
+            end
+            docs = docs(take);
+        end % removalClosure()
 
         function S = statedDocuments(documents, sessionIds)
             % STATEDDOCUMENTS - which documents carry no session id because membership is stated
