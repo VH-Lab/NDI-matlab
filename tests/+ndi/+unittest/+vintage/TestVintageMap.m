@@ -319,13 +319,13 @@ classdef TestVintageMap < matlab.unittest.TestCase
             % The names a flat schema gives (did-schema
             % docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
             % Haley, 2026-12-01 [field renames for consistency]):
-            % file_patterns, probe_map_patterns, probe_map_format, and
+            % file_patterns, probe_map_patterns, probe_map_class, and
             % epoch_parameter_reader's file_patterns (a one-entry list).
             % The map lists them as candidates, so the v1 names read them.
             efp = ndi.unittest.vintage.TestVintageMap.doc( ...
                 'epoch_file_pattern', 'epoch_file_pattern', ...
                 struct('file_patterns', {{'#.rhd'}}, 'probe_map_patterns', {{'#.epm'}}, ...
-                'probe_map_format', 'ndi.epoch.epochprobemap_daqsystem'));
+                'probe_map_class', 'ndi.epoch.epochprobemap_daqsystem'));
             [v, found] = ndi.vintage.field(efp, 'fileparameters');
             testCase.verifyTrue(found, 'fileparameters -> file_patterns did not resolve');
             testCase.verifyEqual(v, {'#.rhd'});
@@ -333,7 +333,7 @@ classdef TestVintageMap < matlab.unittest.TestCase
             testCase.verifyTrue(found, 'epochprobemap_fileparameters -> probe_map_patterns did not resolve');
             testCase.verifyEqual(v, {'#.epm'});
             [v, found] = ndi.vintage.field(efp, 'epochprobemap_class');
-            testCase.verifyTrue(found, 'epochprobemap_class -> probe_map_format did not resolve');
+            testCase.verifyTrue(found, 'epochprobemap_class -> probe_map_class did not resolve');
             testCase.verifyEqual(v, 'ndi.epoch.epochprobemap_daqsystem');
 
             epr = ndi.unittest.vintage.TestVintageMap.doc( ...

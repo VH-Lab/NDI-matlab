@@ -257,6 +257,15 @@ function result = local(path, options)
     % session id; the second pass still groups by session, so this run keeps
     % each body's session from its v1 source (ndi.migrate.internal.bodySessions,
     % read by ndi.migrate.internal.sessionOf). Nothing is recorded otherwise.
+    % DID-matlab's own ledger of those sessions (did2.convert.sessionLedger,
+    % read by sessionOf after this run's map) starts empty for this run, so
+    % an earlier run in the same process is never read; only the outermost
+    % run clears it, and only where membership is stated (elsewhere it
+    % stays empty).
+    if ~ndi.migrate.internal.bodySessions('active') && ndi.v2.sessionIsStated() ...
+            && ~isempty(which('did2.convert.sessionLedger'))
+        did2.convert.sessionLedger('clear');
+    end
     ndi.migrate.internal.bodySessions('begin');
     bodySessionsGuard = onCleanup(@() ndi.migrate.internal.bodySessions('end')); %#ok<NASGU>
     % while this call runs, NDI's readers may read the carried fields from
@@ -2114,11 +2123,10 @@ end
 
 function row = unnamedEntityCarryRow()
 %UNNAMEDENTITYCARRYROW The carry register row of [an entity no interaction
-%   names is carried for mapping] (carry kind needs_mapping).
-%   PLACEHOLDER: the row is being added on did-schema's flat-switch branch
-%   (claude/flat-switch-complete) and its id is not yet known. Replace this
-%   constant with that row id before merging.
-    row = 'carry-PLACEHOLDER-unnamed-entity';
+%   names is carried for mapping] (carry kind needs_mapping): carry-206 in
+%   did-schema's carry register (DID-matlab's did2.convert.carryUnnamedEntities
+%   default).
+    row = 'carry-206';
 end
 
 function noteSessions(convertResult)

@@ -881,7 +881,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % navigator's id (`file_pattern` and `epoch_map_pattern` the
             % file-match lists, `epoch_map_format` the epoch probe map
             % class; on a flat schema file_patterns, probe_map_patterns and
-            % probe_map_format), and the `software` entity its `software_id` names, whose
+            % probe_map_class), and the `software` entity its `software_id` names, whose
             % `name` is the navigator's class -- the shape DID-matlab's
             % +migrators_j/filenavigator.m writes for a v1 `filenavigator`,
             % and the one this constructor already reads. Decided by Jess
@@ -927,7 +927,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                 struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
             % the field names the loaded schema gives (ndi.v2.fieldName: on
             % a flat schema file_patterns, probe_map_patterns and
-            % probe_map_format; did-schema [field renames for consistency],
+            % probe_map_class; did-schema [field renames for consistency],
             % Jess Haley, 2026-12-01)
             efp = struct();
             if ~isempty(ndi_filenavigator_obj.fileparameters)

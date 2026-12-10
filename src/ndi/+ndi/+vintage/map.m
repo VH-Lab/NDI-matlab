@@ -169,7 +169,7 @@ e(k).edges        = cell(0,2);
 % ndi.v2.fieldName).
 e(k).fields       = {'fileparameters',               {'file_pattern', 'data_file_pattern', 'file_patterns'}; ...
                      'epochprobemap_fileparameters', {'epoch_map_pattern', 'probe_map_patterns'}; ...
-                     'epochprobemap_class',          {'epoch_map_format', 'probe_map_format'}};
+                     'epochprobemap_class',          {'epoch_map_format', 'probe_map_class'}};
 
 % ---- daqmetadatareader -> epoch_parameter_reader ---------------------
 % (`acquisition_metadata_reader` until did-schema #73's review; documents
