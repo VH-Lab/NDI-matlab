@@ -430,6 +430,21 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
 
             if iscell(doc_list)
                 dependent_docs = ndi.database.fun.findalldependencies(ndi_session_obj,[],doc_list{:});
+                % Where membership is stated, a dependent found through this
+                % session's search may also belong to another session (a
+                % subject seen in two sessions, a method both use, a relation
+                % that falls back to every session of its ends). Only the
+                % dependents whose stated memberships are ALL in this session
+                % are removed with it (did-schema
+                % did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+                % 2026-11-30 [session membership is stated, not stored]: "a
+                % session's delete or export acts only on documents whose
+                % stated memberships are all in it"; 2026-12-02 [a timed
+                % relation falls back to all its ends' sessions]: "deletion
+                % still needs all memberships in the session"). A document
+                % named in DOC_UNIQUE_ID itself is still removed. Elsewhere
+                % each document has one session and nothing changes.
+                dependent_docs = ndi_session_obj.ownedDependents(dependent_docs);
                 if numel(dependent_docs)>1
                     warning('NDISESSION:deletingDependents',['Also deleting ' int2str(numel(dependent_docs)) ' dependent docs.']);
                 end
@@ -665,6 +680,36 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             sids = db.sessionsOf(doc);
             tf = isempty(sids) || any(strcmp(sids, ndi_session_obj.id()));
         end % statedMember()
+
+        function docs = ownedDependents(ndi_session_obj, docs)
+            % OWNEDDEPENDENTS - the documents of DOCS that this session alone holds
+            %
+            % DOCS = OWNEDDEPENDENTS(NDI_SESSION_OBJ, DOCS): where membership
+            % is stated (ndi.v2.sessionIsStated) and the database keeps a
+            % session index, DOCS (a cell of ndi.documents) less those that
+            % are also a stated member of another session: the 'Owned'
+            % rule of ndi.v2.sessionMembers, asked per document. What
+            % DATABASE_RM removes along with a document ([session membership
+            % is stated, not stored]: "a session's delete or export acts only
+            % on documents whose stated memberships are all in it"). A
+            % document with no membership is kept in DOCS, as before.
+            % Anywhere else DOCS is returned unchanged.
+            if isempty(docs) || ~ndi.v2.sessionIsStated()
+                return;
+            end
+            db = ndi_session_obj.database;
+            if ~isa(db, 'ndi.database.implementations.database.did2sqlite') ...
+                    || ~ismethod(db.db, 'sessionsOf')
+                return;
+            end
+            me = ndi_session_obj.id();
+            keep = true(1, numel(docs));
+            for i = 1:numel(docs)
+                sids = cellstr(db.sessionsOf(docs{i}));
+                keep(i) = all(strcmp(sids, me));
+            end
+            docs = docs(keep);
+        end % ownedDependents()
 
         function rows = database_search_values(ndi_session_obj, searchparameters, paths, varargin)
             % DATABASE_SEARCH_VALUES - text values of the documents a search matches

@@ -50,4 +50,6 @@ for k = 1:numel(memberIds)
         'Id', did2.convert.mintId(['session cohort member_of|' cohortId], ...
         char(memberIds{k}))); %#ok<AGROW>
 end
+% where membership is stated, did2.build stores no session: kept for this run
+ndi.migrate.internal.bodySessions('record', docs, sessionId);
 end
