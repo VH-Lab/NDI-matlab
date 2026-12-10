@@ -15,9 +15,8 @@ function T = li2008TreatmentTable(S, row)
 %      more rows, one for each direction of motion of the grating. Their
 %      numeric value is the direction in compass degrees relative to the
 %      animal: the direction on the monitor minus the roll of the head (see
-%      row 5 and ndi.setup.conv.vhlab.li2008ExperimentTable). These rows are
-%      left out, with a warning, if the term is not yet in the installed
-%      EMPTY ontology.
+%      row 5 and ndi.setup.conv.vhlab.li2008ExperimentTable). It is an error
+%      if the term is not in the EMPTY ontology.
 %
 %      From the methods of the paper: stimuli were shown for 5 s, followed by
 %      a 10 s interstimulus interval; this continued for 20 minutes and was
@@ -37,8 +36,9 @@ function T = li2008TreatmentTable(S, row)
 %   5. The roll of the head during imaging. The numeric value is the roll in
 %      degrees, positive for clockwise from the animal's point of view; the
 %      string value names the imaged hemisphere and the convention (see
-%      ndi.setup.conv.vhlab.li2008ExperimentTable). This row is left out,
-%      with a warning, if the term is not yet in the installed EMPTY ontology.
+%      ndi.setup.conv.vhlab.li2008ExperimentTable). It is an error if the
+%      term is not in the EMPTY ontology, because the imported tuning is
+%      given relative to the animal and needs this value.
 %
 % See also: ndi.setup.conv.vhlab.li2008ExperimentTable, ndi.setup.conv.vhlab.treatmentTable
 
@@ -63,9 +63,10 @@ function T = li2008TreatmentTable(S, row)
                     animalDirections(d)}; %#ok<AGROW>
             end
         else
-            warning('ndi:setup:conv:vhlab:li2008TreatmentTable:NoDirectionTerm', ...
-                ['The ontology term ''%s'' was not found (update the EMPTY ontology); ' ...
-                'the training directions of %s are not recorded.'], directionTerm, row.subjectIdentifier);
+            error('ndi:setup:conv:vhlab:li2008TreatmentTable:NoDirectionTerm', ...
+                ['The ontology term ''%s'' was not found, so the training directions of %s cannot be ' ...
+                'recorded. The term is EMPTY:0000551; it must be in the main or development branch of ' ...
+                'the EMPTY ontology (Waltham-Data-Science/empty-ontology).'], directionTerm, row.subjectIdentifier);
         end
     elseif row.trainingType == "flash"
         rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Flashed grating visual stimulation', "", NaN};
@@ -88,9 +89,12 @@ function T = li2008TreatmentTable(S, row)
             "imaged hemisphere: " + row.hemisphere + "; degrees clockwise from the animal's point of view; " + ...
             "angle relative to the animal = angle on the monitor (compass) - head roll", row.headRoll};
     else
-        warning('ndi:setup:conv:vhlab:li2008TreatmentTable:NoHeadRollTerm', ...
-            ['The ontology term ''%s'' was not found (update the EMPTY ontology); ' ...
-            'the head roll of %s is not recorded.'], headRollTerm, row.subjectIdentifier);
+        error('ndi:setup:conv:vhlab:li2008TreatmentTable:NoHeadRollTerm', ...
+            ['The ontology term ''%s'' was not found, so the head roll of %s cannot be recorded. ' ...
+            'The tuning curves and fits of the import are given relative to the animal and cannot be ' ...
+            'related to the monitor without it. The term is EMPTY:0000550; it must be in the main or ' ...
+            'development branch of the EMPTY ontology (Waltham-Data-Science/empty-ontology).'], ...
+            headRollTerm, row.subjectIdentifier);
     end
 
     T = cell2table(rows, 'VariableNames', {'treatmentType', 'treatment', 'stringValue', 'numericValue'});

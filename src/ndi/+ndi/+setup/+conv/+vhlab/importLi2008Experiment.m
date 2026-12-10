@@ -191,7 +191,14 @@ function [S, report] = importLi2008Experiment(dirname, options)
 
     treatmentT = ndi.setup.conv.vhlab.li2008TreatmentTable(S, row);
     treatM = ndi.setup.NDIMaker.treatmentMaker();
-    treatM.addTreatmentsFromTable(S, treatmentT, 'doAdd', true);
+    [~, treatmentReport] = treatM.addTreatmentsFromTable(S, treatmentT, 'doAdd', true);
+    report.treatments = treatmentT;
+    if ~all(treatmentReport.success)
+        failed = find(~treatmentReport.success);
+        error('ndi:setup:conv:vhlab:importLi2008Experiment:TreatmentsNotAdded', ...
+            'Treatment ''%s'' could not be added: %s', ...
+            char(treatmentT.treatment(failed(1))), treatmentReport.errors{failed(1)});
+    end
 
     % --- Step 7: cells ---
 
