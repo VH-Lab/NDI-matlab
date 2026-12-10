@@ -64,6 +64,10 @@ concurrency:
   # false: a push queues behind a run in progress instead of cancelling it.
   cancel-in-progress: false
 
+# THROWAWAY (not for merge): the binding check armed, to measure it
+env:
+  DID_ENFORCE_BINDING_CONFORMANCE: '1'
+
 jobs:
   eta_migrate_dab:
     name: V_eta Dab end-to-end (on-demand)
