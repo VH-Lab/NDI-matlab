@@ -19,10 +19,13 @@ function c = epochInstrumentCensus(bodies, label)
 %   on/not-on-an-epoch counts are still printed, as information; they no
 %   longer decide anything.
 %
-%   ON AN EPOCH: one of the interaction's `time_reference_id` documents is a
-%   `relative_time_reference` whose `referent_id` is an entity of type epoch
-%   (EMPTY:0000383 "recording epoch", by node) of the interaction's own
-%   session.
+%   ON AN EPOCH: one of the interaction's `time_reference_id` documents names
+%   an entity of type epoch (EMPTY:0000383 "recording epoch", by node) of the
+%   interaction's own session: on #88 a `relative_time_reference` by its
+%   `referent_id`; on the time model (did-schema #449, [times are linked from
+%   the time, not the epoch], Jess Haley, 2026-12-02) a `time_reference` by
+%   one of its `frame_id`s (a time may have several frames) or its
+%   `origin_id`. Both shapes are read.
 %
 %   LINKED BEFORE: a device entity an observation names as `instrument_id`,
 %   or the child of a `connected to` (RO:0002170) relation (the link test
@@ -179,11 +182,19 @@ for k = 1:numel(refs)
     end
     t = bodies{byId(refs{k})};
     tc = char(t.document_class.class_name);
-    if ~strcmp(tc, 'relative_time_reference')
-        whys{end+1} = tc; %#ok<AGROW>
-        continue;
+    switch tc
+        case 'relative_time_reference'   % #88
+            referents = ndi.v2.edgeIds(t, 'referent_id');
+        case 'time_reference'            % the time model: its frames, then its origin
+            referents = unique([ndi.v2.edgeIds(t, 'frame_id'), ndi.v2.edgeIds(t, 'origin_id')], 'stable');
+        otherwise
+            whys{end+1} = tc; %#ok<AGROW>
+            continue;
     end
-    for r = ndi.v2.edgeIds(t, 'referent_id')
+    if isempty(referents)
+        whys{end+1} = [tc ' with no referent, frame or origin']; %#ok<AGROW>
+    end
+    for r = referents
         if ~isKey(byId, r{1})
             whys{end+1} = 'relative to a document not in the database'; %#ok<AGROW>
             continue;
@@ -208,9 +219,6 @@ for k = 1:numel(refs)
     end
 end
 why = strjoin(unique(whys, 'stable'), ' + ');
-if isempty(why)
-    why = 'relative_time_reference with no referent';
-end
 end
 
 function tf = isInteraction(p)

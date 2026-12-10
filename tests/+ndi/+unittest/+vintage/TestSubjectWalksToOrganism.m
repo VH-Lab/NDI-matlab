@@ -13,6 +13,12 @@ classdef TestSubjectWalksToOrganism < matlab.unittest.TestCase
 %   45846030908 had 400 element and probe subjects, 1,579 probe-map subject
 %   strings and 166 extra subjects differing from v1.
 %
+%   getsubjects no longer walks: by [getsubjects is organisms and cultures]
+%   (Jess Haley, 2026-12-10) it is the entities of type organism or culture,
+%   by one search (testGetsubjectsIsTheOrganismsAndCultures). The walk
+%   (ndi.vintage.organismOf) reads the session's v1-read cache
+%   ([v1 reads cache part_of parents and group members]; TestReadCache).
+%
 %   The session evaluates each query against the documents below
 %   (ndi.unittest.vintage.evaluatingSession).
 
@@ -93,50 +99,74 @@ classdef TestSubjectWalksToOrganism < matlab.unittest.TestCase
             testCase.verifyEqual(char(f.subject_id), 'rat_1');
         end
 
-        function testGetsubjectsLeavesOutRegionParts(testCase)
-            % the region parts (a tissue with an anatomical-structure kind
-            % and a part_of) are left out; the animal stays. The control: a
-            % tissue with a kind and no part_of is a subject as before.
-            % INVERTED 2026-11-30 for [v1 subjects leave out every organism
-            % part] (Jess Haley, 2026-11-30, did-schema
-            % docs/plans/did_v2_go_forward_class_audit.md), which refines
-            % [v1 reads walk part_of to the organism]: #1308's control "a
-            % tissue with only the part_of is kept" (t_part_only, and the
-            % slice slice_1, both part_of rat_1 with no kind) asserted the
-            % old rule; both are now left out, being parts of an organism.
-            S = session({tissue('t_kind_only'), kindOf('k_kind_only', 't_kind_only'), ...
-                tissue('t_part_only'), partOf('po_part_only', 't_part_only', 'rat_1')});
-            docs = ndi.vintage.subjectDocs(S);
-            ids = sort(cellfun(@(d) char(d.id()), docs, 'UniformOutput', false));
-            testCase.verifyEqual(ids, sort({'rat_1', 't_kind_only'}));
-        end
-
-        function testGetsubjectsLeavesOutASliceWithNoKind(testCase)
-            % [v1 subjects leave out every organism part] (Jess Haley,
-            % 2026-11-30): the Dabrowska map's slice has no kind assertion
-            % and is part_of the animal; it is left out, and so is the
-            % region part of the slice (part_of the animal through the
-            % slice). The controls: an organism with no part_of is kept; an
-            % entity part_of nothing is kept; an organism part_of another
-            % organism is kept (only non-organisms are left out); a tissue
-            % part_of a culture (no organism above it) is kept
-            % ([part_of walk with several or no organisms]: unchanged).
-            S = ndi.unittest.vintage.evaluatingSession({organism('rat_9'), ...
+        function testGetsubjectsIsTheOrganismsAndCultures(testCase)
+            % CHANGED 2026-12-10 for [getsubjects is organisms and cultures]
+            % (Jess Haley, did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md), which amends how
+            % [v1 subjects leave out every organism part] is built: this
+            % test and testGetsubjectsLeavesOutASliceWithNoKind expected the
+            % part_of walk's answer, which kept every non-organism entity
+            % whose walk reached no organism (a tissue with a kind and no
+            % part_of, a tissue part_of a culture). getsubjects is now the
+            % entities of type organism or culture, by one search, walking
+            % no edge, so those tissues are left out too.
+            %
+            % Returned: the organisms (one with no part_of, one part_of
+            % another organism) and the culture. Left out: a tissue part_of
+            % an organism, a slice and its region part, a tissue with a kind
+            % and no part_of, a tissue part_of a culture, a cell, a group of
+            % organisms (a cohort) and a device.
+            searches = containers.Map('KeyType', 'char', 'ValueType', 'double');
+            searches('n') = 0;
+            held = {organism('rat_9'), ...
                 tissue('slice_9'), partOf('po_slice_9', 'slice_9', 'rat_9'), ...
                 tissue('slice_9_bnst'), partOf('po_slice_9_bnst', 'slice_9_bnst', 'slice_9'), ...
-                organism('rat_alone'), tissue('t_alone'), ...
+                tissue('t_kind_only'), kindOf('k_kind_only', 't_kind_only'), ...
                 organism('dam_1'), organism('pup_1'), partOf('po_pup', 'pup_1', 'dam_1'), ...
                 entityOf('culture', 'dish_1'), tissue('t_dish'), ...
-                partOf('po_dish', 't_dish', 'dish_1')});
+                partOf('po_dish', 't_dish', 'dish_1'), ...
+                entityOf('cell', 'cell_1'), partOf('po_cell', 'cell_1', 'slice_9'), ...
+                entityOf('group', 'cohort_1'), memberOf('mo_rat', 'rat_9', 'cohort_1'), ...
+                memberOf('mo_dam', 'dam_1', 'cohort_1'), device('patch_9')};
+            E = ndi.unittest.vintage.evaluatingSession(held);
+            S = ndi.unittest.vintage.FakeSearchSession(@(q) counted(q, E, searches));
             docs = ndi.vintage.subjectDocs(S);
             ids = sort(cellfun(@(d) char(d.id()), docs, 'UniformOutput', false));
-            testCase.verifyFalse(any(ismember({'slice_9', 'slice_9_bnst'}, ids)), ...
-                'a slice (no kind, part_of an organism) is still a v1 subject');
-            testCase.verifyEqual(ids, sort({'rat_9', 'rat_alone', 't_alone', ...
-                'dam_1', 'pup_1', 'dish_1', 't_dish'}));
-            % v2 reads still see the slice
-            e = S.database_search(ndi.query('base.id', 'exact_string', 'slice_9', ''));
-            testCase.verifyNumElements(e, 1);
+            testCase.verifyEqual(ids, sort({'rat_9', 'dam_1', 'pup_1', 'dish_1'}), ...
+                'getsubjects is not the organisms and the culture');
+            testCase.verifyEqual(searches('n'), 1, ...
+                'getsubjects on v2 is one search and walks no edge');
+            % v2 reads still see every subject type
+            e = S.database_search(ndi.query('', 'isa', 'subject'));
+            eIds = cellfun(@(d) char(d.id()), e, 'UniformOutput', false);
+            testCase.verifyTrue(all(ismember({'slice_9', 'cell_1', 'cohort_1', 't_dish'}, eIds)), ...
+                '`isa subject` (every subject type) no longer finds the parts, the cell and the group');
+        end
+
+        function testACulturedSubjectIsReturned(testCase)
+            % [getsubjects is organisms and cultures]: a v2 session whose
+            % subject is a cell culture returns the culture, matched by its
+            % node (OBI:0001876) or by the name it is stored with ("cell
+            % culture", or `culture` before the rename); its cells and a
+            % group of them are not returned
+            c = entityOf('culture', 'hela_dish');
+            typeField = c.entity.type;
+            S = ndi.unittest.vintage.evaluatingSession({c, ...
+                entityOf('cell', 'hela_cell_1'), partOf('po_hc', 'hela_cell_1', 'hela_dish'), ...
+                entityOf('group', 'hela_cells'), memberOf('mo_hc', 'hela_cell_1', 'hela_cells')});
+            docs = ndi.vintage.subjectDocs(S);
+            testCase.verifyEqual(cellfun(@(d) char(d.id()), docs, 'UniformOutput', false), ...
+                {'hela_dish'}, sprintf('the culture (stored type node "%s", name "%s") is not the one subject', ...
+                char(typeField.node), char(typeField.name)));
+            % stored by the older name only
+            for name = {'culture', 'cell culture'}
+                old = c;
+                old.entity.type = struct('node', '', 'name', name{1});
+                S = ndi.unittest.vintage.evaluatingSession({old});
+                docs = ndi.vintage.subjectDocs(S);
+                testCase.verifyNumElements(docs, 1, sprintf( ...
+                    'a culture stored with only the name "%s" is not returned', name{1}));
+            end
         end
     end
 end
@@ -181,6 +211,17 @@ end
 function p = partOf(id, child, parent)
 p = ndi.migrate.internal.etaShape.relation(child, parent, ndi.v2.vocabTerm('relation', 'part_of'), ...
     'Id', id, 'SessionId', 'sess_1', 'Datestamp', ds());
+end
+
+function p = memberOf(id, child, parent)
+p = ndi.migrate.internal.etaShape.relation(child, parent, ndi.v2.vocabTerm('relation', 'member_of'), ...
+    'Id', id, 'SessionId', 'sess_1', 'Datestamp', ds());
+end
+
+function d = counted(q, E, searches)
+% E's answer to Q, counting the search
+searches('n') = searches('n') + 1;
+d = E.database_search(q);
 end
 
 function p = kindOf(id, partId)
