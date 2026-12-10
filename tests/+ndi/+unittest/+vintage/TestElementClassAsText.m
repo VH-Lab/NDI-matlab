@@ -211,18 +211,21 @@ function p = device(id)
 p = base(id, 'entity', {}, struct('name', {}, 'value', {}));
 p.entity = struct('type', struct('node', 'COB:0001300', 'name', 'device'), ...
     'local_identifier', [id ' | 1'], 'name', id);
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = group(id)
 p = base(id, 'entity', {}, struct('name', {}, 'value', {}));
 p.entity = struct('type', struct('node', 'NCIT:C43359', 'name', 'Group'), ...
     'local_identifier', [id ' | 1'], 'name', id);
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = cellEntity(id)
 p = base(id, 'entity', {}, struct('name', {}, 'value', {}));
 p.entity = struct('type', struct('node', 'CL:0000000', 'name', 'cell'), ...
     'local_identifier', [id ' | 1'], 'name', id);
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function v = classVariable()
@@ -236,6 +239,7 @@ p = base(id, 'assertion', {'statement', 'text'}, ...
     struct('name', 'entity_id', 'value', entityId));
 p.statement = struct('variable', classVariable());
 p.text = struct('value', struct('text', cls, 'language', ''));
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = termAssertion(id, entityId, cls)
@@ -244,15 +248,18 @@ p = base(id, 'assertion', {'statement', 'term'}, ...
     struct('name', 'entity_id', 'value', entityId));
 p.statement = struct('variable', classVariable());
 p.term = struct('value', struct('node', '', 'name', cls));
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = otherTextAssertion(id, entityId, txt)
 p = textAssertion(id, entityId, txt);
-p.statement = struct('variable', struct('node', 'NCIT:C25393', 'name', 'Description'));
+p = ndi.v2.setBlockField(p, 'statement', 'variable', ...
+    struct('node', 'NCIT:C25393', 'name', 'Description'));   % either layout
 end
 
 function p = memberOf(id, childId, parentId)
 p = base(id, 'directed_relation', {'relation'}, ...
     [struct('name', 'child_id', 'value', childId), struct('name', 'parent_id', 'value', parentId)]);
 p.directed_relation = struct('relation', struct('node', 'RO:0002350', 'name', 'member of'));
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end

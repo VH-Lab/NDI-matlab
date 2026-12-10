@@ -72,6 +72,7 @@ function p = calculation(id, methodId)
 p = base(id, 'calculation', {'statement', 'interaction'}, ...
     struct('name', 'method_id', 'value', methodId));
 p.statement = struct('variable', struct('node', '', 'name', 'spike waveforms'));
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = base(id, className, superNames, deps)
@@ -87,6 +88,7 @@ function p = group(id, name)
 p = base(id, 'entity', {}, struct('name', {}, 'value', {}));
 p.entity = struct('type', struct('node', 'NCIT:C43359', 'name', 'Group'), ...
     'local_identifier', '', 'name', name);
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = memberOf(id, childId, parentId, order)
@@ -94,11 +96,13 @@ p = base(id, 'directed_relation', {'relation'}, ...
     [struct('name', 'child_id', 'value', childId), struct('name', 'parent_id', 'value', parentId)]);
 p.directed_relation = struct('relation', struct('node', 'RO:0002350', 'name', 'member of'), ...
     'order', order);
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = methodDoc(id, name, term, params)
 p = base(id, 'method', {}, struct('name', {}, 'value', {}));
 p.method = struct('name', name, 'term', term, 'parameters', {params});
+p = ndi.v2.layoutBody(p);   % the loaded schema's layout (did-schema #414)
 end
 
 function p = settingsMethod(id)
