@@ -138,6 +138,32 @@ classdef TestSubjectWalksToOrganism < matlab.unittest.TestCase
             e = S.database_search(ndi.query('base.id', 'exact_string', 'slice_9', ''));
             testCase.verifyNumElements(e, 1);
         end
+
+        function testGetsubjectsLeavesOutOnlyEpochGroups(testCase)
+            % THE TIME MODEL ([one epoch group per distinct epoch set], Jess
+            % Haley, 2026-12-02; DID-matlab #484): a standing Group entity
+            % whose members (member_of) are all recording epochs is not a v1
+            % subject and is left out. Pins the answer read through the
+            % member_of query (VH-Lab/NDI-matlab#1385). The controls: a
+            % cohort of animals is kept; a group with an epoch and an animal
+            % is kept; a group an epoch is only part_of (no member_of) is
+            % kept; the animals are kept, and the epochs are no subjects.
+            S = ndi.unittest.vintage.evaluatingSession({organism('rat_g'), organism('rat_h'), ...
+                entityOf('epoch', 'ep_1'), entityOf('epoch', 'ep_2'), ...
+                entityOf('group', 'g_epochs'), memberOf('mo_1', 'ep_1', 'g_epochs'), ...
+                memberOf('mo_2', 'ep_2', 'g_epochs'), ...
+                entityOf('group', 'g_cohort'), memberOf('mo_3', 'rat_g', 'g_cohort'), ...
+                memberOf('mo_4', 'rat_h', 'g_cohort'), ...
+                entityOf('group', 'g_mixed'), memberOf('mo_5', 'ep_1', 'g_mixed'), ...
+                memberOf('mo_6', 'rat_g', 'g_mixed'), ...
+                entityOf('group', 'g_part'), partOf('po_g', 'ep_2', 'g_part')});
+            docs = ndi.vintage.subjectDocs(S);
+            ids = sort(cellfun(@(d) char(d.id()), docs, 'UniformOutput', false));
+            testCase.verifyEqual(ids, sort({'rat_g', 'rat_h', 'g_cohort', 'g_mixed', 'g_part'}));
+            % v2 reads still see the epoch group
+            e = S.database_search(ndi.query('base.id', 'exact_string', 'g_epochs', ''));
+            testCase.verifyNumElements(e, 1);
+        end
     end
 end
 
@@ -180,6 +206,11 @@ end
 
 function p = partOf(id, child, parent)
 p = ndi.migrate.internal.etaShape.relation(child, parent, ndi.v2.vocabTerm('relation', 'part_of'), ...
+    'Id', id, 'SessionId', 'sess_1', 'Datestamp', ds());
+end
+
+function p = memberOf(id, child, parent)
+p = ndi.migrate.internal.etaShape.relation(child, parent, ndi.v2.vocabTerm('relation', 'member_of'), ...
     'Id', id, 'SessionId', 'sess_1', 'Datestamp', ds());
 end
 
