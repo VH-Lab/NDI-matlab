@@ -50,17 +50,24 @@ function [docs, report] = carryUnchangedAsV1(docs, passthrough, sourceBodies, se
 %     carried_by_class        struct array {class_name, count}, most first
 %     carried_with_second_pass_row     of carried_as_v1, those SECONDPASSROWS
 %                             names (a second-pass carry, by register row)
+%     carried_with_class_row  of carried_as_v1, those no second-pass step
+%                             named but whose CLASS a decided carry row
+%                             carries whole at the end of the batch
+%                             (classRow, below: carry-205)
 %     carried_without_second_pass_row  of carried_as_v1, the rest (pass 1
-%                             passed them through and no second-pass step
-%                             named a row: pass-1 carries cite their rows in
-%                             DID-matlab's notes)
+%                             passed them through and no second-pass step or
+%                             class row named a row: pass-1 carries cite their
+%                             rows in DID-matlab's notes)
 %     carried_by_row          struct array {row, count}, most first: the
-%                             second-pass carries by register row; the counts
-%                             sum to carried_with_second_pass_row
+%                             second-pass and class-row carries by register
+%                             row; the counts sum to
+%                             carried_with_second_pass_row + carried_with_class_row
 %     changed_by_class        the same, for changed_after_pass_one
 %     absent_by_class         the same, for absent_at_end
 %   (class_name is the class pass 1 recorded for the document)
-%   The six outcomes after the first two sum to passed_through_pass_one.
+%   The six outcomes after the first two sum to passed_through_pass_one, and
+%   carried_with_second_pass_row, carried_with_class_row and
+%   carried_without_second_pass_row sum to carried_as_v1.
 %
 %   See also ndi.migrate.local, did2.convert.v1_to_v2,
 %            did2.database.sqlitedb, did2.schema.isV1Stamp.
@@ -87,6 +94,7 @@ report = struct( ...
     'source_id_mismatch',      0, ...
     'carried_by_class',        struct('class_name', {}, 'count', {}), ...
     'carried_with_second_pass_row',    0, ...
+    'carried_with_class_row',          0, ...
     'carried_without_second_pass_row', 0, ...
     'carried_by_row',          struct('row', {}, 'count', {}), ...
     'changed_by_class',        struct('class_name', {}, 'count', {}), ...
@@ -123,6 +131,7 @@ for r = 1:numel(secondPassRows)
     end
 end
 carriedIds = {};
+carriedClass = {};
 
 carried = newTally();
 byRow = newTally();
@@ -164,6 +173,7 @@ for r = 1:numel(passthrough)
     end
     carried = bump(carried, cn);
     carriedIds{end+1} = id; %#ok<AGROW>
+    carriedClass{end+1} = cn; %#ok<AGROW>
 end
 % by row, once every carry is known (a dependency is judged against the
 % whole carried set)
@@ -181,6 +191,9 @@ for c = 1:numel(carriedIds)
             row = 'carry-064';   % [dependents of a carried document carry]
         end
         byRow = bump(byRow, row);
+    elseif ~isempty(classRow(carriedClass{c}))
+        report.carried_with_class_row = report.carried_with_class_row + 1;
+        byRow = bump(byRow, classRow(carriedClass{c}));
     else
         report.carried_without_second_pass_row = ...
             report.carried_without_second_pass_row + 1;
@@ -191,6 +204,26 @@ rowTable = asTable(byRow);
 report.carried_by_row = struct('row', {rowTable.class_name}, 'count', {rowTable.count});
 report.changed_by_class = asTable(changed);
 report.absent_by_class = asTable(absent);
+end
+
+function row = classRow(className)
+%CLASSROW The carry register row that carries every document of CLASSNAME
+%   whole at the end of the batch, or '' for none.
+%
+%   carry-205: a v1 `daqreader_image_epochdata_ingested` (a camera recording's
+%   ingested epoch data) is carried whole as v1 and counted until a dataset
+%   with camera recordings is migrated (Decided by Jess Haley, 2026-12-10
+%   [camera recordings carried until a dataset holds them], did-schema
+%   did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#527).
+%   DID-matlab's pass 1 hands it on unchanged and no step converts it, so it
+%   reaches this step with no row of its own.
+% carry-register: carry-205
+switch char(className)
+    case 'daqreader_image_epochdata_ingested'
+        row = 'carry-205';
+    otherwise
+        row = '';
+end
 end
 
 function t = newTally()

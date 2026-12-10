@@ -529,6 +529,34 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             verifyEmpty(testCase, rep0.carried_by_row);
         end
 
+        function testACameraRecordingCarriedAtTheEndCountsUnderCarry205(testCase)
+            % [camera recordings carried until a dataset holds them] (Jess
+            % Haley, 2026-12-10; did-schema#527): a v1
+            % daqreader_image_epochdata_ingested stored as its v1 source at
+            % the end of the batch, which no second-pass step named, is
+            % counted under carry-205; another class with no row is not.
+            a = makeV1Body('alpha');
+            b = makeV1Body('beta');
+            r = did2.convert.v1_to_v2({a, b}, 'Validate', false);
+            cam = a;
+            cam.document_class.class_name = 'daqreader_image_epochdata_ingested';
+            [~, rep] = ndi.migrate.internal.carryUnchangedAsV1(r.migrated, ...
+                r.passthrough, {cam, b});
+            verifyEqual(testCase, rep.carried_as_v1, 2);
+            verifyEqual(testCase, rep.carried_with_class_row, 1);
+            verifyEqual(testCase, rep.carried_without_second_pass_row, 1);
+            verifyEqual(testCase, rep.carried_with_second_pass_row, 0);
+            verifyEqual(testCase, {rep.carried_by_row.row}, {'carry-205'});
+            verifyEqual(testCase, [rep.carried_by_row.count], 1);
+            % a second-pass row named for the same document wins over the class row
+            rows = struct('id', {a.base.id}, 'row', {'carry-080'});
+            [~, rep2] = ndi.migrate.internal.carryUnchangedAsV1(r.migrated, ...
+                r.passthrough, {cam, b}, rows);
+            verifyEqual(testCase, rep2.carried_with_second_pass_row, 1);
+            verifyEqual(testCase, rep2.carried_with_class_row, 0);
+            verifyEqual(testCase, {rep2.carried_by_row.row}, {'carry-080'});
+        end
+
         function testADependentOfACarriedDocumentCountsUnderCarry064(testCase)
             % [dependents of a carried document carry] (Jess Haley,
             % 2026-10-26): a record whose `dependency` is itself carried as
