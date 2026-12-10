@@ -320,11 +320,24 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
             testCase.verifyEqual(report.cross_session_collapsible, 1);
             testCase.verifyEmpty(firstWithId(kept, 'sw_b'));
             testCase.verifyEqual(depValue(firstWithId(kept, 'leaf_2'), 'software_id'), 'sw_a');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'ds_1');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a_version')), 'ds_1');
             % the session document that points at it stays in its session
             testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'leaf_2')), 'sess_2');
-            testCase.verifyEqual(report.moved_to_dataset_level, 2);
+            if ndi.v2.sessionIsStated()
+                % Decided by Jess Haley, 2026-12-10 [dataset-level documents
+                % have no session membership]: where membership is stated
+                % the one entity is not moved and no session is written for
+                % it (TestSoftwareDedupFlat checks the stated case on bodies
+                % with no session at all)
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'sess_1', ...
+                    'not moved: nothing is written');
+                testCase.verifyEqual(report.moved_to_dataset_level, 0);
+                testCase.verifyEqual(report.dataset_level_not_moved, 2);
+                testCase.verifyEqual(report.dataset_level_move, 'stated: not moved');
+            else
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'ds_1');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a_version')), 'ds_1');
+                testCase.verifyEqual(report.moved_to_dataset_level, 2);
+            end
         end
 
         function testObjectSoftwareStaysInEachSession(testCase)
@@ -345,12 +358,33 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
                 {datasetEntity('ds_1'), o1, vo1, o2, vo2, s1, s2, a, va, b, vb, leaf});
             testCase.verifyEqual(report.scope, 'dataset');
             testCase.verifyEqual(report.object_software, 2);
-            testCase.verifyEqual(report.software_merged_away, 1, 'the calculation software only');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o1')), 'sess_1');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2')), 'sess_2');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2_version')), 'sess_2');
-            testCase.verifyEqual(depValue(firstWithId(kept, 'sys_2'), 'software_id'), 'sw_o2');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'ds_1');
+            if ndi.v2.sessionIsStated()
+                % [dataset-level documents have no session membership] (Jess
+                % Haley, 2026-12-10) supersedes H1 (a) where membership is
+                % stated: no software is an object-rebuild key, so the two
+                % sessions' mints of the object software are one entity too,
+                % in every session that uses it, and it is not moved
+                testCase.verifyEqual(report.object_software_rule, 'merged (stated)');
+                testCase.verifyEqual(report.software_merged_away, 2);
+                testCase.verifyEmpty(firstWithId(kept, 'sw_o2'));
+                testCase.verifyEqual(depValue(firstWithId(kept, 'sys_2'), 'software_id'), 'sw_o1');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o1')), 'sess_1', ...
+                    'not moved: nothing is written');
+            else
+                testCase.verifyEqual(report.object_software_rule, 'kept in each session');
+                testCase.verifyEqual(report.software_merged_away, 1, 'the calculation software only');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o1')), 'sess_1');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2')), 'sess_2');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2_version')), 'sess_2');
+                testCase.verifyEqual(depValue(firstWithId(kept, 'sys_2'), 'software_id'), 'sw_o2');
+            end
+            if ndi.v2.sessionIsStated()
+                % [dataset-level documents have no session membership]
+                % (Jess Haley, 2026-12-10): not moved where membership is stated
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'sess_1');
+            else
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'ds_1');
+            end
             testCase.verifyEqual(depValue(firstWithId(kept, 'leaf_2'), 'software_id'), 'sw_a');
             % within ONE session, two mints of the object software still merge
             [o3, vo3] = software88('sw_o3', 'sess_1', 'ndi.daq.system.mfdaq', '');
