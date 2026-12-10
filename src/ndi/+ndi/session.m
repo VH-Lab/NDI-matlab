@@ -1799,16 +1799,21 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % S = ndi.session.statedDocuments(DOCUMENTS, SESSIONIDS): a
             % logical array, true for each ndi.document of the cell array
             % DOCUMENTS that is a did_v2 document with no session id (its
-            % entry of the cellstr SESSIONIDS is empty) on a schema where
+            % entry of the cellstr SESSIONIDS is empty, or it stores none) on a schema where
             % membership is stated (ndi.v2.sessionIsStated). All false on
             % any other schema, so nothing changes there.
+            % A v2 document that STORES no session id (ndi.v2.storedSessionId)
+            % counts even when its session_id reads non-empty: a session or
+            % dataset entity (a reference Data Set among them) reads its own
+            % id there (ndi.v2.sessionIdOf), which is not a stored session.
             S = false(size(documents));
-            empty = cellfun(@isempty, sessionIds);
-            if ~any(empty(:)) || ~ndi.v2.sessionIsStated()
+            if ~ndi.v2.sessionIsStated()
                 return;
             end
-            for k = reshape(find(empty), 1, [])
-                S(k) = did2.schema.isV2Stamp(documents{k}.document_properties);
+            for k = 1:numel(documents)
+                p = documents{k}.document_properties;
+                S(k) = did2.schema.isV2Stamp(p) && ...
+                    (isempty(sessionIds{k}) || isempty(ndi.v2.storedSessionId(p)));
             end
         end % statedDocuments()
 

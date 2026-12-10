@@ -103,7 +103,7 @@ docs = sessionRecord(reference, sid, 'Name', options.Name, ...
 docs = [docs, reshape(options.Documents, 1, [])];
 stated = ndi.v2.sessionIsStated();
 for k = 1:numel(docs)
-    if stated && isempty(storedSessionId(docs{k})) && did2.schema.isV2Stamp(docs{k})
+    if stated && isempty(ndi.v2.storedSessionId(docs{k})) && did2.schema.isV2Stamp(docs{k})
         continue;   % membership is stated: a v2 document stores no session id
     end
     if ~strcmp(ndi.v2.sessionIdOf(docs{k}), sid)
@@ -132,23 +132,5 @@ session = ndi.session.dir(path);
 if ~strcmp(session.id(), sid)
     error('ndi:setup:V2:sessionMismatch', ...
         'The session opened with id %s, not the id just written (%s).', session.id(), sid);
-end
-end
-
-function sid = storedSessionId(doc)
-% the session id DOC STORES: its base.session_id field, else its session_id
-% edge; '' when it stores none. Unlike ndi.v2.sessionIdOf, a session or
-% dataset entity's own id is not read as a stored id: where membership is
-% stated (ndi.v2.sessionIsStated) a v2 document stores none, and the entity
-% names itself, which is not a stored session id.
-p = ndi.v2.props(doc);
-sid = '';
-if isfield(p, 'base') && isstruct(p.base) && isscalar(p.base) && isfield(p.base, 'session_id')
-    sid = char(p.base.session_id);
-    return;
-end
-ids = ndi.v2.edgeIds(p, 'session_id');
-if ~isempty(ids)
-    sid = char(ids{1});
 end
 end
