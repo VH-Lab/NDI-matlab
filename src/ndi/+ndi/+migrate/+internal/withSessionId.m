@@ -19,6 +19,11 @@ function body = withSessionId(body, sessionId)
 %       2026-11-30): a base.session_id and a `session_id` edge already on
 %       BODY are removed, and none is written. The database's session index
 %       derives the session from what BODY states.
+%       A did_v1-stamped BODY (did2.schema.isV2Stamp false) is recorded and
+%       gets the base.session_id FIELD, as on a schema that declares it: a
+%       v1 document keeps base.session_id on every schema (an existing one
+%       is overwritten in place, so softwareDedup's dataset-level move
+%       does happen for a v1 body).
 %   The edge is written in the shape BODY's depends_on already uses (`value`,
 %   as every second-pass builder writes, or `document_id`).
 %
@@ -41,6 +46,17 @@ if stated
     % stored nowhere, but kept for this migration run's second pass
     % (ndi.migrate.internal.bodySessions, read by sessionOf)
     ndi.migrate.internal.bodySessions('record', body, sessionId);
+    if ~did2.schema.isV2Stamp(body)
+        % a did_v1 body (a document carried as v1) keeps its v1 shape,
+        % base.session_id included: stated membership is a v2 rule, and a
+        % v1 document is checked against NDI's v1 templates. Written as the
+        % non-stated field path writes it.
+        if ~isfield(body, 'base') || ~isstruct(body.base)
+            body.base = struct();
+        end
+        body.base.session_id = sessionId;
+        return;
+    end
 end
 if ~stated && ~isEdge()
     if ~isfield(body, 'base') || ~isstruct(body.base)

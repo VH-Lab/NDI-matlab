@@ -57,6 +57,32 @@ classdef TestStatedSessionMembership < matlab.unittest.TestCase
                 'the other edges stay');
         end
 
+        function testWithSessionIdLeavesAV1BodyAlone(testCase)
+            % a did_v1 body (carried as v1) keeps base.session_id: stated
+            % membership is a v2 rule
+            useStatedSchema(testCase);
+            b = struct();
+            b.document_class = struct('class_name', 'subject', 'schema_version', 'did_v1');
+            b.base = struct('id', 's_1', 'session_id', 'sess_1', 'name', '');
+            b.depends_on = struct('name', {}, 'value', {});
+            out = ndi.migrate.internal.withSessionId(b, 'sess_1');
+            testCase.verifyEqual(out, b, 'a v1 body is returned unchanged');
+        end
+
+        function testWithSessionIdWritesAV1BodysSession(testCase)
+            % a did_v1 body keeps base.session_id on every schema, so a move
+            % (softwareDedup's dataset level) writes it, in place
+            useStatedSchema(testCase);
+            b = struct();
+            b.document_class = struct('class_name', 'subject', 'schema_version', 'did_v1');
+            b.base = struct('id', 's_1', 'session_id', 'sess_1', 'name', '');
+            b.depends_on = struct('name', {}, 'value', {});
+            out = ndi.migrate.internal.withSessionId(b, 'ds_1');
+            testCase.verifyEqual(out.base.session_id, 'ds_1', 'base.session_id written');
+            testCase.verifyEqual(fieldnames(out.base), fieldnames(b.base), 'field order kept');
+            testCase.verifyEqual(out.depends_on, b.depends_on, 'no edge added');
+        end
+
         function testLayoutBodyStoresNoSession(testCase)
             useStatedSchema(testCase);
             b = struct();
@@ -108,7 +134,53 @@ classdef TestStatedSessionMembership < matlab.unittest.TestCase
             testCase.verifyEqual(d2.document_properties, d.document_properties, ...
                 'set_session_id stores nothing on a stated v2 document');
         end
+
+        function testEdgeTargetsNamesEveryEdge(testCase)
+            % what database_rm counts a kept dependent's dangling edges with
+            useStatedSchema(testCase);
+            s = struct();
+            s.document_class = struct('class_name', 'assertion', 'class_version', '1.0.0', ...
+                'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'), ...
+                'schema_version', 'did_v2');
+            s.id = 'a_1';
+            s.creation_timestamp = '2024-01-01T00:00:00.000Z';
+            s.depends_on = struct('name', {'entity_id', 'method_id', 'empty_id'}, ...
+                'value', {'e_1', 'm_1', ''});
+            ids = ndi.session.edgeTargets(ndi.document(s));
+            testCase.verifyEqual(ids, {'e_1', 'm_1'}, 'every named target, no empty one');
+        end
+
+        function testRemovalClosureKeepsWhatOnlyAKeptDependentReaches(testCase)
+            % database_rm removes R. A depends on R but is also in another
+            % session, so ownedDependents has already dropped it. C (owned
+            % by this session) depends only on A: nothing C names is
+            % removed, so C must NOT be removed. B depends on R and D on B:
+            % both are removed (the fixed point reaches D through B).
+            useStatedSchema(testCase);
+            C = edgeDoc('c_1', {'a_1'});
+            B = edgeDoc('b_1', {'r_1'});
+            D = edgeDoc('d_1', {'b_1'});
+            out = ndi.session.removalClosure({D, C, B}, {'r_1'});
+            ids = cellfun(@(d) d.id(), out, 'UniformOutput', false);
+            testCase.verifyEqual(ids, {'d_1', 'b_1'}, ...
+                'D and B are removed, in order; C, reached only through kept A, is not');
+            testCase.verifyEmpty(ndi.session.removalClosure({C}, {'r_1'}), ...
+                'C alone, its only target kept: nothing removed');
+        end
     end
+end
+
+function d = edgeDoc(id, targets)
+% a v2 assertion whose depends_on edges name TARGETS
+s = struct();
+s.document_class = struct('class_name', 'assertion', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'), ...
+    'schema_version', 'did_v2');
+s.id = id;
+s.creation_timestamp = '2024-01-01T00:00:00.000Z';
+names = arrayfun(@(k) sprintf('entity_id_%d', k), 1:numel(targets), 'UniformOutput', false);
+s.depends_on = struct('name', names, 'value', targets);
+d = ndi.document(s);
 end
 
 function requireV2(testCase)

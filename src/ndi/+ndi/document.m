@@ -672,10 +672,18 @@ classdef document < did.document
             % (v1 base.datestamp, base.creation_timestamp, and a flat v2
             % document's top-level document_creation_timestamp; did-schema
             % [document_creation_timestamp], 2026-12-01; ndi.v2.rootField).
+            % A document with no stamp under any name errors as before
+            % (reading its base.datestamp), never a datetime('').
             %
             for i=1:numel(docArray)
-                t(i) = datetime(char(ndi.v2.rootField(docArray{i}.document_properties, ...
-                    'document_creation_timestamp', '')),'timezone','UTCLeapSeconds');
+                stamp = ndi.v2.rootField(docArray{i}.document_properties, ...
+                    'document_creation_timestamp', []);
+                if isempty(stamp)
+                    % no stamp found: the read that errored before the flat
+                    % layout (base.datestamp), so the error is unchanged
+                    stamp = docArray{i}.document_properties.base.datestamp;
+                end
+                t(i) = datetime(char(stamp),'timezone','UTCLeapSeconds');
             end
 
             [tsort,tsortindex] = sort(t);

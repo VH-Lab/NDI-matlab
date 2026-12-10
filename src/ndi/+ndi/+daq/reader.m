@@ -387,8 +387,7 @@ classdef reader < ndi.ido & ndi.documentservice
             %
             % Returns, as ndi.document objects, an `acquisition_reader` whose
             % id is the reader's id (`reader_string` READER_STRING when it is
-            % not empty; on a flat schema `format`, its file-format term,
-            % ndi.daq.readerFormatTerm) and the `software` entity its `software_id` names,
+            % not empty, on every schema) and the `software` entity its `software_id` names,
             % whose `name` is the reader's class, in NDI_SESSION_OBJ -- the
             % shape DID-matlab's +migrators_j/daqreader.m and daqreader_ndr.m
             % write for a v1 `daqreader` / `daqreader_ndr`, and the one the
@@ -402,21 +401,11 @@ classdef reader < ndi.ido & ndi.documentservice
             sw = ndi.setup.V2.entityDocuments('software', ...
                 struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
             f = struct();
-            if ~isempty(reader_string) && ndi.v2.isFlat()
-                % on a flat schema the reader string is stored as its
-                % file-format term, `format` (did-schema [field renames for
-                % consistency], Jess Haley, 2026-12-01); a reader string
-                % with no term is refused rather than dropped, since the
-                % reader could not be rebuilt without it
-                [t, ok] = ndi.daq.readerFormatTerm(reader_string);
-                if ~ok
-                    error('NDI:daq:reader:noFormatTerm', ...
-                        ['the NDR reader string ''%s'' has no file-format term ' ...
-                         '(ndi.daq.readerFormatTerm), so a flat ' ...
-                         'acquisition_reader cannot record it'], char(reader_string));
-                end
-                f.format = t;
-            elseif ~isempty(reader_string)
+            if ~isempty(reader_string)
+                % `reader_string` on every schema: the did-schema flat switch
+                % keeps it on acquisition_reader (the reader design is
+                % undecided; no `format` rename is built), so it is written
+                % exactly as on a nested schema
                 f.reader_string = char(reader_string);
             end
             r = did2.build.document('acquisition_reader', f, ...

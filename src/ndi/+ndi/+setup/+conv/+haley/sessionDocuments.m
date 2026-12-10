@@ -191,7 +191,7 @@ for k = 1:numel(systems)
     sys = systems{k};
     [readerString, filePattern] = systemFiles(sys);
     if ~isKey(readers, readerString)
-        d = did2.build.document('acquisition_reader', readerFields(readerString, filePattern), ...
+        d = did2.build.document('acquisition_reader', struct('reader_string', readerString), ...
             'SessionId', sid, 'Edges', struct('software_id', ndi.document.idOf(sw.reader)));
         readers(readerString) = ndi.document.idOf(d);
         docs{end+1} = d; %#ok<AGROW>
@@ -330,30 +330,6 @@ switch sys
     otherwise
         error('ndi:setup:conv:haley:unknownSystem', 'Unknown acquisition system "%s".', sys);
 end
-end
-
-function f = readerFields(readerString, filePattern)
-% An acquisition_reader's fields: `reader_string`, or on a flat schema
-% `format`, the file-format term of the files the reader reads (did-schema
-% [field renames for consistency], Jess Haley, 2026-12-01;
-% ndi.daq.readerFormatTerm). The `video` reader reads several formats, so
-% the files' extension (from FILEPATTERN) decides.
-arguments
-    readerString {mustBeText}
-    filePattern {mustBeText}
-end
-if ~ndi.v2.isFlat()
-    f = struct('reader_string', readerString);
-    return;
-end
-ext = regexp(filePattern, '\.(\w+)\\>$', 'tokens', 'once');
-if isempty(ext); ext = {''}; end
-[t, ok] = ndi.daq.readerFormatTerm(readerString, 'FileExtension', ext{1});
-if ~ok
-    error('ndi:setup:conv:haley:noFormatTerm', ...
-        'The reader "%s" (files %s) has no file-format term.', readerString, filePattern);
-end
-f = struct('format', t);
 end
 
 function key = instrumentFor(sys)
