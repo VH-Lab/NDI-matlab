@@ -824,8 +824,12 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             v1 = describeStrain(v1, 'rat2_strain', 'a Cre line');
             [kept, minted] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             for k = 1:numel(minted)
-                if ndi.v2.hasBlock(minted{k}, 'entity') && isfield(ndi.v2.blockStruct(minted{k}, 'entity'), 'notes')
-                    minted{k}.entity = rmfield(ndi.v2.blockStruct(minted{k}, 'entity'), 'notes');
+                if ndi.v2.isFlatDocument(minted{k})   % the entity's notes, in either layout
+                    if strcmp(minted{k}.document_class.class_name, 'entity') && isfield(minted{k}, 'notes')
+                        minted{k} = rmfield(minted{k}, 'notes');
+                    end
+                elseif isfield(minted{k}, 'entity') && isfield(minted{k}.entity, 'notes')
+                    minted{k}.entity = rmfield(minted{k}.entity, 'notes');
                 end
             end
             R = ndi.migrate.internal.strainFieldsAfterSecondPass([kept, minted], v1);

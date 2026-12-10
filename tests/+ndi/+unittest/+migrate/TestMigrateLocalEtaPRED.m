@@ -1111,8 +1111,7 @@ doc = [];
 if isempty(docId); return; end
 for k = 1:numel(bodies)
     d = bodies{k};
-    if isstruct(d) && isfield(d, 'base') && isfield(ndi.v2.blockStruct(d, 'base'), 'id') ...
-            && strcmp(ndi.document.idOf(d), docId)
+    if isstruct(d) && strcmp(ndi.document.idOf(d), docId)   % either layout
         doc = d;
         return;
     end
