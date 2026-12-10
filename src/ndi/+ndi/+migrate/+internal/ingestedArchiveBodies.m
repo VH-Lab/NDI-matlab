@@ -1176,7 +1176,8 @@ sid = char(did2.schema.cache.sessionIdOf(tb));
 ts = char(ndi.v2.rootField(tb, 'creation_timestamp', ''));   % either layout
 tsArg = {};
 if ~isempty(ts); tsArg = {'CreationTimestamp', ts}; end
-value = did2.build.document('time', struct('data_body', true), ...
+% the data-body flag is `external` on a flat schema (ndi.v2.flatFieldName)
+value = did2.build.document('time', struct(ndi.v2.flatFieldName('value', 'data_body'), true), ...
     'Id', kq.id, 'SessionId', sid, 'Validate', false, tsArg{:});
 db = ndi.v2.blockStruct(tb, 'data_body');   % either layout
 timeTerm = struct('node', 'om:Time', 'name', 'time');
@@ -1777,7 +1778,8 @@ try
             docs = [docs, {obs, body}]; %#ok<AGROW>
         else
             tvId = did2.convert.mintId('unpacked event times value', key);
-            tv = did2.build.document('time', struct('data_body', true, 'data_type', 'float64'), ...
+            tv = did2.build.document('time', struct(ndi.v2.flatFieldName('value', 'data_body'), true, ...
+                'data_type', 'float64'), ...   % `external` flat (ndi.v2.flatFieldName)
                 'Id', tvId, 'SessionId', sid, 'Validate', false, tsArg{:});
             [fi, w] = writeFloats(p.times, storeDir, ['times|' key]);
             written{end+1} = w; %#ok<AGROW>

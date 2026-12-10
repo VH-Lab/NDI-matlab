@@ -655,10 +655,15 @@ classdef document < did.document
             % Find the newest document among an array of ndi.document objects.
             %
             % The newest document is returned in D, along with the index I.
-            % T is the datestamp of each document as a datetime object.
+            % T is the datestamp of each document as a datetime object: its
+            % creation timestamp in either layout and under any of its names
+            % (v1 base.datestamp, base.creation_timestamp, and a flat v2
+            % document's top-level document_creation_timestamp; did-schema
+            % [document_creation_timestamp], 2026-12-01; ndi.v2.rootField).
             %
             for i=1:numel(docArray)
-                t(i) = datetime(docArray{i}.document_properties.base.datestamp,'timezone','UTCLeapSeconds');
+                t(i) = datetime(char(ndi.v2.rootField(docArray{i}.document_properties, ...
+                    'document_creation_timestamp', '')),'timezone','UTCLeapSeconds');
             end
 
             [tsort,tsortindex] = sort(t);

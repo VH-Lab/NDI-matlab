@@ -11,7 +11,15 @@ function path = layoutPath(className, fieldPath)
 %   the flat path apart (Jess Haley, 2026-12-02 [queries rewritten to flat
 %   paths by hand]).
 %
-%   See also ndi.v2.classFieldQuery, ndi.v2.isFlat.
+%   A field renamed for the flat layout is named by its old (nested) name
+%   and written under its flat name on a flat schema: the first segment of
+%   FIELDPATH goes through ndi.v2.flatFieldName(CLASSNAME, ...), so
+%   ('entity', 'type.node') is 'entity_type.node' flat ([timestamps,
+%   entity_type and text_kind], Jess Haley, 2026-12-01) and ('value',
+%   'data_body') is 'external' ([data_body flag is external]). The class is
+%   the one the caller names, never guessed from the path.
+%
+%   See also ndi.v2.classFieldQuery, ndi.v2.isFlat, ndi.v2.flatFieldName.
 
 arguments
     className {mustBeTextScalar}
@@ -24,7 +32,9 @@ path = [className '.' fieldPath];
 if ndi.v2.isFlat()
     try
         if did2.schema.cache.shared().hasClass(className)
-            path = fieldPath;
+            parts = strsplit(fieldPath, '.');
+            parts{1} = ndi.v2.flatFieldName(className, parts{1});
+            path = strjoin(parts, '.');
         end
     catch
     end

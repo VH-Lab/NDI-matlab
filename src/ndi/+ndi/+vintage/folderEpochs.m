@@ -217,11 +217,10 @@ function tf = isEpochEntity(p)
 % 'epoch' by older migrations), as ndi.vintage.epochSeries reads it
 tf = false;
 e = ndi.v2.blockStruct(p, 'entity');   % either layout
-if ~isstruct(e) || ~isfield(e, 'type') ...
-        || ~isstruct(e.type) || ~isfield(e, 'local_identifier')
+t = ndi.v2.blockOf(p, 'entity', 'type', []);   % `type`, or `entity_type` flat (ndi.v2.flatFieldName)
+if ~isstruct(e) || ~isstruct(t) || ~isfield(e, 'local_identifier')
     return;
 end
-t = e.type;
 name = ''; node = '';
 if isfield(t, 'name'); name = char(t.name); end
 if isfield(t, 'node'); node = char(t.node); end

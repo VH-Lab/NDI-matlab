@@ -20,9 +20,12 @@ function body = layoutBody(body)
 %     - a value kind's cell, `<kind>.value`, is written under the field the
 %       schema names for the kind (ndi.v2.valueCellName: `mass`, `term`, ...;
 %       [a quantity cell is named for its kind], 2026-12-02);
-%     - the data-body flag `value.data_body` is written as `external` when the
-%       `value` class declares `external` ([data_body flag is external],
-%       2026-12-01).
+%     - the data-body flag `value.data_body` is written as `external`
+%       ([data_body flag is external], 2026-12-01), and the entity's
+%       `entity.type` as `entity_type` ([timestamps, entity_type and
+%       text_kind], 2026-12-01), as ndi.v2.flatFieldName names them;
+%     - the creation timestamp is document_creation_timestamp
+%       ([document_creation_timestamp], 2026-12-01).
 %
 %   It is for the writers that assemble a v2 body by hand (the second-pass
 %   assemblers' ndi.migrate.internal.etaShape, and the bodies they edit):
@@ -97,9 +100,10 @@ for i = 1:numel(names)
         target = fn;
         if strcmp(fn, 'value') && isValueKind(c, blockName)
             target = ndi.v2.valueCellName(blockName);   % the cell named for its kind
-        elseif strcmp(blockName, 'value') && strcmp(fn, 'data_body') ...
-                && valueDeclares(c, 'external')
-            target = 'external';
+        else
+            % a field renamed for the flat layout: value.data_body ->
+            % external, entity.type -> entity_type (ndi.v2.flatFieldName)
+            target = ndi.v2.flatFieldName(blockName, fn);
         end
         if any(strcmp(target, envelope))
             error('ndi:v2:layoutBody:ambiguousField', ...
@@ -125,20 +129,14 @@ end
 body = flat;
 end
 
-function name = rootStampName(c)
-% creation_timestamp, or document_creation_timestamp where the root declares it
-name = 'creation_timestamp';
-if rootDeclares(c, 'document_creation_timestamp')
-    name = 'document_creation_timestamp';
-end
+function name = rootStampName(~)
+% document_creation_timestamp on a flat schema, unless its root still declares
+% only creation_timestamp (ndi.v2.flatFieldName)
+name = ndi.v2.flatFieldName('base', 'creation_timestamp');
 end
 
 function tf = rootDeclares(c, fieldName)
 tf = classDeclares(c, rootClass(c), fieldName);
-end
-
-function tf = valueDeclares(c, fieldName)
-tf = c.hasClass('value') && classDeclares(c, 'value', fieldName);
 end
 
 function r = rootClass(c)

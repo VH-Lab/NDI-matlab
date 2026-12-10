@@ -21,7 +21,8 @@ if isempty(name) || isempty(sessionId)
     return;
 end
 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-ent = struct('type', did2.build.term('', 'software'), 'name', name, ...
+% `entity_type` on a flat schema (ndi.v2.flatFieldName)
+ent = struct(ndi.v2.flatFieldName('entity', 'type'), did2.build.term('', 'software'), 'name', name, ...
     'local_identifier', name);
 if ~isempty(version)
     ent.local_identifier = [name '@' version];
