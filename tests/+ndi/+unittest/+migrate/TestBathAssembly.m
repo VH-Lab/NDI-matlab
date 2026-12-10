@@ -428,9 +428,11 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             testCase.verifyFalse(isfield(osm, 'osmolar'));
             testCase.verifyEqual(osm.source_unit.name, 'mOsm');
             gaps = did2.convert.migrationReport('gaps', ndi.document.idOf(f));
+            % the paths in the loaded schema's layout (did2.build.gapPath:
+            % as written on a nested schema, flat on a flat one; did-schema #414)
             testCase.verifyEqual(sort({gaps.field}), sort({ ...
-                'formulation.value.ingredients(2).concentration.canonical', ...
-                'formulation.value.osmolarity.osmolar'}));
+                did2.build.gapPath('formulation.value.ingredients(2).concentration.canonical', 'formulation'), ...
+                did2.build.gapPath('formulation.value.osmolarity.osmolar', 'formulation')}));
         end
 
         function testAnOsmolarityWithNoUnitWritesNoUnit(testCase)
@@ -443,7 +445,8 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             testCase.verifyFalse(isfield(osm, 'source_unit'));
             testCase.verifyFalse(isfield(osm, 'osmolar'));
             gaps = did2.convert.migrationReport('gaps', ndi.document.idOf(f));
-            testCase.verifyEqual({gaps.field}, {'formulation.value.osmolarity.osmolar'});
+            testCase.verifyEqual({gaps.field}, ...
+                {did2.build.gapPath('formulation.value.osmolarity.osmolar', 'formulation')});   % the schema's layout
         end
 
         function testCanonicalsAndGapsPassTheValidator(testCase)

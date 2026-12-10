@@ -205,7 +205,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(sd, 'entity', 'type'), 'strain'));
             testCase.verifyEqual(ndi.v2.blockOf(sd, 'entity', 'name'), 'SD');
             testCase.verifyFalse(isfield(sd, 'strain'));
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(sd, 'base'), 'name'), ...
+            testCase.verifyFalse((isfield(sd, 'base') && isfield(sd.base, 'name')), ...
                 'V_eta documents never write base.name (#73 item 54)');
             testCase.verifyNotEmpty(sessionOf(sd));
         end

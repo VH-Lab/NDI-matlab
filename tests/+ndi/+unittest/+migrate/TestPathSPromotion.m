@@ -163,7 +163,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             partId = ndi.document.idOf(part);
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(part, 'entity', 'type'), 'tissue'));
             testCase.verifyNotEmpty(ndi.v2.blockOf(part, 'entity', 'local_identifier'));
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(part, 'base'), 'name'));
+            testCase.verifyFalse((isfield(part, 'base') && isfield(part.base, 'name')));
 
             dose = firstOfClass(kept, 'manipulation');
             testCase.verifyEqual(depValue(dose, 'entity_id'), partId);

@@ -98,7 +98,14 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
         end
 
         function testPathSPromotionMintsTheShapeOfTheSchema(testCase)
-            for hasField = [true, false]
+            shapes = [true, false];
+            if ndi.v2.isFlat()
+                % the `base.session_id` field shape is the nested layout's; a
+                % flat schema keeps the session as the `session_id` edge
+                % (did-schema #414), so only the edge shape is minted there
+                shapes = false;
+            end
+            for hasField = shapes
                 useSchema(testCase, hasField);
                 [~, minted, changed] = ndi.migrate.internal.pathSPromotion( ...
                     treatmentWithSite());
