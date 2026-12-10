@@ -151,9 +151,37 @@ new = rows(:, 2)';
 declarer = rows(:, 3)';
 end
 
+function m = memo(c)
+% the per-schema memo of chainOf and ownFieldNames: one set of maps per
+% did2.schema.cache.shared() instance (setSchemaPath builds a new one, so a
+% change of schema path starts a new memo); no memo without a cache
+persistent owner store
+if isempty(c)
+    m = struct('chain', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
+        'own', containers.Map('KeyType', 'char', 'ValueType', 'any'));
+    return;
+end
+if isempty(store) || isempty(owner) || ~isvalid(owner) || owner ~= c
+    owner = c;
+    store = struct('chain', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
+        'own', containers.Map('KeyType', 'char', 'ValueType', 'any'));
+end
+m = store;
+end
+
 function chain = chainOf(c, className)
 % CLASSNAME, its superclasses on the loaded schema, its 2026-10-08 aliases,
-% and `entity` for an entity class merged into it
+% and `entity` for an entity class merged into it (memoised per schema)
+m = memo(c);
+if isKey(m.chain, className)
+    chain = m.chain(className);
+    return;
+end
+chain = computeChain(c, className);
+m.chain(className) = chain;
+end
+
+function chain = computeChain(c, className)
 chain = {className};
 if ~isempty(c)
     try
@@ -196,6 +224,17 @@ end
 end
 
 function names = ownFieldNames(c, className)
+% the field names CLASSNAME itself declares (memoised per schema)
+m = memo(c);
+if isKey(m.own, className)
+    names = m.own(className);
+    return;
+end
+names = computeOwnFieldNames(c, className);
+m.own(className) = names;
+end
+
+function names = computeOwnFieldNames(c, className)
 names = {};
 try
     if ~c.hasClass(className)
