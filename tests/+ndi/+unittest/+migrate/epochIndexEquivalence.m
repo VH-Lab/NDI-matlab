@@ -281,8 +281,9 @@ for k = 1:numel(docs)
         % the class variable by node EMPTY:0000401 or by its old name
         % (ndi.vintage.isElementClassVariable, [variable terms batch 1])
         isClass = false;
-        if isfield(s, 'statement') && isfield(s.statement, 'variable')
-            isClass = ndi.vintage.isElementClassVariable(s.statement.variable);
+        v = ndi.v2.blockOf(s, 'statement', 'variable', []);   % either layout
+        if ~isempty(v)
+            isClass = ndi.vintage.isElementClassVariable(v);
         end
         if isClass && isempty(T.class_assertion)
             T.class_assertion = char(ndi.document.idOf(s));
@@ -293,9 +294,9 @@ for k = 1:numel(docs)
     for r = 1:numel(rel)
         s = rel{r}.toStruct();
         n = '';
-        if isfield(s, 'directed_relation') && isfield(s.directed_relation, 'relation') ...
-                && isfield(s.directed_relation.relation, 'name')
-            n = char(s.directed_relation.relation.name);
+        rl = ndi.v2.blockOf(s, 'directed_relation', 'relation', []);   % either layout
+        if isstruct(rl) && isfield(rl, 'name')
+            n = char(rl.name);
         end
         if contains(lower(n), 'derived') && isempty(T.derived_relation)
             T.derived_relation = char(ndi.document.idOf(s));
