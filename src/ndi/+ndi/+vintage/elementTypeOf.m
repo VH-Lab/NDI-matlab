@@ -199,26 +199,23 @@ end
 
 function v = variableOf(p)
 v = struct('node', '', 'name', '');
-for blk = {'statement', 'subject_statement'}
-    if isfield(p, blk{1}) && isstruct(p.(blk{1})) && isfield(p.(blk{1}), 'variable')
-        v = asTerm(p.(blk{1}).variable);
-        return;
-    end
+x = ndi.v2.blockOf(p, 'statement', 'variable', []);   % either layout; subject_statement too
+if ~isempty(x)
+    v = asTerm(x);
 end
 end
 
 function t = termValueOf(p)
 t = struct('node', '', 'name', '');
-blk = [];
-if isfield(p, 'term') && isstruct(p.term)
-    blk = p.term;
-elseif isfield(p, 'term_assertion') && isstruct(p.term_assertion)
-    blk = p.term_assertion;
+x = ndi.v2.valueCell(p, 'term', []);   % either layout, either cell name
+if isempty(x) && isfield(p, 'term_assertion') && isstruct(p.term_assertion) ...
+        && isfield(p.term_assertion, 'value')
+    x = p.term_assertion.value;   % before #88
 end
-if isempty(blk) || ~isfield(blk, 'value') || ~isstruct(blk.value) || isempty(blk.value)
+if ~isstruct(x) || isempty(x)
     return;
 end
-t = asTerm(blk.value(1));
+t = asTerm(x(1));
 end
 
 function t = asTerm(v)

@@ -221,6 +221,9 @@ for k = 1:numel(ss)
         case 'depends_on'
             r = dependsOn(p, char(e.param1), e.param2);
         otherwise
+            if strcmp(char(e.field), 'base.id') && ~isfield(p, 'base') && isfield(p, 'id')
+                e.field = 'id';   % a flat document's id, as did2's query layer reads `base.id`
+            end
             r = logical(did.datastructures.fieldsearch(p, e));
             neg = false;   % fieldsearch applies '~' itself
     end
