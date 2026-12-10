@@ -73,7 +73,7 @@ jobs:
       NDI_TEST_PROCEDURES: ${{ inputs.tests }}
       NDI_PROFILE_READS: ${{ inputs.profile && '1' || '' }}
       NDI_BRANCH: ${{ github.head_ref || github.ref_name }}
-      DID_SCHEMA_REQUESTED: ''
+      DID_SCHEMA_REQUESTED: 'claude/flat-kind-cells'
     steps:
       - name: Check out NDI-matlab
         uses: actions/checkout@v4

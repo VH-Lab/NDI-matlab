@@ -45,7 +45,7 @@ jobs:
       DID_MATLAB_REQUESTED: ${{ github.event.inputs.ref || '' }}
       NDI_TEST_ETA_JH: '1'
       NDI_BRANCH: ${{ github.head_ref || github.ref_name }}
-      DID_SCHEMA_REQUESTED: ${{ github.event.inputs.ref || '' }}
+      DID_SCHEMA_REQUESTED: ${{ github.event.inputs.ref || 'claude/flat-kind-cells' }}
     steps:
       - name: Check out NDI-matlab
         uses: actions/checkout@v4
