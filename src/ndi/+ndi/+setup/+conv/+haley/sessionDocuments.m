@@ -177,6 +177,16 @@ end
 
 % ---- acquisition systems ----------------------------------------------------
 systems = unique(R.system, 'stable');
+% once the schema retires the acquisition configuration classes
+% (ndi.daq.rigIsStated), each system is stated about its device instead
+% (rigStatements, below; did-schema [DAQ setup is statements about the rig],
+% Jess Haley, 2026-12-10), and nothing of the configuration shape is written
+stated = ndi.daq.rigIsStated();
+rigSystems = {};
+if stated
+    rigSystems = systems;
+    systems = {};
+end
 if ~isempty(systems)
     sw = struct();
     sw.system = softwareDoc('ndi.daq.system.image', sid);
@@ -229,6 +239,10 @@ for k = 1:numel(systems)
     systemIds(sys) = ndi.document.idOf(asys);
     deviceIds(sys) = sysEdges.device_id;
     docs = [docs, {pat, asys}, rig]; %#ok<AGROW>
+end
+if stated
+    [rigDocs, systemIds, deviceIds] = rigStatements(rigSystems, options.InstrumentIds, sid);
+    docs = [docs, rigDocs];
 end
 
 % ---- recordings: epoch, times, statement, body, files -----------------------
@@ -354,6 +368,67 @@ if ~ok
         'The reader "%s" (files %s) has no file-format term.', readerString, filePattern);
 end
 f = struct('format', t);
+end
+
+function [docs, systemIds, deviceIds] = rigStatements(systems, instrumentIds, sid)
+% Each acquisition system as statements about its device (ndi.daq.rigStatementDocuments):
+% the device is the camera or microscope entity stage 2 made (INSTRUMENTIDS),
+% else the system's own rig device (ndi.setup.V2.rigDevice); about it, its
+% recording file pattern, its epoch file grouping, its probe map file format
+% (the class the epoch_file_pattern named, as its format term), its recording
+% file format (the format the acquisition_reader held on a flat schema,
+% readerFields), and a 'read by'
+% relation to the program that reads its files (NDR-matlab, as
+% ndi.daq.reader.image.ndr reads them), one entity shared by every system.
+% No class name is written (the three class-string software entities
+% retire). SYSTEMIDS maps each system to
+% its device, which recordings name as their acquisition system.
+% did-schema [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10).
+docs = {};
+systemIds = containers.Map();
+deviceIds = containers.Map();
+seen = containers.Map();
+software = struct('name', 'NDR-matlab', 'version', ndi.daq.system.programVersion('NDR-matlab'));
+for k = 1:numel(systems)
+    sys = systems{k};
+    [readerString, filePattern] = systemFiles(sys);
+    ext = regexp(filePattern, '\.(\w+)\\>$', 'tokens', 'once');
+    if isempty(ext); ext = {''}; end
+    % the format as the rig term table keys it (TIFF, MPEG-4)
+    [t, ok] = ndi.daq.readerFormatTerm(readerString, 'FileExtension', ext{1});
+    fmt = '';
+    if ok
+        fmt = ndi.daq.rigTerm('formatKeyOf', t);
+    end
+    if isempty(fmt)
+        error('ndi:setup:conv:haley:noFormatTerm', ...
+            'The reader "%s" (files %s) has no file-format term.', readerString, filePattern);
+    end
+    rig = {};
+    if isKey(instrumentIds, instrumentFor(sys))
+        devId = instrumentIds(instrumentFor(sys));
+    else
+        rig = ndi.setup.V2.rigDevice(sys, did.ido.unique_id(), sid);
+        devId = ndi.document.idOf(rig{1});
+    end
+    % its files are found through their bodies (ndi.file.navigator.bodies,
+    % filtered by the pattern): the `folderMatch` grouping's navigator reads
+    % the bodies path for a v2 session
+    st = ndi.daq.rigStatementDocuments(devId, sid, ...
+        'RecordingFilePatterns', {filePattern}, 'EpochFileGrouping', 'folderMatch', ...
+        'ProbeMapFormat', 'ndiProbeMap', 'RecordingFileFormat', fmt, ...
+        'ReadingSoftware', software);
+    for j = 1:numel(st)
+        id = ndi.document.idOf(st{j});
+        if ~isKey(seen, id)       % the shared software entity once
+            seen(id) = true;
+            rig{end+1} = st{j}; %#ok<AGROW>
+        end
+    end
+    systemIds(sys) = devId;
+    deviceIds(sys) = devId;
+    docs = [docs, rig]; %#ok<AGROW>
+end
 end
 
 function key = instrumentFor(sys)

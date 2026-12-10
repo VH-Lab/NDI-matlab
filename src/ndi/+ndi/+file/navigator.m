@@ -921,6 +921,15 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             %
             % Returns {epoch_file_pattern, software entity} as ndi.document objects.
             %
+            % once the schema retires the acquisition configuration classes
+            % (ndi.daq.rigIsStated), this file navigator is stated about its rig's device
+            % by ndi.daq.system/newdocument (did-schema [DAQ setup is statements
+            % about the rig], Jess Haley, 2026-12-10); alone it has no rig to state
+            if ndi.daq.rigIsStated()
+                error('NDI:daq:rigIsStated:componentAlone', ...
+                    ['A %s is written as statements about its rig''s device: ' ...
+                     'write it through its ndi.daq.system (newdocument).'], class(ndi_filenavigator_obj));
+            end
             sid = ndi_filenavigator_obj.session.id();
             cls = class(ndi_filenavigator_obj);
             sw = ndi.setup.V2.entityDocuments('software', ...

@@ -251,6 +251,15 @@ classdef metadatareader < ndi.ido & ndi.documentservice
             % NDI writer writes V2 documents".
             %
             if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2()
+                % once the schema retires the acquisition configuration classes
+                % (ndi.daq.rigIsStated), this metadata reader is stated about its rig's device
+                % by ndi.daq.system/newdocument (did-schema [DAQ setup is statements
+                % about the rig], Jess Haley, 2026-12-10); alone it has no rig to state
+                if ndi.daq.rigIsStated()
+                    error('NDI:daq:rigIsStated:componentAlone', ...
+                        ['A %s is written as statements about its rig''s device: ' ...
+                         'write it through its ndi.daq.system (newdocument).'], class(ndi_daqmetadatareader_obj));
+                end
                 sid = ndi_session_obj.id();
                 cls = class(ndi_daqmetadatareader_obj);
                 sw = ndi.setup.V2.entityDocuments('software', ...

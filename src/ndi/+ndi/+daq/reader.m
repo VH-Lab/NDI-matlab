@@ -397,6 +397,15 @@ classdef reader < ndi.ido & ndi.documentservice
             % (did-schema did_v2_go_forward_class_audit.md): "the end state is
             % that every NDI writer writes V2 documents".
             %
+            % once the schema retires the acquisition configuration classes
+            % (ndi.daq.rigIsStated), this reader is stated about its rig's device
+            % by ndi.daq.system/newdocument (did-schema [DAQ setup is statements
+            % about the rig], Jess Haley, 2026-12-10); alone it has no rig to state
+            if ndi.daq.rigIsStated()
+                error('NDI:daq:rigIsStated:componentAlone', ...
+                    ['A %s is written as statements about its rig''s device: ' ...
+                     'write it through its ndi.daq.system (newdocument).'], class(ndi_daqreader_obj));
+            end
             sid = ndi_session_obj.id();
             cls = class(ndi_daqreader_obj);
             sw = ndi.setup.V2.entityDocuments('software', ...
