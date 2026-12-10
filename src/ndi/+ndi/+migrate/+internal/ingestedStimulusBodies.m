@@ -86,7 +86,7 @@ for k = 1:numel(structs)
     end
     report.ingested_seen = report.ingested_seen + 1;
     id = baseField(s, 'id');
-    sid = char(ndi.v2.sessionIdOf(s));
+    sid = char(ndi.migrate.internal.sessionOf(s));
     epochId = '';
     if isfield(s, 'epochid') && isstruct(s.epochid) && isfield(s.epochid, 'epochid')
         epochId = char(s.epochid.epochid);

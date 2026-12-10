@@ -37,6 +37,11 @@ end
 sessionId = char(sessionId);
 
 stated = ndi.v2.sessionIsStated();
+if stated
+    % stored nowhere, but kept for this migration run's second pass
+    % (ndi.migrate.internal.bodySessions, read by sessionOf)
+    ndi.migrate.internal.bodySessions('record', body, sessionId);
+end
 if ~stated && ~isEdge()
     if ~isfield(body, 'base') || ~isstruct(body.base)
         body.base = struct();

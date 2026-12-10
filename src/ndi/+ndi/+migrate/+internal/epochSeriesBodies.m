@@ -121,7 +121,7 @@ for k = 1:numel(structs)
         continue;
     end
 
-    sid = char(did2.schema.cache.sessionIdOf(b));
+    sid = char(ndi.migrate.internal.sessionOf(b, did2.schema.cache.sessionIdOf(b)));
     ts = '';
     ts = char(ndi.v2.rootField(b, 'creation_timestamp', ''));   % either layout, any name
     dims = did2.build.dimension(struct('node', 'GO:0001508', ...

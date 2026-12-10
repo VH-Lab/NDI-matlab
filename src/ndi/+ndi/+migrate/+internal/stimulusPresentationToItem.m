@@ -311,7 +311,7 @@ manipBody = []; methodBodies = {}; softwareBodies = {}; controlCalcs = {};
 report = newReport();
 
 presentationId = baseField(v1Body, 'id', '');
-sessionId      = ndi.v2.sessionIdOf(v1Body);
+sessionId      = ndi.migrate.internal.sessionOf(v1Body);
 datestamp      = baseField(v1Body, 'datestamp', '');
 report.epoch_id = epochIdOf(v1Body);
 if declaresFile(v1Body, 'presentation_time.bin')
@@ -1024,7 +1024,7 @@ if report.standalone
     return;
 end
 report.software_referenced = ~isempty(swId);
-sid = char(ndi.v2.sessionIdOf(v1Body));
+sid = char(ndi.migrate.internal.sessionOf(v1Body));
 ts = '';
 if isfield(v1Body, 'base') && isfield(v1Body.base, 'datestamp'); ts = char(v1Body.base.datestamp); end
 pairs = {'os', 'os_version', 'os'; 'interpreter', 'interpreter_version', 'interpreter'};
@@ -1127,7 +1127,7 @@ if ~positionsAreTrials
     why = '[carry-090] the presentation is a frame sequence, not trials';
     return;
 end
-if isempty(char(ndi.v2.sessionIdOf(rec)))
+if isempty(char(ndi.migrate.internal.sessionOf(rec)))
     % carry-register: carry-091
     why = '[carry-091] no session';
     return;
@@ -1237,7 +1237,7 @@ function [c, software, carried] = controlCalculation(rec, recId, presentationId,
 %CONTROLCALCULATION The calculation for one placeable record (CONTROL PAIRING).
 %   CARRIED is the rule's fields, {field, value}, each carried (carry-202)
 %   and written as no method parameter.
-sid = char(ndi.v2.sessionIdOf(rec));
+sid = char(ndi.migrate.internal.sessionOf(rec));
 ts = '';
 if isfield(rec.base, 'datestamp'); ts = char(rec.base.datestamp); end
 [software, swId, env] = ndi.migrate.internal.appSoftware(rec);
@@ -1290,6 +1290,8 @@ c = did2.build.statement('calculation', entityId, did2.build.term('NCIT:C46126',
     did2.build.valueCell('count', ids - 1), 'ValueKind', 'count', args{:});
 c = removeEdge(c, 'time_reference_id');
 c = addEdge(c, did2.convert.mintSessionDuring('marker'), recId);
+% where membership is stated, did2.build stores no session: kept for this run
+ndi.migrate.internal.bodySessions('record', c, sid);
 end
 
 function v = fieldOr(s, name)

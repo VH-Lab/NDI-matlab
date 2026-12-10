@@ -212,12 +212,12 @@ for i = 1:n
     idOf{i} = baseField(structs{i}, 'id', '');
     if strcmp(classNameOf(structs{i}), 'software')
         isSoftware(i)  = true;
-        sessOf{i} = ndi.v2.sessionIdOf(structs{i});
+        sessOf{i} = ndi.migrate.internal.sessionOf(structs{i});
         nameOf{i} = blockField(structs{i}, 'software', 'name', '');
         versOf{i} = blockField(structs{i}, 'software', 'version', '');
     elseif S.isEntity(structs{i}, {'software'})
         isSoftware(i)  = true;
-        sessOf{i} = ndi.v2.sessionIdOf(structs{i});
+        sessOf{i} = ndi.migrate.internal.sessionOf(structs{i});
         nameOf{i} = blockField(structs{i}, 'entity', 'name', '');
         versOf{i} = '';
         if isKey(versionAssertion, idOf{i})
@@ -415,7 +415,7 @@ if scope.is_dataset
         if isVersionAssertion(i) && objectSoftware(softwareIdx(S.aboutId(structs{i})))
             continue;   % ... and so does its version
         end
-        if ~strcmp(ndi.v2.sessionIdOf(structs{i}), scope.dataset_id)
+        if ~strcmp(ndi.migrate.internal.sessionOf(structs{i}), scope.dataset_id)
             structs{i} = ndi.migrate.internal.withSessionId(structs{i}, scope.dataset_id);
             report.moved_to_dataset_level = report.moved_to_dataset_level + 1;
         end

@@ -195,7 +195,7 @@ end
 
 stimulatorId = dependencyValue(v1Body, 'stimulus_element_id');
 epochId      = epochIdOf(v1Body);
-sessionId    = ndi.v2.sessionIdOf(v1Body);
+sessionId    = ndi.migrate.internal.sessionOf(v1Body);
 datestamp    = baseField(v1Body, 'datestamp', '');
 bathId       = baseField(v1Body, 'id', '');
 if isempty(bathId)

@@ -1172,13 +1172,15 @@ function [value, body, written] = keyedTime(tb, kq, t0, storeDir)
 % (condition "time channel", EMPTY:0000374, count KQ.number)
 written = {};
 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-sid = char(did2.schema.cache.sessionIdOf(tb));
+sid = char(ndi.migrate.internal.sessionOf(tb, did2.schema.cache.sessionIdOf(tb)));
 ts = char(ndi.v2.rootField(tb, 'creation_timestamp', ''));   % either layout
 tsArg = {};
 if ~isempty(ts); tsArg = {'CreationTimestamp', ts}; end
 % the data-body flag is `external` on a flat schema (ndi.v2.flatFieldName)
 value = did2.build.document('time', struct(ndi.v2.flatFieldName('value', 'data_body'), true), ...
     'Id', kq.id, 'SessionId', sid, 'Validate', false, tsArg{:});
+% where membership is stated, did2.build stores no session: kept for this run
+ndi.migrate.internal.bodySessions('record', {kq.id, kq.bodyId}, sid);
 db = ndi.v2.blockStruct(tb, 'data_body');   % either layout
 timeTerm = struct('node', 'om:Time', 'name', 'time');
 splitNote = '';
@@ -1335,7 +1337,7 @@ scaleField = 'data.covariates(4).unit';
 conds = did2.build.condition(channelTerm, 'Term', struct('node', node, 'name', label));
 
 db = ndi.v2.blockStruct(b, 'data_body');   % either layout
-sid = char(did2.schema.cache.sessionIdOf(b));
+sid = char(ndi.migrate.internal.sessionOf(b, did2.schema.cache.sessionIdOf(b)));
 ts = char(ndi.v2.rootField(b, 'creation_timestamp', ''));   % either layout
 args = {'Covariates', covs, 'Conditions', conds, 'DatumOrder', 'F', keyArgs{:}, ...
     'Id', baseId(b), 'SessionId', sid, 'Validate', false, ...
@@ -1733,7 +1735,7 @@ restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
 docs = {};
 written = {};
 srcId = baseId(b);
-sid = char(did2.schema.cache.sessionIdOf(b));
+sid = char(ndi.migrate.internal.sessionOf(b, did2.schema.cache.sessionIdOf(b)));
 tsArg = {};
 if ~isempty(ndi.v2.rootField(b, 'creation_timestamp', ''))   % either layout
     tsArg = {'CreationTimestamp', char(ndi.v2.rootField(b, 'creation_timestamp', ''))};
@@ -1809,6 +1811,8 @@ try
             body.files = struct('file_list', {{'body_data_0'}}, 'file_info', fi);
             docs = [docs, {tv, tbody, obs, body}]; %#ok<AGROW>
         end
+        % where membership is stated, did2.build stores no session: kept for this run
+        ndi.migrate.internal.bodySessions('record', docs, sid);
     end
 catch err
     cellfun(@deleteIfThere, written);
@@ -2321,7 +2325,7 @@ function key = archiveKeyOf(b, systemsOf)
 % body with an owner that names no system (or is not among the documents)
 % is keyed by its owners, as before.
 owners = sort(edgeValues(b, 'owner_id'));
-sid = char(did2.schema.cache.sessionIdOf(b));
+sid = char(ndi.migrate.internal.sessionOf(b, did2.schema.cache.sessionIdOf(b)));
 note = '';
 if ndi.v2.hasBlock(b, 'data_body'); note = ndi.v2.notesOf(ndi.v2.blockStruct(b, 'data_body')); end
 tok = regexp(note, 'recording of epoch (.*?): v1 attached', 'tokens', 'once');

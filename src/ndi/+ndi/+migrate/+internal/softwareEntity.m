@@ -41,4 +41,6 @@ if ~isempty(version)
         did2.build.valueCell('text', {version}, 'Canonical', 'text'), ...
         'ValueKind', 'text', opts{:});
 end
+% where membership is stated, did2.build stores no session: kept for this run
+ndi.migrate.internal.bodySessions('record', docs, sessionId);
 end
