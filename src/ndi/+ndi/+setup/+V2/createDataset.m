@@ -96,7 +96,7 @@ end
 
 stated = ndi.v2.sessionIsStated();
 for k = 1:numel(datasetDocs)
-    if stated && isempty(ndi.v2.sessionIdOf(datasetDocs{k})) && did2.schema.isV2Stamp(datasetDocs{k})
+    if stated && isempty(storedSessionId(datasetDocs{k})) && did2.schema.isV2Stamp(datasetDocs{k})
         continue;   % membership is stated: a v2 document stores no session id
     end
     if ~strcmp(ndi.v2.sessionIdOf(datasetDocs{k}), datasetSessionId)
@@ -306,4 +306,22 @@ elseif isfield(e, 'value')
     v = e.value;
 end
 v = char(v);
+end
+
+function sid = storedSessionId(doc)
+% the session id DOC STORES: its base.session_id field, else its session_id
+% edge; '' when it stores none. Unlike ndi.v2.sessionIdOf, a session or
+% dataset entity's own id is not read as a stored id: where membership is
+% stated (ndi.v2.sessionIsStated) a v2 document stores none, and the entity
+% names itself, which is not a stored session id.
+p = ndi.v2.props(doc);
+sid = '';
+if isfield(p, 'base') && isstruct(p.base) && isscalar(p.base) && isfield(p.base, 'session_id')
+    sid = char(p.base.session_id);
+    return;
+end
+ids = ndi.v2.edgeIds(p, 'session_id');
+if ~isempty(ids)
+    sid = char(ids{1});
+end
 end
