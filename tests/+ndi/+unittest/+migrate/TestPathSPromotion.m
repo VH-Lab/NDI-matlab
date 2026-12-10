@@ -98,10 +98,10 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             ids = did2.convert.regionPartIds('animal_1', ...
                 term('uberon:0002436', 'primary visual cortex'), []);
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(part.base.id, ids.part);
+            testCase.verifyEqual(ndi.document.idOf(part), ids.part);
             testCase.verifyEqual(part.entity.local_identifier, ids.local_identifier);
-            testCase.verifyEqual(firstOfClass(minted, 'assertion').base.id, ids.kind);
-            testCase.verifyEqual(firstOfClass(minted, 'directed_relation').base.id, ids.relation);
+            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'assertion')), ids.kind);
+            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ids.relation);
             % with a side, the sided ids, laterality included
             structs = [{organism('animal_1'), device('probe_1')}, ...
                 probeWithSite('anch_p', 'probe_1', 'UBERON:0002436', 'primary visual cortex'), ...
@@ -111,11 +111,11 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             ids = did2.convert.regionPartIds('animal_1', ...
                 term('UBERON:0002436', ''), term('UBERON:0002812', ''));
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(part.base.id, ids.part);
+            testCase.verifyEqual(ndi.document.idOf(part), ids.part);
             a = assertionsAbout(minted, ids.part);
-            got = sort(cellfun(@(x) x.base.id, a, 'UniformOutput', false));
+            got = sort(cellfun(@(x) ndi.document.idOf(x), a, 'UniformOutput', false));
             testCase.verifyEqual(got, sort({ids.kind, ids.laterality}));
-            testCase.verifyEqual(firstOfClass(minted, 'directed_relation').base.id, ids.relation);
+            testCase.verifyEqual(ndi.document.idOf(firstOfClass(minted, 'directed_relation')), ids.relation);
             testCase.verifyEqual(did2.convert.mintId('-depth'), 0, ...
                 'the pass left a mintId context open');
         end
@@ -160,7 +160,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyTrue(anyClass(minted, 'directed_relation'));
 
             part = firstOfClass(minted, 'entity');
-            partId = part.base.id;
+            partId = ndi.document.idOf(part);
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
             testCase.verifyNotEmpty(part.entity.local_identifier);
             testCase.verifyFalse(isfield(part.base, 'name'));
@@ -196,7 +196,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyTrue(changed);
             part = firstOfClass(minted, 'entity');
             dose = firstOfClass(kept, 'dose_manipulation');
-            testCase.verifyEqual(depValue(dose, 'subject_id'), part.base.id);
+            testCase.verifyEqual(depValue(dose, 'subject_id'), ndi.document.idOf(part));
             assertion = firstOfClass(minted, 'assertion');
             testCase.verifyEqual(assertion.term.value.node, 'uberon:0002436');
             testCase.verifyEqual(assertion.term.value.name, ...
@@ -240,10 +240,10 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             part = firstOfClass(minted, 'entity');
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
             moved = byId(kept, 'img_1');
-            testCase.verifyEqual(depValue(moved, 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(moved, 'entity_id'), ndi.document.idOf(part));
             testCase.verifyFalse(isfield(moved.statement, 'conditions'), ...
                 'the anatomic-site condition must be dropped once the part says it');
-            kinds = assertionsAbout(minted, part.base.id);
+            kinds = assertionsAbout(minted, ndi.document.idOf(part));
             testCase.verifyEqual(numel(kinds), 1, 'no laterality: the area only');
             testCase.verifyEqual(kinds{1}.term.value.node, 'uberon:0002436');
             % a second observation of the same area reuses the part
@@ -251,7 +251,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             [kept2, minted2] = ndi.migrate.internal.pathSPromotion( ...
                 [kept, minted, {obs2}], 'Mode', 'sites');
             testCase.verifyEmpty(minted2, 'the existing part is reused');
-            testCase.verifyEqual(depValue(byId(kept2, 'img_2'), 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(byId(kept2, 'img_2'), 'entity_id'), ndi.document.idOf(part));
         end
 
         function testASiteConditionThatIsNotUberonOrNotAboutAnOrganismStays(testCase)
@@ -343,7 +343,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             part = firstOfClass(minted, 'entity');
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
             bath = firstOfClass(kept, 'manipulation');
-            testCase.verifyEqual(depValue(bath, 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(bath, 'entity_id'), ndi.document.idOf(part));
             rel = firstOfClass(minted, 'directed_relation');
             testCase.verifyEqual(depValue(rel, 'parent_id'), 'prep_1');
             testCase.verifyEqual(report.site_observations_promoted, 1);
@@ -354,7 +354,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             % the generic bath carries no site (the assemblers drop it), so
             % nothing is promoted and the bath stays on the subject
             structs = bathWithSite('anch_b', 'animal_1', '', '');
-            structs = structs(~cellfun(@(b) strcmp(b.base.id, 'site_anch_b'), structs));
+            structs = structs(~cellfun(@(b) strcmp(ndi.document.idOf(b), 'site_anch_b'), structs));
             [kept, minted, changed] = ndi.migrate.internal.pathSPromotion(structs);
             testCase.verifyFalse(changed);
             testCase.verifyEmpty(minted);
@@ -373,7 +373,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             part = firstOfClass(minted, 'entity');
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
             rec = byId(kept, 'rec_1');
-            testCase.verifyEqual(depValue(rec, 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(rec, 'entity_id'), ndi.document.idOf(part));
             testCase.verifyEqual(depValue(rec, 'instrument_id'), 'probe_1');
             rel = firstOfClass(minted, 'directed_relation');
             testCase.verifyEqual(depValue(rel, 'parent_id'), 'animal_1');
@@ -398,8 +398,8 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             [kept, minted] = ndi.migrate.internal.pathSPromotion(structs);
             testCase.verifyEqual(countClass(minted, 'entity'), 1);
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(depValue(byId(kept, 'manip_anch_t'), 'entity_id'), part.base.id);
-            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(byId(kept, 'manip_anch_t'), 'entity_id'), ndi.document.idOf(part));
+            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), ndi.document.idOf(part));
 
             [k1, m1] = ndi.migrate.internal.pathSPromotion(structs, 'Mode', 'sites');
             [k2, m2, ~, r2] = ndi.migrate.internal.pathSPromotion([k1, m1], 'Mode', 'located');
@@ -407,8 +407,8 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
                 'the late pass finds the part the early pass made');
             testCase.verifyEqual(r2.parts_found_existing, 1);
             part = firstOfClass(m1, 'entity');
-            testCase.verifyEqual(depValue(byId(k2, 'manip_anch_t'), 'entity_id'), part.base.id);
-            testCase.verifyEqual(depValue(byId(k2, 'rec_1'), 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(byId(k2, 'manip_anch_t'), 'entity_id'), ndi.document.idOf(part));
+            testCase.verifyEqual(depValue(byId(k2, 'rec_1'), 'entity_id'), ndi.document.idOf(part));
         end
 
         % ---- LATERALITY (Jess Haley, 2026-10-21, "a") ---------------------
@@ -434,8 +434,8 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(countClass(minted, 'entity'), 1, ...
                 'one part for the area, not one per location term');
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), part.base.id);
-            kinds = assertionsAbout(minted, part.base.id);
+            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), ndi.document.idOf(part));
+            kinds = assertionsAbout(minted, ndi.document.idOf(part));
             testCase.verifyEqual(numel(kinds), 2);
             v = cellfun(@(x) x.statement.variable.name, kinds, 'UniformOutput', false);
             kind = kinds{strcmp(v, 'anatomical structure')};
@@ -521,8 +521,8 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             [kept, minted, ~, report] = ...
                 ndi.migrate.internal.pathSPromotion(structs, 'Mode', 'located');
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), part.base.id);
-            kinds = assertionsAbout(minted, part.base.id);
+            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), ndi.document.idOf(part));
+            kinds = assertionsAbout(minted, ndi.document.idOf(part));
             testCase.verifyEqual(numel(kinds), 1);
             testCase.verifyEqual(kinds{1}.term.value.node, 'UBERON:0002812');
             testCase.verifyEqual(report.instruments_laterality_only, 1);
@@ -568,8 +568,8 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
                 ndi.migrate.internal.pathSPromotion(structs, 'Mode', 'located');
             testCase.verifyEqual(countClass(minted, 'entity'), 1);
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), part.base.id);
-            testCase.verifyEqual(depValue(byId(kept, 'stim_1'), 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), ndi.document.idOf(part));
+            testCase.verifyEqual(depValue(byId(kept, 'stim_1'), 'entity_id'), ndi.document.idOf(part));
             testCase.verifyEqual([report.observations_retargeted ...
                 report.manipulations_retargeted report.laterality_folded], [1 1 2]);
         end
@@ -587,10 +587,10 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyTrue(changed);
             testCase.verifyEqual(countClass(minted, 'entity'), 1);
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(depValue(byId(kept, 'manip_anch_1'), 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(byId(kept, 'manip_anch_1'), 'entity_id'), ndi.document.idOf(part));
             testCase.verifyEmpty(byId(kept, 'site_anch_1'));
             testCase.verifyEmpty(byId(kept, 'site_anch_1_area'));
-            testCase.verifyEqual(sideOf(minted, part.base.id), 'UBERON:0002812');
+            testCase.verifyEqual(sideOf(minted, ndi.document.idOf(part)), 'UBERON:0002812');
             testCase.verifyEqual([report.site_observations_promoted ...
                 report.sites_laterality_folded report.laterality_assertions_minted], [1 1 1]);
         end
@@ -619,7 +619,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(depValue(byId(kept, 'rec_u1'), 'entity_id'), 'unit_1');
             testCase.verifyEqual(depValue(byId(kept, 'rec_u2'), 'entity_id'), 'unit_2');
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(depValue(byId(kept, 'rec_a'), 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(byId(kept, 'rec_a'), 'entity_id'), ndi.document.idOf(part));
             testCase.verifyEqual(report.left_about_an_element, 2);
         end
 
@@ -689,10 +689,10 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(countClass(minted, 'entity'), 1, ...
                 'one region part per slice, shared by its recordings');
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), part.base.id);
-            testCase.verifyEqual(depValue(byId(kept, 'rec_2'), 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(byId(kept, 'rec_1'), 'entity_id'), ndi.document.idOf(part));
+            testCase.verifyEqual(depValue(byId(kept, 'rec_2'), 'entity_id'), ndi.document.idOf(part));
             rel = firstOfClass(minted, 'directed_relation');
-            testCase.verifyEqual(depValue(rel, 'child_id'), part.base.id);
+            testCase.verifyEqual(depValue(rel, 'child_id'), ndi.document.idOf(part));
             testCase.verifyEqual(depValue(rel, 'parent_id'), 'slice_a');
             testCase.verifyEqual([report.statements_retargeted_onto_slice_parts ...
                 report.parts_minted_on_slices], [2 1]);
@@ -781,7 +781,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
                 ndi.migrate.internal.pathSPromotion(structs, 'Mode', 'located');
             testCase.verifyTrue(changed);
             part = firstOfClass(minted, 'entity');
-            testCase.verifyEqual(depValue(byId(kept, 'lbl_1'), 'entity_id'), part.base.id);
+            testCase.verifyEqual(depValue(byId(kept, 'lbl_1'), 'entity_id'), ndi.document.idOf(part));
             testCase.verifyEqual(depValue(byId(kept, 'lbl_2'), 'entity_id'), 'animal_1');
             testCase.verifyEqual([report.label_observations_seen ...
                 report.label_observations_anatomical report.label_observations_retargeted], [2 1 1]);
@@ -896,7 +896,7 @@ end
 function b = byId(bodies, id)
 b = [];
 for k = 1:numel(bodies)
-    if strcmp(bodies{k}.base.id, id)
+    if strcmp(ndi.document.idOf(bodies{k}), id)
         b = bodies{k}; return;
     end
 end

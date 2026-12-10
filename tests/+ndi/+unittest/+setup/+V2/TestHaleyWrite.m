@@ -48,30 +48,30 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(out.counts.plate_excluded, 1);
             testCase.verifyEqual(out.counts.plate_not_filmed, 1);
             docs = cellfun(@newNames, out.documents, 'UniformOutput', false);
-            pick = @(var) docs(cellfun(@(d) strcmpi(d.statement.variable.name, var), docs));
+            pick = @(var) docs(cellfun(@(d) strcmpi(ndi.v2.blockOf(d, 'statement', 'variable').name, var), docs));
             % the reason is the tag's notes; with a schema whose statements
             % have no notes, a text statement beside it
             ex = pick('inclusion in analysis');
             testCase.verifyNumElements(ex, 1);
-            testCase.verifyEqual(ex{1}.statement.variable.node, 'EMPTY:0000314');
-            testCase.verifyFalse(logical(ex{1}.logical.value.logical));
+            testCase.verifyEqual(ndi.v2.blockOf(ex{1}, 'statement', 'variable').node, 'EMPTY:0000314');
+            testCase.verifyFalse(logical(ndi.v2.valueCell(ex{1}, 'logical').logical));
             nf = pick('video recording');
             testCase.verifyNumElements(nf, 1);
-            testCase.verifyEqual(nf{1}.statement.variable.node, 'NCIT:C91063');
-            testCase.verifyFalse(logical(nf{1}.logical.value.logical));
-            testCase.verifyEqual(ex{1}.statement.notes, 'no contrast video, so patches are poorly aligned');
-            testCase.verifyEqual(nf{1}.statement.notes, 'Prepared but not filmed: no video.');
+            testCase.verifyEqual(ndi.v2.blockOf(nf{1}, 'statement', 'variable').node, 'NCIT:C91063');
+            testCase.verifyFalse(logical(ndi.v2.valueCell(nf{1}, 'logical').logical));
+            testCase.verifyEqual(ndi.v2.blockOf(ex{1}, 'statement', 'notes'), 'no contrast video, so patches are poorly aligned');
+            testCase.verifyEqual(ndi.v2.blockOf(nf{1}, 'statement', 'notes'), 'Prepared but not filmed: no video.');
             testCase.verifyEmpty(pick('reason for inclusion in analysis'));
 
             % a day marked `include = yes` gives an exclusion no reason
             session.include = true;
             out = ndi.setup.conv.haley.assertionDocuments(session, S, ids);
             docs = cellfun(@newNames, out.documents, 'UniformOutput', false);
-            pick = @(var) docs(cellfun(@(d) strcmpi(d.statement.variable.name, var), docs));
+            pick = @(var) docs(cellfun(@(d) strcmpi(ndi.v2.blockOf(d, 'statement', 'variable').name, var), docs));
             ex = pick('inclusion in analysis');
             testCase.verifyNumElements(ex, 1);
             testCase.verifyEmpty(pick('reason for inclusion in analysis'));
-            testCase.verifyFalse(isfield(ex{1}.statement, 'notes') && ~isempty(ex{1}.statement.notes));
+            testCase.verifyFalse(isfield(ex{1}.statement, 'notes') && ~isempty(ndi.v2.blockOf(ex{1}, 'statement', 'notes')));
         end
 
         function testABacterialPatchHasItsCultureType(testCase)
@@ -89,13 +89,13 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             out = ndi.setup.conv.haley.assertionDocuments(session, S, ids);
             testCase.verifyEqual(out.counts.patch_culture_type, 1);
             docs = cellfun(@newNames, out.documents, 'UniformOutput', false);
-            testCase.verifyEmpty(docs(cellfun(@(d) strcmp(d.statement.variable.node, ...
+            testCase.verifyEmpty(docs(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, ...
                 'NCIT:C210102'), docs)), 'NCIT Sample Type is not written (#139)');
-            st = docs(cellfun(@(d) strcmp(d.statement.variable.name, 'culture type'), docs));
+            st = docs(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, 'culture type'), docs));
             testCase.verifyNumElements(st, 1);
-            testCase.verifyEqual(st{1}.statement.variable.node, 'EMPTY:0000357');
-            testCase.verifyEqual(st{1}.term.value.node, 'EMPTY:0000325');
-            testCase.verifyEqual(st{1}.term.value.name, 'bacterial patch');
+            testCase.verifyEqual(ndi.v2.blockOf(st{1}, 'statement', 'variable').node, 'EMPTY:0000357');
+            testCase.verifyEqual(ndi.v2.valueCell(st{1}, 'term').node, 'EMPTY:0000325');
+            testCase.verifyEqual(ndi.v2.valueCell(st{1}, 'term').name, 'bacterial patch');
             on = ndi.v2.edgeIds(st{1}, 'entity_id');
             testCase.verifyEqual(on, {ids('p1_patch0001')}, 'on the patch with bacteria');
         end
@@ -123,7 +123,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % filmed with a card between the light and the plate, oblique
             % illumination imaging (decision #108)
             io = docs(strcmp(classes, 'intensity_observation'));
-            how = cellfun(@(d) d.interaction.method.term.node, io, 'UniformOutput', false);
+            how = cellfun(@(d) ndi.v2.blockOf(d, 'interaction', 'method').term.node, io, 'UniformOutput', false);
             testCase.verifyEqual(sum(strcmp(how, 'EMPTY:0000300')), 4);
             testCase.verifyEqual(sum(strcmp(how, 'EMPTY:0000348')), 2);
             testCase.verifyEqual(count('opaque_body'), 6);
@@ -149,7 +149,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % a system whose instrument is not known names its own rig device:
             % an entity of type device, named with the system's name only, in
             % the session, one per system
-            ids = cellfun(@(d) d.base.id, docs, 'UniformOutput', false);
+            ids = cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false);
             for k = 1:numel(asys)
                 if ismember(devices{k}, instruments)
                     continue;
@@ -164,7 +164,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyEqual(edge(rig, 'session_id'), edge(asys{k}, 'session_id'), ...
                     'in the system''s session');
                 testCase.verifyNotEmpty(edge(rig, 'session_id'));
-                testCase.verifyEqual(rig.base.id, rigDeviceId(asys{k}.base.id), ...
+                testCase.verifyEqual(ndi.document.idOf(rig), rigDeviceId(ndi.document.idOf(asys{k})), ...
                     'the id DID-matlab''s migration mints for a rig device');
             end
             testCase.verifyNumElements(unique(devices), numel(devices), 'one device per system');
@@ -173,14 +173,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyNotEmpty(s.depends_on, 'the session names its UTC extent');
 
             b = docs(strcmp(classes, 'opaque_body'));
-            b = b{cellfun(@(d) strcmp(d.data_body.filename, '2022-02-04_12-10-51_2.mp4'), b)};
+            b = b{cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'data_body', 'filename'), '2022-02-04_12-10-51_2.mp4'), b)};
             % an EDAM format term (did-schema 877bbde); the media type on an
             % older schema copy
-            testCase.verifyEqual(b.data_body.format.node, 'EDAM:format_3997');
-            testCase.verifyEqual(b.data_body.format.name, 'MPEG-4');
-            testCase.verifyEqual(b.data_body.size_bytes, 100);
-            testCase.verifyEqual(b.data_body.hash_algorithm, 'MD5');
-            testCase.verifyEqual(numel(b.data_body.content_hash), 32);
+            testCase.verifyEqual(ndi.v2.blockOf(b, 'data_body', 'format').node, 'EDAM:format_3997');
+            testCase.verifyEqual(ndi.v2.blockOf(b, 'data_body', 'format').name, 'MPEG-4');
+            testCase.verifyEqual(ndi.v2.blockOf(b, 'data_body', 'size_bytes'), 100);
+            testCase.verifyEqual(ndi.v2.blockOf(b, 'data_body', 'hash_algorithm'), 'MD5');
+            testCase.verifyEqual(numel(ndi.v2.blockOf(b, 'data_body', 'content_hash')), 32);
             % the file is recorded BY LOCATION, not held: the raw file, in place
             raw = fullfile(testCase.Root, 'haley', 'celegans', 'foragingConcentration', ...
                 'videos', '22-02-04', '2022-02-04_12-10-51_2.mp4');
@@ -217,7 +217,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 'concentration_assayPlate0012'), subj)};
             testCase.verifyEqual(e.epochprobemap.name, 'camera2');
             testCase.verifyEqual(e.epochprobemap.type, 'brightfield-imaging');
-            testCase.verifyEqual(e.epochprobemap.subjectstring, plate.base.id);
+            testCase.verifyEqual(e.epochprobemap.subjectstring, ndi.document.idOf(plate));
         end
 
         function testRelations(testCase)
@@ -227,10 +227,10 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             result = testCase.write("concentration_0001");
             docs = testCase.documents(result.sessions.path{1});
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
-            byId = containers.Map(cellfun(@(d) d.base.id, docs, 'UniformOutput', false), docs);
+            byId = containers.Map(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), docs);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             rel = docs(strcmp(classes, 'directed_relation'));
             % only relations between subjects (the session is also part_of
             % its study, minted in stage 3 since decision #50)
@@ -250,7 +250,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyNumElements(r, 1);
             tr = edgeAll(r{1}, 'time_reference_id');
             testCase.verifyNumElements(tr, 1, 'a stay with a time');
-            t = docs(cellfun(@(d) strcmp(d.base.id, tr{1}), docs));
+            t = docs(cellfun(@(d) strcmp(ndi.document.idOf(d), tr{1}), docs));
             testCase.verifyNumElements(t, 1, 'the stay''s time reference is written');
             testCase.verifyEmpty(find1('concentration_assayPlate0012_patch0001', ...
                 'concentration_assayPlate0012', 'part_of'), 'no longer part_of');
@@ -265,7 +265,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             if did2.convert.timeModel()
                 % the time model: the end is a datetime cell with its own
                 % approximate and tolerance
-                stay = byId(tr{1}).time_reference.value;
+                stay = ndi.v2.blockOf(byId(tr{1}), 'time_reference', 'value');
                 testCase.verifyNotEmpty(stay.('end').datetime, 'the stay ends');
             else
                 stay = byId(tr{1}).absolute_time_reference.value;
@@ -287,13 +287,13 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             r = find1('concentration_assayPlate0012_worms', 'concentration_assayPlate0012', 'contained_in');
             testCase.verifyNumElements(r, 1);
             % it holds of each worm: `distributive`, once the schema has it (#84)
-            testCase.verifyTrue(logical(r{1}.directed_relation.distributive));
+            testCase.verifyTrue(logical(ndi.v2.blockOf(r{1}, 'directed_relation', 'distributive')));
             if did2.convert.timeModel()
                 % the time model: each end a datetime cell (wall clock and its zone,
                 % approximate and tolerance); no duration is stored, it is end - start
                 t = edgeAll(r{1}, 'time_reference_id');
                 testCase.verifyNumElements(t, 1);
-                v = byId(t{1}).time_reference.value;
+                v = ndi.v2.blockOf(byId(t{1}), 'time_reference', 'value');
                 testCase.verifyEqual(seconds(cellTime(v.start) - utc('2022-02-04T20:10:51')), 0, ...
                     'AbsTol', 60, 'from the first behaviour video, at the precision written');
                 testCase.verifyTrue(logical(v.start.approximate), ...
@@ -309,7 +309,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 r = find1('concentration_assayPlate0012_worms', 'concentration_0001_acclimationPlate0001', 'contained_in');
                 testCase.verifyNumElements(r, 1);
                 t = edgeAll(r{1}, 'time_reference_id');
-                v = byId(t{1}).time_reference.value;
+                v = ndi.v2.blockOf(byId(t{1}), 'time_reference', 'value');
                 testCase.verifyEqual(cellUtc(v.start), '2022-02-03T20:10:00.000Z', ...
                     'written to the minute: no invented seconds');
                 testCase.verifyEqual(v.start.datetime, '2022-02-03T12:10', ...
@@ -325,7 +325,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 r = find1('concentration_assayPlate0014_worms', 'concentration_0001_foodDeprivationPlate0001', 'contained_in');
                 testCase.verifyNumElements(r, 1);
                 t = edgeAll(r{1}, 'time_reference_id');
-                v = byId(t{1}).time_reference.value;
+                v = ndi.v2.blockOf(byId(t{1}), 'time_reference', 'value');
                 testCase.verifyEqual(seconds(cellTime(v.start) - utc('2022-02-04T20:17:10')), 0, ...
                     'AbsTol', 60, 'starvedTime, at the precision written');
                 testCase.verifyEqual(seconds(cellTime(v.('end')) - utc('2022-02-04T23:17:10')), 0, ...
@@ -336,7 +336,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 r = find1('concentration_assayPlate0014_worms', 'concentration_0001_acclimationPlate0003', 'contained_in');
                 testCase.verifyNumElements(r, 1);
                 t = edgeAll(r{1}, 'time_reference_id');
-                v = byId(t{1}).time_reference.value;
+                v = ndi.v2.blockOf(byId(t{1}), 'time_reference', 'value');
                 testCase.verifyEqual(seconds(cellTime(v.('end')) - cellTime(v.start)), 21 * 3600, 'AbsTol', 60, ...
                     'the acclimation window ends when the worms move to the food deprivation plate');
                 testCase.verifyTrue(logical(v.start.approximate), 'the pick (its start) is approximate');
@@ -344,14 +344,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 t = edgeAll(r{1}, 'time_reference_id');
                 testCase.verifyNumElements(t, 1);
                 ref = byId(t{1});
-                testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z');
-                testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
+                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').utc, '2022-02-04T20:10:51.000Z');
+                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').approximate), ...
                     'the transfer was a few minutes before filming: the start is approximate');
-                testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate), ...
+                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').approximate), ...
                     'an approximate start makes the extent approximate');
-                testCase.verifyNotEmpty(ref.absolute_time_reference.value.end.utc, ...
+                testCase.verifyNotEmpty(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').utc, ...
                     'the window records its end: the end of filming');
-                testCase.verifyFalse(logical(ref.absolute_time_reference.value.end.approximate), ...
+                testCase.verifyFalse(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').approximate), ...
                     'the end of filming is a video time: exact (CHANGE 6)');
                 % CHANGE 7: T is only ever EARLY of the video it is read off --
                 % [minus 0], minus at most the protocol's 5 min (lawn first: or
@@ -371,13 +371,13 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyNumElements(r, 1);
                 t = edgeAll(r{1}, 'time_reference_id');
                 ref = byId(t{1});
-                testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-03T20:10:51.000Z');
-                testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 86400, 'AbsTol', 1e-6);
-                testCase.verifyEqual(ref.absolute_time_reference.value.end.utc, '2022-02-04T20:10:51.000Z');
-                testCase.verifyTrue(logical(ref.absolute_time_reference.value.end.approximate), ...
+                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').utc, '2022-02-03T20:10:51.000Z');
+                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').seconds, 86400, 'AbsTol', 1e-6);
+                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').utc, '2022-02-04T20:10:51.000Z');
+                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').approximate), ...
                     'it ends at the transfer T, which is approximate');
-                testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate));
-                testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
+                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').approximate));
+                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').approximate), ...
                     'the pick time was written by hand: approximate');
                 v = ref.absolute_time_reference.value;
                 testCase.verifyEqual(v.start.tolerance, struct('minus', 60, 'plus', 60), ...
@@ -397,22 +397,22 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyNumElements(r, 1);
                 t = edgeAll(r{1}, 'time_reference_id');
                 ref = byId(t{1});
-                testCase.verifyEqual(ref.absolute_time_reference.value.start.utc, '2022-02-04T20:17:10.000Z');
-                testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 3 * 3600, 'AbsTol', 1e-6);
-                testCase.verifyEqual(ref.absolute_time_reference.value.end.utc, '2022-02-04T23:17:10.000Z');
-                testCase.verifyTrue(logical(ref.absolute_time_reference.value.end.approximate), ...
+                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').utc, '2022-02-04T20:17:10.000Z');
+                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').seconds, 3 * 3600, 'AbsTol', 1e-6);
+                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').utc, '2022-02-04T23:17:10.000Z');
+                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'end').approximate), ...
                     'it ends at the transfer T, which is approximate');
-                testCase.verifyTrue(logical(ref.absolute_time_reference.value.start.approximate), ...
+                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').approximate), ...
                     'starvedTime was read off a clock too: approximate');
-                testCase.verifyEqual(ref.absolute_time_reference.value.start.tolerance, ...
+                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'start').tolerance, ...
                     struct('minus', 60, 'plus', 60));
                 r = find1('concentration_assayPlate0014_worms', 'concentration_0001_acclimationPlate0003', 'contained_in');
                 testCase.verifyNumElements(r, 1);
                 t = edgeAll(r{1}, 'time_reference_id');
                 ref = byId(t{1});
-                testCase.verifyEqual(ref.absolute_time_reference.value.duration.seconds, 21 * 3600, 'AbsTol', 1e-6, ...
+                testCase.verifyEqual(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').seconds, 21 * 3600, 'AbsTol', 1e-6, ...
                     'the acclimation window ends when the worms move to the food deprivation plate');
-                testCase.verifyTrue(logical(ref.absolute_time_reference.value.duration.approximate), ...
+                testCase.verifyTrue(logical(ndi.v2.blockOf(ref.absolute_time_reference, 'value', 'duration').approximate), ...
                     'the pick (its start) is approximate, so the extent is');
             end
 
@@ -430,11 +430,11 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             byLocal = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), subj);
             ta = docs(strcmp(classes, 'term_assertion'));
             about = @(local, variable) ta(cellfun(@(a) strcmp(edge(a, 'entity_id'), idOf(local)) ...
-                && strcmpi(a.statement.variable.name, variable), ta));
+                && strcmpi(ndi.v2.blockOf(a, 'statement', 'variable').name, variable), ta));
 
             % 4 cohorts, each with a species, a strain and a sex; 7 seeded
             % patches (one per assay plate, one per acclimation plate), each
@@ -445,14 +445,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % the strain entity, not on each cohort and patch (decision
             % #112). Plate 13's exclusion is a logical assertion, not a term.
             testCase.verifyNumElements(ta, 4 + 7 + 8);
-            testCase.verifyEmpty(ta(cellfun(@(a) strcmp(a.statement.variable.node, ...
+            testCase.verifyEmpty(ta(cellfun(@(a) strcmp(ndi.v2.blockOf(a, 'statement', 'variable').node, ...
                 'NCIT:C210102'), ta)), 'NCIT Sample Type is not written (#139)');
-            kind = ta(cellfun(@(a) strcmp(a.statement.variable.node, 'EMPTY:0000357'), ta));
-            kinds = cellfun(@(a) a.term.value.name, kind, 'UniformOutput', false);
+            kind = ta(cellfun(@(a) strcmp(ndi.v2.blockOf(a, 'statement', 'variable').node, 'EMPTY:0000357'), ta));
+            kinds = cellfun(@(a) ndi.v2.valueCell(a, 'term').name, kind, 'UniformOutput', false);
             testCase.verifyEqual(sum(strcmp(kinds, 'bacterial patch')), 7, 'one culture type per seeded patch');
             testCase.verifyNumElements(kind, 7);
-            kind = ta(cellfun(@(a) strcmp(a.statement.variable.node, 'EMPTY:0000354'), ta));
-            kinds = cellfun(@(a) a.term.value.name, kind, 'UniformOutput', false);
+            kind = ta(cellfun(@(a) strcmp(ndi.v2.blockOf(a, 'statement', 'variable').node, 'EMPTY:0000354'), ta));
+            kinds = cellfun(@(a) ndi.v2.valueCell(a, 'term').name, kind, 'UniformOutput', false);
             testCase.verifyNumElements(kind, 8, 'one material type per plate');
             testCase.verifyEqual(sum(strcmp(kinds, 'assay plate')), 4);
             testCase.verifyEqual(sum(strcmp(kinds, 'acclimation plate')), 3);
@@ -464,25 +464,25 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % instance_of (decision #112)
             md = cellfun(@newNames, result.metadata.documents, 'UniformOutput', false);
             speciesOf = @(id) md(cellfun(@(d) isfield(d, 'statement') && ...
-                strcmp(edge(d, 'entity_id'), id) && strcmp(d.statement.variable.node, 'NCIT:C45293'), md));
+                strcmp(edge(d, 'entity_id'), id) && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, 'NCIT:C45293'), md));
             a = about('concentration_assayPlate0012_worms', 'species');
             testCase.verifyEmpty(a, 'not repeated on the cohort: its strain states it');
             a = speciesOf(result.metadata.ids('N2'));
             testCase.verifyNumElements(a, 1);
-            testCase.verifyEqual(a{1}.statement.variable.node, 'NCIT:C45293');
-            testCase.verifyEqual(a{1}.term.value.node, 'NCBITaxon:6239');
+            testCase.verifyEqual(ndi.v2.blockOf(a{1}, 'statement', 'variable').node, 'NCIT:C45293');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').node, 'NCBITaxon:6239');
             r = instanceOf('concentration_assayPlate0012_worms');
             testCase.verifyNumElements(r, 1);
             testCase.verifyEqual(edge(r{1}, 'parent_id'), result.metadata.ids('N2'), ...
                 'the cohort is an instance of the dataset-level N2 strain entity');
-            testCase.verifyTrue(logical(r{1}.directed_relation.distributive), ...
+            testCase.verifyTrue(logical(ndi.v2.blockOf(r{1}, 'directed_relation', 'distributive')), ...
                 'stated of the cohort, it holds of each worm');
             testCase.verifyEmpty(about('concentration_assayPlate0012_worms', 'organism strain'));
             a = about('concentration_assayPlate0012_worms', 'biological sex');
             testCase.verifyNumElements(a, 1);
-            testCase.verifyEqual(a{1}.statement.variable.node, 'PATO:0000047');
-            testCase.verifyEqual(a{1}.term.value.node, 'PATO:0001340');
-            testCase.verifyEqual(a{1}.term.value.name, 'hermaphrodite');
+            testCase.verifyEqual(ndi.v2.blockOf(a{1}, 'statement', 'variable').node, 'PATO:0000047');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').node, 'PATO:0001340');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').name, 'hermaphrodite');
             testCase.verifyEmpty(about('concentration_assayPlate0012_patch0001', 'biological sex'), ...
                 'bacteria have no sex');
             testCase.verifyEmpty(about('concentration_worm0121', 'species'), ...
@@ -497,16 +497,16 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEmpty(about('concentration_0001_acclimationPlate0001_patch0001', 'species'));
             testCase.verifyNumElements(instanceOf('concentration_0001_acclimationPlate0001_patch0001'), 1, ...
                 'an acclimation plate''s patch is OP50 too');
-            testCase.verifyEqual(a{1}.term.value.node, 'NCBITaxon:562');
+            testCase.verifyEqual(ndi.v2.valueCell(a{1}, 'term').node, 'NCBITaxon:562');
 
             % excluded, and never filmed: logical assertions, false, only where
             % they hold
             la = docs(strcmp(classes, 'logical_assertion'));
             aboutL = @(local, variable) la(cellfun(@(a) strcmp(edge(a, 'entity_id'), idOf(local)) ...
-                && strcmpi(a.statement.variable.name, variable), la));
+                && strcmpi(ndi.v2.blockOf(a, 'statement', 'variable').name, variable), la));
             a = aboutL('concentration_assayPlate0013', 'inclusion in analysis');
             testCase.verifyNumElements(a, 1);
-            testCase.verifyFalse(logical(a{1}.logical.value.logical));
+            testCase.verifyFalse(logical(ndi.v2.valueCell(a{1}, 'logical').logical));
             testCase.verifyEmpty(aboutL('concentration_assayPlate0012', 'inclusion in analysis'));
             testCase.verifyEmpty(aboutL('concentration_assayPlate0012', 'video recording'), ...
                 'plate 12 was filmed');
@@ -520,26 +520,26 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             d = lens(cellfun(@(a) strcmp(edge(a, 'entity_id'), ...
                 idOf('concentration_assayPlate0012_patch0001')), lens));
             testCase.verifyNumElements(d, 1);
-            testCase.verifyEqual(d{1}.statement.variable.node, 'PATO:0001334');
-            testCase.verifyEqual(d{1}.length.value(1).meters, 1.5e-3, 'AbsTol', 1e-12);
-            testCase.verifyEqual(d{1}.length.value(1).source_numeric, 1.5, 'AbsTol', 1e-12);
-            testCase.verifyEqual(d{1}.length.value(1).source_unit, ndi.setup.V2.sourceUnit('mm'));
-            c = entries(d{1}.statement.conditions);
+            testCase.verifyEqual(ndi.v2.blockOf(d{1}, 'statement', 'variable').node, 'PATO:0001334');
+            testCase.verifyEqual(kindCell1(d{1}, 'length').meters, 1.5e-3, 'AbsTol', 1e-12);
+            testCase.verifyEqual(kindCell1(d{1}, 'length').source_numeric, 1.5, 'AbsTol', 1e-12);
+            testCase.verifyEqual(kindCell1(d{1}, 'length').source_unit, ndi.setup.V2.sourceUnit('mm'));
+            c = entries(ndi.v2.blockOf(d{1}, 'statement', 'conditions'));
             c = [c{:}];
             testCase.verifyNumElements(c, 1);
             testCase.verifyEqual(c(1).variable.node, 'EMPTY:0000298');
-            testCase.verifyEqual(c(1).term.node, 'EMPTY:0000299');
+            testCase.verifyEqual(ndi.v2.blockOf(c(1), 'term', 'node'), 'EMPTY:0000299');
             sp = lens(cellfun(@(a) strcmp(edge(a, 'entity_id'), idOf('concentration_assayPlate0012')), lens));
             testCase.verifyNumElements(sp, 1);
-            testCase.verifyEqual(sp{1}.statement.variable.node, 'NCIT:C45786');
-            testCase.verifyEqual(sp{1}.length.value(1).meters, 5e-3, 'AbsTol', 1e-12);
+            testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'statement', 'variable').node, 'NCIT:C45786');
+            testCase.verifyEqual(kindCell1(sp{1}, 'length').meters, 5e-3, 'AbsTol', 1e-12);
             testCase.verifyEmpty(lens(cellfun(@(a) strcmp(edge(a, 'entity_id'), ...
                 idOf('concentration_0001_acclimationPlate0001_patch0001')), lens)), ...
                 'an acclimation plate has no target design');
             % the stage returns them per plate, for the calculation that used them
             t = result.written{1}.assertions.targetIds;
             testCase.verifyEqual(sort(t('concentration_assayPlate0012')), ...
-                sort({d{1}.base.id, sp{1}.base.id}));
+                sort({ndi.document.idOf(d{1}), ndi.document.idOf(sp{1})}));
 
             % subject.type, once the schema has it (#84)
             type = @(local) subjectType(byLocal, local);
@@ -573,12 +573,12 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
 
             docs = testCase.documents(result.sessions.path{1});
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
-            byId = containers.Map(cellfun(@(d) d.base.id, docs, 'UniformOutput', false), docs);
+            byId = containers.Map(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), docs);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             on = @(set, local) set(cellfun(@(a) strcmp(edge(a, 'entity_id'), idOf(local)), set));
-            liters = @(d) d.dose.value.volume.liters;
+            liters = @(d) ndi.v2.valueCell(d, 'dose').volume.liters;
             dm = docs(strcmp(classes, 'dose_manipulation'));
 
             % the patch: 0.5 uL of that day's OD600 1 dilution, at the seeding
@@ -587,24 +587,24 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(liters(seed{1}), 0.5e-6, 'AbsTol', 1e-15);
             testCase.verifyEqual(edge(seed{1}, 'formulation_id'), ...
                 result.metadata.ids('suspension_op50_20220202_od1'));
-            testCase.verifyEqual(seed{1}.statement.variable.node, 'WormBase:WBStrain00041969', ...
+            testCase.verifyEqual(ndi.v2.blockOf(seed{1}, 'statement', 'variable').node, 'WormBase:WBStrain00041969', ...
                 'the variable is the strain''s term');
-            testCase.verifyEqual(seed{1}.statement.variable.name, 'OP50');
+            testCase.verifyEqual(ndi.v2.blockOf(seed{1}, 'statement', 'variable').name, 'OP50');
             % the plate: 25 mL of NGM, poured before that seeding
             pour = on(dm, 'concentration_assayPlate0012');
             testCase.verifyNumElements(pour, 1);
             testCase.verifyEqual(liters(pour{1}), 0.025, 'AbsTol', 1e-12);
             testCase.verifyEqual(edge(pour{1}, 'formulation_id'), result.metadata.ids('ngm'));
-            testCase.verifyEqual(pour{1}.statement.variable.node, 'EMPTY:0000262', ...
+            testCase.verifyEqual(ndi.v2.blockOf(pour{1}, 'statement', 'variable').node, 'EMPTY:0000262', ...
                 'the variable is the recipe''s formulation type');
-            testCase.verifyEqual(pour{1}.statement.variable.name, 'nematode growth medium');
+            testCase.verifyEqual(ndi.v2.blockOf(pour{1}, 'statement', 'variable').name, 'nematode growth medium');
             when = byId(edge(pour{1}, 'time_reference_id'));
             if did2.convert.timeModel()
                 % the time model: a time whose origin is the seeding's time,
                 % which it precedes (BFO:0000063)
                 testCase.verifyEqual(when.document_class.class_name, 'time_reference');
                 testCase.verifyEqual(edge(when, 'origin_id'), edge(seed{1}, 'time_reference_id'));
-                testCase.verifyEqual(when.time_reference.origin_relation.node, 'BFO:0000063');
+                testCase.verifyEqual(ndi.v2.blockOf(when, 'time_reference', 'origin_relation').node, 'BFO:0000063');
             else
                 testCase.verifyEqual(when.document_class.class_name, 'relative_time_reference');
                 testCase.verifyEqual(edge(when, 'referent_id'), edge(seed{1}, 'time_reference_id'));
@@ -638,8 +638,8 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyNumElements(prep, 1, 'the stock was made to its plan');
             testCase.verifyEqual(edge(prep{1}, 'value_id'), ids('suspension_op50_20220202'));
             testCase.verifyEmpty(edge(prep{1}, 'formulation_id'));
-            testCase.verifyEqual(prep{1}.statement.variable.node, 'PATO:0000025');
-            testCase.verifyEqual(prep{1}.statement.variable.name, 'composition');
+            testCase.verifyEqual(ndi.v2.blockOf(prep{1}, 'statement', 'variable').node, 'PATO:0000025');
+            testCase.verifyEqual(ndi.v2.blockOf(prep{1}, 'statement', 'variable').name, 'composition');
             testCase.verifyEmpty(edge(prep{1}, 'time_reference_id'), ...
                 'the assertion is timeless (decision #147)');
             stockDoc = md{cellfun(@(d) strcmp(did2.document.idOf(d), stockId), md)};
@@ -656,14 +656,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                     testCase.verifyNumElements(pm, 1, 'one preparation per solution (decision #159)');
                     testCase.verifyEqual(edge(pm{1}, 'value_id'), recipes{k}, ...
                         'valued by its recipe formulation');
-                    testCase.verifyEqual(pm{1}.statement.variable.node, 'PATO:0000025');
-                    testCase.verifyEqual(pm{1}.interaction.method.term.node, 'OBI:0000652', ...
+                    testCase.verifyEqual(ndi.v2.blockOf(pm{1}, 'statement', 'variable').node, 'PATO:0000025');
+                    testCase.verifyEqual(ndi.v2.blockOf(pm{1}, 'interaction', 'method').term.node, 'OBI:0000652', ...
                         'material combination');
                     testCase.verifyEqual(edge(pm{1}, 'time_reference_id'), ...
                         edge(obAll{1}, 'time_reference_id'), 'timed by the seeding day');
                 end
                 day = byIdMd(md, edge(obAll{1}, 'time_reference_id'));
-                v = day.time_reference.value;
+                v = ndi.v2.blockOf(day, 'time_reference', 'value');
                 testCase.verifyEqual(v.start.datetime, '2022-02-02', 'written to the day');
                 testCase.verifyEqual([v.start.tolerance.minus v.start.tolerance.plus], [0 86399], ...
                     'the day''s tolerance');
@@ -674,23 +674,23 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             der = md(strcmp(mk, 'directed_relation') & cellfun(@(d) strcmp(edge(d, 'child_id'), dilId), md));
             testCase.verifyNumElements(der, 1, 'the dilution derived_from its stock (decision #147)');
             testCase.verifyEqual(edge(der{1}, 'parent_id'), stockId);
-            testCase.verifyEqual(der{1}.directed_relation.relation.node, ndi.v2.vocabTerm('relation', 'derived_from').node);   % [derived from general]
+            testCase.verifyEqual(ndi.v2.blockOf(der{1}, 'directed_relation', 'relation').node, ndi.v2.vocabTerm('relation', 'derived_from').node);   % [derived from general]
             prep = aboutMd(dilId, 'formulation_assertion');
             testCase.verifyNumElements(prep, 1);
             testCase.verifyEqual(edge(prep{1}, 'value_id'), edge(seed{1}, 'formulation_id'), ...
                 'the dilution is made to the formulation the patch''s seeding dose names');
-            plan = md{cellfun(@(d) strcmp(d.base.id, ids('suspension_op50_20220202')), md)};
+            plan = md{cellfun(@(d) strcmp(ndi.document.idOf(d), ids('suspension_op50_20220202')), md)};
             g = entries(ndi.v2.blockOf(plan, 'formulation', 'value').ingredients);
-            testCase.verifyEqual(g{1}.concentration.source_numeric, 10, 'the plan: target OD600 10');
-            testCase.verifyEqual(g{1}.concentration.optical_density, 10);
+            testCase.verifyEqual(ndi.v2.blockOf(g{1}, 'concentration', 'source_numeric'), 10, 'the plan: target OD600 10');
+            testCase.verifyEqual(ndi.v2.blockOf(g{1}, 'concentration', 'optical_density'), 10);
             ob = aboutMd(stockId, 'concentration_observation');
-            ob = ob(cellfun(@(d) strcmp(d.statement.variable.node, 'MCO:0000059'), ob));
+            ob = ob(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, 'MCO:0000059'), ob));
             testCase.verifyNumElements(ob, 1, 'the stock''s OD600Real');
-            testCase.verifyEqual(ob{1}.statement.variable.node, 'MCO:0000059');
+            testCase.verifyEqual(ndi.v2.blockOf(ob{1}, 'statement', 'variable').node, 'MCO:0000059');
             testCase.verifyEqual(numbers(ndi.v2.blockOf(ob{1}, 'concentration', 'value'), ...
                 'source_numeric'), 10.2, 'AbsTol', 1e-12, 'measured, not the plan');
             testCase.verifyEqual(edge(ob{1}, 'instrument_id'), ids('spectrophotometer_1'));
-            testCase.verifyEqual(ob{1}.interaction.method.term.node, 'NCIT:C85776', ...
+            testCase.verifyEqual(ndi.v2.blockOf(ob{1}, 'interaction', 'method').term.node, 'NCIT:C85776', ...
                 'Optical Density Measurement (decision #129)');
             testCase.verifyEmpty(aboutMd(dilId, 'concentration_observation'), ...
                 'a dilution was not measured: no observation (T14)');
@@ -698,10 +698,10 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 'the plan holds no measured CFU (decision #129)');
             % the stock's CFU (the fixture's 500): Cell Density by viable
             % cell count, CFU x 2e7 per mL, no instrument (decision #129)
-            cfu = obAll(cellfun(@(d) strcmp(d.statement.variable.node, 'NCIT:C120538'), obAll));
+            cfu = obAll(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, 'NCIT:C120538'), obAll));
             testCase.verifyNumElements(cfu, 1);
-            testCase.verifyEqual(cfu{1}.statement.variable.name, 'Cell Density');
-            testCase.verifyEqual(cfu{1}.interaction.method.term.node, 'NCIT:C130166');
+            testCase.verifyEqual(ndi.v2.blockOf(cfu{1}, 'statement', 'variable').name, 'Cell Density');
+            testCase.verifyEqual(ndi.v2.blockOf(cfu{1}, 'interaction', 'method').term.node, 'NCIT:C130166');
             cv = entries(ndi.v2.blockOf(cfu{1}, 'concentration', 'value'));
             testCase.verifyEqual(cv{1}.particles_per_liter, 500 * 2e10, 'RelTol', 1e-12);
             testCase.verifyEqual(cv{1}.source_numeric, 500 * 2e7, 'RelTol', 1e-12);
@@ -711,26 +711,26 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 'timed like the OD600: the seeding day');
             % each patch's seeding dose is exported for its stage-12 estimates (#122)
             sIds = result.written{1}.manipulations.seedIds;
-            testCase.verifyEqual(sIds(idOf('concentration_assayPlate0012_patch0001')), seed{1}.base.id);
-            testCase.verifyEqual(sIds(idOf('concentration_0001_acclimationPlate0001_patch0001')), acc{1}.base.id);
+            testCase.verifyEqual(sIds(idOf('concentration_assayPlate0012_patch0001')), ndi.document.idOf(seed{1}));
+            testCase.verifyEqual(sIds(idOf('concentration_0001_acclimationPlate0001_patch0001')), ndi.document.idOf(acc{1}));
 
             % plate 12: into the cold room (4 C), then room temperature (20 C)
             tm = on(docs(strcmp(classes, 'temperature_manipulation')), 'concentration_assayPlate0012');
-            testCase.verifyEqual(reshape(sort(cellfun(@(d) d.temperature.value.celsius, tm)), 1, []), [4 20]);
-            testCase.verifyEqual(tm{1}.statement.variable.node, 'NCIT:C90380');
-            methods = sort(cellfun(@(d) d.interaction.method.term.name, tm, 'UniformOutput', false));
+            testCase.verifyEqual(reshape(sort(cellfun(@(d) ndi.v2.valueCell(d, 'temperature').celsius, tm)), 1, []), [4 20]);
+            testCase.verifyEqual(ndi.v2.blockOf(tm{1}, 'statement', 'variable').node, 'NCIT:C90380');
+            methods = sort(cellfun(@(d) ndi.v2.blockOf(d, 'interaction', 'method').term.name, tm, 'UniformOutput', false));
             testCase.verifyEqual(reshape(methods, 1, []), {'ambient exposure', 'refrigeration'});
 
             % the cohort's moves, at its contained_in times
             tmn = docs(strcmp(classes, 'term_manipulation'));
             mine = on(tmn, 'concentration_assayPlate0012_worms');
-            toAssay = mine(cellfun(@(d) strcmp(d.term.value.name, 'assay plate'), mine));
+            toAssay = mine(cellfun(@(d) strcmp(ndi.v2.valueCell(d, 'term').name, 'assay plate'), mine));
             testCase.verifyNumElements(toAssay, 1);
-            testCase.verifyEqual(toAssay{1}.statement.variable.name, 'Location');
-            testCase.verifyEqual(toAssay{1}.term.value.node, 'EMPTY:0000321', 'assay plate');
-            testCase.verifyEqual(toAssay{1}.statement.variable.node, 'NCIT:C25341');
-            testCase.verifyEqual(toAssay{1}.interaction.method.term.name, 'agar plug transfer');
-            mp = toAssay{1}.interaction.method.parameters;
+            testCase.verifyEqual(ndi.v2.blockOf(toAssay{1}, 'statement', 'variable').name, 'Location');
+            testCase.verifyEqual(ndi.v2.valueCell(toAssay{1}, 'term').node, 'EMPTY:0000321', 'assay plate');
+            testCase.verifyEqual(ndi.v2.blockOf(toAssay{1}, 'statement', 'variable').node, 'NCIT:C25341');
+            testCase.verifyEqual(ndi.v2.blockOf(toAssay{1}, 'interaction', 'method').term.name, 'agar plug transfer');
+            mp = ndi.v2.blockOf(toAssay{1}, 'interaction', 'method').parameters;
             if iscell(mp), mp = [mp{:}]; end
             testCase.verifyTrue(any(arrayfun(@(q) strcmp(q.variable.name, 'cleaning step'), mp)));
             testCase.verifyFalse(any(arrayfun(@(q) strcmp(q.variable.name, 'droplet'), mp)), ...
@@ -742,15 +742,15 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(edge(toAssay{1}, 'time_reference_id'), edge(rel{1}, 'time_reference_id'), ...
                 'the move is stated at the time of the relation it makes');
             fd = on(tmn, 'concentration_assayPlate0014_worms');
-            fd = fd(cellfun(@(d) strcmp(d.statement.variable.name, 'food availability'), fd));
+            fd = fd(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, 'food availability'), fd));
             testCase.verifyNumElements(fd, 1);
-            testCase.verifyEqual(fd{1}.statement.variable.node, 'ZECO:0000113');
-            testCase.verifyEqual(fd{1}.term.value.node, 'ZECO:0000114');
-            testCase.verifyEqual(fd{1}.term.value.name, 'fasting');
+            testCase.verifyEqual(ndi.v2.blockOf(fd{1}, 'statement', 'variable').node, 'ZECO:0000113');
+            testCase.verifyEqual(ndi.v2.valueCell(fd{1}, 'term').node, 'ZECO:0000114');
+            testCase.verifyEqual(ndi.v2.valueCell(fd{1}, 'term').name, 'fasting');
             toDep = on(tmn, 'concentration_assayPlate0014_worms');
-            toDep = toDep(cellfun(@(d) strcmp(d.term.value.name, 'food deprivation plate'), toDep));
+            toDep = toDep(cellfun(@(d) strcmp(ndi.v2.valueCell(d, 'term').name, 'food deprivation plate'), toDep));
             testCase.verifyNumElements(toDep, 1);
-            testCase.verifyEqual(toDep{1}.interaction.method.term.name, 'agar plug transfer');
+            testCase.verifyEqual(ndi.v2.blockOf(toDep{1}, 'interaction', 'method').term.name, 'agar plug transfer');
         end
 
         function testTheDropletIsAManipulationValuedByItsFormulation(testCase)
@@ -790,7 +790,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             on = @(set, local) set(cellfun(@(a) strcmp(edge(a, 'entity_id'), idOf(local)), set));
             testCase.verifyEmpty(on(docs(strcmp(classes, 'dose_manipulation')), ...
                 'concentration_assayPlate0012_worms'), 'the droplet is not a dose (decision #145)');
@@ -799,16 +799,16 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(edge(dm{1}, 'value_id'), result.metadata.ids('s_complete'), ...
                 'the droplet is valued by the s_complete formulation');
             testCase.verifyEqual(edge(dm{1}, 'formulation_id'), '', 'no formulation_id: not a dose');
-            testCase.verifyEqual(dm{1}.statement.variable.node, 'EMPTY:0000266', ...
+            testCase.verifyEqual(ndi.v2.blockOf(dm{1}, 'statement', 'variable').node, 'EMPTY:0000266', ...
                 'the variable is what was given: the formulation''s type (S medium)');
             testCase.verifyEqual(methodOf(dm{1}), '', 'no method');
             tmn = on(docs(strcmp(classes, 'term_manipulation')), 'concentration_assayPlate0012_worms');
-            toAssay = tmn(cellfun(@(d) strcmp(d.term.value.name, 'assay plate'), tmn));
+            toAssay = tmn(cellfun(@(d) strcmp(ndi.v2.valueCell(d, 'term').name, 'assay plate'), tmn));
             testCase.verifyNumElements(toAssay, 1);
-            testCase.verifyEqual(toAssay{1}.interaction.method.term.name, 'eyelash picking');
+            testCase.verifyEqual(ndi.v2.blockOf(toAssay{1}, 'interaction', 'method').term.name, 'eyelash picking');
             testCase.verifyEqual(edge(dm{1}, 'time_reference_id'), edge(toAssay{1}, 'time_reference_id'), ...
                 'the droplet is at the transfer''s time');
-            mp = toAssay{1}.interaction.method.parameters;
+            mp = ndi.v2.blockOf(toAssay{1}, 'interaction', 'method').parameters;
             if iscell(mp), mp = [mp{:}]; end
             testCase.verifyFalse(any(arrayfun(@(q) strcmp(q.variable.name, 'droplet'), mp)), ...
                 'the transfer carries no droplet parameter');
@@ -884,9 +884,9 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % that term, and the notes keep every patch's source name
             [lawn, ~] = testCase.lawnMasksWith({'thresholdBAdjusted', 'manual', 'circleB', 'filter'});
             testCase.assertNotEmpty(lawn);
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(d.interaction.method.term.node, 'OBI:0003918'), lawn)), ...
+            testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'interaction', 'method').term.node, 'OBI:0003918'), lawn)), ...
                 'image segmentation');
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(d.statement.notes, ['Each patch''s detection ' ...
+            testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'notes'), ['Each patch''s detection ' ...
                 'method, in patch order: thresholdBAdjusted, manual, circleB, filter.']), lawn)));
         end
 
@@ -895,9 +895,9 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % the frame too, so one plate with both still gets a method
             [lawn, ~] = testCase.lawnMasksWith({'templateAdjusted', 'threshold'});
             testCase.assertNotEmpty(lawn);
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(d.interaction.method.term.node, 'OBI:0003918'), lawn)), ...
+            testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'interaction', 'method').term.node, 'OBI:0003918'), lawn)), ...
                 'image segmentation');
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(d.statement.notes, ['Each patch''s detection ' ...
+            testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'notes'), ['Each patch''s detection ' ...
                 'method, in patch order: templateAdjusted, threshold.']), lawn)));
         end
 
@@ -932,10 +932,10 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
 
             docs = testCase.documents(result.sessions.path{1});
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
-            byId = containers.Map(cellfun(@(d) d.base.id, docs, 'UniformOutput', false), docs);
+            byId = containers.Map(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), docs);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             on = @(set, local) set(cellfun(@(a) strcmp(edge(a, 'entity_id'), idOf(local)), set));
             tobs = docs(strcmp(classes, 'temperature_observation'));
             hobs = docs(strcmp(classes, 'humidity_observation'));
@@ -946,17 +946,17 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             h12 = on(hobs, 'concentration_assayPlate0012');
             testCase.verifyNumElements(t12, 1);
             testCase.verifyNumElements(h12, 1);
-            testCase.verifyEqual(t12{1}.temperature.value.celsius, 21.62, 'AbsTol', 1e-9);
-            testCase.verifyEqual(h12{1}.humidity.value.percent_relative_humidity, 52, 'AbsTol', 1e-9);
-            testCase.verifyEqual(t12{1}.statement.variable.name, 'Environmental Temperature');
-            testCase.verifyEqual(t12{1}.statement.variable.node, 'NCIT:C90380');
-            testCase.verifyEqual(h12{1}.statement.variable.name, 'relative humidity');
-            testCase.verifyEqual(h12{1}.statement.variable.node, 'om:RelativeHumidity');
+            testCase.verifyEqual(ndi.v2.valueCell(t12{1}, 'temperature').celsius, 21.62, 'AbsTol', 1e-9);
+            testCase.verifyEqual(ndi.v2.valueCell(h12{1}, 'humidity').percent_relative_humidity, 52, 'AbsTol', 1e-9);
+            testCase.verifyEqual(ndi.v2.blockOf(t12{1}, 'statement', 'variable').name, 'Environmental Temperature');
+            testCase.verifyEqual(ndi.v2.blockOf(t12{1}, 'statement', 'variable').node, 'NCIT:C90380');
+            testCase.verifyEqual(ndi.v2.blockOf(h12{1}, 'statement', 'variable').name, 'relative humidity');
+            testCase.verifyEqual(ndi.v2.blockOf(h12{1}, 'statement', 'variable').node, 'om:RelativeHumidity');
             testCase.verifyEqual(edge(t12{1}, 'instrument_id'), probe);
             % the probe's mean over the hour: the statistic is the method (T16,
             % decision #121)
-            testCase.verifyEqual(t12{1}.interaction.method.term.node, 'NCIT:C53319');
-            testCase.verifyEqual(h12{1}.interaction.method.term.name, 'Arithmetic Mean');
+            testCase.verifyEqual(ndi.v2.blockOf(t12{1}, 'interaction', 'method').term.node, 'NCIT:C53319');
+            testCase.verifyEqual(ndi.v2.blockOf(h12{1}, 'interaction', 'method').term.name, 'Arithmetic Mean');
             testCase.verifyEqual(edge(t12{1}, 'time_reference_id'), edge(h12{1}, 'time_reference_id'));
             recs = on(docs(strcmp(classes, 'intensity_observation')), 'concentration_assayPlate0012');
             if did2.convert.timeModel()
@@ -985,7 +985,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyEqual(w.document_class.class_name, 'absolute_time_reference');
             end
             vids = on(docs(strcmp(classes, 'intensity_observation')), 'concentration_assayPlate0011');
-            testCase.verifyFalse(any(cellfun(@(d) ismember(w.base.id, edgeAll(d, 'time_reference_id')), vids)), ...
+            testCase.verifyFalse(any(cellfun(@(d) ismember(ndi.document.idOf(w), edgeAll(d, 'time_reference_id')), vids)), ...
                 'a window of its own, not either video''s');
 
             testCase.verifyEmpty(on(tobs, 'concentration_assayPlate0013'), 'its video is not on disk');
@@ -1007,27 +1007,27 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             sessionPath = result.sessions.path{1};
             docs = testCase.documents(sessionPath);
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
-            byId = containers.Map(cellfun(@(d) d.base.id, docs, 'UniformOutput', false), docs);
+            byId = containers.Map(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), docs);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             ids = result.metadata.ids;
 
             % plate 12's video: its coordinate system is on the recording
             rec = docs(strcmp(classes, 'intensity_observation'));
             rec = rec(cellfun(@(d) strcmp(edge(d, 'entity_id'), idOf('concentration_assayPlate0012')), rec));
             cs = docs(strcmp(classes, 'coordinate_system'));
-            cs = cs(cellfun(@(d) any(strcmp(edge(d, 'referent_id'), cellfun(@(r) r.base.id, rec, ...
+            cs = cs(cellfun(@(d) any(strcmp(edge(d, 'referent_id'), cellfun(@(r) ndi.document.idOf(r), rec, ...
                 'UniformOutput', false))), cs));
             testCase.verifyNumElements(cs, 1);
-            dims = cs{1}.coordinate_system.axes;   % [coordinate system names]
+            dims = ndi.v2.blockOf(cs{1}, 'coordinate_system', 'axes');   % [coordinate system names]
             testCase.verifyEqual(dims(1).axis.node, 'STATO:0000006', 'x-axis');
             testCase.verifyEqual(dims(2).axis.node, 'STATO:0000008', 'y-axis');
             testCase.verifyEqual(dims(1).positive_direction.name, 'image right');
             testCase.verifyEqual(dims(1).positive_direction.node, 'EMPTY:0000311');
             testCase.verifyEqual(dims(2).positive_direction.name, 'image down');
             testCase.verifyEqual(dims(2).positive_direction.node, 'EMPTY:0000312');
-            testCase.verifyEqual(cs{1}.coordinate_system.reference_point.node, 'EMPTY:0000310', ...
+            testCase.verifyEqual(ndi.v2.blockOf(cs{1}, 'coordinate_system', 'reference_point').node, 'EMPTY:0000310', ...
                 'image upper-left corner');
             testCase.verifyEqual(dims(1).spacing.meters, 1e-3 / 33, 'AbsTol', 1e-15);
             video = byId(edge(cs{1}, 'referent_id'));
@@ -1038,24 +1038,24 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual([c.patch_center, c.patch_radius, c.patch_circularity], [4 4 4]);
             patch = idOf('concentration_assayPlate0012_patch0001');
             about = @(cls, var) docs(cellfun(@(d) strcmp(d.document_class.class_name, cls) ...
-                && strcmp(d.statement.variable.name, var) && strcmp(edge(d, 'entity_id'), patch), docs));
+                && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, var) && strcmp(edge(d, 'entity_id'), patch), docs));
             center = about('position_calculation', 'position');
             testCase.verifyNumElements(center, 1);
-            testCase.verifyEqual(center{1}.statement.variable.node, 'PATO:0000140');
-            testCase.verifyEqual(center{1}.position.value(1).coordinates(:)', [-0.5 -0.5]);
-            testCase.verifyEqual(edge(center{1}, 'coordinate_system_id'), cs{1}.base.id, ...
+            testCase.verifyEqual(ndi.v2.blockOf(center{1}, 'statement', 'variable').node, 'PATO:0000140');
+            testCase.verifyEqual(kindCell1(center{1}, 'position').coordinates(:)', [-0.5 -0.5]);
+            testCase.verifyEqual(edge(center{1}, 'coordinate_system_id'), ndi.document.idOf(cs{1}), ...
                 'in the video''s own coordinate system');
-            testCase.verifyEqual(edgeAll(center{1}, 'input_id'), {video.base.id});
+            testCase.verifyEqual(edgeAll(center{1}, 'input_id'), {ndi.document.idOf(video)});
             radius = about('length_calculation', 'radius');
             testCase.verifyNumElements(radius, 1);
-            testCase.verifyEqual(radius{1}.statement.variable.node, 'PATO:0002390');
-            testCase.verifyEqual(radius{1}.length.value(1).source_unit, ndi.setup.V2.sourceUnit('pixel'));
+            testCase.verifyEqual(ndi.v2.blockOf(radius{1}, 'statement', 'variable').node, 'PATO:0002390');
+            testCase.verifyEqual(kindCell1(radius{1}, 'length').source_unit, ndi.setup.V2.sourceUnit('pixel'));
             circ = about('score_calculation', 'circularity');
-            testCase.verifyEqual(circ{1}.statement.variable.node, 'EMPTY:0000288');
-            testCase.verifyEqual(circ{1}.score.value(1).score, 0.9, 'AbsTol', 1e-12);
+            testCase.verifyEqual(ndi.v2.blockOf(circ{1}, 'statement', 'variable').node, 'EMPTY:0000288');
+            testCase.verifyEqual(kindCell1(circ{1}, 'score').score, 0.9, 'AbsTol', 1e-12);
             % no scale, 0-1 ([four term fields bound], Jess Haley 2026-11-10)
-            testCase.verifyTrue(noScale(circ{1}.score.value(1)), 'circularity has no scale');
-            testCase.verifyEqual([circ{1}.score.value(1).scale_min, circ{1}.score.value(1).scale_max], [0 1]);
+            testCase.verifyTrue(noScale(kindCell1(circ{1}, 'score')), 'circularity has no scale');
+            testCase.verifyEqual([kindCell1(circ{1}, 'score').scale_min, kindCell1(circ{1}, 'score').scale_max], [0 1]);
 
             % its arena mask: a label calculation of the plate from the video,
             % run by the analysis package in MATLAB on macOS
@@ -1063,23 +1063,23 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % a mask's variable is the region, Imaging Region of Interest, not
             % how it is stored (decision #113, tenet T16); which region is the
             % condition Location, which does not repeat the variable (T19)
-            arena = masks(cellfun(@(d) strcmp(d.statement.variable.name, 'Imaging Region of Interest') ...
+            arena = masks(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, 'Imaging Region of Interest') ...
                 && strcmp(conditionTerm(d, 'Location'), 'arena') ...
                 && strcmp(edge(d, 'entity_id'), idOf('concentration_assayPlate0012')), masks));
             testCase.verifyNumElements(arena, 1);
             a = arena{1};
-            testCase.verifyEqual(a.statement.variable.node, 'NCIT:C85402');
+            testCase.verifyEqual(ndi.v2.blockOf(a, 'statement', 'variable').node, 'NCIT:C85402');
             cv = cellfun(@(e) e.variable.node, conditionsOf(a), 'UniformOutput', false);
             testCase.verifyEqual(cv, {'NCIT:C25341'}, 'one condition, not the variable again');
-            testCase.verifyFalse(any(cellfun(@(d) strcmp(d.statement.variable.node, 'NCIT:C201530'), masks)), ...
+            testCase.verifyFalse(any(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, 'NCIT:C201530'), masks)), ...
                 'no mask names its encoding as its variable');
-            testCase.verifyEqual(edgeAll(a, 'input_id'), {video.base.id});
+            testCase.verifyEqual(edgeAll(a, 'input_id'), {ndi.document.idOf(video)});
             testCase.verifyEqual(edge(a, 'software_id'), ids('haley_analysis'));
             testCase.verifyEqual(edge(a, 'interpreter_id'), ids('matlab'));
             testCase.verifyEqual(edge(a, 'operating_system_id'), ids('macos'));
             % `datum_type` was renamed `data_type` on 2026-10-08
             testCase.verifyEqual(ndi.v2.blockOf(a, 'value', 'data_type', ndi.v2.blockOf(a, 'value', 'datum_type')), 'bool');
-            mp = entries(a.interaction.method.parameters);
+            mp = entries(ndi.v2.blockOf(a, 'interaction', 'method').parameters);
             % [Haley terms general]: PATO:0001334 diameter (EMPTY:0000122 obsolete)
             testCase.verifyEqual(mp{1}.variable.name, 'diameter');
             testCase.verifyEqual(mp{1}.variable.node, 'PATO:0001334');
@@ -1089,14 +1089,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
 
             % its body is held by the session's database, not left in a temp file
             b = docs(strcmp(classes, 'sampled_body'));
-            b = b{cellfun(@(d) strcmp(edge(d, 'owner_id'), a.base.id), b)};
+            b = b{cellfun(@(d) strcmp(edge(d, 'owner_id'), ndi.document.idOf(a)), b)};
             % either shape ([compression block and empty levels])
-            testCase.verifyEqual(ndi.v2.compressionOf(b.data_body.compression), 'gzip');
+            testCase.verifyEqual(ndi.v2.compressionOf(ndi.v2.blockOf(b, 'data_body', 'compression')), 'gzip');
             testCase.verifyEqual(b.files.file_info.locations.ingest, 1);
             testCase.verifyFalse(isfile(b.files.file_info.locations.location), 'the original is deleted');
             db = did2.database.sqlitedb(fullfile(sessionPath, '.ndi', ...
                 ndi.database.implementations.database.did2sqlite.DEFAULTFILENAME()));
-            held = db.filePath(b.base.id, 'body_data_0');
+            held = db.filePath(ndi.document.idOf(b), 'body_data_0');
             db.close();
             testCase.verifyTrue(startsWith(held, fullfile(sessionPath, '.ndi')));
             tmp = [tempname '.bin.gz'];
@@ -1112,26 +1112,26 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % the lawn mask: every patch was found by template, a segmentation
             % of the frame (decision #154); no target statements were given, so
             % its one input is the video
-            lawn = masks(cellfun(@(d) strcmp(d.statement.variable.name, 'Imaging Region of Interest') ...
+            lawn = masks(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, 'Imaging Region of Interest') ...
                 && strcmp(conditionTerm(d, 'Location'), 'bacterial patch') ...
                 && strcmp(edge(d, 'entity_id'), idOf('concentration_assayPlate0012')), masks));
             testCase.verifyNumElements(lawn, 1);
-            testCase.verifyEqual(lawn{1}.statement.variable.node, 'NCIT:C85402');
-            testCase.verifyEqual(lawn{1}.interaction.method.term.node, 'OBI:0003918');
-            testCase.verifyFalse(isfield(lawn{1}.interaction.method, 'parameters') ...
-                && ~isempty(lawn{1}.interaction.method.parameters), ...
+            testCase.verifyEqual(ndi.v2.blockOf(lawn{1}, 'statement', 'variable').node, 'NCIT:C85402');
+            testCase.verifyEqual(ndi.v2.blockOf(lawn{1}, 'interaction', 'method').term.node, 'OBI:0003918');
+            testCase.verifyFalse(isfield(ndi.v2.blockOf(lawn{1}, 'interaction', 'method'), 'parameters') ...
+                && ~isempty(ndi.v2.blockOf(lawn{1}, 'interaction', 'method').parameters), ...
                 'the patches'' target diameter and spacing are statements, not parameters');
-            testCase.verifyEqual(edgeAll(lawn{1}, 'input_id'), {video.base.id});
+            testCase.verifyEqual(edgeAll(lawn{1}, 'input_id'), {ndi.document.idOf(video)});
 
             % the registration fit: the overlap, from both the video and the lawn clip
             % a fraction ([four term fields bound], Jess Haley 2026-11-10)
             sc = docs(strcmp(classes, 'fraction_calculation'));
             sc = sc(cellfun(@(d) strcmp(edge(d, 'entity_id'), idOf('concentration_assayPlate0012')), sc));
             testCase.verifyNumElements(sc, 1);
-            testCase.verifyEqual(sc{1}.statement.variable.node, 'NCIT:C54669', 'overlap');
-            testCase.verifyEqual(sc{1}.interaction.method.term.node, 'NCIT:C80145', 'image registration');
-            testCase.verifyFalse(isfield(sc{1}.fraction.value, 'scale'), 'a fraction has no scale');
-            testCase.verifyEqual(sc{1}.fraction.value.fraction, 0.98, 'AbsTol', 1e-12);
+            testCase.verifyEqual(ndi.v2.blockOf(sc{1}, 'statement', 'variable').node, 'NCIT:C54669', 'overlap');
+            testCase.verifyEqual(ndi.v2.blockOf(sc{1}, 'interaction', 'method').term.node, 'NCIT:C80145', 'image registration');
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(sc{1}, 'fraction'), 'scale'), 'a fraction has no scale');
+            testCase.verifyEqual(ndi.v2.valueCell(sc{1}, 'fraction').fraction, 0.98, 'AbsTol', 1e-12);
             testCase.verifyEmpty(docs(strcmp(classes, 'score_calculation') & cellfun(@(d) ...
                 strcmp(edge(d, 'entity_id'), idOf('concentration_assayPlate0012')), docs)), ...
                 'the overlap is no longer a score');
@@ -1159,7 +1159,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             of = @(cls, local) docs(strcmp(classes, cls) & cellfun(@(d) ...
                 strcmp(edge(d, 'entity_id'), idOf(local)), docs));
 
@@ -1167,11 +1167,11 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             pos = of('position_calculation', 'concentration_worm0121');
             testCase.verifyNumElements(pos, 1);
             p = pos{1};
-            testCase.verifyEqual(p.statement.variable.name, 'position');
-            testCase.verifyEqual(p.statement.variable.node, 'PATO:0000140');
-            testCase.verifyEqual(p.interaction.method.term.node, 'EMPTY:0000301', 'video tracking');
+            testCase.verifyEqual(ndi.v2.blockOf(p, 'statement', 'variable').name, 'position');
+            testCase.verifyEqual(ndi.v2.blockOf(p, 'statement', 'variable').node, 'PATO:0000140');
+            testCase.verifyEqual(ndi.v2.blockOf(p, 'interaction', 'method').term.node, 'EMPTY:0000301', 'video tracking');
             cs = docs(strcmp(classes, 'coordinate_system'));
-            testCase.verifyTrue(any(cellfun(@(d) strcmp(d.base.id, edge(p, 'coordinate_system_id')), cs)), ...
+            testCase.verifyTrue(any(cellfun(@(d) strcmp(ndi.document.idOf(d), edge(p, 'coordinate_system_id')), cs)), ...
                 'the positions are in their video''s coordinate system');
             k1 = axisEntries(p);
             testCase.verifyNumElements(k1, 3, '[video frame x body part x coordinate]');
@@ -1182,42 +1182,42 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(k1{2}.n, 1, 'only the midpoint was tracked');
             testCase.verifyEqual(k1{2}.term(1).node, 'EMPTY:0000137', 'body midpoint');
             testCase.verifyEqual(k1{3}.variable.node, 'NCIT:C44465', 'coordinate');
-            testCase.verifyEqual({k1{3}.term.node}, {'NCIT:C44477', 'NCIT:C44478'});
-            mp = entries(p.interaction.method.parameters);
+            testCase.verifyEqual({ndi.v2.blockOf(k1{3}, 'term', 'node')}, {'NCIT:C44477', 'NCIT:C44478'});
+            mp = entries(ndi.v2.blockOf(p, 'interaction', 'method').parameters);
             names = cellfun(@(m) m.variable.name, mp, 'UniformOutput', false);
             testCase.verifyEqual(sort(names(:)'), {'interpolation method', 'maximum gap filled'});
             gap = mp{strcmp(names, 'interpolation method')};
-            testCase.verifyEqual(gap.term.node, 'EMPTY:0000306', 'linear interpolation');
+            testCase.verifyEqual(ndi.v2.blockOf(gap, 'term', 'node'), 'EMPTY:0000306', 'linear interpolation');
 
             % its bytes: x = frame + 12.1 - 0.5, y = 3.5 (pixels from the corner)
-            xy = testCase.bodyValues(sessionPath, docs, classes, p.base.id, 'double');
+            xy = testCase.bodyValues(sessionPath, docs, classes, ndi.document.idOf(p), 'double');
             testCase.verifyEqual(reshape(xy, 5, 2), [(1:5)' + 12.1 - 0.5, 3.5 * ones(5, 1)], 'AbsTol', 1e-12);
 
             sp = of('velocity_calculation', 'concentration_worm0121');
             testCase.verifyNumElements(sp, 1);
-            testCase.verifyEqual(sp{1}.statement.variable.node, 'PATO:0000008', 'speed');
-            testCase.verifyEqual(sp{1}.interaction.method.term.node, 'OBI:0200056', 'moving average');
+            testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'statement', 'variable').node, 'PATO:0000008', 'speed');
+            testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'interaction', 'method').term.node, 'OBI:0200056', 'moving average');
             testCase.verifyNumElements(axisEntries(sp{1}), 2, '[video frame x body part]');
-            testCase.verifyEqual(edgeAll(sp{1}, 'input_id'), {p.base.id});
-            v = testCase.bodyValues(sessionPath, docs, classes, sp{1}.base.id, 'double');
+            testCase.verifyEqual(edgeAll(sp{1}, 'input_id'), {ndi.document.idOf(p)});
+            v = testCase.bodyValues(sessionPath, docs, classes, ndi.document.idOf(sp{1}), 'double');
             testCase.verifyEqual(v(:)', 121e-6 * ones(1, 5), 'AbsTol', 1e-15, 'm/s');
 
             de = of('length_calculation', 'concentration_worm0121');
             testCase.verifyNumElements(de, 1);
             testCase.verifyNumElements(edgeAll(de{1}, 'input_id'), 2, 'the positions and the lawn mask');
-            testCase.verifyEqual(de{1}.statement.variable.node, 'EMPTY:0000384', ...
+            testCase.verifyEqual(ndi.v2.blockOf(de{1}, 'statement', 'variable').node, 'EMPTY:0000384', ...
                 'signed distance to region boundary: the sign is the variable''s ([Haley terms general])');
             testCase.verifyEqual(conditionTerms(de{1}), {'bacterial patch'}, ...
                 'the region it is measured to: Location = bacterial patch');
-            testCase.verifyFalse(isfield(de{1}.statement, 'notes') && ~isempty(de{1}.statement.notes), ...
+            testCase.verifyFalse(isfield(de{1}.statement, 'notes') && ~isempty(ndi.v2.blockOf(de{1}, 'statement', 'notes')), ...
                 'no sign convention in notes');
-            v = testCase.bodyValues(sessionPath, docs, classes, de{1}.base.id, 'double');
+            v = testCase.bodyValues(sessionPath, docs, classes, ndi.document.idOf(de{1}), 'double');
             testCase.verifyEqual(v(:)', 2 * 1e-3 / 33 * ones(1, 5), 'AbsTol', 1e-15);
 
             np = of('item_calculation', 'concentration_worm0121');
             testCase.verifyNumElements(np, 1);
-            testCase.verifyEqual(np{1}.statement.variable.node, 'EMPTY:0000297');
-            v = testCase.bodyValues(sessionPath, docs, classes, np{1}.base.id, 'uint8');
+            testCase.verifyEqual(ndi.v2.blockOf(np{1}, 'statement', 'variable').node, 'EMPTY:0000297');
+            v = testCase.bodyValues(sessionPath, docs, classes, ndi.document.idOf(np{1}), 'uint8');
             testCase.verifyEqual(v(:)', uint8([0 0 255 0 0]), 'frame 3 is noTrack: the fill value');
         end
 
@@ -1229,10 +1229,10 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             result = testCase.write("ecoli_0001", ["metadata", "manipulations"]);
             docs = testCase.documents(result.sessions.path{1});
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
-            byId = containers.Map(cellfun(@(d) d.base.id, docs, 'UniformOutput', false), docs);
+            byId = containers.Map(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), docs);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             tm = docs(strcmp(classes, 'temperature_manipulation') & cellfun(@(d) ...
                 strcmp(edge(d, 'entity_id'), idOf('ecoli_plate0001')), docs));
             room = tm(cellfun(@(d) strcmp(methodOf(d), 'ambient exposure'), tm));
@@ -1267,12 +1267,12 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             % the worms' tracks (the patch centres are position calculations too)
             pos = docs(strcmp(classes, 'position_calculation') & cellfun(@(d) isfield(d, 'data') ...
-                && isfield(d.data, 'dimensions') && ~isempty(d.data.dimensions), docs));
+                && isfield(d.data, 'dimensions') && ~isempty(ndi.v2.blockOf(d, 'data', 'dimensions')), docs));
             testCase.verifyNotEmpty(pos);
             k = axisEntries(pos{1});
             testCase.verifyEqual(k{2}.n, 2, 'midpoint and head');
-            testCase.verifyEqual({k{2}.term.node}, {'EMPTY:0000137', 'EMPTY:0000352'});
-            testCase.verifyEqual({k{2}.term.name}, {'body midpoint', 'anterior end point'});
+            testCase.verifyEqual({ndi.v2.blockOf(k{2}, 'term', 'node')}, {'EMPTY:0000137', 'EMPTY:0000352'});
+            testCase.verifyEqual({ndi.v2.blockOf(k{2}, 'term', 'name')}, {'body midpoint', 'anterior end point'});
         end
 
         function testDensityAppliesThePlatePeptoneCorrection(testCase)
@@ -1315,7 +1315,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 'raw images 2, 3, background 9 and brightfield image 1 (decision #97)');
             testCase.verifyEqual(sum(strcmp(classes, ndi.vintage.acquisitionConfigurationClass())), 1, 'the microscope');
             r = docs(strcmp(classes, 'acquisition_reader'));
-            testCase.verifyEqual(r{1}.acquisition_reader.reader_string, 'tiffstack');
+            testCase.verifyEqual(ndi.v2.blockOf(r{1}, 'acquisition_reader', 'reader_string'), 'tiffstack');
             session = ndi.session.dir(result.sessions.path{1});
             sys = session.daqsystem_load();
             et = sys.filenavigator.epochtable();
@@ -1332,7 +1332,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(e1.underlying_epochs.underlying, ...
                 {fullfile(testCase.Root, 'haley', 'ecoli', 'raw', '0001.tiff')});
             st = docs(strcmp(classes, 'intensity_observation'));
-            how = cellfun(@(d) d.interaction.method.term.node, st, 'UniformOutput', false);
+            how = cellfun(@(d) ndi.v2.blockOf(d, 'interaction', 'method').term.node, st, 'UniformOutput', false);
             testCase.verifyEqual(sum(strcmp(how, 'NCIT:C19827')), 1, ...
                 'one brightfield microscopy recording');
             testCase.verifyEqual(sum(strcmp(how, 'EMPTY:0000300')), 0, ...
@@ -1373,28 +1373,28 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             named = @(cls, local, var) docs(strcmp(classes, cls) & cellfun(@(d) ...
                 strcmp(edge(d, 'entity_id'), idOf(local)) && isfield(d, 'statement') ...
-                && strcmp(d.statement.variable.name, var), docs));
+                && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, var), docs));
 
             fr = 2.9991;
             list = named('time_calculation', 'concentration_worm0121', 'onset time');
             testCase.verifyNumElements(list, 1);
             % EMPTY:0000368 replaced EMPTY:0000140 "encounter onset time"
             % (Decided by Jess Haley, 2026-10-22 [onset and offset terms])
-            testCase.verifyEqual(list{1}.statement.variable.node, 'EMPTY:0000368');
+            testCase.verifyEqual(ndi.v2.blockOf(list{1}, 'statement', 'variable').node, 'EMPTY:0000368');
             % a series is one value cell whose canonical field is an array
             % ([one shape for measured numbers], plan section 8, answer 4)
-            testCase.verifyNumElements(list{1}.time.value, 1, 'one value cell for the series');
-            testCase.verifyEqual(list{1}.time.value.seconds(:)', [1 3] / fr, 'AbsTol', 1e-9, ...
+            testCase.verifyNumElements(ndi.v2.valueCell(list{1}, 'time'), 1, 'one value cell for the series');
+            testCase.verifyEqual(ndi.v2.valueCell(list{1}, 'time').seconds(:)', [1 3] / fr, 'AbsTol', 1e-9, ...
                 'rows 2 and 4 of a one-video track: frames 2 and 4');
             testCase.verifyEqual(methodOf(list{1}), 'encounter detection');
             % the onsets count from the START of the list's time reference,
             % which is the plate's first recording's start (tenet T14, decision
             % #118): no "seconds from" note
-            testCase.verifyFalse(isfield(list{1}.statement, 'notes') && ~isempty(list{1}.statement.notes));
-            tref = docs(cellfun(@(d) any(strcmp(d.base.id, edgeAll(list{1}, 'time_reference_id'))), docs));
+            testCase.verifyFalse(isfield(list{1}.statement, 'notes') && ~isempty(ndi.v2.blockOf(list{1}, 'statement', 'notes')));
+            tref = docs(cellfun(@(d) any(strcmp(ndi.document.idOf(d), edgeAll(list{1}, 'time_reference_id'))), docs));
             testCase.verifyNumElements(tref, 1);
             % plate 12 was filmed once, from 2022-02-04 12:10:51 Los Angeles (its
             % lawn clip, earlier, is not a behaviour recording): the list is
@@ -1406,20 +1406,20 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 % the time model: the video's UTC time is framed by its epoch,
                 % and the recording names the epoch's own time; both are
                 % framed by the same epoch
-                v = tref{1}.time_reference.value;
+                v = ndi.v2.blockOf(tref{1}, 'time_reference', 'value');
                 testCase.verifyEqual(seconds(cellTime(v.start) - utc('2022-02-04T20:10:51')), 0, ...
                     'AbsTol', 1, 'the list''s time starts at the plate''s first behaviour recording');
                 testCase.verifyTrue(ismember(edge(tref{1}, 'frame_id'), ...
                     framesOf(docs, [recRefs{:}])), 'the video''s own time: framed by its epoch');
             else
-                testCase.verifyEqual(tref{1}.absolute_time_reference.value.start.utc, '2022-02-04T20:10:51.000Z', ...
+                testCase.verifyEqual(ndi.v2.blockOf(tref{1}.absolute_time_reference, 'value', 'start').utc, '2022-02-04T20:10:51.000Z', ...
                     'the list''s time reference starts at the plate''s first behaviour recording');
-                testCase.verifyTrue(ismember(tref{1}.base.id, [recRefs{:}]), 'the video''s own reference');
+                testCase.verifyTrue(ismember(ndi.document.idOf(tref{1}), [recRefs{:}]), 'the video''s own reference');
             end
             lk = axisEntries(list{1});
             testCase.verifyEqual(lk{1}.variable.node, 'NCIT:C62143', 'keyed `encounter`');
             l111 = named('time_calculation', 'concentration_worm0111', 'onset time');
-            testCase.verifyEqual(l111{1}.time.value.seconds, 3671 + 1 / fr, 'AbsTol', 1e-6, ...
+            testCase.verifyEqual(ndi.v2.valueCell(l111{1}, 'time').seconds, 3671 + 1 / fr, 'AbsTol', 1e-6, ...
                 'row 7 = frame 2 of the second video, which started 3671 s after the first');
 
             % velocityOn + velocityOff: one median speed, keyed [encounter x period]
@@ -1427,29 +1427,29 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             sp = speeds(cellfun(@(d) strcmp(methodOf(d), 'Median') && ...
                 isempty(conditionTerms(d)), speeds));
             testCase.verifyNumElements(sp, 1);
-            v = numbers(sp{1}.velocity.value, 'meters_per_second');
+            v = numbers(ndi.v2.valueCell(sp{1}, 'velocity'), 'meters_per_second');
             testCase.verifyEqual(v(1:3), [10 20 60] * 1e-6, 'AbsTol', 1e-15, ...
                 'column-major: during each encounter, then after');
             testCase.verifyTrue(isnan(v(4)), 'nothing after the last encounter');
             keys = axisEntries(sp{1});
             testCase.verifyNumElements(keys, 2);
             testCase.verifyEqual(keys{2}.variable.name, 'encounter period');
-            testCase.verifyEqual({keys{2}.term.name}, {'during the encounter', 'after the encounter'});
+            testCase.verifyEqual({ndi.v2.blockOf(keys{2}, 'term', 'name')}, {'during the encounter', 'after the encounter'});
             % the layout is declared, not noted (did-schema 59cd34b, decision #120)
-            testCase.verifyEqual(sp{1}.data.datum_order, 'F', 'the encounter fastest');
-            testCase.verifyFalse(contains(sp{1}.statement.notes, 'column-major'));
-            testCase.verifyTrue(ismember(list{1}.base.id, edgeAll(sp{1}, 'input_id')), ...
+            testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'data', 'datum_order'), 'F', 'the encounter fastest');
+            testCase.verifyFalse(contains(ndi.v2.blockOf(sp{1}, 'statement', 'notes'), 'column-major'));
+            testCase.verifyTrue(ismember(ndi.document.idOf(list{1}), edgeAll(sp{1}, 'input_id')), ...
                 'a per-encounter value is computed over the encounter list');
             mn = speeds(cellfun(@(d) strcmp(methodOf(d), 'minimum observed value'), speeds));
-            testCase.verifyEqual(numbers(mn{1}.velocity.value, 'meters_per_second'), [5 6] * 1e-6, 'AbsTol', 1e-15);
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(mn{1}, 'velocity'), 'meters_per_second'), [5 6] * 1e-6, 'AbsTol', 1e-15);
             testCase.verifyEqual(conditionTerms(mn{1}), {'during the encounter'});
             pk = speeds(cellfun(@(d) strcmp(methodOf(d), 'peak speed before an event'), speeds));
-            testCase.verifyEqual(numbers(pk{1}.velocity.value, 'meters_per_second'), [100 110] * 1e-6, 'AbsTol', 1e-15);
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(pk{1}, 'velocity'), 'meters_per_second'), [100 110] * 1e-6, 'AbsTol', 1e-15);
             testCase.verifyEqual(conditionValues(pk{1}), [-10 0], ...
                 'the window from 10 s before the onset to the onset');
 
             de = named('acceleration_calculation', 'concentration_worm0121', 'acceleration');
-            testCase.verifyEqual(numbers(de{1}.acceleration.value, 'meters_per_second_squared'), ...
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(de{1}, 'acceleration'), 'meters_per_second_squared'), ...
                 [-40 -50] * 1e-6, 'AbsTol', 1e-15);
             testCase.verifyEqual(methodOf(de{1}), 'ordinary least squares estimation');
             testCase.verifyEqual(conditionValues(de{1}), [-1.5 6.5]);
@@ -1457,52 +1457,52 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % largest during each encounter, the smallest (signed) after it
             dist = named('length_calculation', 'concentration_worm0121', ...
                 'signed distance to region boundary');
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(d.statement.variable.node, 'EMPTY:0000384'), dist)));
+            testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, 'EMPTY:0000384'), dist)));
             testCase.verifyTrue(all(cellfun(@(d) any(strcmp(conditionTerms(d), 'bacterial patch')), dist)), ...
                 'each names its region: Location = bacterial patch');
             on = dist(cellfun(@(d) isequal(conditionTerms(d), {'during the encounter', 'bacterial patch'}), dist));
             testCase.verifyNumElements(on, 1);
-            testCase.verifyEqual(numbers(on{1}.length.value, 'meters'), [0.1 0.2] * 1e-3, 'AbsTol', 1e-15);
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(on{1}, 'length'), 'meters'), [0.1 0.2] * 1e-3, 'AbsTol', 1e-15);
             testCase.verifyEqual(methodOf(on{1}), 'maximum observed value');
             off = dist(cellfun(@(d) isequal(conditionTerms(d), {'after the encounter', 'bacterial patch'}), dist));
             testCase.verifyNumElements(off, 1);
-            offV = numbers(off{1}.length.value, 'meters');
+            offV = numbers(ndi.v2.valueCell(off{1}, 'length'), 'meters');
             testCase.verifyEqual(offV(1), -1.1e-3, 'AbsTol', 1e-15, '-distanceOffMax: outside the patch');
             testCase.verifyTrue(isnan(offV(2)), 'nothing after the last encounter');
             testCase.verifyEqual(methodOf(off{1}), 'minimum observed value');
             gd = dist(cellfun(@(d) isequal(conditionTerms(d), {'before the first encounter', 'bacterial patch'}), dist));
             testCase.verifyNumElements(gd, 1);
-            testCase.verifyEqual(gd{1}.length.value.meters, -1.0e-3, 'AbsTol', 1e-15);
+            testCase.verifyEqual(ndi.v2.valueCell(gd{1}, 'length').meters, -1.0e-3, 'AbsTol', 1e-15);
             testCase.verifyEqual(methodOf(gd{1}), 'minimum observed value');
             testCase.verifyFalse(any(cellfun(@(d) isfield(d.statement, 'notes') && ...
-                ~isempty(d.statement.notes), dist)), 'no sign convention in notes');
+                ~isempty(ndi.v2.blockOf(d, 'statement', 'notes')), dist)), 'no sign convention in notes');
 
             % the patch in contact is read off the nearest-patch tracks (#122)
             ec = named('item_calculation', 'concentration_worm0121', 'entity in contact');
             testCase.verifyNumElements(ec, 1);
             % each encounter's exit: the `offset time` covariate along the
             % encounter dimension (item.value.offset until AMENDMENT 6)
-            testCase.verifyFalse(isfield(ec{1}.item.value, 'offset'));
-            cv = entries(ec{1}.data.covariates);
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(ec{1}, 'item'), 'offset'));
+            cv = entries(ndi.v2.blockOf(ec{1}, 'data', 'covariates'));
             off = cv(cellfun(@(c) strcmp(c.variable.name, 'offset time'), cv));
             testCase.verifyNumElements(off, 1);
             testCase.verifyEqual(double(off{1}.along), 0);
-            testCase.verifyNumElements(off{1}.numeric, numel(ec{1}.item.value.item));
+            testCase.verifyNumElements(off{1}.numeric, numel(ndi.v2.valueCell(ec{1}, 'item').item));
             np = named('item_calculation', 'concentration_worm0121', 'nearest bacterial patch');
             testCase.verifyNotEmpty(np);
-            testCase.verifyTrue(all(ismember(cellfun(@(d) d.base.id, np, 'UniformOutput', false), ...
+            testCase.verifyTrue(all(ismember(cellfun(@(d) ndi.document.idOf(d), np, 'UniformOutput', false), ...
                 edgeAll(ec{1}, 'input_id'))));
 
             % the encounter type: the decided terms (a label where the schema has no term_calculation)
             lb = named('term_calculation', 'concentration_worm0121', 'encounter type');
-            types = entries(lb{1}.term.value);
+            types = entries(ndi.v2.valueCell(lb{1}, 'term'));
             testCase.verifyEqual(cellfun(@(t) t.node, types, 'UniformOutput', false), ...
                 {'EMPTY:0000293', 'EMPTY:0000294'});
             testCase.verifyEqual(cellfun(@(t) t.name, types, 'UniformOutput', false), ...
                 {'patch exploitation encounter', 'patch sampling encounter'}, 'decision #127');
             testCase.verifyEqual(methodOf(lb{1}), 'Classification');
-            testCase.verifyEqual(lb{1}.interaction.method.term.node, 'EDAM:operation_2990');
-            pn = cellfun(@(e) e.variable.name, entries(lb{1}.interaction.method.parameters), ...
+            testCase.verifyEqual(ndi.v2.blockOf(lb{1}, 'interaction', 'method').term.node, 'EDAM:operation_2990');
+            pn = cellfun(@(e) e.variable.name, entries(ndi.v2.blockOf(lb{1}, 'interaction', 'method').parameters), ...
                 'UniformOutput', false);
             testCase.verifyEqual(sort(pn), sort({ ...
                 'patch exploitation encounter: minimum probability of exploitation', ...
@@ -1519,17 +1519,17 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             state = cellfun(@(d) conditionTerm(d, 'behavioral state'), pr, 'UniformOutput', false);
             ex = pr{strcmp(state, 'exploitation')};
             se = pr{strcmp(state, 'sensing')};
-            testCase.verifyEqual(numbers(ex.fraction.value, 'fraction'), [0.9 0.2], 'AbsTol', 1e-12);
-            testCase.verifyEqual(numbers(se.fraction.value, 'fraction'), [0.8 0.6], 'AbsTol', 1e-12);
-            testCase.verifyEqual(ex.interaction.method.term.node, 'EMPTY:0000316', 'Gaussian mixture model clustering');
-            testCase.verifyEqual(se.interaction.method.term.node, 'EMPTY:0000317', 'quadratic discriminant analysis');
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(ex, 'fraction'), 'fraction'), [0.9 0.2], 'AbsTol', 1e-12);
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(se, 'fraction'), 'fraction'), [0.8 0.6], 'AbsTol', 1e-12);
+            testCase.verifyEqual(ndi.v2.blockOf(ex, 'interaction', 'method').term.node, 'EMPTY:0000316', 'Gaussian mixture model clustering');
+            testCase.verifyEqual(ndi.v2.blockOf(se, 'interaction', 'method').term.node, 'EMPTY:0000317', 'quadratic discriminant analysis');
             % timeSlowDown is not kept: no figure uses it
             testCase.verifyEmpty(named('time_calculation', 'concentration_worm0121', 'time to slow down'));
 
             % the gap before the first encounter
             g0 = speeds(cellfun(@(d) isequal(conditionTerms(d), {'before the first encounter'}), speeds));
             testCase.verifyNumElements(g0, 1);
-            testCase.verifyEqual(g0{1}.velocity.value.meters_per_second, 50e-6, 'AbsTol', 1e-15);
+            testCase.verifyEqual(ndi.v2.valueCell(g0{1}, 'velocity').meters_per_second, 50e-6, 'AbsTol', 1e-15);
             testCase.verifyEqual(methodOf(g0{1}), 'Median');
 
             % the encounter covariate takes its positions from the list
@@ -1538,7 +1538,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             keys = axisEntries(mn{1});
             testCase.verifyEqual(double(keys{1}.key), 0);
             testCase.verifyFalse(isfield(keys{1}, 'document'));
-            testCase.verifyEqual(edgeAll(mn{1}, 'key_id'), {list{1}.base.id});
+            testCase.verifyEqual(edgeAll(mn{1}, 'key_id'), {ndi.document.idOf(list{1})});
             testCase.verifyEqual(keys{1}.n, 2);
         end
 
@@ -1557,36 +1557,36 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             idOf = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), ...
-                cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+                cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             % every intensity is `fluorescence intensity`; borderAmplitude is
             % the one with method peak amplitude, its reference point the patch
             % edge a method parameter (decision #123), no condition
             ic = docs(strcmp(classes, 'intensity_calculation'));
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(d.statement.variable.node, 'NCIT:C184706'), ic)), ...
+            testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'variable').node, 'NCIT:C184706'), ic)), ...
                 'all fluorescence intensity');
             border = ic(cellfun(@(d) strcmp(methodOf(d), 'peak amplitude'), ic));
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(d.interaction.method.term.node, 'EMPTY:0000349'), border)));
+            testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'interaction', 'method').term.node, 'EMPTY:0000349'), border)));
             testCase.verifyTrue(all(cellfun(@(d) isempty(conditionsOf(d)), border)), 'no baseline condition');
-            bp = entries(border{1}.interaction.method.parameters);
+            bp = entries(ndi.v2.blockOf(border{1}, 'interaction', 'method').parameters);
             testCase.verifyNumElements(bp, 1);
             testCase.verifyEqual(bp{1}.variable.node, 'NCIT:C45793', 'Reference Point');
-            testCase.verifyEqual(bp{1}.term.name, 'bacterial patch edge');
+            testCase.verifyEqual(ndi.v2.blockOf(bp{1}, 'term', 'name'), 'bacterial patch edge');
             % the per-patch values are read off the profile curve: it is an
             % input (decision #122)
-            curveIds = cellfun(@(d) d.base.id, ic(cellfun(@(d) strcmp(methodOf(d), 'Arithmetic Mean') ...
+            curveIds = cellfun(@(d) ndi.document.idOf(d), ic(cellfun(@(d) strcmp(methodOf(d), 'Arithmetic Mean') ...
                 && strcmp(conditionTerm(d, 'Reference Point'), 'bacterial patch edge'), ic)), ...
                 'UniformOutput', false);
             testCase.verifyTrue(all(cellfun(@(d) numel(edgeAll(d, 'input_id')) == 3 && ...
                 any(ismember(edgeAll(d, 'input_id'), curveIds)), border)), ...
                 'image, mask and the patch''s curve');
-            testCase.verifyEqual(sort(cellfun(@(d) d.base.id, border, 'UniformOutput', false)), ...
+            testCase.verifyEqual(sort(cellfun(@(d) ndi.document.idOf(d), border, 'UniformOutput', false)), ...
                 sort({result.written{1}.ecoli.borderValues.statementId}), ...
                 'stage 12 finds the border values by statement id');
             center = ic(cellfun(@(d) strcmp(conditionTerm(d, 'Location'), 'bacterial patch center'), ic));
             testCase.verifyTrue(all(cellfun(@(d) strcmp(methodOf(d), 'Arithmetic Mean'), center)));
             testCase.verifyNumElements(center, numel(border));
             slot = intensitySlot();
-            amp = @(local) cellfun(@(d) d.intensity.value.(slot), border(cellfun(@(d) ...
+            amp = @(local) cellfun(@(d) ndi.v2.valueCell(d, 'intensity').(slot), border(cellfun(@(d) ...
                 strcmp(edge(d, 'entity_id'), idOf(local)), border)));
             testCase.verifyEqual(amp('ecoli_plate0001_patch0001'), 102, 'row 2 is the top-left patch');
             testCase.verifyEqual(amp('ecoli_plate0001_patch0002'), 101, 'row 1 is the bottom-left patch');
@@ -1594,8 +1594,8 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
 
             len = docs(strcmp(classes, 'length_calculation'));
             l1 = len(cellfun(@(d) strcmp(edge(d, 'entity_id'), idOf('ecoli_plate0002_patch0001')), len));
-            testCase.verifyEqual(l1{1}.length.value.meters, 0.2e-3, 'AbsTol', 1e-15);
-            testCase.verifyEqual(l1{1}.statement.variable.name, 'distance');
+            testCase.verifyEqual(ndi.v2.valueCell(l1{1}, 'length').meters, 0.2e-3, 'AbsTol', 1e-15);
+            testCase.verifyEqual(ndi.v2.blockOf(l1{1}, 'statement', 'variable').name, 'distance');
             testCase.verifyEqual(conditionTerm(l1{1}, 'Reference Point'), 'bacterial patch edge');
             testCase.verifyEqual(conditionTerm(l1{1}, 'distance end point'), 'bacterial patch fluorescence peak');
 
@@ -1604,7 +1604,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             plates = {idOf('ecoli_plate0001'), idOf('ecoli_plate0002')};
             testCase.verifyTrue(all(cellfun(@(d) ismember(edge(d, 'entity_id'), plates), masks)), ...
                 'a mask is a calculation of its plate');
-            testCase.verifyEqual(masks{1}.statement.variable.node, 'NCIT:C85402');
+            testCase.verifyEqual(ndi.v2.blockOf(masks{1}, 'statement', 'variable').node, 'NCIT:C85402');
             testCase.verifyEqual(conditionTerm(masks{1}, 'Location'), 'bacterial patch');
             mk = axisEntries(masks{1});
             testCase.verifyEqual(cellfun(@(e) e.variable.node, mk, 'UniformOutput', false), ...
@@ -1617,24 +1617,24 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             norm = byMethod('normalization to background illumination');
             testCase.verifyNumElements(norm, 2);
             obs = docs(strcmp(classes, 'intensity_observation'));
-            rawOf = @(n) obs{cellfun(@(d) any(cellfun(@(t) strcmp(t, epochRefOf(docs, classes, n)), ...
-                edgeAll(d, 'time_reference_id'))), obs)}.base.id;
+            rawOf = @(n) ndi.document.idOf(obs{cellfun(@(d) any(cellfun(@(t) strcmp(t, epochRefOf(docs, classes, n)), ...
+                edgeAll(d, 'time_reference_id'))), obs)});
             n2 = norm{cellfun(@(d) strcmp(edge(d, 'entity_id'), idOf('ecoli_plate0001')), norm)};
             testCase.verifyEqual(sort(edgeAll(n2, 'input_id')), sort({rawOf(2), rawOf(9)}), ...
                 'from the raw image and its background image');
             m2 = masks{cellfun(@(d) strcmp(edge(d, 'entity_id'), idOf('ecoli_plate0001')), masks)};
-            testCase.verifyEqual(edgeAll(m2, 'input_id'), {n2.base.id}, ...
+            testCase.verifyEqual(edgeAll(m2, 'input_id'), {ndi.document.idOf(n2)}, ...
                 'the mask is from the normalised image');
 
             % the background fit's quality is not stored; each patch has its
             % circularity
             sc = docs(strcmp(classes, 'score_calculation') | strcmp(classes, 'count_calculation'));
-            names = cellfun(@(d) d.statement.variable.name, sc, 'UniformOutput', false);
+            names = cellfun(@(d) ndi.v2.blockOf(d, 'statement', 'variable').name, sc, 'UniformOutput', false);
             testCase.verifyFalse(any(ismember(names, {'background fit r-squared', 'background outlier pixels'})));
             circ = sc(strcmp(names, 'circularity'));
             testCase.verifyNumElements(circ, 13);
-            testCase.verifyEqual(circ{1}.statement.variable.node, 'EMPTY:0000288');
-            testCase.verifyTrue(all(cellfun(@(d) noScale(d.score.value(1)), circ)), ...
+            testCase.verifyEqual(ndi.v2.blockOf(circ{1}, 'statement', 'variable').node, 'EMPTY:0000288');
+            testCase.verifyTrue(all(cellfun(@(d) noScale(kindCell1(d, 'score')), circ)), ...
                 'circularity has no scale ([four term fields bound])');
 
             % the profile curves: patch 1 (top-left) is row 2 of image 2
@@ -1646,9 +1646,9 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(k{1}.variable.name, 'distance');
             testCase.verifyEqual(k{1}.variable.node, 'PATO:0000040');
             testCase.verifyEqual(k{1}.n, 5);
-            v = testCase.bodyValues(result.sessions.path{1}, docs, classes, p1.base.id, 'double');
+            v = testCase.bodyValues(result.sessions.path{1}, docs, classes, ndi.document.idOf(p1), 'double');
             testCase.verifyEqual(v(:)', [201 202 203 204 NaN]);
-            testCase.verifyEqual(edgeAll(p1, 'input_id'), {n2.base.id, m2.base.id});
+            testCase.verifyEqual(edgeAll(p1, 'input_id'), {ndi.document.idOf(n2), ndi.document.idOf(m2)});
         end
 
         function testDensity(testCase)
@@ -1676,17 +1676,17 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             groups = dd(strcmp(dc, 'subject'));
             testCase.verifyNumElements(groups, 2);
             testCase.verifyEqual(sum(strcmp(dc, 'directed_relation')), 24);
-            lin = newNames(fits{cellfun(@(d) strcmp(d.model_fit.value.equation, 'f = slope*t + intercept'), fits)});
+            lin = newNames(fits{cellfun(@(d) strcmp(ndi.v2.valueCell(d, 'model_fit').equation, 'f = slope*t + intercept'), fits)});
             testCase.verifyTrue(ismember(edge(lin, 'entity_id'), ...
-                cellfun(@(d) d.base.id, groups, 'UniformOutput', false)), 'the fit is about a group');
-            testCase.verifyEqual(lin.statement.variable.node, 'NCIT:C184706');
+                cellfun(@(d) ndi.document.idOf(d), groups, 'UniformOutput', false)), 'the fit is about a group');
+            testCase.verifyEqual(ndi.v2.blockOf(lin, 'statement', 'variable').node, 'NCIT:C184706');
             testCase.verifyEqual(methodOf(lin), 'ordinary least squares estimation');
-            testCase.verifyEqual(lin.model_fit.value.dependent_variable.unit.node, 'EMPTY:0000261');
+            testCase.verifyEqual(ndi.v2.valueCell(lin, 'model_fit').dependent_variable.unit.node, 'EMPTY:0000261');
             % each coefficient's term names its meaning, the writer's letter is
             % its symbol (did-schema [Haley border amplitude fit terms], Jess
             % Haley 2026-12-07): slope is a rate of change, intercept the
             % initial value
-            co = entries(lin.model_fit.value.coefficients);
+            co = entries(ndi.v2.valueCell(lin, 'model_fit').coefficients);
             testCase.verifyEqual(co{1}.variable.node, 'SIO:001365');
             testCase.verifyEqual(co{1}.variable.name, 'rate of change');
             testCase.verifyEqual(co{1}.symbol, 'slope');
@@ -1698,8 +1698,8 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(co{2}.numeric, 94 / 300, 'AbsTol', 1e-15);
             % the variables carry the equation's letters too ([a fit with an
             % equation names every symbol] S2)
-            testCase.verifyEqual(lin.model_fit.value.dependent_variable.symbol, 'f');
-            xl = entries(lin.model_fit.value.independent_variables);
+            testCase.verifyEqual(ndi.v2.valueCell(lin, 'model_fit').dependent_variable.symbol, 'f');
+            xl = entries(ndi.v2.valueCell(lin, 'model_fit').independent_variables);
             testCase.verifyEqual(xl{1}.symbol, 't');
             testCase.verifyEqual(conditionTerms(lin), {'nematode growth medium'});
             % the growth group is the PLANNED one, exact, and is not a bin: no
@@ -1710,17 +1710,17 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(gc{1}.numeric, 0);
             testCase.verifyFalse(isfield(gc{1}, 'approximate') && ~isempty(gc{1}.approximate) ...
                 && logical(gc{1}.approximate), 'exact');
-            testCase.verifyFalse(isfield(lin.interaction.method, 'parameters') ...
-                && ~isempty(lin.interaction.method.parameters), 'no bin width');
+            testCase.verifyFalse(isfield(ndi.v2.blockOf(lin, 'interaction', 'method'), 'parameters') ...
+                && ~isempty(ndi.v2.blockOf(lin, 'interaction', 'method').parameters), 'no bin width');
             % the OD600 the patches were seeded at is the PLANNED one, said by its
             % term (decision #110, tenet T19): target seeding OD600, not OD600
             cv = cellfun(@(e) e.variable.node, conditionsOf(lin), 'UniformOutput', false);
             testCase.verifyTrue(ismember('EMPTY:0000105', cv), 'the one-OD600 fit''s target OD600');
             testCase.verifyFalse(ismember('MCO:0000059', cv), 'no measured OD600 is claimed');
-            jt = fits(cellfun(@(d) strcmp(d.model_fit.value.equation, 'f = a*OD600 + b*t'), fits));
+            jt = fits(cellfun(@(d) strcmp(ndi.v2.valueCell(d, 'model_fit').equation, 'f = a*OD600 + b*t'), fits));
             testCase.verifyNumElements(jt, 1, 'the joint low-OD fit');
             if ~isempty(jt)
-                jv = newNames(jt{1}).model_fit.value;
+                jv = ndi.v2.valueCell(newNames(jt{1}), 'model_fit');
                 xv = entries(jv.independent_variables);
                 testCase.verifyEqual(xv{1}.variable.node, 'EMPTY:0000105');
                 testCase.verifyEqual(xv{1}.variable.name, 'target seeding OD600');
@@ -1746,14 +1746,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             subj = docs(strcmp(classes, 'subject') & ~rigDevices(docs, classes));
             locals = cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false);
-            idOf = containers.Map(locals, cellfun(@(d) d.base.id, subj, 'UniformOutput', false));
+            idOf = containers.Map(locals, cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             about = @(id) docs(strcmp(classes, 'intensity_calculation') & cellfun(@(d) ...
                 strcmp(edge(d, 'entity_id'), id) && isfield(d, 'statement') ...
-                && strcmp(d.statement.variable.name, 'Fluorescence Intensity'), docs));
+                && strcmp(ndi.v2.blockOf(d, 'statement', 'variable').name, 'Fluorescence Intensity'), docs));
             e12 = about(idOf('concentration_assayPlate0012_patch0001'));
             testCase.verifyNumElements(e12, 1);
             slot = intensitySlot();
-            testCase.verifyEqual(numbers(e12{1}.intensity.value, slot), ...
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(e12{1}, 'intensity'), slot), ...
                 94 / 300 + [74 80] / 3000, 'AbsTol', 1e-12);
             testCase.verifyEqual(methodOf(e12{1}), 'prediction from a fitted model');
             % [encounter axis] (Decided by Jess Haley, 2026-10-22): one
@@ -1769,7 +1769,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(double(on12{1}.along), 0, 'along the encounter');
             testCase.verifyEqual(on12{1}.numeric(:)', [1 3] / 2.9991, 'AbsTol', 1e-9, ...
                 'at worm 121''s two encounter onsets');
-            testCase.verifyTrue(ismember(lin.base.id, edgeAll(e12{1}, 'input_id')), ...
+            testCase.verifyTrue(ismember(ndi.document.idOf(lin), edgeAll(e12{1}, 'input_id')), ...
                 'from the OD600 1 fit');
             testCase.verifyEqual(conditionValues(e12{1}), 0, 'the 0 h growth group');
             testCase.verifyEqual(cellfun(@(e) e.variable.node, conditionsOf(e12{1}), 'UniformOutput', false), ...
@@ -1792,7 +1792,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyNumElements(est, c.acclimation_patches);
                 testCase.verifyGreaterThan(numel(est), 0);
                 for j = 1:numel(est)
-                    testCase.verifyEqual(est{j}.intensity.value.(slot), ...
+                    testCase.verifyEqual(ndi.v2.valueCell(est{j}, 'intensity').(slot), ...
                         55.7 - 0.0068 * 3060, 'AbsTol', 1e-9);
                 end
             end
@@ -1804,19 +1804,19 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 strcmp(edge(d, 'entity_id'), id), docs));
             r12 = rdOf(idOf('concentration_assayPlate0012_patch0001'));
             testCase.verifyNumElements(r12, 1);
-            testCase.verifyEqual(r12{1}.statement.variable.node, 'EMPTY:0000322');
-            testCase.verifyEqual(numbers(r12{1}.concentration.value, 'source_numeric'), ...
+            testCase.verifyEqual(ndi.v2.blockOf(r12{1}, 'statement', 'variable').node, 'EMPTY:0000322');
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(r12{1}, 'concentration'), 'source_numeric'), ...
                 10 * (94 / 300 + [74 80] / 3000) / 2.5, 'AbsTol', 1e-12);
             testCase.verifyEqual(unique(cellfun(@(e) ndi.v2.termName(e.source_unit), ...
-                entries(r12{1}.concentration.value), 'UniformOutput', false)), ...
+                entries(ndi.v2.valueCell(r12{1}, 'concentration')), 'UniformOutput', false)), ...
                 {ndi.v2.termName(ndi.setup.V2.sourceUnit('OD600'))});
-            testCase.verifyEqual(numbers(r12{1}.concentration.value, 'optical_density'), ...
+            testCase.verifyEqual(numbers(ndi.v2.valueCell(r12{1}, 'concentration'), 'optical_density'), ...
                 10 * (94 / 300 + [74 80] / 3000) / 2.5, 'AbsTol', 1e-12, 'in the od600 canonical');
-            v = ndi.value('concentration', r12{1}.concentration.value);
+            v = ndi.value('concentration', ndi.v2.valueCell(r12{1}, 'concentration'));
             testCase.verifyEqual(v.unit(), 'optical_density', 'ndi.value reads the slot the cells fill');
-            testCase.verifyEqual(edgeAll(r12{1}, 'input_id'), {e12{1}.base.id}, 'from its estimate');
-            testCase.verifyEqual(r12{1}.interaction.method.term.node, 'OBI:0200169');
-            pm = entries(r12{1}.interaction.method.parameters);
+            testCase.verifyEqual(edgeAll(r12{1}, 'input_id'), {ndi.document.idOf(e12{1})}, 'from its estimate');
+            testCase.verifyEqual(ndi.v2.blockOf(r12{1}, 'interaction', 'method').term.node, 'OBI:0200169');
+            pm = entries(ndi.v2.blockOf(r12{1}, 'interaction', 'method').parameters);
             pv = cellfun(@(e) e.variable.node, pm, 'UniformOutput', false);
             testCase.verifyEqual(sort(pv), sort({'EMPTY:0000323', 'EMPTY:0000105', 'EMPTY:0000324'}), ...
                 'the reference, its target seeding OD600 (#110) and the floor');
@@ -1827,7 +1827,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             if ~isempty(acc)
                 ra = rdOf(idOf(acc{1}));
                 testCase.verifyNumElements(ra, 1);
-                testCase.verifyEqual(numbers(ra{1}.concentration.value, 'source_numeric'), ...
+                testCase.verifyEqual(numbers(ndi.v2.valueCell(ra{1}, 'concentration'), 'source_numeric'), ...
                     10 * (55.7 - 0.0068 * 3060) / 2.5, 'AbsTol', 1e-9, 'at the pick, not floored');
             end
         end
@@ -1944,7 +1944,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             b = b{cellfun(@(d) strcmp(edge(d, 'owner_id'), ownerId), b)};
             db = did2.database.sqlitedb(fullfile(sessionPath, '.ndi', ...
                 ndi.database.implementations.database.did2sqlite.DEFAULTFILENAME()));
-            held = db.filePath(b.base.id, 'body_data_0');
+            held = db.filePath(ndi.document.idOf(b), 'body_data_0');
             db.close();
             tmp = [tempname '.bin.gz'];
             copyfile(held, tmp);
@@ -1979,7 +1979,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             result = testCase.dryRun(root, ["metadata", "calculations"]);
             docs = testCase.documents(result.sessions.path{1});
             subj = docs(cellfun(@(d) strcmp(d.document_class.class_name, 'subject'), docs));
-            plates = cellfun(@(d) d.base.id, subj(cellfun(@(d) contains(d.subject.local_identifier, ...
+            plates = cellfun(@(d) ndi.document.idOf(d), subj(cellfun(@(d) contains(d.subject.local_identifier, ...
                 'assayPlate') && ~contains(d.subject.local_identifier, 'patch'), subj)), 'UniformOutput', false);
             lawn = docs(cellfun(@(d) strcmp(d.document_class.class_name, 'label_calculation') ...
                 && strcmp(conditionTerm(d, 'Location'), 'bacterial patch') ...
@@ -2048,7 +2048,7 @@ arguments
 end
 cls = ndi.vintage.acquisitionConfigurationClass();
 named = cellfun(@(d) edge(d, 'device_id'), docs(strcmp(classes, cls)), 'UniformOutput', false);
-tf = cellfun(@(d, c) strcmp(c, 'subject') && ismember(d.base.id, named) ...
+tf = cellfun(@(d, c) strcmp(c, 'subject') && ismember(ndi.document.idOf(d), named) ...
     && ~isfield(d.subject, 'local_identifier'), docs, classes);
 end
 
@@ -2089,13 +2089,13 @@ if did2.convert.timeModel()
     % date-time reading (an image's "during the epoch"); its UTC time, also
     % framed by it, does
     rr = docs(strcmp(classes, 'time_reference'));
-    r = rr(cellfun(@(d) strcmp(edge(d, 'frame_id'), e.base.id) && ...
+    r = rr(cellfun(@(d) strcmp(edge(d, 'frame_id'), ndi.document.idOf(e)) && ...
         ~hasDatetime(d), rr));
 else
     rr = docs(strcmp(classes, 'relative_time_reference'));
-    r = rr(cellfun(@(d) strcmp(edge(d, 'referent_id'), e.base.id), rr));
+    r = rr(cellfun(@(d) strcmp(edge(d, 'referent_id'), ndi.document.idOf(e)), rr));
 end
-id = r{1}.base.id;
+id = ndi.document.idOf(r{1});
 end
 
 function name = methodOf(doc)
@@ -2104,9 +2104,9 @@ arguments
     doc struct
 end
 name = '';
-if isfield(doc, 'interaction') && isfield(doc.interaction, 'method') && isstruct(doc.interaction.method) ...
-        && isfield(doc.interaction.method, 'term')   % did-schema #88: method {term, parameters}
-    name = doc.interaction.method.term.name;
+if isfield(doc, 'interaction') && isfield(doc.interaction, 'method') && isstruct(ndi.v2.blockOf(doc, 'interaction', 'method')) ...
+        && isfield(ndi.v2.blockOf(doc, 'interaction', 'method'), 'term')   % did-schema #88: method {term, parameters}
+    name = ndi.v2.blockOf(doc, 'interaction', 'method').term.name;
 end
 end
 
@@ -2118,10 +2118,10 @@ arguments
 end
 name = '';
 if ~isfield(doc, 'statement') || ~isfield(doc.statement, 'conditions'), return; end
-c = entries(doc.statement.conditions);
+c = entries(ndi.v2.blockOf(doc, 'statement', 'conditions'));
 for i = 1:numel(c)
     if strcmp(c{i}.variable.name, variable) && isfield(c{i}, 'term')
-        name = c{i}.term.name;
+        name = ndi.v2.blockOf(c{i}, 'term', 'name');
         return;
     end
 end
@@ -2130,8 +2130,8 @@ end
 function c = covariateNamed(doc, name)
 % the value's covariates whose variable is NAME
 c = {};
-if isfield(doc.data, 'covariates') && ~isempty(doc.data.covariates)
-    covs = entries(doc.data.covariates);
+if isfield(doc.data, 'covariates') && ~isempty(ndi.v2.blockOf(doc, 'data', 'covariates'))
+    covs = entries(ndi.v2.blockOf(doc, 'data', 'covariates'));
     c = covs(cellfun(@(x) strcmp(x.variable.name, name), covs));
 end
 end
@@ -2145,17 +2145,17 @@ function c = axisEntries(doc)
 arguments
     doc
 end
-dims = entries(doc.data.dimensions);
+dims = entries(ndi.v2.blockOf(doc, 'data', 'dimensions'));
 covs = {};
-if isfield(doc.data, 'covariates') && ~isempty(doc.data.covariates)
-    covs = entries(doc.data.covariates);
+if isfield(doc.data, 'covariates') && ~isempty(ndi.v2.blockOf(doc, 'data', 'covariates'))
+    covs = entries(ndi.v2.blockOf(doc, 'data', 'covariates'));
 end
 c = cell(1, numel(dims));
 for k = 1:numel(dims)
     e = struct();
     for j = 1:numel(covs)
         a = double(covs{j}.along);
-        if isscalar(a) && a == k - 1 && strcmp(covs{j}.variable.name, dims{k}.term.name)
+        if isscalar(a) && a == k - 1 && strcmp(covs{j}.variable.name, ndi.v2.blockOf(dims{k}, 'term', 'name'))
             e = covs{j};
             break;
         end
@@ -2185,7 +2185,7 @@ arguments
 end
 if ~isstruct(e) || ~isscalar(e) || ~isfield(e, 'variable'), return; end
 if isfield(e, 'term') && isstruct(e.term) && isfield(e.term, 'value') && ~isfield(e.term, 'node')
-    e.term = e.term.value;
+    e.term = ndi.v2.valueCell(e, 'term');
 end
 if isfield(e, 'labels') && ~isempty(e.labels) && (~isfield(e, 'term') || isempty(e.term))
     e.term = e.labels;
@@ -2201,7 +2201,7 @@ if isfield(e, 'quantity') && isstruct(e.quantity) && isscalar(e.quantity) ...
     e.quantity = e.quantity.value;     % a condition's {value: {value, source_value}}
 end
 if isfield(e, 'count') && isstruct(e.count) && isfield(e.count, 'value')
-    e.count = e.count.value;
+    e.count = ndi.v2.valueCell(e, 'count');
 end
 end
 
@@ -2209,7 +2209,7 @@ function tf = hasDatetime(d)
 % a time_reference whose start is a date-time reading
 v = struct();
 if isfield(d, 'time_reference') && isfield(d.time_reference, 'value')
-    v = d.time_reference.value;
+    v = ndi.v2.blockOf(d, 'time_reference', 'value');
 end
 tf = isstruct(v) && isfield(v, 'start') && isfield(v.start, 'datetime') ...
     && ~isempty(v.start.datetime);
@@ -2219,7 +2219,7 @@ function f = framesOf(docs, ids)
 % the frame_id edges of the time documents IDS
 f = {};
 for k = 1:numel(docs)
-    if ismember(docs{k}.base.id, ids)
+    if ismember(ndi.document.idOf(docs{k}), ids)
         f = [f, edgeAll(docs{k}, 'frame_id')]; %#ok<AGROW>
     end
 end
@@ -2230,9 +2230,9 @@ function txt = endText(d)
 % a time's end as comparable text: today's `utc`, or the time model's
 % datetime cell read in its zone, in UTC
 if strcmp(d.document_class.class_name, 'time_reference')
-    txt = cellUtc(d.time_reference.value.('end'));
+    txt = cellUtc(ndi.v2.blockOf(d, 'time_reference', 'value').('end'));
 else
-    txt = d.absolute_time_reference.value.end.utc;
+    txt = ndi.v2.blockOf(d.absolute_time_reference, 'value', 'end').utc;
 end
 end
 
@@ -2314,8 +2314,8 @@ arguments
     doc (1,1) struct
 end
 c = {};
-if isfield(doc, 'statement') && isfield(doc.statement, 'conditions') && ~isempty(doc.statement.conditions)
-    c = entries(doc.statement.conditions);
+if isfield(doc, 'statement') && isfield(doc.statement, 'conditions') && ~isempty(ndi.v2.blockOf(doc, 'statement', 'conditions'))
+    c = entries(ndi.v2.blockOf(doc, 'statement', 'conditions'));
 end
 end
 
@@ -2326,7 +2326,7 @@ arguments
 end
 c = conditionsOf(doc);
 c = c(cellfun(@(e) isfield(e, 'term') && ~isempty(e.term), c));
-names = cellfun(@(e) e.term.name, c, 'UniformOutput', false);
+names = cellfun(@(e) ndi.v2.blockOf(e, 'term', 'name'), c, 'UniformOutput', false);
 end
 
 function v = conditionValues(doc)
@@ -2387,4 +2387,11 @@ end
 
 function n = nanIfEmpty(n)
 if isempty(n) || ~isnumeric(n), n = NaN; end
+end
+
+function v = kindCell1(doc, kind)
+% the first entry of DOC's value cell of KIND, in either layout and under
+% either name (ndi.v2.valueCell; did-schema #414)
+v = ndi.v2.valueCell(doc, kind);
+v = v(1);
 end

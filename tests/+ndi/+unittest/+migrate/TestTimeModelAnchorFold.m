@@ -81,7 +81,7 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
             testCase.verifyEqual(report.carried_no_epoch_time, 1);
             testCase.verifyEqual(report.refused_no_epoch_time, 0);
             testCase.assertNumElements(report.carry, 1);
-            testCase.verifyEqual(report.carry.bath_id, v1.base.id);
+            testCase.verifyEqual(report.carry.bath_id, ndi.document.idOf(v1));
             testCase.verifyEqual(report.carry.row, 'carry-157');
             testCase.verifyEqual(report.carry.v1_class, 'stimulus_bath');
             testCase.verifyEqual(report.carry.document_ids, {'dose_1', 'form_1'});
@@ -259,7 +259,7 @@ function [structs, idx] = onsetBatch(t0, asCell)
 % shape jsondecode gives for mixed entries), else a struct array.
 [structs, idx] = batch();
 for k = 1:numel(structs)
-    if strcmp(structs{k}.base.id, 't_dev')
+    if strcmp(ndi.document.idOf(structs{k}), 't_dev')
         structs{k}.time_reference.value.start.seconds = t0;
         structs{k}.time_reference.value.('end').seconds = t0 + 9;
     end

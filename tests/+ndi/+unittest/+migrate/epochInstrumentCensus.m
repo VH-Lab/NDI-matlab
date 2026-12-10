@@ -41,7 +41,7 @@ byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:n
     p = bodies{k};
     if isstruct(p) && isfield(p, 'base') && isfield(p.base, 'id')
-        id = char(p.base.id);
+        id = char(ndi.document.idOf(p));
         if ~isKey(byId, id); byId(id) = k; end
     end
 end
@@ -64,7 +64,7 @@ for k = 1:n
     cn = char(p.document_class.class_name);
     if strcmp(cn, 'entity')
         if strcmp(entityType(p), 'device')
-            id = char(p.base.id);
+            id = char(ndi.document.idOf(p));
             devices{end+1} = id; %#ok<AGROW>
             names(id) = textOf(p.entity, 'local_identifier');
         end
@@ -117,7 +117,7 @@ for k = 1:n
         if ~isKey(whyCount, why); whyCount(why) = 0; end
         whyCount(why) = whyCount(why) + 1;
         if numel(examples) < 10
-            examples{end+1} = sprintf('%s %s instrument %s (%s)', cn, char(p.base.id), ...
+            examples{end+1} = sprintf('%s %s instrument %s (%s)', cn, char(ndi.document.idOf(p)), ...
                 strjoin(inst, ','), why); %#ok<AGROW>
         end
     end

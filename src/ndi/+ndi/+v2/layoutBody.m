@@ -70,6 +70,11 @@ if isstruct(b) && isscalar(b)
         if rootDeclares(c, rest{k})
             flat.(rest{k}) = b.(rest{k});
             from.(rest{k}) = 'base';
+        elseif strcmp(rest{k}, 'session_id') && ~isempty(b.session_id)
+            % the session as the root's `session_id` edge, where the schema
+            % keeps it as an edge (as ndi.migrate.internal.withSessionId
+            % writes it)
+            flat = withSessionEdge(flat, char(b.session_id));
         end
     end
 end
@@ -156,4 +161,32 @@ end
 
 function tf = isValueKind(c, blockName)
 tf = c.hasClass(blockName) && any(strcmp(c.superclasses(blockName), 'value'));
+end
+
+function body = withSessionEdge(body, sessionId)
+% BODY with a `session_id` edge to SESSIONID, unless it already has one
+deps = struct('name', {}, 'value', {});
+if isfield(body, 'depends_on') && ~isempty(body.depends_on)
+    deps = body.depends_on;
+    if iscell(deps), deps = [deps{:}]; end
+end
+if isstruct(deps) && isfield(deps, 'name') && ~isempty(deps) ...
+        && any(strcmp(arrayfun(@(d) char(d.name), deps, 'UniformOutput', false), 'session_id'))
+    return;
+end
+key = 'value';
+if isstruct(deps) && ~isempty(fieldnames(deps)) && ~isfield(deps, 'value') ...
+        && isfield(deps, 'document_id')
+    key = 'document_id';
+end
+if isempty(deps)
+    deps = struct('name', 'session_id', key, sessionId);
+else
+    f = fieldnames(deps);
+    add = cell2struct(repmat({''}, numel(f), 1), f, 1);
+    add.name = 'session_id';
+    add.(key) = sessionId;
+    deps = [reshape(deps, 1, []), add];
+end
+body.depends_on = deps;
 end

@@ -174,9 +174,9 @@ classdef TestIngestedV2Shapes < matlab.unittest.TestCase
             E = ndi.vintage.ingestedEventChannels(st, bodies);
             testCase.verifyEqual({E.type}, {'event', 'marker', 'marker'});
             testCase.verifyEqual([E.number], [1 2 1]);
-            testCase.verifyEqual(E(1).times.base.id, 'b_e1', 'an event channel''s body is its times');
-            testCase.verifyEqual(E(2).values.base.id, 'b_mk2');
-            testCase.verifyEqual(E(2).times.base.id, 'b_t_mk2', ...
+            testCase.verifyEqual(ndi.document.idOf(E(1).times), 'b_e1', 'an event channel''s body is its times');
+            testCase.verifyEqual(ndi.document.idOf(E(2).values), 'b_mk2');
+            testCase.verifyEqual(ndi.document.idOf(E(2).times), 'b_t_mk2', ...
                 'a marker channel''s times are the body of the time value it keys to');
             got = ndi.vintage.ingestedChannelList({groupBody('ai', 1, ai, true)}, E);
             testCase.verifyTrue(isequaln(got, want), describe(got, want));

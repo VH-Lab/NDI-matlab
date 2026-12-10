@@ -52,10 +52,10 @@ classdef TestSubjectWriterV2 < matlab.unittest.TestCase
             testCase.verifyTrue(did2.schema.isV2Stamp(ent), ...
                 'the subject entity is stamped v2 (not did_v1)');
             want = ndi.v2.vocabTerm('entity_type', 'organism');
-            testCase.verifyEqual(char(ent.entity.type.name), char(want.name));
-            testCase.verifyEqual(char(ent.entity.local_identifier), 'mouse23@nosuchlab.org');
-            testCase.verifyEqual(char(ent.entity.name), 'mouse23@nosuchlab.org');
-            testCase.verifyEqual(char(ent.entity.notes), 'a test mouse');
+            testCase.verifyEqual(char(ndi.v2.blockOf(ent, 'entity', 'type').name), char(want.name));
+            testCase.verifyEqual(char(ndi.v2.blockOf(ent, 'entity', 'local_identifier')), 'mouse23@nosuchlab.org');
+            testCase.verifyEqual(char(ndi.v2.blockOf(ent, 'entity', 'name')), 'mouse23@nosuchlab.org');
+            testCase.verifyEqual(char(ndi.v2.blockOf(ent, 'entity', 'notes')), 'a test mouse');
             testCase.verifyEqual(char(ndi.v2.sessionIdOf(ent)), S.id(), ...
                 'the subject is in the session it was written for');
         end
@@ -71,7 +71,7 @@ classdef TestSubjectWriterV2 < matlab.unittest.TestCase
                 'rat7@nosuchlab.org', 1);
             testCase.verifyTrue(logical(b));
             ent = testCase.onlySubject(dbFile, sid);
-            testCase.verifyEqual(char(ent.entity.local_identifier), 'rat7@nosuchlab.org');
+            testCase.verifyEqual(char(ndi.v2.blockOf(ent, 'entity', 'local_identifier')), 'rat7@nosuchlab.org');
             n = numel(testCase.storedBodies(dbFile));
 
             [b2, sid2] = ndi.subject.does_subjectstring_match_session_document(S, ...
@@ -94,7 +94,7 @@ classdef TestSubjectWriterV2 < matlab.unittest.TestCase
                 struct('local_identifier', name, 'name', name), struct(), ...
                 'Type', 'device', 'SessionId', S.id());
             S.database_add(cellfun(@(x) ndi.document(x), dev, 'UniformOutput', false));
-            devId = dev{1}.base.id;
+            devId = ndi.document.idOf(dev{1});
 
             [b, sid] = ndi.subject.does_subjectstring_match_session_document(S, name, 0);
             testCase.verifyFalse(logical(b), 'the device was taken for the subject');
@@ -104,7 +104,7 @@ classdef TestSubjectWriterV2 < matlab.unittest.TestCase
             testCase.verifyTrue(logical(b));
             testCase.verifyNotEqual(sid, devId, 'the device was returned as the subject');
             ent = testCase.onlySubject(dbFile, sid);
-            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ent.entity.type, 'organism'));
+            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(ent, 'entity', 'type'), 'organism'));
             [b2, sid2] = ndi.subject.does_subjectstring_match_session_document(S, name, 0);
             testCase.verifyTrue(logical(b2));
             testCase.verifyEqual(sid2, sid, 'the subject, not the device, is found by name');
@@ -152,7 +152,7 @@ classdef TestSubjectWriterV2 < matlab.unittest.TestCase
             testCase.verifyFalse(any(strcmp(classes, 'subject')), sprintf( ...
                 'a v1 `subject` document was written into a v2 database (classes: %s)', ...
                 strjoin(classes, ', ')));
-            hit = cellfun(@(s) strcmp(s.base.id, id), stored);
+            hit = cellfun(@(s) strcmp(ndi.document.idOf(s), id), stored);
             testCase.assertEqual(nnz(hit), 1, sprintf( ...
                 'expected one document with the subject''s id (classes: %s)', ...
                 strjoin(classes, ', ')));

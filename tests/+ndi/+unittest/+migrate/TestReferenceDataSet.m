@@ -78,8 +78,8 @@ classdef TestReferenceDataSet < matlab.unittest.TestCase
             % a lone session holding a gene list: no dataset, so shared
             % entities stay in the session
             [docs, id] = fixture();
-            keep = cellfun(@(d) ~strcmp(d.base.id, id.dataset) && ...
-                ~strcmp(d.base.id, id.includedIn), docs);
+            keep = cellfun(@(d) ~strcmp(ndi.document.idOf(d), id.dataset) && ...
+                ~strcmp(ndi.document.idOf(d), id.includedIn), docs);
             scope = ndi.migrate.internal.datasetScope(docs(keep));
             testCase.verifyFalse(scope.is_dataset);
             testCase.verifyEqual(scope.reason, 'no dataset entity');

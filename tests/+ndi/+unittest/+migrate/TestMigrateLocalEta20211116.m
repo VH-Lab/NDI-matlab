@@ -211,7 +211,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                     b = jsondecode(char(b));
                 end
                 if isstruct(b) && strcmp(b.document_class.class_name, 'control_stimulus_ids')
-                    sourceIds{end+1} = char(b.base.id); %#ok<AGROW>
+                    sourceIds{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
                 end
             end
             verifyNumElements(testCase, sourceIds, n);
@@ -220,7 +220,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             for k = 1:numel(dst)
                 d = dst{k};
                 cls = d.document_class.class_name;
-                if any(strcmp(char(d.base.id), sourceIds))
+                if any(strcmp(char(ndi.document.idOf(d)), sourceIds))
                     if strcmp(cls, 'control_stimulus_ids')
                         leftover = leftover + 1;
                     elseif strcmp(cls, 'calculation')
@@ -493,7 +493,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 'no entity of type session in the migrated database');
             vlt.file.str2text( ...
                 fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), ...
-                sessionDoc.base.id);
+                ndi.document.idOf(sessionDoc));
 
             s = ndi.session.dir(testCase.SessionRoot);
             assertTrue(testCase, isa(s, 'ndi.session.dir'), ...
@@ -612,10 +612,10 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 cn = char(b.document_class.class_name);
                 if strcmp(cn, 'entity') && isfield(b, 'entity') && isfield(b.entity, 'type') ...
                         && strcmp(char(ndi.v2.vocabHandle('entity_type', b.entity.type)), 'device')
-                    devices{end+1} = char(b.base.id); %#ok<AGROW>
+                    devices{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
                     nm = '';
                     if isfield(b.entity, 'name'); nm = char(b.entity.name); end
-                    deviceName(char(b.base.id)) = nm;
+                    deviceName(char(ndi.document.idOf(b))) = nm;
                     continue;
                 end
                 names = {cn};
@@ -655,7 +655,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             sessionDoc = findSessionEntity(migrated);
             assertNotEmpty(testCase, sessionDoc, 'no entity of type session in the migrated database');
             vlt.file.str2text(fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), ...
-                sessionDoc.base.id);
+                ndi.document.idOf(sessionDoc));
             vintage = ndi.vintage.elementSubjectIds(ndi.session.dir(testCase.SessionRoot));
             fprintf(['\n  [any instrument is a link] 20211116: DENOMINATOR %d migrated ' ...
                 'document(s), %d device entit(ies); %d v1 element(s)\n'], numel(migrated), ...
@@ -888,7 +888,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 j = jsondecode(testCase.Bodies{k});
                 if isfield(j, 'document_class') && isfield(j.document_class, 'class_name') ...
                         && strcmp(j.document_class.class_name, 'element_epoch')
-                    srcIds{end+1} = char(j.base.id); %#ok<AGROW>
+                    srcIds{end+1} = char(ndi.document.idOf(j)); %#ok<AGROW>
                 end
             end
             mint = testCase.Result.secondPass.epochMint;
@@ -898,11 +898,11 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             end
             left = [findAllByClass(migrated, 'acquisition_epoch'), ...
                 findAllByClass(migrated, 'element_epoch')];
-            leftIds = cellfun(@(d) char(d.base.id), left, 'UniformOutput', false);
+            leftIds = cellfun(@(d) char(ndi.document.idOf(d)), left, 'UniformOutput', false);
             byId = containers.Map('KeyType', 'char', 'ValueType', 'any');
             owned = containers.Map('KeyType', 'char', 'ValueType', 'logical');
             for k = 1:numel(migrated)
-                byId(char(migrated{k}.base.id)) = migrated{k};
+                byId(char(ndi.document.idOf(migrated{k}))) = migrated{k};
                 c = migrated{k}.document_class.class_name;
                 if any(strcmp(c, {'opaque_body', 'sampled_body'}))
                     ow = depValues(migrated{k}, 'owner_id');
@@ -972,7 +972,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 end
             end
             migrated = destinationBodies(testCase.Result.destination);
-            allIds = cellfun(@(d) string(d.base.id), migrated(:)');
+            allIds = cellfun(@(d) string(ndi.document.idOf(d)), migrated(:)');
             verifyTrue(testCase, all(ismember(string(srcPres), allIds)), ...
                 'a stimulus_presentation id is missing from the destination');
             fprintf('\n  HARTLEY PRESENTATIONS (20211116): %d read, %d refused for unplaced keys\n', ...
@@ -1016,7 +1016,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             nFolded = 0;
             for k = 1:numel(migrated)
                 d = migrated{k};
-                if any(strcmp(char(d.base.id), hartley)) ...
+                if any(strcmp(char(ndi.document.idOf(d)), hartley)) ...
                         && any(strcmp(d.document_class.class_name, {'manipulation', 'item'}))
                     nFolded = nFolded + 1;
                 end
@@ -1036,7 +1036,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             [~, hartley] = presentationIds(testCase.Bodies);
             verifyNumElements(testCase, hartley, 10);
             migrated = destinationBodies(testCase.Result.destination);
-            allIds = cellfun(@(d) string(d.base.id), migrated(:)');
+            allIds = cellfun(@(d) string(ndi.document.idOf(d)), migrated(:)');
             for k = 1:numel(hartley)
                 hit = migrated(allIds == string(hartley{k}));
                 verifyNotEmpty(testCase, hit, ...
@@ -1069,14 +1069,14 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                     cn = j.document_class.class_name;
                 end
                 if any(strcmp(cn, {'tuningcurve_calc','oridirtuning_calc','hartley_calc'}))
-                    srcIds{end+1} = j.base.id; %#ok<AGROW>
+                    srcIds{end+1} = ndi.document.idOf(j); %#ok<AGROW>
                 end
             end
             verifyNotEmpty(testCase, srcIds, ...
                 'no calculator documents found in the corpus to check');
 
             migrated = destinationBodies(testCase.Result.destination);
-            dstIds = cellfun(@(d) string(d.base.id), migrated(:)');
+            dstIds = cellfun(@(d) string(ndi.document.idOf(d)), migrated(:)');
             missing = srcIds(~ismember(string(srcIds), dstIds));
             verifyEmpty(testCase, missing, sprintf( ...
                 ['%d of %d calculator id(s) are absent from the migrated ' ...
@@ -1198,9 +1198,9 @@ for k = 1:numel(bodies)
     j = jsondecode(bodies{k});
     if isfield(j, 'document_class') && isfield(j.document_class, 'class_name') ...
             && strcmp(j.document_class.class_name, 'stimulus_presentation')
-        srcPres{end+1} = char(j.base.id); %#ok<AGROW>
+        srcPres{end+1} = char(ndi.document.idOf(j)); %#ok<AGROW>
         if isHartleyGenerator(j)
-            hartley{end+1} = char(j.base.id); %#ok<AGROW>
+            hartley{end+1} = char(ndi.document.idOf(j)); %#ok<AGROW>
         end
     end
 end

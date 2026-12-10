@@ -125,7 +125,7 @@ classdef FakeCloudClient < ndi.migrate.internal.cloudClient
                 if isstruct(v2Bodies{k}) ...
                         && isfield(v2Bodies{k}, 'base') ...
                         && isfield(v2Bodies{k}.base, 'id')
-                    ids{k} = char(v2Bodies{k}.base.id);
+                    ids{k} = char(ndi.document.idOf(v2Bodies{k}));
                 else
                     ids{k} = '';
                 end

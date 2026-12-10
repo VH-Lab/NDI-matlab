@@ -133,7 +133,7 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             testCase.verifyFalse(any(strcmp(supers, 'subject_relation')));
             testCase.verifyEqual(rel.document_class.class_name, 'directed_relation');
             testCase.verifyEqual(rel.document_class.schema_version, 'did_v2');
-            testCase.verifyNotEmpty(rel.base.id);
+            testCase.verifyNotEmpty(ndi.document.idOf(rel));
             % the session id is a field, or the `session_id` edge on a
             % schema that keeps it as one (did-schema #88)
             if isfield(rel.base, 'session_id')
@@ -176,7 +176,7 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             testCase.verifyEqual(numel(kept), numel(structs) - 2, 'the map and the combined bytes left');
             testCase.verifyEqual(report.combined_bytes_dropped, 1);
             testCase.verifyEqual(report.dropped_carrier_ids, {'aepoch_epoch_a'});
-            ids = cellfun(@(x) x.base.id, kept, 'UniformOutput', false);
+            ids = cellfun(@(x) ndi.document.idOf(x), kept, 'UniformOutput', false);
             testCase.verifyFalse(any(strcmp(ids, 'aepoch_epoch_a')));
             testCase.verifyTrue(all(ismember({'train_nrn_1_epoch_a', 'train_nrn_2_epoch_a'}, ids)), ...
                 'the per-neuron trains stay');
@@ -895,7 +895,7 @@ end
 function bodies = dropId(bodies, id)
 out = {};
 for k = 1:numel(bodies)
-    if strcmp(bodies{k}.base.id, id); continue; end
+    if strcmp(ndi.document.idOf(bodies{k}), id); continue; end
     out{end+1} = bodies{k}; %#ok<AGROW>
 end
 bodies = out;

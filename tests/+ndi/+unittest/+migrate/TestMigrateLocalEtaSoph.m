@@ -337,14 +337,14 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
                         'contrast_tuning_calc','spatial_frequency_tuning_calc', ...
                         'temporal_frequency_tuning_calc','speed_tuning_calc', ...
                         'contrast_sensitivity_calc','hartley_calc'}))
-                    srcIds{end+1} = j.base.id; %#ok<AGROW>
+                    srcIds{end+1} = ndi.document.idOf(j); %#ok<AGROW>
                 end
             end
             verifyNotEmpty(testCase, srcIds, ...
                 'no calculator documents found in the Soph corpus to check');
 
             migrated = destinationBodies(testCase.Result.destination);
-            dstIds = cellfun(@(d) string(d.base.id), migrated(:)');
+            dstIds = cellfun(@(d) string(ndi.document.idOf(d)), migrated(:)');
             missing = srcIds(~ismember(string(srcIds), dstIds));
             verifyEmpty(testCase, missing, sprintf( ...
                 ['%d of %d calculator id(s) are absent from the migrated set. ' ...

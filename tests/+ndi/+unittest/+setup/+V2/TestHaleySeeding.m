@@ -86,9 +86,9 @@ classdef TestHaleySeeding < matlab.unittest.TestCase
             testCase.verifyEqual(g.ingredient, 'OP50');
             testCase.verifyFalse(isfield(g.concentration, 'particles_per_liter'), ...
                 'the measured CFU is an observation of the solution, not its plan (decision #129)');
-            testCase.verifyEqual(g.concentration.source_numeric, 10, 'the plan: target OD600 10');
-            testCase.verifyEqual(g.concentration.source_unit, ndi.setup.V2.sourceUnit('OD600'));
-            testCase.verifyEqual(g.concentration.optical_density, 10, 'the optical_density canonical (OD600 by its source unit)');
+            testCase.verifyEqual(ndi.v2.blockOf(g, 'concentration', 'source_numeric'), 10, 'the plan: target OD600 10');
+            testCase.verifyEqual(ndi.v2.blockOf(g, 'concentration', 'source_unit'), ndi.setup.V2.sourceUnit('OD600'));
+            testCase.verifyEqual(ndi.v2.blockOf(g, 'concentration', 'optical_density'), 10, 'the optical_density canonical (OD600 by its source unit)');
             st = testCase.solution('suspension_op50_20230217');
             testCase.verifyEqual(st.kind, 'stock');
             testCase.verifyEqual(st.od, 10.1, 'the measured OD600 is the solution''s, not the plan''s');
@@ -96,8 +96,8 @@ classdef TestHaleySeeding < matlab.unittest.TestCase
             d = testCase.entry('suspension_op50_20230217_od5');
             testCase.verifyNumElements(d.ingredients, 1);
             testCase.verifyEqual(d.ingredients{1}.ingredient, 'suspension_op50_20230217');
-            testCase.verifyEqual(d.ingredients{1}.concentration.liters_per_liter, 0.5, 'AbsTol', 1e-12);
-            testCase.verifyEqual(d.ingredients{1}.concentration.source_numeric, 5);
+            testCase.verifyEqual(ndi.v2.blockOf(d.ingredients{1}, 'concentration', 'liters_per_liter'), 0.5, 'AbsTol', 1e-12);
+            testCase.verifyEqual(ndi.v2.blockOf(d.ingredients{1}, 'concentration', 'source_numeric'), 5);
             % the OD600 0 patches that day are each study's own diluent alone
             % (decision #94): Mini's LB, Matching's S-Complete
             I = testCase.S.index;
@@ -111,7 +111,7 @@ classdef TestHaleySeeding < matlab.unittest.TestCase
             a = testCase.entry('suspension_op50_20230327_a');      % Matching
             testCase.verifyFalse(isfield(a.ingredients{1}.concentration, 'particles_per_liter'), ...
                 'the S-Complete seeding of 2023-03-27 measured no CFU (correction)');
-            testCase.verifyEqual(a.ingredients{1}.concentration.source_numeric, 10, 'the plan');
+            testCase.verifyEqual(ndi.v2.blockOf(a.ingredients{1}, 'concentration', 'source_numeric'), 10, 'the plan');
             testCase.verifyEqual(testCase.solution('suspension_op50_20230327_a').od, 9.9375, 'measured');
             testCase.verifyEqual(a.ingredients{2}.ingredient, 's_complete');
             % the applied correction travels with the solution (decision #111)
@@ -155,9 +155,9 @@ classdef TestHaleySeeding < matlab.unittest.TestCase
             testCase.verifyTrue(isnan(sx.od) && isnan(sx.cfu), 'nothing was measured');
             testCase.verifyEmpty(sx.note);
             testCase.verifyEqual(x.ingredients{1}.ingredient, 'OP50');
-            testCase.verifyEqual(x.ingredients{1}.concentration.source_numeric, 1);
-            testCase.verifyEqual(x.ingredients{1}.concentration.source_unit, ndi.setup.V2.sourceUnit('OD600'));
-            testCase.verifyEqual(x.ingredients{1}.concentration.optical_density, 1, 'the nominal OD600');
+            testCase.verifyEqual(ndi.v2.blockOf(x.ingredients{1}, 'concentration', 'source_numeric'), 1);
+            testCase.verifyEqual(ndi.v2.blockOf(x.ingredients{1}, 'concentration', 'source_unit'), ndi.setup.V2.sourceUnit('OD600'));
+            testCase.verifyEqual(ndi.v2.blockOf(x.ingredients{1}, 'concentration', 'optical_density'), 1, 'the nominal OD600');
             testCase.verifyFalse(isfield(x.ingredients{1}.concentration, 'particles_per_liter'), ...
                 'no CFU was measured');
             I = testCase.S.index;
@@ -232,7 +232,7 @@ classdef TestHaleySeeding < matlab.unittest.TestCase
             testCase.verifyNumElements(p1, 1);
             testCase.verifyEqual(edgeOf(p1{1}, 'value_id'), r.ids(x.formulation), ...
                 'its value is its formulation, through value_id');
-            testCase.verifyEqual(p1{1}.statement.variable.node, 'PATO:0000025', 'composition');
+            testCase.verifyEqual(ndi.v2.blockOf(p1{1}, 'statement', 'variable').node, 'PATO:0000025', 'composition');
             testCase.verifyEmpty(edgeOf(p1{1}, 'formulation_id'), 'no dose edge');
             testCase.verifyEmpty(edgeOf(p1{1}, 'time_reference_id'), ...
                 'an assertion is timeless (decision #147)');
@@ -249,8 +249,8 @@ classdef TestHaleySeeding < matlab.unittest.TestCase
                 testCase.verifyNumElements(m1, 1);
                 testCase.verifyEqual(edgeOf(m1{1}, 'value_id'), r.ids(x.formulation), ...
                     'valued by its recipe formulation, through value_id');
-                testCase.verifyEqual(m1{1}.statement.variable.node, 'PATO:0000025', 'composition');
-                testCase.verifyEqual(m1{1}.interaction.method.term.node, 'OBI:0000652', ...
+                testCase.verifyEqual(ndi.v2.blockOf(m1{1}, 'statement', 'variable').node, 'PATO:0000025', 'composition');
+                testCase.verifyEqual(ndi.v2.blockOf(m1{1}, 'interaction', 'method').term.node, 'OBI:0000652', ...
                     'material combination');
                 testCase.verifyNotEmpty(edgeOf(m1{1}, 'time_reference_id'), 'timed by the day');
             else
@@ -271,8 +271,8 @@ classdef TestHaleySeeding < matlab.unittest.TestCase
                 'derived from its stock solution');
             % the binding row's node ([derived from general]: prov:wasDerivedFrom
             % replaces RO:0001000), not a literal
-            testCase.verifyEqual(r1{1}.directed_relation.relation.node, ndi.v2.vocabTerm('relation', 'derived_from').node);
-            testCase.verifyNotEmpty(r1{1}.directed_relation.relation.node);
+            testCase.verifyEqual(ndi.v2.blockOf(r1{1}, 'directed_relation', 'relation').node, ndi.v2.vocabTerm('relation', 'derived_from').node);
+            testCase.verifyNotEmpty(ndi.v2.blockOf(r1{1}, 'directed_relation', 'relation').node);
             stocks = sum(strcmp({testCase.S.solutions.kind}, 'stock'));
             testCase.verifyEqual(sd.counts.od600_observations, stocks, 'one per measured stock');
             testCase.verifyEqual(sd.counts.days, numel(unique(dateshift([testCase.S.solutions.day], ...

@@ -47,7 +47,7 @@ for k = 1:numel(v1Bodies)
     catch
         continue;
     end
-    if ~isfield(b, 'base') || ~any(strcmp(char(b.base.id), ids)) || ~isfield(b, 'depends_on')
+    if ~isfield(b, 'base') || ~any(strcmp(char(ndi.document.idOf(b)), ids)) || ~isfield(b, 'depends_on')
         continue;
     end
     if iscell(b.depends_on)
@@ -59,7 +59,7 @@ for k = 1:numel(v1Bodies)
     end
     sj = ndi.migrate.internal.etaShape.edge(b, 'subject_id');
     if ~isempty(sj)
-        v1Subject(char(b.base.id)) = sj;
+        v1Subject(char(ndi.document.idOf(b))) = sj;
     end
 end
 testCase.verifyEqual(double(v1Subject.Count), numel(ids), ...

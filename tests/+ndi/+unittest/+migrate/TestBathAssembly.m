@@ -90,14 +90,14 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(dose.document_class.class_name, 'manipulation');
             testCase.verifyEqual({dose.document_class.superclasses.class_name}, ...
                 {'interaction', 'statement', 'base', 'formulation', 'value', 'data'});
-            testCase.verifyEqual(dose.base.id, 'bath_1');          % source id preserved
+            testCase.verifyEqual(ndi.document.idOf(dose), 'bath_1');          % source id preserved
             testCase.verifyEqual(depValue(dose, 'entity_id'), 'animal_1');
             testCase.verifyEmpty(depValue(dose, 'subject_id'));
             % [bath is two statements] / [bath solution minted] (Jess Haley,
             % 2026-10-26 / 2026-10-27): the variable is the general bath-
             % solution term, not the first mixture row (muscimol here)
-            testCase.verifyEqual(dose.statement.variable.node, 'EMPTY:0000409');
-            testCase.verifyEqual(dose.statement.variable.name, 'bath solution');
+            testCase.verifyEqual(ndi.v2.blockOf(dose, 'statement', 'variable').node, 'EMPTY:0000409');
+            testCase.verifyEqual(ndi.v2.blockOf(dose, 'statement', 'variable').name, 'bath solution');
 
             % the formulation and its one chemical
             classes = cellfun(@(b) b.document_class.class_name, extra, ...
@@ -107,21 +107,21 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(sort(classes), {'chemical', 'formulation', 'observation'});
             f = extra{strcmp(classes, 'formulation')};
             c = extra{strcmp(classes, 'chemical')};
-            testCase.verifyEqual(depValue(dose, 'value_id'), f.base.id);
+            testCase.verifyEqual(depValue(dose, 'value_id'), ndi.document.idOf(f));
             testCase.verifyEmpty(depValue(dose, 'formulation_id'));
             % its own value stays empty: the formulation document holds it.
             % The kind's block is there, empty, because the document is
             % complete as built ([early migration pieces fixed] (2))
             testCase.verifyEqual(dose.formulation, struct());
             testCase.verifyFalse(isfield(dose, 'dose'));
-            testCase.verifyEqual(depValue(f, 'ingredient_id'), c.base.id);
-            testCase.verifyEqual(c.chemical.value.substance.name, 'muscimol');
-            testCase.verifyEqual(c.chemical.value.substance.node, 'chebi:6904');
+            testCase.verifyEqual(depValue(f, 'ingredient_id'), ndi.document.idOf(c));
+            testCase.verifyEqual(ndi.v2.valueCell(c, 'chemical').substance.name, 'muscimol');
+            testCase.verifyEqual(ndi.v2.valueCell(c, 'chemical').substance.node, 'chebi:6904');
             % a struct array, as the schema declares it (a cell reads as blank
             % to the value rule and quarantined the formulation)
-            testCase.verifyClass(f.formulation.value.ingredients, 'struct');
-            testCase.verifyNumElements(f.formulation.value.ingredients, 1);
-            conc = f.formulation.value.ingredients(1).concentration;
+            testCase.verifyClass(ndi.v2.valueCell(f, 'formulation').ingredients, 'struct');
+            testCase.verifyNumElements(ndi.v2.valueCell(f, 'formulation').ingredients, 1);
+            conc = ndi.v2.valueCell(f, 'formulation').ingredients(1).concentration;
             testCase.verifyEqual(conc.source_numeric, 5);
             testCase.verifyEqual(conc.source_unit.name, 'mM');
             % [bath concentration prefixes convert to molar] (Jess Haley,
@@ -137,16 +137,16 @@ classdef TestBathAssembly < matlab.unittest.TestCase
                 testCase.verifyEqual(timeRef.document_class.class_name, 'time_reference');
                 testCase.verifyEqual(ndi.vintage.edgeTargets(timeRef, 'frame_id'), {'sess_09'});
                 testCase.verifyFalse(ndi.v2.timeClock(timeRef).reading);
-                testCase.verifyEqual(timeRef.base.id, ...
-                    char(did2.convert.sessionTime('sess_09').base.id));
-                testCase.verifyTrue(any(strcmp(anchorInfo.document_ids, dose.base.id)));
+                testCase.verifyEqual(ndi.document.idOf(timeRef), ...
+                    char(ndi.document.idOf(did2.convert.sessionTime('sess_09'))));
+                testCase.verifyTrue(any(strcmp(anchorInfo.document_ids, ndi.document.idOf(dose))));
             else
                 testCase.verifyEqual(timeRef.document_class.class_name, ...
                     'relative_time_reference');
                 testCase.verifyEqual(depValue(timeRef, 'referent_id'), 'sess_09');
             end
-            testCase.verifyEqual(depValue(dose, 'time_reference_id'), timeRef.base.id);
-            testCase.verifyEqual(anchorInfo.anchor_id, timeRef.base.id);
+            testCase.verifyEqual(depValue(dose, 'time_reference_id'), ndi.document.idOf(timeRef));
+            testCase.verifyEqual(anchorInfo.anchor_id, ndi.document.idOf(timeRef));
             testCase.verifyEqual(anchorInfo.epoch_string, 't00001');
             testCase.verifyEqual(anchorInfo.epoch_clock, 'dev_local_time');
             testCase.verifyEqual(anchorInfo.session_id, 'sess_09');
@@ -174,21 +174,21 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             site = siteOf(extra);
             testCase.verifyNumElements(site, 1);
             site = site{1};
-            testCase.verifyEqual(site.statement.variable.node, 'NCIT:C13717');
-            testCase.verifyEqual(site.statement.variable.name, 'Anatomic Site');
-            testCase.verifyEqual(site.term.value.node, 'UBERON:8910010');
+            testCase.verifyEqual(ndi.v2.blockOf(site, 'statement', 'variable').node, 'NCIT:C13717');
+            testCase.verifyEqual(ndi.v2.blockOf(site, 'statement', 'variable').name, 'Anatomic Site');
+            testCase.verifyEqual(ndi.v2.valueCell(site, 'term').node, 'UBERON:8910010');
             testCase.verifyEqual(depValue(site, 'entity_id'), 'prep_1');
-            testCase.verifyEqual(depValue(site, 'time_reference_id'), timeRef.base.id);
-            testCase.verifyEqual(depValue(dose, 'time_reference_id'), timeRef.base.id);
+            testCase.verifyEqual(depValue(site, 'time_reference_id'), ndi.document.idOf(timeRef));
+            testCase.verifyEqual(depValue(dose, 'time_reference_id'), ndi.document.idOf(timeRef));
 
             % and Path S puts the bath on the compartment's part
             [kept, minted, changed] = ndi.migrate.internal.pathSPromotion( ...
                 [{dose, timeRef}, extra], 'Mode', 'sites');
             testCase.verifyTrue(changed);
             part = minted{cellfun(@(b) strcmp(b.document_class.class_name, 'entity'), minted)};
-            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', part.entity.type, 'tissue'));
-            bath = kept{cellfun(@(b) strcmp(b.base.id, 'bath_1'), kept)};
-            testCase.verifyEqual(depValue(bath, 'entity_id'), part.base.id);
+            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(part, 'entity', 'type'), 'tissue'));
+            bath = kept{cellfun(@(b) strcmp(ndi.document.idOf(b), 'bath_1'), kept)};
+            testCase.verifyEqual(depValue(bath, 'entity_id'), ndi.document.idOf(part));
             testCase.verifyEmpty(siteOf(kept), 'the site is superseded by the part');
         end
 
@@ -208,7 +208,7 @@ classdef TestBathAssembly < matlab.unittest.TestCase
                     [{dose, timeRef}, extra]);
                 testCase.verifyFalse(changed);
                 testCase.verifyEmpty(minted);
-                bath = kept{cellfun(@(b) strcmp(b.base.id, 'bath_1'), kept)};
+                bath = kept{cellfun(@(b) strcmp(ndi.document.idOf(b), 'bath_1'), kept)};
                 testCase.verifyEqual(depValue(bath, 'entity_id'), 'slice_animal');
             end
         end
@@ -272,11 +272,11 @@ classdef TestBathAssembly < matlab.unittest.TestCase
                 'UniformOutput', false);
             testCase.verifyEqual(sum(strcmp(classes, 'chemical')), 1);
             c = extra{strcmp(classes, 'chemical')};
-            testCase.verifyEqual(c.chemical.value.substance.name, ...
+            testCase.verifyEqual(ndi.v2.valueCell(c, 'chemical').substance.name, ...
                 'sodium phosphate, monobasic');
             f = extra{strcmp(classes, 'formulation')};
-            testCase.verifyEqual(f.formulation.value.ph.ph, 7.4);
-            conc = f.formulation.value.ingredients(1).concentration;
+            testCase.verifyEqual(ndi.v2.valueCell(f, 'formulation').ph.ph, 7.4);
+            conc = ndi.v2.valueCell(f, 'formulation').ingredients(1).concentration;
             testCase.verifyEqual(conc.molar, 0.0012);
             testCase.verifyEqual(conc.source_unit.node, 'UO:0000062');
         end
@@ -297,8 +297,8 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             classes = cellfun(@(b) b.document_class.class_name, extra, ...
                 'UniformOutput', false);
             f = extra{strcmp(classes, 'formulation')};
-            testCase.verifyNumElements(f.formulation.value.ingredients, 2);
-            testCase.verifyEqual(f.formulation.value.ingredients(1).concentration.source_numeric, 5);
+            testCase.verifyNumElements(ndi.v2.valueCell(f, 'formulation').ingredients, 2);
+            testCase.verifyEqual(ndi.v2.valueCell(f, 'formulation').ingredients(1).concentration.source_numeric, 5);
             testCase.verifyEqual(numel(depValues(f, 'ingredient_id')), 2);
             % folded as ndi.migrate.local folds it: nothing may quarantine
             % (the old shape quarantined with did2:validation:valueNowhere)
@@ -388,18 +388,18 @@ classdef TestBathAssembly < matlab.unittest.TestCase
                 'CHEBI:1,"TTX",1,,uM\n' ...
                 'NCIm:C0032825,"potassium chloride",0.0035,OM:MolarVolumeUnit,Molar\n' ...
                 'NCIm:C0439186,"osmolarity",290,,mOsm/L\n']));
-            ing = f.formulation.value.ingredients;
+            ing = ndi.v2.valueCell(f, 'formulation').ingredients;
             testCase.verifyNumElements(ing, 3);
-            testCase.verifyEqual(ing(1).concentration.molar, 0.125);
-            testCase.verifyEqual(ing(1).concentration.source_numeric, 125);
-            testCase.verifyEqual(ing(1).concentration.source_unit.name, 'mM');
-            testCase.verifyEqual(ing(2).concentration.molar, 1e-6);
-            testCase.verifyEqual(ing(3).concentration.molar, 0.0035);
-            osm = f.formulation.value.osmolarity;
+            testCase.verifyEqual(ndi.v2.blockOf(ing(1), 'concentration', 'molar'), 0.125);
+            testCase.verifyEqual(ndi.v2.blockOf(ing(1), 'concentration', 'source_numeric'), 125);
+            testCase.verifyEqual(ndi.v2.blockOf(ing(1), 'concentration', 'source_unit').name, 'mM');
+            testCase.verifyEqual(ndi.v2.blockOf(ing(2), 'concentration', 'molar'), 1e-6);
+            testCase.verifyEqual(ndi.v2.blockOf(ing(3), 'concentration', 'molar'), 0.0035);
+            osm = ndi.v2.valueCell(f, 'formulation').osmolarity;
             testCase.verifyEqual(osm.osmolar, 0.29);
             testCase.verifyEqual(osm.source_numeric, 290);
             testCase.verifyEqual(osm.source_unit.name, 'mOsm/L');
-            testCase.verifyEmpty(did2.convert.migrationReport('gaps', f.base.id));
+            testCase.verifyEmpty(did2.convert.migrationReport('gaps', ndi.document.idOf(f)));
         end
 
         function testAnUnreadOsmolarityAndAUnitlessNumberAreGaps(testCase)
@@ -412,17 +412,17 @@ classdef TestBathAssembly < matlab.unittest.TestCase
                 'NCIm:C0037494,"sodium chloride",125,,mM\n' ...
                 'CHEBI:2,"glucose",10,,\n' ...
                 'NCIm:C0439186,"osmolarity",290,,mOsm\n']));
-            ing = f.formulation.value.ingredients;
-            testCase.verifyEqual(ing(1).concentration.molar, 0.125);
+            ing = ndi.v2.valueCell(f, 'formulation').ingredients;
+            testCase.verifyEqual(ndi.v2.blockOf(ing(1), 'concentration', 'molar'), 0.125);
             c2 = ing(2).concentration;
             testCase.verifyEqual(c2.source_numeric, 10);
             testCase.verifyFalse(isfield(c2, 'source_unit') && ~isempty(c2.source_unit), ...
                 'no unit stated, none written');
             testCase.verifyFalse(isfield(c2, 'molar') && ~isempty(c2.molar));
-            osm = f.formulation.value.osmolarity;
+            osm = ndi.v2.valueCell(f, 'formulation').osmolarity;
             testCase.verifyFalse(isfield(osm, 'osmolar'));
             testCase.verifyEqual(osm.source_unit.name, 'mOsm');
-            gaps = did2.convert.migrationReport('gaps', f.base.id);
+            gaps = did2.convert.migrationReport('gaps', ndi.document.idOf(f));
             testCase.verifyEqual(sort({gaps.field}), sort({ ...
                 'formulation.value.ingredients(2).concentration.canonical', ...
                 'formulation.value.osmolarity.osmolar'}));
@@ -434,10 +434,10 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             f = formulationOf(testCase, sprintf(['ontologyName,name,value,ontologyUnit,unitName\n' ...
                 'NCIm:C0037494,"sodium chloride",125,,mM\n' ...
                 'NCIm:C0439186,"osm",0.29,,\n']));
-            osm = f.formulation.value.osmolarity;
+            osm = ndi.v2.valueCell(f, 'formulation').osmolarity;
             testCase.verifyFalse(isfield(osm, 'source_unit'));
             testCase.verifyFalse(isfield(osm, 'osmolar'));
-            gaps = did2.convert.migrationReport('gaps', f.base.id);
+            gaps = did2.convert.migrationReport('gaps', ndi.document.idOf(f));
             testCase.verifyEqual({gaps.field}, {'formulation.value.osmolarity.osmolar'});
         end
 
@@ -510,9 +510,9 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             chems = extra(strcmp(classes, 'chemical'));
             testCase.assertNumElements(chems, size(rows, 1), 'one chemical per ingredient row (the denominator)');
             f = extra{strcmp(classes, 'formulation')};
-            ing = f.formulation.value.ingredients;
+            ing = ndi.v2.valueCell(f, 'formulation').ingredients;
             testCase.assertNumElements(ing, size(rows, 1));
-            sub = cellfun(@(c) c.chemical.value.substance, chems, 'UniformOutput', false);
+            sub = cellfun(@(c) ndi.v2.valueCell(c, 'chemical').substance, chems, 'UniformOutput', false);
 
             % a v1 NCIm chemical with a ChEBI row: its ChEBI node
             testCase.verifyEqual(sub{1}.node, 'CHEBI:26710');
@@ -547,21 +547,21 @@ classdef TestBathAssembly < matlab.unittest.TestCase
 
             % the unit: OM:MolarVolumeUnit "Molar" is om:molar "molar"; the
             % canonical is still read from v1's unit name
-            u1 = ing(1).concentration.source_unit;
+            u1 = ndi.v2.blockOf(ing(1), 'concentration', 'source_unit');
             testCase.verifyEqual(u1.node, 'om:molar');
             testCase.verifyEqual(u1.name, 'molar');
-            testCase.verifyEqual(ing(1).concentration.molar, 0.1225);
-            testCase.verifyEqual(ing(2).concentration.source_unit.node, 'om:molar');
+            testCase.verifyEqual(ndi.v2.blockOf(ing(1), 'concentration', 'molar'), 0.1225);
+            testCase.verifyEqual(ndi.v2.blockOf(ing(2), 'concentration', 'source_unit').node, 'om:molar');
             % control: a unit with no node is left as written
-            testCase.verifyEqual(ing(4).concentration.source_unit.name, 'uM');
-            testCase.verifyEqual(ing(4).concentration.molar, 1e-6);
+            testCase.verifyEqual(ndi.v2.blockOf(ing(4), 'concentration', 'source_unit').name, 'uM');
+            testCase.verifyEqual(ndi.v2.blockOf(ing(4), 'concentration', 'molar'), 1e-6);
             % control: OM:MolarVolumeUnit under another name ("mM") states
             % another unit and is written as given
-            testCase.verifyEqual(ing(5).concentration.source_unit.node, 'OM:MolarVolumeUnit');
-            testCase.verifyEqual(ing(5).concentration.source_unit.name, 'mM');
-            testCase.verifyEqual(ing(5).concentration.molar, 0.0035);
+            testCase.verifyEqual(ndi.v2.blockOf(ing(5), 'concentration', 'source_unit').node, 'OM:MolarVolumeUnit');
+            testCase.verifyEqual(ndi.v2.blockOf(ing(5), 'concentration', 'source_unit').name, 'mM');
+            testCase.verifyEqual(ndi.v2.blockOf(ing(5), 'concentration', 'molar'), 0.0035);
             % the pH row's unit: OM:Acidity "pH" is UO:0000196 "pH"
-            ph = f.formulation.value.ph;
+            ph = ndi.v2.valueCell(f, 'formulation').ph;
             testCase.verifyEqual(ph.ph, 7.4);
             testCase.verifyEqual(ph.source_unit.node, 'UO:0000196');
             testCase.verifyEqual(ph.source_unit.name, 'pH');
@@ -637,7 +637,7 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(byDefault.document_class.class_name, ...
                 explicit.document_class.class_name);
             testCase.verifyNotEqual(byDefault.document_class.class_name, 'bath');
-            testCase.verifyEqual(byDefault.base.id, explicit.base.id);
+            testCase.verifyEqual(ndi.document.idOf(byDefault), ndi.document.idOf(explicit));
         end
 
     end
@@ -677,8 +677,8 @@ out = {};
 for k = 1:numel(bodies)
     b = bodies{k};
     if strcmp(b.document_class.class_name, 'observation') && isfield(b, 'statement') ...
-            && (strcmpi(b.statement.variable.node, 'NCIT:C13717') ...
-                || strcmp(b.statement.variable.name, 'anatomical location'))
+            && (strcmpi(ndi.v2.blockOf(b, 'statement', 'variable').node, 'NCIT:C13717') ...
+                || strcmp(ndi.v2.blockOf(b, 'statement', 'variable').name, 'anatomical location'))
         out{end+1} = b; %#ok<AGROW>
     end
 end

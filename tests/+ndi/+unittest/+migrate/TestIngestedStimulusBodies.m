@@ -24,14 +24,14 @@ classdef TestIngestedStimulusBodies < matlab.unittest.TestCase
             testCase.verifyNumElements(bodies, 1);
             b = bodies{1};
             testCase.verifyEqual(b.document_class.class_name, 'opaque_body');
-            testCase.verifyEqual(b.base.id, '4126900b4ee8eb82_c0c10c1d0f2bef83', ...
+            testCase.verifyEqual(ndi.document.idOf(b), '4126900b4ee8eb82_c0c10c1d0f2bef83', ...
                 'the v1 id is kept');
             testCase.verifyEqual(depValue(b, 'owner_id'), 'pres_74');
-            testCase.verifyEqual(b.data_body.filename, 'data.bin');
+            testCase.verifyEqual(ndi.v2.blockOf(b, 'data_body', 'filename'), 'data.bin');
             % either shape ([compression block and empty levels]): the char,
             % or the {term, parameters} block once did-schema declares it
-            testCase.verifyEqual(ndi.v2.compressionOf(b.data_body.compression), 'gzip');
-            testCase.verifyEqual(char(b.data_body.format.node), 'EMPTY:0000367', ...
+            testCase.verifyEqual(ndi.v2.compressionOf(ndi.v2.blockOf(b, 'data_body', 'compression')), 'gzip');
+            testCase.verifyEqual(char(ndi.v2.blockOf(b, 'data_body', 'format').node), 'EMPTY:0000367', ...
                 '[NDI binary format]');
             testCase.verifySubstring(ndi.v2.notesOf(b.data_body), 't00074');
             testCase.verifySubstring(ndi.v2.notesOf(b.data_body), '4126900ae50fa7e6_40de2d125a0b8212');
@@ -63,7 +63,7 @@ classdef TestIngestedStimulusBodies < matlab.unittest.TestCase
             bodies = ndi.migrate.internal.ingestedStimulusBodies( ...
                 {ingestedDoc()}, presentation('pres_74', 't00074'), {readerDoc()});
             testCase.verifyNumElements(bodies, 1);
-            c = bodies{1}.data_body.compression;
+            c = ndi.v2.blockOf(bodies{1}, 'data_body', 'compression');
             testCase.verifyTrue(isstruct(c) && isfield(c, 'term'), 'compression is the block');
             testCase.verifyEqual(ndi.v2.compressionOf(c), 'gzip');
         end

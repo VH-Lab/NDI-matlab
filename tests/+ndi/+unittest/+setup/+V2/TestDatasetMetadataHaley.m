@@ -94,7 +94,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
                 numel(testCase.Spec.studies) - numel(nested));
             testCase.verifyEqual(sum(strcmp(parentIds, studies.ids('single_patch_assays'))), 2);
             ds = rest.documents(strcmp(classOf(rest), 'dataset'));
-            testCase.verifyEqual(ds{1}.base.id, datasetId);
+            testCase.verifyEqual(ndi.document.idOf(ds{1}), datasetId);
             % the dataset's id is known from the session id, so "only"
             % needs no 'DatasetId', and another id is refused
             alone = ndi.setup.V2.datasetMetadata(testCase.Spec, sid, 'Studies', "only");
@@ -108,7 +108,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
 
         function testEveryEdgeNamesABuiltDocument(testCase)
             docs = testCase.Result.documents;
-            ids = cellfun(@(d) d.base.id, docs, 'UniformOutput', false);
+            ids = cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false);
             nEdges = 0;
             for k = 1:numel(docs)
                 for e = 1:numel(docs{k}.depends_on)
@@ -131,7 +131,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             testCase.verifyEqual(sort(seq), 0:3);
             first = rels{seq == 0};
             testCase.verifyEqual(parentOf(first), testCase.Result.ids('haley'));
-            testCase.verifyEqual(numel(first.directed_relation.roles), 14);
+            testCase.verifyEqual(numel(ndi.v2.blockOf(first, 'directed_relation', 'roles')), 14);
             corr = rels(cellfun(@(r) any(strcmp({r.directed_relation.roles.name}, ...
                 'corresponding author')), rels));
             testCase.verifyEqual(sort(cellfun(@parentOf, corr, 'UniformOutput', false)), ...
@@ -146,7 +146,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             node = 'schema:ispartof';
             testCase.verifyEmpty(relationsNamed(testCase.Result.documents, 'part_of'), ...
                 'part_of is physical: no record is part_of another');
-            testCase.verifyEqual(lower(member{1}.directed_relation.relation.node), node);
+            testCase.verifyEqual(lower(ndi.v2.blockOf(member{1}, 'directed_relation', 'relation').node), node);
         end
 
         function testStrainLineageAndStock(testCase)
@@ -172,7 +172,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             % the spec's prose only
             docs = testCase.Result.documents;
             pr = testCase.Result.ids('PR811');
-            ent = docs{cellfun(@(d) strcmp(d.base.id, pr), docs)};
+            ent = docs{cellfun(@(d) strcmp(ndi.document.idOf(d), pr), docs)};
             desc = char(ndi.v2.blockOf(ent, 'strain', 'notes', ''));   % [one free-text field: notes]
             testCase.verifyFalse(contains(desc, 'osm-6'), 'not in the description');
             about = @(d) isfield(d, 'depends_on') && any(strcmp({d.depends_on.document_id}, pr));
@@ -190,12 +190,12 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             % decision #56: NGM and the WormBook media, dataset-level
             docs = testCase.Result.documents;
             ids = testCase.Result.ids;
-            byId = containers.Map(cellfun(@(d) d.base.id, docs, 'UniformOutput', false), docs);
+            byId = containers.Map(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), docs);
             sc = byId(ids('s_complete'));
             ing = sc.depends_on(strcmp({sc.depends_on.name}, 'ingredient_id'));
             testCase.verifyEqual({ing.document_id}, {ids('s_basal'), ids('k_citrate_1m_ph6'), ...
                 ids('trace_metals'), ids('cacl2_1m'), ids('mgso4_1m')}, 'in the recipe''s order');
-            testCase.verifyEqual(numel(sc.formulation.value.ingredients), 5, ...
+            testCase.verifyEqual(numel(ndi.v2.valueCell(sc, 'formulation').ingredients), 5, ...
                 'one amount per ingredient edge');
             testCase.verifyEqual(sc.depends_on(strcmp({sc.depends_on.name}, 'product_id')).document_id, ...
                 ids('s_complete_kitchen'), 'made by the Salk media kitchen');
@@ -212,8 +212,8 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             ing = kp.depends_on(strcmp({kp.depends_on.name}, 'ingredient_id'));
             testCase.verifyEqual(sort({ing.document_id}), sort({ids('kh2po4_1m'), ids('k2hpo4_1m')}), ...
                 'the buffer is the 1 M dibasic titrated into the 1 M monobasic');
-            testCase.verifyEqual(sc.formulation.value.type.node, 'EMPTY:0000266');
-            testCase.verifyEqual(sc.formulation.value.type.name, 'S medium');
+            testCase.verifyEqual(ndi.v2.valueCell(sc, 'formulation').type.node, 'EMPTY:0000266');
+            testCase.verifyEqual(ndi.v2.valueCell(sc, 'formulation').type.name, 'S medium');
         end
 
         function testChemicalsAndFormulationTypesCarryTheirNodes(testCase)
@@ -224,20 +224,20 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             chem = docs(strcmp(classes, 'chemical'));
             testCase.verifyNumElements(chem, numel(testCase.Spec.chemicals));
             for k = 1:numel(chem)
-                t = chem{k}.chemical.value.substance;
+                t = ndi.v2.valueCell(chem{k}, 'chemical').substance;
                 testCase.verifyNotEmpty(t.node, sprintf('chemical %s has no node', t.name));
             end
-            byId = containers.Map(cellfun(@(d) d.base.id, docs, 'UniformOutput', false), docs);
+            byId = containers.Map(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), docs);
             carb = byId(testCase.Result.ids('carbenicillin_50'));
-            testCase.verifyEqual(carb.chemical.value.substance.node, 'CHEBI:3393');
+            testCase.verifyEqual(ndi.v2.valueCell(carb, 'chemical').substance.node, 'CHEBI:3393');
             form = docs(strcmp(classes, 'formulation'));
             testCase.verifyNumElements(form, numel(testCase.Spec.formulations));
             for k = 1:numel(form)
-                t = form{k}.formulation.value.type;
+                t = ndi.v2.valueCell(form{k}, 'formulation').type;
                 testCase.verifyNotEmpty(t.node, sprintf('formulation type %s has no node', t.name));
             end
             lb = byId(testCase.Result.ids('lb'));
-            testCase.verifyEqual(lb.formulation.value.type.node, 'MCO:0000030');
+            testCase.verifyEqual(ndi.v2.valueCell(lb, 'formulation').type.node, 'MCO:0000030');
         end
 
         function testEveryAuthorRoleHasItsCreditNode(testCase)
@@ -245,7 +245,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             rels = relationsNamed(testCase.Result.documents, 'has_author');
             n = 0;
             for k = 1:numel(rels)
-                roles = rels{k}.directed_relation.roles;
+                roles = ndi.v2.blockOf(rels{k}, 'directed_relation', 'roles');
                 if iscell(roles) && all(cellfun(@isstruct, roles)), roles = [roles{:}]; end
                 for j = 1:numel(roles)
                     n = n + 1;
@@ -284,7 +284,7 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             testCase.verifyFalse(isfield(testCase.Spec.dataset, 'ethics_jurisdiction'));
             docs = testCase.Result.documents;
             st = docs(cellfun(@(d) isfield(d, 'statement'), docs));
-            vars = cellfun(@(d) d.statement.variable.name, st, 'UniformOutput', false);
+            vars = cellfun(@(d) ndi.v2.blockOf(d, 'statement', 'variable').name, st, 'UniformOutput', false);
             testCase.verifyFalse(any(strcmp(vars, 'ethics assessment')));
             testCase.verifyFalse(any(strcmp(vars, 'ethics jurisdiction')));
             % a study's design is dropped (Jess Haley, 2026-10-21)
@@ -292,11 +292,11 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             % the dataset's experimental approaches, by their InterLex nodes
             ea = st(strcmp(vars, 'experimental approach'));
             testCase.verifyNumElements(ea, 1);
-            testCase.verifyEqual(sort({ea{1}.term.value.node}), ...
+            testCase.verifyEqual(sort({ndi.v2.valueCell(ea{1}, 'term').node}), ...
                 sort({'ILX:0739413', 'ILX:0739388', 'ILX:0739404'}));
             acc = st(strcmp(vars, 'Open or Controlled Data Access Indicator') | strcmp(vars, 'accessibility'));
             testCase.verifyNumElements(acc, 1);
-            testCase.verifyEqual(acc{1}.statement.variable.node, 'NCIT:C175887');
+            testCase.verifyEqual(ndi.v2.blockOf(acc{1}, 'statement', 'variable').node, 'NCIT:C175887');
         end
 
         function testSinglePatchAssaysGroupTwoStudies(testCase)
@@ -329,19 +329,19 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             % registered term spdx:CC-BY-4.0 (no ontology has licence terms)
             docs = testCase.Result.documents;
             st = docs(cellfun(@(d) isfield(d, 'statement'), docs));
-            nodes = cellfun(@(d) d.statement.variable.node, st, 'UniformOutput', false);
+            nodes = cellfun(@(d) ndi.v2.blockOf(d, 'statement', 'variable').node, st, 'UniformOutput', false);
             kw = st(strcmp(nodes, 'EDAM:data_0968'));
             testCase.verifyNumElements(kw, 1, 'one keyword statement');
             testCase.verifyTrue(isfield(kw{1}, 'text') && ~isfield(kw{1}, 'term'), ...
                 'the keywords are a text assertion');
-            tv = kw{1}.text.value;
+            tv = ndi.v2.valueCell(kw{1}, 'text');
             if iscell(tv), tv = [tv{:}]; end
             words = arrayfun(@(c) char(c.text), tv, 'UniformOutput', false);
             testCase.verifyEqual(sort(words(:)'), sort(cellstr(string(testCase.Spec.dataset.keyword))'));
             lic = st(strcmp(nodes, 'NCIT:C43611'));
             testCase.verifyNumElements(lic, 1, 'one licence statement');
-            testCase.verifyEqual(lic{1}.term.value.node, 'spdx:CC-BY-4.0');
-            testCase.verifyEqual(lic{1}.term.value.name, ...
+            testCase.verifyEqual(ndi.v2.valueCell(lic{1}, 'term').node, 'spdx:CC-BY-4.0');
+            testCase.verifyEqual(ndi.v2.valueCell(lic{1}, 'term').name, ...
                 'Creative Commons Attribution 4.0 International', 'the registry''s label');
         end
 
@@ -358,10 +358,10 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             r = ndi.setup.V2.datasetMetadata(spec, did.ido.unique_id());
             docs = r.documents;
             st = docs(cellfun(@(d) isfield(d, 'statement'), docs));
-            nodes = cellfun(@(d) d.statement.variable.node, st, 'UniformOutput', false);
+            nodes = cellfun(@(d) ndi.v2.blockOf(d, 'statement', 'variable').node, st, 'UniformOutput', false);
             cy = st(strcmp(nodes, 'schema:copyrightYear'));
             testCase.verifyNumElements(cy, 1, 'one copyright year statement');
-            testCase.verifyEqual(cy{1}.statement.variable.name, 'copyrightYear', ...
+            testCase.verifyEqual(ndi.v2.blockOf(cy{1}, 'statement', 'variable').name, 'copyrightYear', ...
                 'the registry''s name for schema:copyrightYear');
             % on the date leaf the loaded schema declares ([the date leaf
             % becomes datetime], Jess Haley, 2026-12-03)
@@ -379,12 +379,12 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             end
             % it is about the dataset entity
             ds = docs(cellfun(@(d) isfield(d, 'entity') && ...
-                ndi.v2.vocabIs('entity_type', d.entity.type, 'dataset'), docs));
+                ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(d, 'entity', 'type'), 'dataset'), docs));
             testCase.verifyNumElements(ds, 1);
-            testCase.verifyEqual(ndi.v2.edgeIds(cy{1}, 'entity_id'), {ds{1}.base.id});
+            testCase.verifyEqual(ndi.v2.edgeIds(cy{1}, 'entity_id'), {ndi.document.idOf(ds{1})});
             % no text assertion named "copyright year" is left beside it
             texts = st(cellfun(@(d) isfield(d, 'text'), st));
-            names = cellfun(@(d) lower(d.statement.variable.name), texts, 'UniformOutput', false);
+            names = cellfun(@(d) lower(ndi.v2.blockOf(d, 'statement', 'variable').name), texts, 'UniformOutput', false);
             testCase.verifyFalse(any(ismember(names, {'copyright year', 'copyrightyear'})));
         end
 

@@ -604,7 +604,7 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             for k = 1:numel(rels)
                 dr = ndi.v2.blockStruct(rels{k}.document_properties, 'directed_relation');
                 if ~isempty(dr) && isfield(dr, 'relation') && isstruct(dr.relation) ...
-                        && strcmpi(char(dr.relation.node), 'RO:0002350')
+                        && strcmpi(char(ndi.v2.blockOf(dr, 'relation', 'node')), 'RO:0002350')
                     members = [members, ndi.vintage.edgeTargets(rels{k}, 'child_id')]; %#ok<AGROW>
                 end
             end
@@ -613,9 +613,9 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
 
         function id = idOf(d)
             % a built document's base.id
-            if isa(d, 'did2.document'); id = char(d.documentProperties.base.id);
+            if isa(d, 'did2.document'); id = char(ndi.document.idOf(d.documentProperties));
             elseif isa(d, 'ndi.document'); id = char(d.id());
-            else; id = char(d.base.id); end
+            else; id = char(ndi.document.idOf(d)); end
         end
 
         function ids = observesIds(S, stimId)
@@ -729,7 +729,7 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             tf = false;
             p = d.document_properties;
             if ~isfield(p, 'directed_relation') || ~isfield(p.directed_relation, 'relation'); return; end
-            r = p.directed_relation.relation;
+            r = ndi.v2.blockOf(p, 'directed_relation', 'relation');
             tf = isstruct(r) && isfield(r, 'node') && strcmpi(char(r.node), 'RO:0002170');
         end
 

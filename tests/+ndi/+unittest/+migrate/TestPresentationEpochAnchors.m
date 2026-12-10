@@ -68,7 +68,7 @@ classdef TestPresentationEpochAnchors < matlab.unittest.TestCase
             testCase.verifyEqual(report.bath_anchors_seen, 1);
             testCase.verifyEqual(numel(plan), 1);
             b = plan(1).body;
-            testCase.verifyEqual(b.base.id, 'ref1');
+            testCase.verifyEqual(ndi.document.idOf(b), 'ref1');
             testCase.verifyEqual(depValue(b, 'referent_id'), 'epoch_doc_A');
             ndi.unittest.migrate.verifyClock(testCase, b.relative_time_reference.value.clock, ...
                 'dev_local_time');   % by node [clock terms get nodes]

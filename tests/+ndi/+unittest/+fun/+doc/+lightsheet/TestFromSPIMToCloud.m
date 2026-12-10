@@ -126,7 +126,7 @@ classdef TestFromSPIMToCloud < matlab.unittest.TestCase
 
             pyr = testCase.cloud.docsOfClass('lightsheetZarrPyramid');
             testCase.verifyNumElements(pyr, 1);
-            testCase.verifyEqual(pyr{1}.base.id, P.id());
+            testCase.verifyEqual(ndi.document.idOf(pyr{1}), P.id());
             testCase.verifyFalse(contains(pyr{1}.lightsheetZarrPyramid.label, 'uploading'), ...
                 'the "(uploading)" label is replaced once every chunk is in');
 

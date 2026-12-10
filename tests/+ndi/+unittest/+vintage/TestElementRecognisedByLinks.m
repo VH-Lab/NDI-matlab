@@ -320,7 +320,7 @@ function d = answer(q, docs)
 vals = queryValues(q.searchstructure);
 held = docs;
 docs = cellfun(@(x) x.document_properties, held, 'UniformOutput', false);
-ids = cellfun(@(x) x.base.id, docs, 'UniformOutput', false);
+ids = cellfun(@(x) ndi.document.idOf(x), docs, 'UniformOutput', false);
 named = vals(ismember(vals, ids));
 d = {};
 if any(strcmp(vals, 'did_v1'))

@@ -340,11 +340,11 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                 ndi.query('', 'depends_on', 'parent_id', groupId));
             for k = 1:numel(rels)
                 dr = ndi.v2.blockStruct(rels{k}.document_properties, 'directed_relation');
-                if isempty(dr) || ~strcmpi(char(dr.relation.node), 'RO:0002350'); continue; end
+                if isempty(dr) || ~strcmpi(char(ndi.v2.blockOf(dr, 'relation', 'node')), 'RO:0002350'); continue; end
                 ep = ndi.unittest.migrate.TestSessionFolderWiring.byId(S, ...
                     ndi.vintage.edgeTargets(rels{k}, 'child_id'));
                 if ~isempty(ep) && isfield(ep.document_properties.entity, 'local_identifier')
-                    lids{end+1} = char(ep.document_properties.entity.local_identifier); %#ok<AGROW>
+                    lids{end+1} = char(ndi.v2.blockOf(ep.document_properties, 'entity', 'local_identifier')); %#ok<AGROW>
                 end
             end
         end

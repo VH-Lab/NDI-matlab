@@ -82,12 +82,12 @@ classdef TestDatasetWriterV2 < matlab.unittest.TestCase
             e = stored{1};
             testCase.verifyEqual(e.document_class.class_name, 'entity');
             testCase.verifyEqual(ndi.v2.kindOf(e), 'dataset');
-            testCase.verifyEqual(e.base.id, D.id(), 'the dataset entity''s id is the dataset id');
+            testCase.verifyEqual(ndi.document.idOf(e), D.id(), 'the dataset entity''s id is the dataset id');
             testCase.verifyEqual(ndi.v2.edgeIds(e, 'session_id'), {D.id()});
             testCase.verifyTrue(did2.schema.isV2Stamp(e), 'the dataset entity is stamped v2');
             testCase.verifyTrue(isfield(e.entity, 'local_identifier'), ...
                 'the dataset entity has no local_identifier');
-            testCase.verifyEqual(char(e.entity.local_identifier), 'ds1', ...
+            testCase.verifyEqual(char(ndi.v2.blockOf(e, 'entity', 'local_identifier')), 'ds1', ...
                 'the dataset entity''s local_identifier is not the dataset''s reference');
             try
                 did2.document(e).validate();
@@ -136,10 +136,10 @@ classdef TestDatasetWriterV2 < matlab.unittest.TestCase
             testCase.assertNumElements(stored, 1, 'expected the dataset''s one record');
             e = stored{1};
             testCase.assertEqual(ndi.v2.kindOf(e), 'dataset');
-            testCase.verifyEqual(e.base.id, D.id());
+            testCase.verifyEqual(ndi.document.idOf(e), D.id());
             testCase.assertTrue(isfield(e.entity, 'local_identifier'), ...
                 'the new dataset''s record has no local_identifier');
-            testCase.verifyEqual(char(e.entity.local_identifier), ref, ...
+            testCase.verifyEqual(char(ndi.v2.blockOf(e, 'entity', 'local_identifier')), ref, ...
                 'the new dataset''s record does not carry its reference as local_identifier');
             testCase.verifyEqual(strtrim(fileread(fullfile(dsPath, '.ndi', 'reference.txt'))), ref, ...
                 'reference.txt no longer holds the dataset''s reference');
@@ -149,7 +149,7 @@ classdef TestDatasetWriterV2 < matlab.unittest.TestCase
             testCase.verifyEqual(D2.reference(), ref);
             stored2 = testCase.storedBodies(dbFile);
             testCase.verifyNumElements(stored2, 1, 'reopening the dataset wrote another record');
-            testCase.verifyEqual(char(stored2{1}.entity.local_identifier), ref);
+            testCase.verifyEqual(char(ndi.v2.blockOf(stored2{1}, 'entity', 'local_identifier')), ref);
         end
     end
 
