@@ -58,7 +58,7 @@ for k = 1:n
     end
     try
         cls{k} = classNameOf(b);
-        sids{k} = char(did2.schema.cache.sessionIdOf(b));
+        sids{k} = char(ndi.migrate.internal.sessionOf(b, did2.schema.cache.sessionIdOf(b)));
         hits = did2.validate.epochStrings(b);
         strs{k} = {hits.value};
     catch

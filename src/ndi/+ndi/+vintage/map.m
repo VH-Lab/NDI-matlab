@@ -164,9 +164,12 @@ e(k).object_edge  = 'software_id';
 e(k).object_assertion = '';
 e(k).isa_bridges  = true;
 e(k).edges        = cell(0,2);
-e(k).fields       = {'fileparameters',               {'file_pattern', 'data_file_pattern'}; ...
-                     'epochprobemap_fileparameters', 'epoch_map_pattern'; ...
-                     'epochprobemap_class',          'epoch_map_format'};
+% The last candidate of each row is the field's name on a flat schema
+% (did-schema [field renames for consistency], Jess Haley, 2026-12-01;
+% ndi.v2.fieldName).
+e(k).fields       = {'fileparameters',               {'file_pattern', 'data_file_pattern', 'file_patterns'}; ...
+                     'epochprobemap_fileparameters', {'epoch_map_pattern', 'probe_map_patterns'}; ...
+                     'epochprobemap_class',          {'epoch_map_format', 'probe_map_class'}};
 
 % ---- daqmetadatareader -> epoch_parameter_reader ---------------------
 % (`acquisition_metadata_reader` until did-schema #73's review; documents
@@ -180,7 +183,10 @@ e(k).object_edge  = 'software_id';
 e(k).object_assertion = '';
 e(k).isa_bridges  = true;
 e(k).edges        = cell(0,2);
-e(k).fields       = {'tab_separated_file_parameter', {'file_regex', 'metadata_file_pattern'}};
+% `file_patterns` is the field on a flat schema (did-schema [field renames
+% for consistency], Jess Haley, 2026-12-01): a ONE-ENTRY LIST where
+% `file_regex` was text, so the reader (ndi.daq.metadatareader) unwraps it.
+e(k).fields       = {'tab_separated_file_parameter', {'file_regex', 'metadata_file_pattern', 'file_patterns'}};
 
 % ---- daqreader -> acquisition_reader ---------------------------------
 % `daqreader_ndr` folds into this too (the reader subtype was encoded in

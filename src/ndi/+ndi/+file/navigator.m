@@ -880,7 +880,8 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % of the v2 record: an `epoch_file_pattern` whose id is the
             % navigator's id (`file_pattern` and `epoch_map_pattern` the
             % file-match lists, `epoch_map_format` the epoch probe map
-            % class), and the `software` entity its `software_id` names, whose
+            % class; on a flat schema file_patterns, probe_map_patterns and
+            % probe_map_class), and the `software` entity its `software_id` names, whose
             % `name` is the navigator's class -- the shape DID-matlab's
             % +migrators_j/filenavigator.m writes for a v1 `filenavigator`,
             % and the one this constructor already reads. Decided by Jess
@@ -924,16 +925,21 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             cls = class(ndi_filenavigator_obj);
             sw = ndi.setup.V2.entityDocuments('software', ...
                 struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
+            % the field names the loaded schema gives (ndi.v2.fieldName: on
+            % a flat schema file_patterns, probe_map_patterns and
+            % probe_map_class; did-schema [field renames for consistency],
+            % Jess Haley, 2026-12-01)
             efp = struct();
             if ~isempty(ndi_filenavigator_obj.fileparameters)
-                efp.file_pattern = cellstr(ndi_filenavigator_obj.fileparameters.filematch);
+                efp.(ndi.v2.fieldName('file_pattern')) = ...
+                    cellstr(ndi_filenavigator_obj.fileparameters.filematch);
             end
             if ~isempty(ndi_filenavigator_obj.epochprobemap_fileparameters)
-                efp.epoch_map_pattern = ...
+                efp.(ndi.v2.fieldName('epoch_map_pattern')) = ...
                     cellstr(ndi_filenavigator_obj.epochprobemap_fileparameters.filematch);
             end
             if ~isempty(ndi_filenavigator_obj.epochprobemap_class)
-                efp.epoch_map_format = ndi_filenavigator_obj.epochprobemap_class;
+                efp.(ndi.v2.fieldName('epoch_map_format')) = ndi_filenavigator_obj.epochprobemap_class;
             end
             efpDoc = did2.build.document('epoch_file_pattern', efp, ...
                 'Edges', struct('software_id', ndi.document.idOf(sw{1})), ...
@@ -950,7 +956,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % Returns a database search query for this ndi.file.navigator object.
             %
             sq = ndi.query('base.id','exact_string',ndi_filenavigator_obj.id(),'') & ...
-                ndi.query('base.session_id', 'exact_string', ndi_filenavigator_obj.session.id(), '');
+                ndi.v2.sessionScopeQuery(ndi_filenavigator_obj.session.id());
         end %
     end % methods
 

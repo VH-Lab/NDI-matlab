@@ -264,7 +264,7 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             migrated = destinationBodies(testCase.Result.destination);
             % did-schema #88: the session (or, for a dataset's own session,
             % the dataset) entity; its base.id is the session id
-            [sessionDoc, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated);
+            [sessionDoc, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated, testCase.Result.destination);
             assertNotEmpty(testCase, sessionDoc, ...
                 'no session or dataset record in the migrated database');
             vlt.file.str2text( ...
@@ -484,7 +484,7 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             verifyEqual(testCase, numel(manifests) + numel(passthrough), numel(src), ...
                 'an ingested epoch neither became a manifest nor passed through');
 
-            [~, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated);
+            [~, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated, testCase.Result.destination);
             vlt.file.str2text( ...
                 fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), sessionId);
             s = ndi.session.dir(testCase.SessionRoot);

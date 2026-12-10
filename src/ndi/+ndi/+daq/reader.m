@@ -387,7 +387,7 @@ classdef reader < ndi.ido & ndi.documentservice
             %
             % Returns, as ndi.document objects, an `acquisition_reader` whose
             % id is the reader's id (`reader_string` READER_STRING when it is
-            % not empty) and the `software` entity its `software_id` names,
+            % not empty, on every schema) and the `software` entity its `software_id` names,
             % whose `name` is the reader's class, in NDI_SESSION_OBJ -- the
             % shape DID-matlab's +migrators_j/daqreader.m and daqreader_ndr.m
             % write for a v1 `daqreader` / `daqreader_ndr`, and the one the
@@ -402,6 +402,10 @@ classdef reader < ndi.ido & ndi.documentservice
                 struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
             f = struct();
             if ~isempty(reader_string)
+                % `reader_string` on every schema: the did-schema flat switch
+                % keeps it on acquisition_reader (the reader design is
+                % undecided; no `format` rename is built), so it is written
+                % exactly as on a nested schema
                 f.reader_string = char(reader_string);
             end
             r = did2.build.document('acquisition_reader', f, ...

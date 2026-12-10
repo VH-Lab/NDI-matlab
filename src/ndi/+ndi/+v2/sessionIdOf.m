@@ -10,7 +10,14 @@ function sid = sessionIdOf(doc)
 %       of signature: `base` has no session_id field and every document has a
 %       required `session_id` edge to the session or dataset entity it is
 %       stored with, whose base.id IS the session id).
-%   '' when it has neither.
+%   A did_v2 `session` or `dataset` entity with neither names itself: its
+%   id IS the session (or dataset) id. Where membership is stated
+%   (ndi.v2.sessionIsStated; did-schema [session membership is stated, not
+%   stored], Jess Haley, 2026-11-30) no v2 document stores a session id, and
+%   a session entity is a member of its own session. '' for any other
+%   document with neither: its sessions are the database's session index
+%   (ndi.v2.sessionMembers, the did2 `member_of_session` query), not a
+%   field of the document.
 %
 %   A query on `base.session_id` needs no change: against a did2 database DID
 %   answers it from the field or the edge.
@@ -30,5 +37,12 @@ end
 ids = ndi.v2.edgeIds(p, 'session_id');
 if ~isempty(ids)
     sid = ids{1};
+    return;
+end
+if isfield(p, 'document_class') && isstruct(p.document_class) ...
+        && isfield(p.document_class, 'class_name') ...
+        && strcmp(char(p.document_class.class_name), 'entity') ...
+        && did2.schema.isV2Stamp(p) && any(strcmp(ndi.v2.kindOf(p), {'session', 'dataset'}))
+    sid = char(did2.document.idOf(p));
 end
 end

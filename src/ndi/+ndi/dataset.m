@@ -288,7 +288,15 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % Removes an ingested session from the dataset.
             %
             % The function removes the session_in_a_dataset document corresponding to the session,
-            % and any document whose base.session_id matches the session_id to be deleted.
+            % and every document that belongs to the session ONLY: on a v2 database, the
+            % documents whose stated memberships are all in it (ndi.v2.sessionMembers with
+            % 'Owned'; a document that also belongs to another session, such as a subject
+            % seen in two sessions or a method both use, stays); elsewhere, the documents
+            % whose base.session_id is the session's id. did-schema [session membership is
+            % stated, not stored] (Jess Haley, 2026-11-30): "a session's delete or export
+            % acts only on documents whose stated memberships are all in it"; [a timed
+            % relation falls back to all its ends' sessions] (2026-12-02): "deletion still
+            % needs all memberships in the session".
             %
             % WARNING: At present, this step is irreversible, because one cannot add back documents
             % to a dataset that have the same IDs as a previously-deleted dataset. This is a known
@@ -335,9 +343,24 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
 
             session_doc_id = ndi_dataset_obj.session_info(match_idx).session_doc_in_dataset_id;
 
-            % Find all documents with base.session_id == session_id
-            q_docs = ndi.query('base.session_id', 'exact_string', session_id);
-            docs_to_delete = ndi_dataset_obj.database_search(q_docs);
+            if ndi.v2.sessionIsStated()
+                % The documents that belong to this session only
+                db = ndi_dataset_obj.session.database;
+                [owned, how] = ndi.v2.sessionMembers(db, session_id, 'Owned', true);
+                if strcmp(how, 'index') && ndi.session.membershipQueryKnown()
+                    q_docs = did2.query('', 'member_of_session', session_id);
+                else
+                    q_docs = ndi.query('base.session_id', 'exact_string', session_id);
+                end
+                docs_to_delete = db.search(q_docs);
+                docs_to_delete = docs_to_delete(cellfun(@(d) ismember(d.id(), owned) && ...
+                    ~strcmp(d.id(), session_doc_id), docs_to_delete));
+            else
+                % a schema that stores the session (did-schema main): all
+                % documents with base.session_id == session_id, as on V2
+                q_docs = ndi.query('base.session_id', 'exact_string', session_id);
+                docs_to_delete = ndi_dataset_obj.database_search(q_docs);
+            end
 
             % Delete session doc
             ndi_dataset_obj.database_rm(session_doc_id);
@@ -594,6 +617,12 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 entityId = ndi_dataset_obj.v2EntityIdOf(match_idx);
                 parentId = ndi_dataset_obj.v2LinkParent(entityId, linkId);
                 docs = ndi.v2.sessionDocuments(ndi_session_obj.database, session_id);
+                if ndi.v2.sessionIsStated()
+                    % a supporting document the session shares with a
+                    % session already in the dataset is there once
+                    dsDb = ndi_dataset_obj.v2Db();
+                    docs = docs(~cellfun(@(d) dsDb.has(ndi.document.idOf(d)), docs));
+                end
                 ndi.v2.copyDocuments(ndi_session_obj.database.db, ndi_dataset_obj.v2Db(), docs);
                 old = unique([{linkId}, ndi_dataset_obj.v2LinkIds(entityId)]);
                 ndi_dataset_obj.v2Remove(old);
@@ -729,9 +758,20 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             end
 
             entityId = info.session_doc_in_dataset_id;
+            % Every document of the session is copied out, the supporting
+            % documents it shares with other sessions included, so the
+            % session's folder is self-contained; only the documents that
+            % belong to this session alone leave the dataset (did-schema
+            % [session membership is stated, not stored], Jess Haley,
+            % 2026-11-30; [a supporting document belongs to the sessions
+            % that use it], 2026-12-02). Where each document has one session
+            % (a schema that stores it), the two sets are the same.
             docs = ndi.v2.sessionDocuments(ndi_dataset_obj.session.database, session_id);
             stay = ndi_dataset_obj.v2MembershipIds(entityId);
             move = docs(~ismember(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), stay));
+            if ndi.v2.sessionIsStated()
+                owned = ndi.v2.sessionMembers(ndi_dataset_obj.session.database, session_id, 'Owned', true);
+            end
 
             if ~isfolder(ndiDir), mkdir(ndiDir); end
             target = did2.database.sqlitedb(fullfile(ndiDir, ...
@@ -750,7 +790,11 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             end
 
             parentId = ndi_dataset_obj.v2LinkParent(entityId, '');
-            ndi_dataset_obj.v2Remove([cellfun(@(d) ndi.document.idOf(d), move, 'UniformOutput', false), ...
+            moved = cellfun(@(d) ndi.document.idOf(d), move, 'UniformOutput', false);
+            if ndi.v2.sessionIsStated()
+                moved = moved(ismember(moved, owned));   % only what this session alone holds
+            end
+            ndi_dataset_obj.v2Remove([moved, ...
                 ndi_dataset_obj.v2LinkIds(entityId)]);
             link = ndi.v2.sessionLinkRelation(entityId, parentId, true, class(S), ...
                 ndi.v2.linkPath(folder, ndi_dataset_obj.getpath()), ndi_dataset_obj.id());
@@ -1017,6 +1061,9 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             for i=1:numel(document)
                 ndi_session_ids_here{end+1} = document{i}.session_id();
             end
+            % a stated v2 document (no session id) is stored in the
+            % dataset's database; its index records its sessions
+            ndi_session_ids_here = ndi_dataset_obj.homeSessionIds(document, ndi_session_ids_here, false);
 
             usession_ids = setdiff(unique(ndi_session_ids_here),ndi.session.empty_id());
 
@@ -1074,6 +1121,9 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             for i=1:numel(doc_input)
                 ndi_session_ids_here{i} = doc_input{i}.session_id();
             end
+            % a stated v2 document (no session id) is removed through a
+            % session it is a member of, else through the dataset's own
+            ndi_session_ids_here = ndi_dataset_obj.homeSessionIds(doc_input, ndi_session_ids_here, true);
 
             usession_ids = setdiff(unique(ndi_session_ids_here),ndi.session.empty_id());
 
@@ -1260,7 +1310,13 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % the document.
             %
             session_id = ndi_document_obj.session_id();
-            ndi_session_obj = ndi_dataset_obj.open_session(session_id);
+            session_id = ndi_dataset_obj.homeSessionIds({ndi_document_obj}, {session_id}, true);
+            session_id = session_id{1};
+            if strcmp(session_id, ndi_dataset_obj.id())
+                ndi_session_obj = ndi_dataset_obj.session;
+            else
+                ndi_session_obj = ndi_dataset_obj.open_session(session_id);
+            end
         end % document_session()
 
     end % methods
@@ -1663,6 +1719,45 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             db = ndi_dataset_obj.session.database.db;
         end % v2Db()
 
+        function sids = homeSessionIds(ndi_dataset_obj, docs, sids, stored)
+            % HOMESESSIONIDS - the session each document is added through or removed through
+            %
+            % SIDS = HOMESESSIONIDS(NDI_DATASET_OBJ, DOCS, SIDS, STORED):
+            % SIDS (a cellstr, each DOCS{k}'s session id) with the entry of
+            % every stated v2 document (ndi.session.statedDocuments: no
+            % session id, on a schema where membership is stated) replaced:
+            % when STORED, by the first session listed in this dataset that
+            % the dataset database's session index says it belongs to; else
+            % (or when it belongs to none listed) by the dataset's own id, so
+            % it is added to, or removed from, the dataset's database. Did-schema
+            % [session membership is stated, not stored] (Jess Haley,
+            % 2026-11-30). Unchanged on any other schema.
+            S = ndi.session.statedDocuments(docs, sids);
+            if ~any(S)
+                return;
+            end
+            listed = {};
+            if stored
+                if isempty(ndi_dataset_obj.session_info)
+                    ndi_dataset_obj.build_session_info();
+                end
+                listed = {ndi_dataset_obj.session_info.session_id};
+            end
+            db = ndi_dataset_obj.session.database;
+            canAsk = stored && isa(db, 'ndi.database.implementations.database.did2sqlite') ...
+                && ismethod(db.db, 'sessionsOf');
+            for k = reshape(find(S), 1, [])
+                sids{k} = ndi_dataset_obj.id();
+                if canAsk
+                    in = db.db.sessionsOf(docs{k}.id());
+                    in = in(ismember(in, listed));
+                    if ~isempty(in)
+                        sids{k} = in{1};
+                    end
+                end
+            end
+        end % homeSessionIds()
+
         function v2Remove(ndi_dataset_obj, ids)
             % V2REMOVE - delete documents (by id) from the dataset's database
             arguments
@@ -1843,7 +1938,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % the session's own `session` entity document
             own = ndi_session_obj.database_search(ndi.v2.isaQuery('session'));
             own = own(cellfun(@(d) strcmp(ndi.v2.kindOf(d.document_properties), 'session') && ...
-                strcmp(d.session_id(), ndi_session_obj.id()), own));
+                (strcmp(d.session_id(), ndi_session_obj.id()) || strcmp(d.id(), ndi_session_obj.id())), own));
             if ~isscalar(own)
                 error('ndi:dataset:sessionDocument', ['Session %s holds %d session ' ...
                     'documents of its own; it must hold exactly one.'], ndi_session_obj.reference, ...
@@ -1877,6 +1972,14 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             if ~linked
                 docs = ndi.v2.sessionDocuments(ndi_session_obj.database, ndi_session_obj.id());
                 here = cellfun(@(x) db.has(ndi.document.idOf(x)), docs);
+                if ndi.v2.sessionIsStated() && ~db.has(entityId)
+                    % stated membership: a supporting document this session
+                    % shares with one already in the dataset (a subject, a
+                    % method) is there once and is not copied again; the
+                    % session itself must not be
+                    docs = docs(~here);
+                    here = false(size(docs));
+                end
                 if any(here)
                     error('ndi:dataset:documentsPresent', ['%d of the %d documents of session %s ' ...
                         'are already in the dataset.'], sum(here), numel(docs), ndi_session_obj.reference);

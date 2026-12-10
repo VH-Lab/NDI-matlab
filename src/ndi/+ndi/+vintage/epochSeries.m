@@ -422,12 +422,13 @@ end
 if ~isstruct(e)
     return;
 end
-if ~isfield(e, 'type') || ~isstruct(e.type)
+t = ndi.v2.blockOf(ep, 'entity', 'type', []);   % `type`, or `entity_type` flat (ndi.v2.flatFieldName)
+if ~isstruct(t)
     return;
 end
 name = ''; node = '';
-if isfield(e.type, 'name'); name = char(e.type.name); end
-if isfield(e.type, 'node'); node = char(e.type.node); end
+if isfield(t, 'name'); name = char(t.name); end
+if isfield(t, 'node'); node = char(t.node); end
 if ~(strcmpi(name, 'epoch') || strcmpi(name, 'recording epoch') ...
         || strcmp(node, 'EMPTY:0000383'))
     return;

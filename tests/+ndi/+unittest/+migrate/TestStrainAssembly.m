@@ -224,7 +224,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [kept, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             testCase.verifyEqual(report.strains_assembled, 1);
             e = strainWithId(minted, 's_doc');
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), ndi.v2.fieldName('global_identifier')));
             a = assertionAbout(minted, 's_doc', 'Catalog Number');
             testCase.verifyNumElements(a, 1);
             testCase.verifyEqual(ndi.v2.blockOf(a{1}, 'statement', 'variable').node, 'NCIT:C99286');
@@ -367,7 +367,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [~, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             testCase.verifyEqual(report.strains_assembled, 1);
             e = strainWithId(minted, 'bare_doc');
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), ndi.v2.fieldName('global_identifier')));
         end
 
         function testFragmentsAreConsumedAndSourcesReplaced(testCase)

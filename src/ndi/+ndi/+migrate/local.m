@@ -253,6 +253,21 @@ function result = local(path, options)
     % lack a required field only when it lists the gap. A database already
     % migrated is re-checked against the report its migration record holds.
     did2.convert.migrationReport('begin');
+    % Where membership is stated (ndi.v2.sessionIsStated) a v2 body carries no
+    % session id; the second pass still groups by session, so this run keeps
+    % each body's session from its v1 source (ndi.migrate.internal.bodySessions,
+    % read by ndi.migrate.internal.sessionOf). Nothing is recorded otherwise.
+    % DID-matlab's own ledger of those sessions (did2.convert.sessionLedger,
+    % read by sessionOf after this run's map) starts empty for this run, so
+    % an earlier run in the same process is never read; only the outermost
+    % run clears it, and only where membership is stated (elsewhere it
+    % stays empty).
+    if ~ndi.migrate.internal.bodySessions('active') && ndi.v2.sessionIsStated() ...
+            && ~isempty(which('did2.convert.sessionLedger'))
+        did2.convert.sessionLedger('clear');
+    end
+    ndi.migrate.internal.bodySessions('begin');
+    bodySessionsGuard = onCleanup(@() ndi.migrate.internal.bodySessions('end')); %#ok<NASGU>
     % while this call runs, NDI's readers may read the carried fields from
     % the run's report before the record is written; after it returns, only
     % from the stored record (ndi.vintage.carriedSubjects 'running')
@@ -331,6 +346,8 @@ function result = local(path, options)
     if isfield(convertResult, 'source_outputs') && isstruct(convertResult.source_outputs)
         passOneSourceOutputs = convertResult.source_outputs;
     end
+    % each pass-1 output's session: its v1 source's base.session_id (stated only)
+    ndi.migrate.internal.bodySessions('recordSources', convertInput, passOneSourceOutputs);
     printMigrationNoteCounts(convertResult);
 
     % --- software dedup, right after pass 1 ----------------------------------
@@ -358,6 +375,7 @@ function result = local(path, options)
         %       retargeted (CHANGES); the end-of-run merge takes the software
         %       later steps mint
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, softwareDedupEarlyReport] = ...
                 resolveSoftwareDedup(convertResult);
         catch ME
@@ -865,6 +883,7 @@ function result = local(path, options)
         %   BATCH-PASS-REMOVES: NONE -- every label is left for a later
         %       reader
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, ontologyLabelReport] = ...
                 resolveOntologyLabelSubjects(convertResult, options);
             if isstruct(ontologyLabelReport) && isfield(ontologyLabelReport, 'labels_passthrough')
@@ -902,6 +921,7 @@ function result = local(path, options)
         %       presentation data)
         %   BATCH-PASS-REMOVES: stimulus_presentation
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, stimulusSequenceReport, presentationAnchors] = ...
                 resolveStimulusPresentations(convertResult, bodies, options, resolver, ndiDir);
             % the presentations' clocks (Jess Haley, 2026-11-26, "Build it
@@ -944,6 +964,7 @@ function result = local(path, options)
         %       site)
         %   BATCH-PASS-REMOVES: observation(anatomical site)
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, regionSitesReport] = ...
                 resolvePathS(convertResult, options, 'sites');
         catch ME
@@ -964,6 +985,7 @@ function result = local(path, options)
         %       assembles are replaced (CHANGES); other openminds documents are
         %       left for later readers
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, strainReport] = ...
                 resolveStrainAssembly(convertResult, options);
         catch ME
@@ -1011,6 +1033,7 @@ function result = local(path, options)
         %   BATCH-PASS-REMOVES: NONE -- the assertions it moves or drops are
         %       CHANGES
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, subjectStrainReport] = ...
                 resolveSubjectStrainAssembly(convertResult, bodies, options);
         catch ME
@@ -1054,6 +1077,7 @@ function result = local(path, options)
         %       membership is minted
         %   BATCH-PASS-REMOVES: ensemble
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, ensembleReport] = resolveEnsembleMembership( ...
                 convertResult, epochMintReport, options);
         catch ME
@@ -1076,6 +1100,7 @@ function result = local(path, options)
             % the bath anchors and, [presentation anchored to its epoch]
             % (Jess Haley, 2026-10-27), each presentation manipulation's
             % session anchor: one fold re-points both at the minted epoch
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, epochAnchorReport] = ...
                 resolveEpochAnchorFold(convertResult, epochMintReport, options, ...
                     [anchorRows(bathAnchors), anchorRows(presentationAnchors)]);
@@ -1140,6 +1165,7 @@ function result = local(path, options)
             v1ElementSubjectsReport.no_subject, v1ElementSubjectsReport.with_underlying, ...
             v1ElementSubjectsReport.conflicting);
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, recordingAttributionReport] = ...
                 resolveRecordingAttribution(convertResult, options, v1ElementSubjects);
         catch ME
@@ -1222,6 +1248,7 @@ function result = local(path, options)
         %   BATCH-PASS-CHANGES: NONE -- it only removes
         %   BATCH-PASS-REMOVES: directed_relation(observes no observation states again)
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, observesRetirementReport] = ...
                 resolveObservesRetirement(convertResult, options, recordingAttributionReport, ...
                 v1ElementSubjects);
@@ -1300,6 +1327,7 @@ function result = local(path, options)
             % sampled_body with complete extents, when the bytes are on this
             % computer. AFTER resolveEpochProbemap (it makes those bodies).
             % A document-only corpus has no bytes: nothing changes, counted.
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, epochSeriesBodiesReport] = ...
                 describeEpochSeriesBodies(convertResult, ndiDir, options);
         catch ME
@@ -1331,6 +1359,7 @@ function result = local(path, options)
             % covariates, when the bytes are on this computer. AFTER
             % resolveEpochProbemap (it makes those bodies). A document-only
             % corpus has no bytes: nothing changes, counted.
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, ingestedArchiveReport] = ...
                 describeIngestedArchiveBodies(convertResult, ndiDir, bodies, options);
             fprintf(['[migrate step]   ingested archives: %d document(s) inspected; ' ...
@@ -1485,6 +1514,7 @@ function result = local(path, options)
             % fold (it makes the recording observations whose probe is
             % located). Finds the parts the 'sites' pass made, so
             % an injection into a region and a recording from it share one.
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, regionLocatedReport] = ...
                 resolvePathS(convertResult, options, 'located');
         catch ME
@@ -1594,6 +1624,7 @@ function result = local(path, options)
         %   BATCH-PASS-REMOVES: NONE -- a merged duplicate's edges are
         %       retargeted (CHANGES)
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, softwareDedupReport] = ...
                 resolveSoftwareDedup(convertResult);
         catch ME
@@ -1682,6 +1713,56 @@ function result = local(path, options)
         end
     end
     tStep = migrateStepMark('carryUnchangedAsV1', tStart, tStep, convertResult);
+
+    % --- entities no interaction names: carried for mapping -----------------
+    % Decided by Jess Haley, 2026-12-01 [an entity no interaction names is
+    % carried for mapping] (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+    % under [session membership is stated, not stored]), and Jess Haley's
+    % 2026-12-10 [unnamed-entity carry runs after the second pass] (as
+    % relayed to this build; its line is not yet in the audit): generic migration
+    % carries whole as v1, carry kind `needs_mapping`, any entity that no
+    % interaction in its session names, together with the assertions about
+    % it, so v1's session membership is kept. It runs here, after the second
+    % pass (which mints interactions, e.g. stimulus presentations, that name
+    % entities) and before the final sweep below, which carries any document
+    % still naming a carried one. Where membership is stated only: on a
+    % schema that stores the session id every document keeps its session and
+    % nothing is carried (ndi.migrate.internal.bodySessions('stated')).
+    % DID-matlab performs the carry; each v2 body's session comes from this
+    % run's map (a stated body names none).
+    unnamedEntitiesReport = struct('not_measured', ...
+        'membership is not stated (the schema stores the session id)');
+    if isstruct(passOneRecord) && iscell(convertResult.migrated) ...
+            && ndi.migrate.internal.bodySessions('stated')
+        if isempty(which('did2.convert.carryUnnamedEntities'))
+            unnamedEntitiesReport = struct('not_measured', ...
+                'DID-matlab has no did2.convert.carryUnnamedEntities');
+            warning('NDI:migrate:noUnnamedEntityCarry', ['NOT MEASURED: membership ' ...
+                'is stated but DID-matlab has no did2.convert.carryUnnamedEntities; ' ...
+                'entities no interaction names are not carried.']);
+        else
+            noteSessions(convertResult);
+            % DID-matlab records each carry in the run's migration report
+            % (kind needs_mapping, under 'CarryRow'); a body's session is
+            % read by this run's sessionOf (its map, then DID's ledger)
+            [convertResult, unnamedEntitiesReport] = ...
+                did2.convert.carryUnnamedEntities(convertResult, convertInput, ...
+                'CarryRow', unnamedEntityCarryRow(), ...
+                'SessionOf', @ndi.migrate.internal.sessionOf, ...
+                'SourceOutputs', passOneSourceOutputs);
+            r = unnamedEntitiesReport;
+            fprintf(['[migrate step]   entities no interaction in their session names ' ...
+                '(needs_mapping): %d document(s) seen, %d entit(ies), %d interaction(s); ' ...
+                '%d unnamed; carried as v1: %d entit(ies), %d assertion(s) (%d v1 ' ...
+                'source(s), %d v2 document(s) removed); refused: %d pointed at, %d no v1 ' ...
+                'source, %d source shared\n'], ...
+                r.documents_seen, r.entities_seen, r.interactions_seen, ...
+                r.entities_unnamed, r.entities_carried, r.assertions_carried, ...
+                r.v1_sources_carried, r.v2_documents_removed, r.refused_pointed_at, ...
+                r.refused_no_v1_source, r.refused_source_shared);
+        end
+    end
+    tStep = migrateStepMark('carryUnnamedEntities', tStart, tStep, convertResult);
 
     % --- the final sweep: dependents of a final carry carry too --------------
     % Decided by Jess Haley, 2026-10-26 [dependents of a carried document
@@ -1961,6 +2042,8 @@ function result = local(path, options)
     result.carriedAsV1 = carriedAsV1Report;
     % the final sweep's carries (carry-064), apart from carried_as_v1 above
     result.carriedDependents = carriedDependentsReport;
+    % entities no interaction names, carried for mapping (stated membership)
+    result.unnamedEntities = unnamedEntitiesReport;
     % [pipeline defects are not carries] (Jess Haley, 2026-10-26): the
     % documents left as v1 because of the pipeline, not the data, reported
     % as ERRORS apart from the carries: a second-pass step that threw, and
@@ -2037,6 +2120,30 @@ function result = local(path, options)
 end
 
 % ---- instrumentation: one line per top-level step --------------------------
+
+function row = unnamedEntityCarryRow()
+%UNNAMEDENTITYCARRYROW The carry register row of [an entity no interaction
+%   names is carried for mapping] (carry kind needs_mapping): carry-206 in
+%   did-schema's carry register (DID-matlab's did2.convert.carryUnnamedEntities
+%   default).
+    row = 'carry-206';
+end
+
+function noteSessions(convertResult)
+%NOTESESSIONS Before a second-pass step: the session of every body not yet
+%   recorded, where membership is stated (ndi.migrate.internal.bodySessions:
+%   a DID batch pass's re-migrated sources, then the session a body names or
+%   its stated links give). Does nothing on a schema that stores the session.
+    if ~ndi.migrate.internal.bodySessions('stated') || ~isstruct(convertResult)
+        return;
+    end
+    if isfield(convertResult, 'batch_pass_outputs')
+        ndi.migrate.internal.bodySessions('recordBatchPass', convertResult.batch_pass_outputs);
+    end
+    if isfield(convertResult, 'migrated')
+        ndi.migrate.internal.bodySessions('sweep', convertResult.migrated);
+    end
+end
 
 function tNext = migrateStepMark(label, tStart, tStep, convertResult)
 %MIGRATESTEPMARK Print one "[migrate step]" line and start the next step clock.
@@ -3809,7 +3916,7 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
             else
                 report.epoch_clock_from_record = report.epoch_clock_from_record + 1;
             end
-            why = epochCarryReason(expectedPairs, char(ndi.v2.sessionIdOf(b)), ...
+            why = epochCarryReason(expectedPairs, char(ndi.migrate.internal.sessionOf(b)), ...
                 char(rep.epoch_id), char(epochClock));
             if ~isempty(why)
                 report.epoch_carried.(why) = report.epoch_carried.(why) + 1;
@@ -3933,7 +4040,7 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
                 report.decomposed_via_response = report.decomposed_via_response + 1;
         end
         if rep.distributive
-            sid = ndi.v2.sessionIdOf(b);
+            sid = ndi.migrate.internal.sessionOf(b);
             members = {};
             if isKey(cohortMembers, sid)
                 members = cohortMembers(sid);
@@ -3957,13 +4064,13 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
             report.distributive_manipulations = report.distributive_manipulations + 1;
         end
         manips{end+1} = manip; %#ok<AGROW>
-        presentationKeys(end+1) = struct('session_id', char(ndi.v2.sessionIdOf(b)), ...
+        presentationKeys(end+1) = struct('session_id', char(ndi.migrate.internal.sessionOf(b)), ...
             'epoch_id', char(rep.epoch_id), 'id', presId); %#ok<AGROW>
         % [presentation anchored to its epoch]: epochClock is the
         % stimulator's for that epoch, read above
         % v1_body: the v1 presentation, which the time model carries as v1
         % when its epoch holds no time on its clock (carry-196, epochAnchorFold)
-        manipEpochs(end+1) = struct('session_id', char(ndi.v2.sessionIdOf(b)), ...
+        manipEpochs(end+1) = struct('session_id', char(ndi.migrate.internal.sessionOf(b)), ...
             'epoch_string', char(rep.epoch_id), 'epoch_clock', char(epochClock), ...
             'v1_body', b); %#ok<AGROW>
         for g = 1:numel(methods)

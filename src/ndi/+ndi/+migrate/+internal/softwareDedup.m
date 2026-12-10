@@ -56,7 +56,13 @@ function [kept, report] = softwareDedup(structs)
 %   dataset, and every software entity (with its version assertions) is then
 %   stored at the dataset level -- its `session_id` names the dataset entity,
 %   as the native import writes dataset-level documents
-%   (REPORT.moved_to_dataset_level). Otherwise the scope is the entity's
+%   (REPORT.moved_to_dataset_level). Where membership is stated
+%   (ndi.v2.sessionIsStated) nothing stores a session, so the move writes
+%   nothing for a v2 document (a did_v1 one keeps base.session_id, which
+%   is written): those v2 entities are counted in REPORT.dataset_level_not_moved,
+%   not in moved_to_dataset_level, and REPORT.dataset_level_move reads
+%   'NOT MEASURED' (how dataset-level membership is stated in flat mode is
+%   an open question). Otherwise the scope is the entity's
 %   session, as before. REPORT.cross_session_groups /
 %   REPORT.cross_session_collapsible measure, in both modes, how many entities
 %   a session-scoped key would leave beyond a dataset-scoped one;
@@ -171,6 +177,8 @@ report.cross_session_collapsible = 0;   % extra entities a dataset-scoped key re
 report.scope                     = 'session';
 report.dataset_id                = '';
 report.moved_to_dataset_level    = 0;   % entities + version assertions
+report.dataset_level_move        = 'measured';   % 'NOT MEASURED' where membership is stated
+report.dataset_level_not_moved   = 0;   % stated: due to move, nothing written
 report.object_software           = 0;   % H1 (a): kept in its session
 report.changed                   = false;
 
@@ -212,12 +220,12 @@ for i = 1:n
     idOf{i} = baseField(structs{i}, 'id', '');
     if strcmp(classNameOf(structs{i}), 'software')
         isSoftware(i)  = true;
-        sessOf{i} = ndi.v2.sessionIdOf(structs{i});
+        sessOf{i} = ndi.migrate.internal.sessionOf(structs{i});
         nameOf{i} = blockField(structs{i}, 'software', 'name', '');
         versOf{i} = blockField(structs{i}, 'software', 'version', '');
     elseif S.isEntity(structs{i}, {'software'})
         isSoftware(i)  = true;
-        sessOf{i} = ndi.v2.sessionIdOf(structs{i});
+        sessOf{i} = ndi.migrate.internal.sessionOf(structs{i});
         nameOf{i} = blockField(structs{i}, 'entity', 'name', '');
         versOf{i} = '';
         if isKey(versionAssertion, idOf{i})
@@ -401,6 +409,7 @@ report.software_surviving = report.software_seen - report.software_merged_away;
 % ------------------------------------------- the dataset level, when there is one
 % Every surviving software entity and its version assertions are stored with
 % the dataset (their `session_id` names the dataset entity).
+stated = ndi.v2.sessionIsStated();
 if scope.is_dataset
     for i = find(isSoftware | isVersionAssertion)
         if removeMask(i)
@@ -415,10 +424,26 @@ if scope.is_dataset
         if isVersionAssertion(i) && objectSoftware(softwareIdx(S.aboutId(structs{i})))
             continue;   % ... and so does its version
         end
-        if ~strcmp(ndi.v2.sessionIdOf(structs{i}), scope.dataset_id)
+        if ~strcmp(ndi.migrate.internal.sessionOf(structs{i}), scope.dataset_id)
             structs{i} = ndi.migrate.internal.withSessionId(structs{i}, scope.dataset_id);
-            report.moved_to_dataset_level = report.moved_to_dataset_level + 1;
+            % a did_v1 body gets base.session_id even where membership is
+            % stated (withSessionId), so only a v2 body is not moved
+            if stated && did2.schema.isV2Stamp(structs{i})
+                % TODO(flat switch, did-schema#414): where membership is
+                % stated, withSessionId stores no session (it only records
+                % the dataset id for this run), so this "move" writes
+                % nothing to the document. OPEN QUESTION for the team: how
+                % is dataset-level membership stated in flat mode (an edge
+                % to the dataset entity? an index row written at add?).
+                % Until that is decided it is reported, not counted as moved.
+                report.dataset_level_not_moved = report.dataset_level_not_moved + 1;
+            else
+                report.moved_to_dataset_level = report.moved_to_dataset_level + 1;
+            end
         end
+    end
+    if stated
+        report.dataset_level_move = 'NOT MEASURED';
     end
 end
 
@@ -599,15 +624,40 @@ end
 
 function c = contentBlock(s)
 %CONTENTBLOCK The software entity's own fields, without global_identifier.
+%   On the flat layout ndi.v2.blockStruct is the whole document (its id,
+%   creation timestamp and edges are top-level beside the entity's fields),
+%   so only the fields the class itself declares are kept: what the nested
+%   block holds. Two mints of one program always differ in their ids, so
+%   comparing the whole flat document would never merge any.
 c = struct();
 for blk = {'software', 'entity'}
     if ndi.v2.hasBlock(s, blk{1}) && isscalar(ndi.v2.blockStruct(s, blk{1}))
         c = ndi.v2.blockStruct(s, blk{1});
+        if ndi.v2.isFlatDocument(s)
+            c = declaredFields(c, blk{1});
+        end
         break;
     end
 end
-if isfield(c, 'global_identifier')
-    c = rmfield(c, 'global_identifier');
+% under either name (global_identifiers on a flat schema, ndi.v2.fieldName)
+gidNames = intersect(fieldnames(c), {'global_identifier', 'global_identifiers'});
+if ~isempty(gidNames)
+    c = rmfield(c, gidNames);
+end
+end
+
+function c = declaredFields(p, className)
+%DECLAREDFIELDS The fields of the flat document P that CLASSNAME declares
+%   itself (did2.schema.cache/ownFields), as its nested block held them.
+c = struct();
+own = did2.schema.cache.shared().ownFields(className);
+for k = 1:numel(own)
+    if isstruct(own{k}) && isfield(own{k}, 'name')
+        f = char(own{k}.name);
+        if isfield(p, f)
+            c.(f) = p.(f);
+        end
+    end
 end
 end
 

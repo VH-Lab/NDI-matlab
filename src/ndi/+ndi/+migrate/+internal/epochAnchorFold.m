@@ -438,7 +438,7 @@ for k = 1:numel(migratedStructs)
         report.refused_no_epoch_string = report.refused_no_epoch_string + 1;
         continue;
     end
-    sessionId = ndi.v2.sessionIdOf(b);
+    sessionId = ndi.migrate.internal.sessionOf(b);
     if isempty(sessionId)
         report.refused_no_session_id = report.refused_no_session_id + 1;
         continue;
@@ -934,7 +934,7 @@ b.document_class = ndi.migrate.internal.etaShape.docClass('relative_time_referen
 % running.
 % The session id is put back where the schema in use keeps it: on a schema
 % where it is a `session_id` edge, replacing depends_on would drop it.
-sessionId = ndi.v2.sessionIdOf(b);
+sessionId = ndi.migrate.internal.sessionOf(b);
 b.depends_on = struct('name', 'referent_id', 'value', epochDocId);
 b = ndi.migrate.internal.withSessionId(b, sessionId);
 
@@ -1022,7 +1022,7 @@ function [b, hadClock] = reanchor(b, epochDocId, clockName, toleranceSeconds)
 %   names the epoch entity: `referent_id` -> the epoch, the clock and its
 %   tolerance set the same way as for a placeholder. base.id and the relation
 %   are untouched.
-sessionId = ndi.v2.sessionIdOf(b);
+sessionId = ndi.migrate.internal.sessionOf(b);
 b.depends_on = struct('name', 'referent_id', 'value', epochDocId);
 b = ndi.migrate.internal.withSessionId(b, sessionId);
 value = struct();

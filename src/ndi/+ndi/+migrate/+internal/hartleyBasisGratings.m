@@ -251,7 +251,7 @@ for p = 1:numel(presIds)
         duration = 1 / spec.fps;
     end
 
-    sessionId = ndi.v2.sessionIdOf(pres);
+    sessionId = ndi.migrate.internal.sessionOf(pres);
     datestamp = baseField(pres, 'datestamp', '');
 
     localIndex = containers.Map('KeyType', 'double', 'ValueType', 'double');

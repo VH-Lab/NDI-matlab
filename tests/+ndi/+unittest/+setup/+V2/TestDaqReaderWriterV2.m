@@ -67,8 +67,16 @@ classdef TestDaqReaderWriterV2 < matlab.unittest.TestCase
             testCase.verifyEqual(testCase.softwareName(stored, r), 'ndi.daq.reader.mfdaq.intan');
 
             r2 = testCase.onlyDoc(stored, ndrRdr.id(), 'acquisition_reader');
+            % `reader_string` on every schema, nested or flat: the did-schema
+            % flat switch keeps it on acquisition_reader (no `format`
+            % rename; the reader design is undecided)
             testCase.verifyEqual(char(ndi.v2.blockOf(r2, 'acquisition_reader', 'reader_string')), ...
                 ndrRdr.ndr_reader_string);
+            testCase.verifyEqual(ndi.daq.readerStringOf(ndi.document(r2)), ndrRdr.ndr_reader_string);
+            if ndi.v2.isFlat()
+                testCase.verifyFalse(isfield(r2, 'format'), ...
+                    'a flat acquisition_reader was given a format term');
+            end
             testCase.verifyEqual(testCase.softwareName(stored, r2), 'ndi.daq.reader.mfdaq.ndr');
 
             % and the daq systems load again with those readers

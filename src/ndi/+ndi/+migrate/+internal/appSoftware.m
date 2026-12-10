@@ -54,7 +54,7 @@ end
 name    = charField(app, {'name'});
 version = charField(app, {'version'});
 url     = charField(app, {'url'});
-sessionId = char(ndi.v2.sessionIdOf(v1Body));
+sessionId = char(ndi.migrate.internal.sessionOf(v1Body));
 datestamp = '';
 if isfield(v1Body, 'base') && isstruct(v1Body.base) && isfield(v1Body.base, 'datestamp')
     datestamp = char(v1Body.base.datestamp);

@@ -94,7 +94,11 @@ if isfolder(ndiDir)
     end
 end
 
+stated = ndi.v2.sessionIsStated();
 for k = 1:numel(datasetDocs)
+    if stated && isempty(ndi.v2.sessionIdOf(datasetDocs{k})) && did2.schema.isV2Stamp(datasetDocs{k})
+        continue;   % membership is stated: a v2 document stores no session id
+    end
     if ~strcmp(ndi.v2.sessionIdOf(datasetDocs{k}), datasetSessionId)
         error('ndi:setup:V2:wrongSession', ...
             'Dataset document %d (%s) has session_id %s, not the dataset''s %s.', k, ...
@@ -154,10 +158,25 @@ if bad && options.Strict
 end
 
 mkdir(ndiDir);
-report.write = ndi.setup.V2.writeDocuments(fullfile(ndiDir, ...
-    ndi.database.implementations.database.did2sqlite.DEFAULTFILENAME()), docsAll, ...
+dbFile = fullfile(ndiDir, ndi.database.implementations.database.did2sqlite.DEFAULTFILENAME());
+report.write = ndi.setup.V2.writeDocuments(dbFile, docsAll, ...
     'BatchSize', options.BatchSize, 'Validate', options.Validate, ...
     'Progress', options.Progress, 'Label', 'dataset documents');
+if stated
+    % Where membership is stated a v2 document stores no session id, so the
+    % census by ndi.v2.sessionIdOf above puts it under ''. Each session's
+    % documents are counted instead from the written database's session
+    % index (ndi.setup.V2.statedSessionCensus, as verifyDataset counts them):
+    % a document of several sessions in each, of none under ''. The
+    % documents of linked sessions ('External') are in their own folders.
+    db = did2.database.sqlitedb(dbFile);
+    dbCloser = onCleanup(@() db.close());
+    [bs, bn] = ndi.setup.V2.statedSessionCensus(db);
+    clear dbCloser
+    report.documents.bySession = table(reshape(bs, [], 1), reshape(bn, [], 1), ...
+        'VariableNames', {'session_id', 'GroupCount'});
+    report.documents.bySessionHow = 'stated membership (the session index)';
+end
 vlt.file.str2text(fullfile(ndiDir, 'unique_reference.txt'), datasetSessionId);
 vlt.file.str2text(fullfile(ndiDir, 'reference.txt'), reference);
 % mark the folder a dataset (ndi.session.dir.directorytype), as ndi.dataset.dir

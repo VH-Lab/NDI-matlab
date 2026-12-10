@@ -97,8 +97,10 @@ function [report] = diff(D1,D2, options)
             S1_to_use = [];
             S2_to_use = [];
 
-            is_dataset_session1 = strcmp(doc1{1}.session_id(), D1.id());
-            is_dataset_session2 = strcmp(doc2{1}.session_id(), D2.id());
+            % a stated-membership v2 document has no session id: read it
+            % through the dataset (ndi.dataset/database_openbinarydoc)
+            is_dataset_session1 = strcmp(doc1{1}.session_id(), D1.id()) || isempty(doc1{1}.session_id());
+            is_dataset_session2 = strcmp(doc2{1}.session_id(), D2.id()) || isempty(doc2{1}.session_id());
 
             try
                 if is_dataset_session1
