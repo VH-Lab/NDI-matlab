@@ -556,10 +556,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 sid = char(ndi_session_obj.id());
                 inSession = options.AnySession || ...
                     strcmp(char(did2.schema.cache.sessionIdOf(d.toStruct())), sid);
-                if ~inSession && ismethod(db.db, 'sessionsOf')
+                if ~inSession && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionsOf')
                     % by stated membership, as database_search finds it (a
                     % flat v2 document stores no session id; a supporting
-                    % document belongs to every session that uses it)
+                    % document belongs to every session that uses it); only
+                    % where membership is stated, so a schema that stores
+                    % the session reads exactly as before
                     inSession = any(strcmp(db.db.sessionsOf(id), sid));
                 end
                 if inSession
@@ -663,6 +665,22 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
         end % inSessionQuery()
 
+        function q = valuesScopeQuery(ndi_session_obj, searchparameters)
+            % VALUESSCOPEQUERY - the session scope of DATABASE_SEARCH_VALUES / _JSON
+            %
+            % Q = VALUESSCOPEQUERY(NDI_SESSION_OBJ, SEARCHPARAMETERS): where
+            % membership is stated (ndi.v2.sessionIsStated), scoped as
+            % database_search is (INSESSIONQUERY: member_of_session, a flat
+            % v2 document storing no session id); on any other schema
+            % SEARCHPARAMETERS AND base.session_id = <this session's id>,
+            % exactly as before.
+            if ndi.v2.sessionIsStated()
+                q = ndi_session_obj.inSessionQuery(searchparameters);
+            else
+                q = searchparameters & ndi.query('base.session_id','exact_string',ndi_session_obj.id());
+            end
+        end % valuesScopeQuery()
+
         function tf = statedMember(ndi_session_obj, doc)
             % STATEDMEMBER - is a document a stated member of this session (or of none)?
             %
@@ -737,9 +755,8 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     || ~ismethod(db.db, 'searchValues')
                 return;
             end
-            % scoped as database_search is (inSessionQuery)
             q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
-                ndi_session_obj.inSessionQuery(searchparameters));
+                ndi_session_obj.valuesScopeQuery(searchparameters));
             % VARARGIN: searchValues' name/value options ('AllElements')
             rows = db.db.searchValues(q2, paths, varargin{:});
         end % database_search_values()
@@ -809,9 +826,8 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     || ~ismethod(db.db, 'searchJson')
                 return;
             end
-            % scoped as database_search is (inSessionQuery)
             q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
-                ndi_session_obj.inSessionQuery(searchparameters));
+                ndi_session_obj.valuesScopeQuery(searchparameters));
             rows = db.db.searchJson(q2, paths);
         end % database_search_json()
 
