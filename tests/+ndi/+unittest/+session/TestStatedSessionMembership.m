@@ -120,6 +120,21 @@ classdef TestStatedSessionMembership < matlab.unittest.TestCase
             testCase.verifyEqual(d2.document_properties, d.document_properties, ...
                 'set_session_id stores nothing on a stated v2 document');
         end
+
+        function testEdgeTargetsNamesEveryEdge(testCase)
+            % what database_rm counts a kept dependent's dangling edges with
+            useStatedSchema(testCase);
+            s = struct();
+            s.document_class = struct('class_name', 'assertion', 'class_version', '1.0.0', ...
+                'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'), ...
+                'schema_version', 'did_v2');
+            s.id = 'a_1';
+            s.creation_timestamp = '2024-01-01T00:00:00.000Z';
+            s.depends_on = struct('name', {'entity_id', 'method_id', 'empty_id'}, ...
+                'value', {'e_1', 'm_1', ''});
+            ids = ndi.session.edgeTargets(ndi.document(s));
+            testCase.verifyEqual(ids, {'e_1', 'm_1'}, 'every named target, no empty one');
+        end
     end
 end
 
