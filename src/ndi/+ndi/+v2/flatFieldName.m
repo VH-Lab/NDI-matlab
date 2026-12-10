@@ -49,11 +49,11 @@ function name = flatFieldName(className, field)
 %      schema the old name becomes the new one; on a nested schema a new
 %      name asked for becomes the old one.
 %
-%   Two renames of [field renames for consistency] change the value too, so
-%   they are not here: epoch_parameter_reader.file_regex -> file_patterns (a
-%   one-entry list; ndi.daq.metadatareader) and acquisition_reader.reader_string
-%   -> format (a file-format term; ndi.daq.readerFormatTerm,
-%   ndi.daq.readerStringOf).
+%   One rename of [field renames for consistency] changes the value too, so
+%   it is not here: epoch_parameter_reader.file_regex -> file_patterns (a
+%   one-entry list; ndi.daq.metadatareader). acquisition_reader keeps
+%   `reader_string` on the did-schema flat switch (the reader design is
+%   undecided); ndi.daq.readerStringOf still reads a `format` term.
 %
 %   See also ndi.v2.fieldName, ndi.v2.isFlat, ndi.v2.layoutPath,
 %   ndi.v2.classFieldQuery, ndi.v2.blockOf, ndi.v2.setBlockField,

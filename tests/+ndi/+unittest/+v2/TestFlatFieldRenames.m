@@ -6,8 +6,9 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
 %   global_identifiers; file_pattern -> file_patterns; epoch_map_pattern ->
 %   probe_map_patterns; epoch_map_format -> probe_map_class; filename ->
 %   file_name; epoch_parameter_reader.file_regex -> file_patterns (a
-%   one-entry list); acquisition_reader.reader_string -> format, a
-%   file-format term. And [timestamps, entity_type and text_kind], the file
+%   one-entry list). (acquisition_reader keeps `reader_string` on the
+%   did-schema flat switch: the reader design is undecided; a `format`
+%   term is still read.) And [timestamps, entity_type and text_kind], the file
 %   part: file_created -> file_creation_timestamp, file_modified ->
 %   file_modification_timestamp. The layout key chooses
 %   (Waltham-Data-Science/did-schema#414).
@@ -137,6 +138,11 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
 
         function testTheReaderStringIsReadFromEitherShape(testCase)
             testCase.onSchema(testCase.Tmp);
+            % what NDI writes on every schema: `reader_string`, flat here
+            r = flatReader(struct('node', 'EDAM:format_3591', 'name', 'TIFF'));
+            r = rmfield(r, 'format');
+            r.reader_string = 'RHD';
+            testCase.verifyEqual(ndi.daq.readerStringOf(ndi.document(r)), 'RHD');
             r = flatReader(struct('node', 'EDAM:format_3591', 'name', 'TIFF'));
             testCase.verifyEqual(ndi.daq.readerStringOf(ndi.document(r)), 'tiffstack');
             r = flatReader(struct('node', 'EDAM:format_3997', 'name', 'MPEG-4'));

@@ -5,9 +5,12 @@ function [readerString, found] = readerStringOf(doc)
 %   ndi.document of an NDR reader, is the NDR reader string the reader is
 %   built with, and FOUND true; READERSTRING is '' and FOUND false when DOC
 %   names none:
-%     - v1 `daqreader_ndr.ndr_reader_string`, and a nested v2
-%       `acquisition_reader.reader_string` (ndi.vintage.field);
-%     - on a flat schema, `acquisition_reader.format`, a file-format term,
+%     - v1 `daqreader_ndr.ndr_reader_string`, and v2
+%       `acquisition_reader.reader_string`, nested or flat
+%       (ndi.vintage.field, then ndi.v2.blockOf). This is what NDI writes
+%       on every schema: the did-schema flat switch keeps `reader_string`
+%       (the reader design is undecided);
+%     - failing that, an `acquisition_reader.format` file-format term,
 %       mapped back to the reader string by node first, then by name
 %       (private/readerFormats.m). Decided by Jess Haley, 2026-12-01 [field
 %       renames for consistency] (did-schema
@@ -26,6 +29,12 @@ readerString = '';
 [v, found] = ndi.vintage.field(doc, 'ndr_reader_string');
 if found
     readerString = char(v);
+    return;
+end
+v = ndi.v2.blockOf(doc.document_properties, 'acquisition_reader', 'reader_string', []);
+if ischar(v) || (isstring(v) && isscalar(v))
+    readerString = char(v);
+    found = true;
     return;
 end
 found = false;
