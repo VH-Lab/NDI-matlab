@@ -1,29 +1,46 @@
 function docs = subjectDocs(ndi_session_obj)
-%SUBJECTDOCS The biological subject documents of a session or dataset, any vintage.
+%SUBJECTDOCS The v1-style subject documents of a session or dataset, any vintage.
 %
 %   DOCS = ndi.vintage.subjectDocs(NDI_SESSION_OBJ) returns a cell array of
-%   ndi.document: the subjects as a v1 session has them -- organisms,
-%   cultures, tissues, cells and groups -- and not the apparatus. It is what
-%   ndi.session/getsubjects and ndi.dataset/getsubjects return (Jess Haley,
-%   2026-10-21: "for V2 datasets, getsubjects should return only biological
-%   entities to match V1 dataset behavior").
+%   ndi.document: the subjects as a v1 session has them. It is what
+%   ndi.session/getsubjects and ndi.dataset/getsubjects return.
 %
-%   THREE SHAPES, ONE ANSWER:
-%     v1        `subject` documents are the animals; no device is ever a
-%               `subject`. `isa subject` is the answer.
-%     v2        (a subject or entity with a `type`) ndi.query's own
-%               `isa subject` already keeps only ndi.v2.subjectTypes(), so
-%               a probe (device) or a plate (material) is left out there.
-%     migrated  (V_eta before subjects had a type) a v1 `element` became a
-%               `subject` with NO type, indistinguishable from the animal
-%               by class or field; what marks it is an inbound
-%               `ndi element class` term_assertion. Those subjects are
-%               removed here (ndi.vintage.elementSubjectIds), so migrated
-%               PRED's animal + 2 probes reads as 1 subject, as it did in v1.
-%   The element subtraction runs only when some subject found carries no
-%   type, which is exactly the v1 and pre-type migrated case; on v1 it
-%   finds no assertion and removes nothing (getelements runs the same
-%   query on every session).
+%   Jess Haley, 2026-12-10 [getsubjects is organisms and
+%   cultures] (did-schema docs/plans/did_v2_go_forward_class_audit.md):
+%   getsubjects returns the entities whose type is organism or culture, by
+%   ONE search, and walks no `part_of` or `member_of` edge; a v1 database
+%   still answers with its `subject` documents. This amends how [v1
+%   subjects leave out every organism part] and [getsubjects is the v1 read
+%   everywhere] are built, not their intent: no part, slice, cell or epoch
+%   group is a v1 subject (every v1 `subject` becomes one `organism` with
+%   its id kept, DID-matlab +migrators_j/subject.m). Before, it searched
+%   every subject type (ndi.v2.subjectTypes) and then left out the organism
+%   parts (a part_of walk) and the epoch groups (a member_of walk): about 4x
+%   v1 on Dab (VH-Lab/NDI-matlab#1385, run 48524780508). v2 code still finds
+%   every subject type with ndi.entity.search over ndi.v2.subjectTypes.
+%
+%   THE SEARCH (one, an `or`):
+%     `isa subject`                       a v1 subject document (no type),
+%                                         or one written before the entity
+%                                         merge (a subject with a type)
+%     `isa entity` AND type organism|culture   matched by node first, or by
+%                                         any name the type has gone by
+%                                         (ndi.v2.vocabQuery; `culture` is
+%                                         OBI:0001876, stored `culture` or
+%                                         "cell culture")
+%   It does not use ndi.query('', 'isa', 'subject'), which is every subject
+%   type. A `subject` document that HAS a type is kept only when the type is
+%   organism or culture (ndi.v2.vocabHandle, by node first), read from the
+%   documents found; nothing more is searched.
+%
+%   MIGRATED BEFORE SUBJECTS HAD A TYPE (V_eta before the entity merge): a
+%   v1 `element` became a `subject` with NO type, indistinguishable from the
+%   animal by class or field; what marks it is an inbound `ndi element
+%   class` term_assertion. Those subjects are removed here
+%   (ndi.vintage.elementSubjectIds), so migrated PRED's animal + 2 probes
+%   reads as 1 subject, as it did in v1. That subtraction runs only when
+%   some subject found carries no type, which is exactly the v1 and
+%   pre-type migrated case; on v1 it finds no assertion and removes nothing.
 %
 %   See also: ndi.v2.subjectTypes, ndi.vintage.elementSubjectIds,
 %             ndi.entity.search, ndi.session/getsubjects.
@@ -32,36 +49,32 @@ arguments
     ndi_session_obj
 end
 
-docs = ndi_session_obj.database_search(ndi.query('', 'isa', 'subject'));
+keep = {'organism', 'culture'};
+q = did.query('', 'isa', 'subject') | (did.query('', 'isa', 'entity') & ...
+    ndi.v2.vocabQuery({'entity', 'type'}, 'entity_type', keep));
+docs = ndi_session_obj.database_search(q);
 if isempty(docs)
     docs = {};
     return;
 end
 docs = docs(:)';
 
-% PARTS OF AN ORGANISM ARE NOT v1 SUBJECTS. Decided by Jess Haley,
-% 2026-11-30 [v1 subjects leave out every organism part] (did-schema
-% docs/plans/did_v2_go_forward_class_audit.md), refining [v1 reads walk
-% part_of to the organism] (NDI-matlab #1308): getsubjects leaves out every
-% entity that is not an organism and is `part_of` an organism, directly or
-% through other parts (ndi.vintage.organismOf), whether or not it has an
-% anatomical kind: the region parts a migration made and the Dabrowska
-% map's slices (no kind assertion) alike. v1 had neither (Dab run
-% 45846030908: 166 BNST parts read as subjects with no v1 counterpart). An
-% organism stays, whatever it is part_of; an entity whose walk reaches no
-% organism, or more than one, stays ([part_of walk with several or no
-% organisms]: unchanged). v2 reads (ndi.entity.search) still see the parts.
-docs = withoutOrganismParts(ndi_session_obj, docs);
-docs = withoutEpochGroups(ndi_session_obj, docs);
-
 untyped = false;
+drop = false(1, numel(docs));
 for i = 1:numel(docs)
-    if ~hasType(ndi.v2.props(docs{i}))
-        untyped = true;
-        break;
+    p = ndi.v2.props(docs{i});
+    if isfield(p, 'document_class') && strcmp(char(p.document_class.class_name), 'entity')
+        continue;   % matched on its type: organism or culture
     end
+    t = ndi.v2.blockOf(p, 'subject', 'type', []);
+    if ~hasType(t)
+        untyped = true;   % v1, or migrated before subjects had a type
+        continue;
+    end
+    drop(i) = ~any(strcmp(ndi.v2.vocabHandle('entity_type', t), keep));
 end
-if ~untyped
+docs = docs(~drop);
+if ~untyped || isempty(docs)
     return;
 end
 
@@ -74,96 +87,10 @@ docs = docs(~ismember(ids, apparatus));
 end
 
 % -----------------------------------------------------------------------------
-function docs = withoutEpochGroups(S, docs)
-% THE TIME MODEL ([one epoch group per distinct epoch set], Jess Haley,
-% 2026-12-02; DID-matlab #484): the migration makes a standing Group entity
-% (NCIT:C43359) of the epochs a probe's wiring holds for. A group is a
-% subject type (a cohort), but a group whose members are recording epochs is
-% not a biological subject, and v1 had none: it is left out, so the subjects
-% answer as v1 did. Searched only when a group entity is among DOCS (never in
-% today's shape).
-isGroup = false(1, numel(docs));
-for i = 1:numel(docs)
-    e = ndi.v2.blockStruct(ndi.v2.props(docs{i}), 'entity');
-    isGroup(i) = isstruct(e) && isfield(e, 'type') && isstruct(e.type) ...
-        && isfield(e.type, 'node') && strcmpi(char(e.type.node), 'NCIT:C43359');
-end
-if ~any(isGroup)
-    return;
-end
-ids = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
-rels = S.database_search(ndi.query('', 'isa', 'directed_relation', '') & ...
-    ndi.vintage.edgeIn('parent_id', ids(isGroup)));
-childrenOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
-children = {};
-for k = 1:numel(rels)
-    dr = ndi.v2.blockStruct(rels{k}.document_properties, 'directed_relation');
-    if isempty(dr) || ~isfield(dr, 'relation') || ~isstruct(dr.relation) ...
-            || ~isfield(dr.relation, 'node') || ~strcmpi(char(dr.relation.node), 'RO:0002350')
-        continue;
-    end
-    c = ndi.vintage.edgeTargets(rels{k}, 'child_id');
-    for g = reshape(ndi.vintage.edgeTargets(rels{k}, 'parent_id'), 1, [])
-        if isKey(childrenOf, g{1}); childrenOf(g{1}) = [childrenOf(g{1}), c]; else; childrenOf(g{1}) = c; end
-    end
-    children = [children, c]; %#ok<AGROW>
-end
-children = reshape(unique(children(~cellfun(@isempty, children))), 1, []);
-if isempty(children)
-    return;
-end
-kids = ndi.vintage.docsById(S, children, 'LightPaths', {'entity.type.node', 'entity.type.name'}, ...
-    'RawBlocks', {'base', 'entity'});
-drop = false(1, numel(docs));
-for i = find(isGroup)
-    if ~isKey(childrenOf, ids{i}); continue; end
-    c = childrenOf(ids{i});
-    drop(i) = ~isempty(c) && all(cellfun(@(x) isKey(kids, x) && isEpoch(kids(x)), c));
-end
-docs = docs(~drop);
-end
-
-function tf = isEpoch(d)
-% an entity of type epoch (EMPTY:0000383 "recording epoch"; 'epoch' before)
-tf = false;
-if isempty(d); return; end
-e = ndi.v2.blockStruct(ndi.v2.props(d), 'entity');
-if ~isstruct(e) || ~isfield(e, 'type') || ~isstruct(e.type); return; end
-node = ''; name = '';
-if isfield(e.type, 'node'); node = char(e.type.node); end
-if isfield(e.type, 'name'); name = char(e.type.name); end
-tf = strcmp(node, 'EMPTY:0000383') || any(strcmpi(name, {'epoch', 'recording epoch'}));
-end
-
-function docs = withoutOrganismParts(S, docs)
-%WITHOUTORGANISMPARTS DOCS less the entities that are not organisms and whose
-%   `part_of` walk (ndi.vintage.organismOf) answers an organism other than
-%   themselves. Walked only for the entities in DOCS that are not organisms;
-%   one with no `part_of` costs one search per 200 ids.
-cand = false(1, numel(docs));
-for i = 1:numel(docs)
-    p = ndi.v2.props(docs{i});
-    cand(i) = isfield(p, 'document_class') ...
-        && strcmp(char(p.document_class.class_name), 'entity') ...
-        && ~strcmp(char(ndi.migrate.internal.etaShape.entityType(p)), 'organism');
-end
-if ~any(cand)
-    return;
-end
-ids = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
-organism = ndi.vintage.organismOf(S, ids(cand));
-drop = false(1, numel(docs));
-for i = find(cand)
-    drop(i) = isKey(organism, ids{i}) && ~strcmp(organism(ids{i}), ids{i});
-end
-docs = docs(~drop);
-end
-
-function tf = hasType(p)
-%HASTYPE Does the subject (or entity) document P carry a non-empty type?
-t = ndi.v2.blockOf(p, 'subject', 'type', []);
+function tf = hasType(t)
+%HASTYPE Is the subject type T (an ontology_term or a name) non-empty?
 if isstruct(t)
-    tf = isfield(t, 'name') && ~isempty(t.name);
+    tf = (isfield(t, 'name') && ~isempty(t.name)) || (isfield(t, 'node') && ~isempty(t.node));
 else
     tf = ~isempty(t);
 end

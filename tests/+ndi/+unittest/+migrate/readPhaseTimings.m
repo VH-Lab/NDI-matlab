@@ -113,12 +113,13 @@ errs = {};
 counts = struct('subjects', 0, 'elements', 0, 'element_epoch_tables', 0, ...
     'probes', 0, 'probe_epoch_tables', 0, 'systems', 0);
 probeKeys = {};
-objectKeys = struct('elements', {{}}, 'probes', {{}});
+objectKeys = struct('elements', {{}}, 'probes', {{}}, 'subjects', {{}}, 'subjectIds', {{}});
 restrict = ~isempty(onlyKeys) || isinf(cap);
 
 % subjects
 startPhase(doProfile);
 tic0 = tic;
+docs = {};
 try
     docs = asCell(S.getsubjects());
     for k = 1:numel(docs)
@@ -131,6 +132,23 @@ catch ME
 end
 t.subjects = toc(tic0);
 endPhase(doProfile, 'subjects', topN);
+% each subject "id | local_identifier | name", read after the clock stops,
+% so a subject one side returns and the other does not is printed
+% ([getsubjects is organisms and cultures], Jess Haley, 2026-12-10;
+% VH-Lab/NDI-matlab#1389)
+for k = 1:numel(docs)
+    try
+        p = ndi.v2.props(docs{k});
+        id = char(ndi.document.idOf(p));
+        objectKeys.subjectIds{end+1} = id;
+        objectKeys.subjects{end+1} = sprintf('%s | %s | %s', id, ...
+            textOf(ndi.v2.blockOf(p, 'subject', 'local_identifier', '')), ...
+            textOf(ndi.v2.blockOf(p, 'subject', 'name', '')));
+    catch ME
+        objectKeys.subjects{end+1} = sprintf('(unreadable: %s)', ME.message);
+        objectKeys.subjectIds{end+1} = '';
+    end
+end
 
 % elements
 startPhase(doProfile);
@@ -322,6 +340,21 @@ for i = 1:numel(T.sessions)
     for e = 1:numel(s.errors)
         fprintf('      ERROR %s\n', s.errors{e});
     end
+    if isfield(s.keys, 'v1') && isfield(s.keys, 'v2') && isfield(s.keys.v1, 'subjectIds')
+        % getsubjects by id, both sides: the denominators, then each subject
+        % one side returns and the other does not (VH-Lab/NDI-matlab#1389)
+        a = s.keys.v1; b = s.keys.v2;
+        onlyB = find(~ismember(b.subjectIds, a.subjectIds));
+        onlyA = find(~ismember(a.subjectIds, b.subjectIds));
+        fprintf('      getsubjects: v1 %d, v2 %d; only in v2 %d, only in v1 %d\n', ...
+            numel(a.subjectIds), numel(b.subjectIds), numel(onlyB), numel(onlyA));
+        for j = onlyB
+            fprintf('      subject only in v2 (id | local_identifier | name): %s\n', b.subjects{j});
+        end
+        for j = onlyA
+            fprintf('      subject only in v1 (id | local_identifier | name): %s\n', a.subjects{j});
+        end
+    end
     if isfield(s.keys, 'v1') && isfield(s.keys, 'v2')
         for w = {'elements', 'probes'}
             a = s.keys.v1.(w{1}); b = s.keys.v2.(w{1});
@@ -393,4 +426,17 @@ function label = profileLabel(doProfile, side)
 % breakdowns can be compared), else ''
 label = '';
 if doProfile; label = side; end
+end
+
+function t = textOf(v)
+% a field value as one line of text
+if isempty(v)
+    t = '';
+elseif ischar(v) || isstring(v)
+    t = char(v);
+elseif isstruct(v) && isfield(v, 'name')
+    t = char(v(1).name);
+else
+    t = strtrim(evalc('disp(v)'));
+end
 end

@@ -37,6 +37,14 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
         % and the name-only candidates listed. Read with same_as_report().
         SameAsReport = []
     end
+    properties (Hidden, Transient)
+        % vintageReadCache - the in-memory cache of the v1-style reads
+        % (ndi.vintage.readCache: part_of parents, group members), rebuilt
+        % after any document is added or removed (Jess Haley,
+        % 2026-12-10 [v1 reads cache part_of parents and group members],
+        % did-schema docs/plans/did_v2_go_forward_class_audit.md)
+        vintageReadCache = []
+    end
 
     methods
 
@@ -1116,23 +1124,24 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
         end % database_search();
 
         function subjects = getsubjects(ndi_dataset_obj)
-            % GETSUBJECTS - Return the biological subject documents of the dataset
+            % GETSUBJECTS - Return the v1-style subject documents of the dataset
             %
             % SUBJECTS = GETSUBJECTS(NDI_DATASET_OBJ)
             %
-            % Returns a cell array of ndi.document: the subjects of the
-            % experiment -- organisms, cultures, tissues, cells and groups
-            % (ndi.v2.subjectTypes) -- and NOT the apparatus. A v1 database
-            % holds only such subjects as `subject` documents, so on v1 this
-            % is every `subject` document. On a v2 (V_eta) database a probe,
-            % a camera (device) or a plate (material) is an entity too, and
-            % a MIGRATED element is a `subject`; all of those are left out,
-            % so a v2 or migrated database answers as v1 did (Jess Haley,
-            % 2026-10-21). See ndi.vintage.subjectDocs.
+            % Returns a cell array of ndi.document: the subjects as a v1
+            % dataset has them. On a v1 database that is every `subject`
+            % document. On a v2 (V_eta) database it is the entities whose
+            % type is organism or culture, found by one search: no part
+            % (a region, a slice), no cell, no group (a cohort, an epoch
+            % group) and no apparatus (Jess Haley, 2026-12-10
+            % [getsubjects is organisms and cultures], did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md). See
+            % ndi.vintage.subjectDocs.
             %
             % For v2 data, new code should prefer ndi.entity.search, which
             % returns ndi.entity objects and can filter on type, statements
-            % and relations; the same subjects are
+            % and relations; every subject type (organisms, cultures,
+            % tissues, cells and groups) is
             %   ndi.entity.search(NDI_DATASET_OBJ, {'type', ndi.v2.subjectTypes()})
             % and every entity, the apparatus included, is
             %   ndi.entity.search(NDI_DATASET_OBJ, {'type', '*'})
