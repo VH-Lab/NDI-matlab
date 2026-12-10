@@ -1,4 +1,5 @@
 name: V_eta migrate Dab (on-demand)
+# THROWAWAY baseline: V2 as it is, to compare the Dab run of claude/flat-reads-ndi (#1380).
 
 # The Dabrowska documents of the Dab corpus through the WHOLE V_eta pipeline:
 # ndi.migrate.local over the real corpus, then open the result through
