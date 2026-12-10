@@ -46,7 +46,7 @@ epochIds = epochIds(~cellfun(@isempty, epochIds));
 if isempty(epochIds)
     return;
 end
-inSession = ndi.query('base.session_id', 'exact_string', S.id(), '');
+inSession = ndi.v2.sessionScopeQuery(S.id());   % none where membership is stated
 
 % ---- the epochs: entity id -> the epoch ids (local identifiers) it is ----
 lidsOf = containers.Map('KeyType', 'char', 'ValueType', 'any');

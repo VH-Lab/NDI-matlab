@@ -94,7 +94,11 @@ if isfolder(ndiDir)
     end
 end
 
+stated = ndi.v2.sessionIsStated();
 for k = 1:numel(datasetDocs)
+    if stated && isempty(ndi.v2.sessionIdOf(datasetDocs{k})) && did2.schema.isV2Stamp(datasetDocs{k})
+        continue;   % membership is stated: a v2 document stores no session id
+    end
     if ~strcmp(ndi.v2.sessionIdOf(datasetDocs{k}), datasetSessionId)
         error('ndi:setup:V2:wrongSession', ...
             'Dataset document %d (%s) has session_id %s, not the dataset''s %s.', k, ...
