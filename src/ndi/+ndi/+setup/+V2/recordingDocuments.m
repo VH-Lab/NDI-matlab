@@ -19,6 +19,10 @@ function [docs, ids] = recordingDocuments(subjectId, file, t0, tz, sid, options)
 %                                absolute path): never copied. Its format
 %                                FORMAT (a term), size, and with 'Checksums'
 %                                its MD5.
+%     6 directed_relation        only where membership is stated
+%                                (ndi.v2.sessionIsStated): the epoch
+%                                `included_in` the session SID
+%                                (ndi.setup.V2.epochSessionLink)
 %
 %   THE TIME MODEL (did-schema #306), which did-schema main declares; the old
 %   absolute/relative_time_reference shapes are no longer written
@@ -154,6 +158,10 @@ body = did2.build.document('opaque_body', f, 'SessionId', sid, ...
 body = ndi.setup.V2.attachFile(body, 'body_data_0', file, 'Ingest', false);
 
 docs = {absRef, ep, relEpoch, st, body};
+% 6, where membership is stated: the epoch's `included_in` its session
+% (ndi.setup.V2.epochSessionLink), the link that makes it a session member
+link = ndi.setup.V2.epochSessionLink(ep, sid);
+docs = [docs, link];
 ids = struct('time_reference_id', did2.document.idOf(absRef), 'epoch_id', did2.document.idOf(ep), ...
     'epoch_time_reference_id', did2.document.idOf(relEpoch), 'statement_id', did2.document.idOf(st), ...
     'body_id', did2.document.idOf(body));

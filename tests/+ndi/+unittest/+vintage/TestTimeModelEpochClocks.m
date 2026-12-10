@@ -99,6 +99,9 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
             body = ndi.setup.V2.attachFile(body, 'body_data_0', bytes);
 
             docs = [{sys, rig{1}, other, otherRig{1}, epoch, during, oth, exp, loc}, {obs, body}];
+            % the epoch's session, as the writers state it where membership is
+            % stated (ndi.setup.V2.epochSessionLink; nothing otherwise)
+            docs = [docs, ndi.setup.V2.epochSessionLink(epoch, sid)];
             sessionDir = fullfile(testCase.Dir, 'session');
             mkdir(sessionDir);
             testCase.Session = ndi.setup.V2.createSession(sessionDir, 'time model epoch clocks', ...

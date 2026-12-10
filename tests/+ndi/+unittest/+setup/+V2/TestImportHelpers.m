@@ -228,7 +228,18 @@ classdef TestImportHelpers < matlab.unittest.TestCase
                 'Method', ndi.setup.V2.registeredTerm('', 'brightfield imaging'), ...
                 'Format', ndi.setup.V2.registeredTerm('', 'MPEG-4'), 'DatumType', 'uint8', ...
                 'Duration', 60, 'Epoch', 's1_rec_0001');
-            testCase.verifyNumElements(docs, 5);
+            if ndi.v2.sessionIsStated()
+                % membership is stated: a sixth, the epoch included_in the
+                % session ([session membership is stated, not stored])
+                testCase.verifyNumElements(docs, 6);
+                testCase.verifyEqual(docs{6}.document_class.class_name, 'directed_relation');
+                testCase.verifyEqual(ndi.v2.edgeIds(docs{6}, 'child_id'), {ids.epoch_id});
+                testCase.verifyEqual(ndi.v2.edgeIds(docs{6}, 'parent_id'), {sid});
+                testCase.verifyTrue(ndi.v2.vocabIs('relation', ...
+                    ndi.v2.blockOf(docs{6}, 'directed_relation', 'relation'), 'included_in'));
+            else
+                testCase.verifyNumElements(docs, 5);
+            end
             classes = cellfun(@(d) d.document_class.class_name, docs, 'UniformOutput', false);
             if did2.convert.timeModel()
                 % the time model: both times framed by the epoch, which names

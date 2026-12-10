@@ -307,6 +307,9 @@ for k = 1:height(R)
         'delete_original', 0, 'uid', ndi.ido.unique_id(), 'location', src, ...
         'parameters', '', 'location_type', 'file', 'ingest', 0));
     docs = [docs, {absRef, ep, relEpoch, st, body}]; %#ok<AGROW>
+    % where membership is stated, the epoch's `included_in` its session
+    % (ndi.setup.V2.epochSessionLink); nothing on a schema that stores it
+    docs = [docs, ndi.setup.V2.epochSessionLink(ep, sid)]; %#ok<AGROW>
     out.recordingRefs(r.epoch{1}) = ndi.document.idOf(absRef);
     out.recordingStatements(r.epoch{1}) = ndi.document.idOf(st);
 
