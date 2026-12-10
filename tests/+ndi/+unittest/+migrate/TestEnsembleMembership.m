@@ -141,7 +141,7 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             else
                 testCase.verifyEqual(depValue(rel, 'session_id'), 'sess_1');
             end
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(rel, 'base'), 'name'), ...
+            testCase.verifyFalse((isfield(rel, 'base') && isfield(rel.base, 'name')), ...
                 'V_eta documents never write base.name (#73 item 54)');
         end
 

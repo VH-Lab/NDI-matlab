@@ -228,7 +228,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             withName = {};
             for k = 1:numel(bodies)
                 b = bodies{k};
-                if isfield(b, 'base') && isfield(ndi.v2.blockStruct(b, 'base'), 'name')
+                if isfield(b, 'base') && (isfield(b, 'base') && isfield(b.base, 'name'))
                     withName{end+1} = char(b.document_class.class_name); %#ok<AGROW>
                 end
             end
@@ -240,7 +240,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             plan = ndi.setup.conv.dabrowska.sliceTetanus(testCase.V1, mig, idx);
             n = 0;
             for k = 1:numel(plan.minted)
-                n = n + (isfield(plan.minted{k}, 'base') && isfield(ndi.v2.blockStruct(plan.minted{k}, 'base'), 'name'));
+                n = n + (isfield(plan.minted{k}, 'base') && (isfield(plan.minted{k}, 'base') && isfield(plan.minted{k}.base, 'name')));
             end
             verifyEqual(testCase, n, 0, 'pre-#88 spelling: no minted body carries base.name');
         end
@@ -739,6 +739,7 @@ function b = entity(id, s, type)
 b = body('entity', id, s, struct('name', {}, 'value', {}));
 b.document_class.superclasses = struct('class_name', 'base', 'class_version', '1.0.0');
 b.entity = struct('type', struct('node', '', 'name', type), 'local_identifier', id);
+b = ndi.v2.layoutBody(b);   % as the generic stage writes it: the loaded schema's layout (did-schema #414)
 end
 
 function b = body(cls, id, s, deps)
@@ -757,6 +758,7 @@ function r = asMigrated(r)
 %   produces a complete document"), so the simulated pass-1 output is complete.
 r.document_class = ndi.migrate.internal.etaShape.docClass(r.document_class.class_name);
 r = ndi.migrate.internal.etaShape.classBlocks(r);
+r = ndi.v2.layoutBody(r);   % the loaded schema's layout (did-schema #414)
 end
 
 function v = v1dep(b, name)

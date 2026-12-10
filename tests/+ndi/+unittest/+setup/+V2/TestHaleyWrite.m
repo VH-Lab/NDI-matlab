@@ -2217,10 +2217,7 @@ end
 
 function tf = hasDatetime(d)
 % a time_reference whose start is a date-time reading
-v = struct();
-if isfield(d, 'time_reference') && isfield(d.time_reference, 'value')
-    v = ndi.v2.blockOf(d, 'time_reference', 'value');
-end
+v = ndi.v2.blockOf(d, 'time_reference', 'value', struct());   % either layout
 tf = isstruct(v) && isfield(v, 'start') && isfield(v.start, 'datetime') ...
     && ~isempty(v.start.datetime);
 end

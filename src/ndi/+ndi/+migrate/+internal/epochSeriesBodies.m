@@ -166,7 +166,7 @@ if isempty(v)
     return;
 end
 tf = isstruct(v) && isfield(v, 'node') && strcmp(char(v.node), 'GO:0001508') ...
-    && isfield(o, 'time');
+    && ndi.v2.hasBlock(o, 'time');   % of the time kind, in either layout
 end
 
 function path = bytesHere(b, storeDir)
