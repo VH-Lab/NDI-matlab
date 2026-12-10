@@ -10,7 +10,9 @@ function body = layoutBody(body)
 %   Haley, 2026-11-30 [flat document layout is the target]; 2026-12-01 [no
 %   nested v2; layout switch is temporary]; Waltham-Data-Science/did-schema#414):
 %
-%     - the envelope (`document_class`, `depends_on`, `files`) is kept;
+%     - the envelope (`document_class`, `depends_on`, `files`) is kept; a
+%       superclass `base` is written under the root's name where the schema
+%       renamed it (ndi.v2.rootClassName: `document`);
 %     - `base.id` becomes `id`, and the creation timestamp (whichever name the
 %       body used: creation_timestamp, document_creation_timestamp, or the v1
 %       datestamp) is written under the name the root class declares;
@@ -56,7 +58,7 @@ if ~c.hasClass(className)
 end
 envelope = {'document_class', 'depends_on', 'files', 'file'};
 flat = struct();
-flat.document_class = body.document_class;
+flat.document_class = withRootName(body.document_class, c);
 if isfield(body, 'depends_on')
     flat.depends_on = body.depends_on;
 end
@@ -142,6 +144,37 @@ if ndi.v2.sessionIsStated()
     flat = withoutSessionEdge(flat);   % a stated membership is never stored
 end
 body = flat;
+end
+
+function dc = withRootName(dc, c)
+% DC with a superclass entry `base` named as the schema names its root
+% (ndi.v2.rootClassName: `document` after the flat switch renamed it), when
+% the schema no longer holds `base`: a hand-built chain written before the
+% writer asked the schema still validates against the schema-derived chain
+if ~isfield(dc, 'superclasses') || isempty(dc.superclasses) || c.hasClass('base')
+    return;
+end
+root = ndi.v2.rootClassName();
+if strcmp(root, 'base')
+    return;
+end
+sc = dc.superclasses;
+if isstruct(sc) && isfield(sc, 'class_name')
+    for k = 1:numel(sc)
+        if strcmp(char(sc(k).class_name), 'base')
+            sc(k).class_name = root;
+        end
+    end
+elseif iscell(sc)
+    for k = 1:numel(sc)
+        if isstruct(sc{k}) && isfield(sc{k}, 'class_name') && strcmp(char(sc{k}.class_name), 'base')
+            sc{k}.class_name = root;
+        elseif (ischar(sc{k}) || isstring(sc{k})) && strcmp(char(sc{k}), 'base')
+            sc{k} = root;
+        end
+    end
+end
+dc.superclasses = sc;
 end
 
 function body = withoutSessionEdge(body)

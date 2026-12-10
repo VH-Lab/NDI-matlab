@@ -57,12 +57,18 @@ function [kept, report] = softwareDedup(structs)
 %   stored at the dataset level -- its `session_id` names the dataset entity,
 %   as the native import writes dataset-level documents
 %   (REPORT.moved_to_dataset_level). Where membership is stated
-%   (ndi.v2.sessionIsStated) nothing stores a session, so the move writes
-%   nothing: those entities are counted in REPORT.dataset_level_not_moved,
+%   (ndi.v2.sessionIsStated) a v2 document is NOT moved: Decided by Jess
+%   Haley, 2026-12-10 [dataset-level documents have no session membership]
+%   (did-schema docs/plans/did_v2_go_forward_class_audit.md): software is a
+%   dataset-level kind with no session membership of its own, so the merge
+%   keeps ONE entity per (dataset, name, version) and writes no session id
+%   for it; the session index finds it in every session whose documents use
+%   it (DID-matlab did2.database.deriveSessionMembership). Those v2 entities
+%   and version assertions are counted in REPORT.dataset_level_not_moved,
 %   not in moved_to_dataset_level, and REPORT.dataset_level_move reads
-%   'NOT MEASURED' (how dataset-level membership is stated in flat mode is
-%   an open question). Otherwise the scope is the entity's
-%   session, as before. REPORT.cross_session_groups /
+%   'stated: not moved'. A did_v1 body keeps base.session_id and is moved
+%   as before (ndi.migrate.internal.withSessionId writes the field on every
+%   schema). Otherwise the scope is the entity's session, as before. REPORT.cross_session_groups /
 %   REPORT.cross_session_collapsible measure, in both modes, how many entities
 %   a session-scoped key would leave beyond a dataset-scoped one;
 %   REPORT.scope / REPORT.dataset_id say which this run used.
@@ -81,6 +87,17 @@ function [kept, report] = softwareDedup(structs)
 %   at it by `reader_id` (the reader object a daq system builds). Object
 %   software is keyed on (session, name, version) and never moved, in either
 %   scope; REPORT.object_software counts it.
+%   SUPERSEDED WHERE MEMBERSHIP IS STATED: [dataset-level documents have no
+%   session membership] (Jess Haley, 2026-12-10) supersedes [software
+%   location] (H1 (a)): under [DAQ setup is statements about the rig] and
+%   [clock alignment setup is statements about the rigs] no software is an
+%   object-rebuild key, every software entity is a real program shared
+%   across the dataset, and this pass merges copies into one entity without
+%   moving it. Where membership is stated (ndi.v2.sessionIsStated, the
+%   flat switch those decisions are built on) object software is still
+%   counted in REPORT.object_software but merges like any other
+%   (REPORT.object_software_rule says which rule ran); on a schema that
+%   stores the session it stays in each session, as above.
 %
 %   ---------------------------------------------------------------------
 %   RETARGETING IS BY TARGET ID, NOT BY EDGE NAME
@@ -176,9 +193,10 @@ report.cross_session_collapsible = 0;   % extra entities a dataset-scoped key re
 report.scope                     = 'session';
 report.dataset_id                = '';
 report.moved_to_dataset_level    = 0;   % entities + version assertions
-report.dataset_level_move        = 'measured';   % 'NOT MEASURED' where membership is stated
-report.dataset_level_not_moved   = 0;   % stated: due to move, nothing written
+report.dataset_level_move        = 'measured';   % 'stated: not moved' where membership is stated
+report.dataset_level_not_moved   = 0;   % stated: one entity, no session written (decided)
 report.object_software           = 0;   % H1 (a): kept in its session
+report.object_software_rule      = 'kept in each session';   % 'merged (stated)' where membership is stated
 report.changed                   = false;
 
 n = numel(structs);
@@ -295,6 +313,14 @@ for j = 1:n
     end
 end
 report.object_software = sum(objectSoftware);
+% [dataset-level documents have no session membership] (Jess Haley,
+% 2026-12-10) supersedes H1 (a) where membership is stated: no software is
+% an object-rebuild key there, so object software merges like any other
+stated = ndi.v2.sessionIsStated();
+if stated
+    objectSoftware(:) = false;
+    report.object_software_rule = 'merged (stated)';
+end
 
 if report.software_seen == 0
     return;     % denominators are populated; there is simply nothing to merge
@@ -408,7 +434,7 @@ report.software_surviving = report.software_seen - report.software_merged_away;
 % ------------------------------------------- the dataset level, when there is one
 % Every surviving software entity and its version assertions are stored with
 % the dataset (their `session_id` names the dataset entity).
-stated = ndi.v2.sessionIsStated();
+% (`stated` was read above, with the object-software rule)
 if scope.is_dataset
     for i = find(isSoftware | isVersionAssertion)
         if removeMask(i)
@@ -423,24 +449,23 @@ if scope.is_dataset
         if isVersionAssertion(i) && objectSoftware(softwareIdx(S.aboutId(structs{i})))
             continue;   % ... and so does its version
         end
+        if stated && did2.schema.isV2Stamp(structs{i})
+            % [dataset-level documents have no session membership] (Jess
+            % Haley, 2026-12-10): where membership is stated a v2 software
+            % entity (and its version) has none of its own. It is not moved
+            % and no session id is written or recorded: the one merged
+            % entity is in every session whose documents use it.
+            report.dataset_level_not_moved = report.dataset_level_not_moved + 1;
+            continue;
+        end
         if ~strcmp(ndi.migrate.internal.sessionOf(structs{i}), scope.dataset_id)
+            % a did_v1 body gets base.session_id on every schema (withSessionId)
             structs{i} = ndi.migrate.internal.withSessionId(structs{i}, scope.dataset_id);
-            if stated && did2.schema.isV2Stamp(structs{i})
-                % TODO(flat switch, did-schema#414): where membership is
-                % stated, withSessionId stores no session (it only records
-                % the dataset id for this run), so this "move" writes
-                % nothing to the document. OPEN QUESTION for the team: how
-                % is dataset-level membership stated in flat mode (an edge
-                % to the dataset entity? an index row written at add?).
-                % Until that is decided it is reported, not counted as moved.
-                report.dataset_level_not_moved = report.dataset_level_not_moved + 1;
-            else
-                report.moved_to_dataset_level = report.moved_to_dataset_level + 1;
-            end
+            report.moved_to_dataset_level = report.moved_to_dataset_level + 1;
         end
     end
     if stated
-        report.dataset_level_move = 'NOT MEASURED';
+        report.dataset_level_move = 'stated: not moved';
     end
 end
 

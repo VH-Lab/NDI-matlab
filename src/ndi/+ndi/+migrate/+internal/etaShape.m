@@ -65,28 +65,34 @@ classdef etaShape
         end
 
         function names = ancestors(className)
-            %ANCESTORS The #88 superclasses of CLASSNAME, nearest first.
+            %ANCESTORS The #88 superclasses of CLASSNAME, nearest first. The
+            %   root is the loaded schema's root class (ndi.v2.rootClassName):
+            %   `base` on did-schema `main`, `document` after the flat switch
+            %   renamed it (did-schema #414, [flat document layout is the
+            %   target], Jess Haley, 2026-11-30), so the chain written is the
+            %   chain the schema derives.
+            root = ndi.v2.rootClassName();
             switch className
-                case {'base'}
+                case {'base', 'document'}
                     names = {};
                 case {'entity', 'statement', 'relation', 'time_reference', ...
                         'data', 'method', 'acquisition_channels'}
-                    names = {'base'};
+                    names = {root};
                 case {'assertion', 'interaction'}
-                    names = {'statement', 'base'};
+                    names = {'statement', root};
                 case {'observation', 'manipulation', 'calculation'}
-                    names = {'interaction', 'statement', 'base'};
+                    names = {'interaction', 'statement', root};
                 case {'directed_relation', 'undirected_relation'}
-                    names = {'relation', 'base'};
+                    names = {'relation', root};
                 case {'relative_time_reference', 'absolute_time_reference'}
-                    names = {'time_reference', 'base'};
+                    names = {'time_reference', root};
                 case {'value', 'data_body'}
-                    names = {'data', 'base'};
+                    names = {'data', root};
                 case {'sampled_body', 'opaque_body'}
-                    names = {'data_body', 'data', 'base'};
+                    names = {'data_body', 'data', root};
                 otherwise
                     % a value kind (term, text, time, frequency, dose, ...)
-                    names = {'value', 'data', 'base'};
+                    names = {'value', 'data', root};
             end
         end
 
@@ -361,6 +367,12 @@ classdef etaShape
                 end
             end
             for k = 1:numel(names)
+                if strcmp(names{k}, 'document') && isfield(body, 'base')
+                    % the root under its new name (ndi.v2.rootClassName):
+                    % its fields are the `base` block baseBlock writes,
+                    % which ndi.v2.layoutBody lays out at the top level
+                    continue;
+                end
                 if ~isfield(body, names{k})
                     body.(names{k}) = struct();
                 end
@@ -559,7 +571,8 @@ classdef etaShape
                 own = S.ancestors(d);
                 sup = S.superNames(s);
                 rest = sup(~ismember(sup, [own, {d}]));
-                rest = rest(~ismember(rest, {'value', 'data', 'base'}));
+                % the root under either name (`base`; `document` after the switch)
+                rest = rest(~ismember(rest, {'value', 'data', 'base', 'document'}));
                 if ~isempty(rest)
                     k = rest{1};
                 end

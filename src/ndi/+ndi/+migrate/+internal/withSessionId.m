@@ -20,7 +20,10 @@ function body = withSessionId(body, sessionId)
 %       BODY are removed, and none is written. The database's session index
 %       derives the session from what BODY states.
 %       A did_v1-stamped BODY (did2.schema.isV2Stamp false) is recorded and
-%       returned unchanged: its base.session_id stays.
+%       gets the base.session_id FIELD, as on a schema that declares it: a
+%       v1 document keeps base.session_id on every schema (an existing one
+%       is overwritten in place, so softwareDedup's dataset-level move
+%       does happen for a v1 body).
 %   The edge is written in the shape BODY's depends_on already uses (`value`,
 %   as every second-pass builder writes, or `document_id`).
 %
@@ -46,7 +49,12 @@ if stated
     if ~did2.schema.isV2Stamp(body)
         % a did_v1 body (a document carried as v1) keeps its v1 shape,
         % base.session_id included: stated membership is a v2 rule, and a
-        % v1 document is checked against NDI's v1 templates
+        % v1 document is checked against NDI's v1 templates. Written as the
+        % non-stated field path writes it.
+        if ~isfield(body, 'base') || ~isstruct(body.base)
+            body.base = struct();
+        end
+        body.base.session_id = sessionId;
         return;
     end
 end
@@ -103,7 +111,7 @@ end
 p = getenv('DID_SCHEMA_PATH');
 f = '';
 if ~isempty(p)
-    f = ndi.v2.schemaFile(p, 'base.json');   % any layout ([schema folders by family])
+    f = ndi.v2.rootSchemaFile(p);   % base.json, or document.json after the switch (did-schema #414)
 end
 if isempty(f) || ~isfile(f)
     tf = false;

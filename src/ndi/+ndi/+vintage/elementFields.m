@@ -193,9 +193,10 @@ for blk = {'entity', 'subject'}
         if isfield(ndi.v2.blockStruct(props, blk{1}), 'name')
             entityName = ndi.v2.blockStruct(props, blk{1}).name;
         end
-        if isfield(ndi.v2.blockStruct(props, blk{1}), 'type')
-            entityType = ndi.v2.blockStruct(props, blk{1}).type;
-        end
+        % the type read by its block and field, so a flat document's
+        % `entity_type` is found ([timestamps, entity_type and text_kind],
+        % did-schema #414; ndi.v2.blockOf names it)
+        entityType = ndi.v2.blockOf(props, blk{1}, 'type', '');
         break;
     end
 end

@@ -27,6 +27,20 @@ arguments
 end
 
 if isa(database, 'ndi.session')
+    if ndi.v2.sessionIsStated()
+        % Where membership is stated (did-schema [session membership is
+        % stated, not stored], Jess Haley, 2026-11-30) the record is read by
+        % its key, whatever its sessions: a session entity is a member of
+        % itself in the session index, but a dataset entity (the record of
+        % a dataset folder) is a member of no session, so the session-scoped
+        % search below never finds it, and ndi.session.dir would write the
+        % record again under the same id. Returns as step 1 does.
+        d = database.database_read_id(sessionId, 'AnySession', true);
+        if ~isempty(d) && any(strcmp(ndi.v2.kindOf(d.document_properties), {'session', 'dataset'}))
+            docs = {d};
+            return;
+        end
+    end
     search = @(q) database.database_search(q);
 else
     search = @(q) database.search(q);

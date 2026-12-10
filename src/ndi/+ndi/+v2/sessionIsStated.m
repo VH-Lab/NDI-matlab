@@ -17,6 +17,10 @@ function tf = sessionIsStated()
 %   refuse a document without it). A did_v1 document carried whole keeps its
 %   base.session_id on every schema; the index reads it.
 %
+%   DID-matlab's did2.schema.cache/sessionIsStated answers when the loaded
+%   cache has that method (one rule, kept in DID); the logic below is the
+%   fallback for a DID-matlab without it.
+%
 %   The answer is memoised per loaded schema: it is computed once for each
 %   did2.schema.cache.shared() instance (setSchemaPath builds a new one, so
 %   a change of schema path recomputes it).
@@ -42,12 +46,16 @@ end
 
 function tf = compute()
 tf = false;
-if ~ndi.v2.isFlat()
-    return;
-end
+c = [];
 try
     c = did2.schema.cache.shared();
 catch
+end
+if ~isempty(c) && ismethod(c, 'sessionIsStated')
+    tf = logical(c.sessionIsStated());
+    return;
+end
+if ~ndi.v2.isFlat() || isempty(c)
     return;
 end
 found = false;
