@@ -135,14 +135,18 @@ for k = 1:numel(ss)
         case 'or'
             r = matches(p, e.param1, fieldsOnly) || matches(p, e.param2, fieldsOnly);
         case 'isa'
-            r = ~fieldsOnly && isaDoc(p, char(e.param1));
+            % with FIELDSONLY the class is not asked (a flat schema's query
+            % ANDs `isa statement` with the flat path; did-schema #414)
+            r = fieldsOnly || isaDoc(p, char(e.param1));
         case 'depends_on'
             r = ~fieldsOnly && dependsOn(p, char(e.param1), e.param2);
         otherwise
             if fieldsOnly
                 % the bare statement block stands at `statement`
+                % (nested); a flat document answers its flat path itself
                 p2 = struct('statement', p);
-                r = logical(did.datastructures.fieldsearch(p2, e));
+                r = logical(did.datastructures.fieldsearch(p2, e)) ...
+                    || logical(did.datastructures.fieldsearch(p, e));
             else
                 if strcmp(char(e.field), 'base.id') && ~isfield(p, 'base') && isfield(p, 'id')
                     e.field = 'id';   % a flat document's id, as did2's query layer reads `base.id`
