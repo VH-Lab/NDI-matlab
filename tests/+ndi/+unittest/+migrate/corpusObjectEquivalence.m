@@ -357,7 +357,7 @@ for k = 1:numel(structs)
     cn = className(b);
     if strcmp(cn, 'entity') && isfield(b, 'entity') && isfield(b.entity, 'type') ...
             && any(ndi.v2.vocabIs('entity_type', b.entity.type, {'session', 'dataset'}))
-        sids{end+1} = char(b.base.id); %#ok<AGROW>
+        sids{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
     elseif strcmp(cn, 'session') && isfield(b, 'base') && isfield(b.base, 'session_id')
         sids{end+1} = char(b.base.session_id); %#ok<AGROW>
     end
@@ -390,7 +390,7 @@ try
         if isempty(desc)
             desc = ndi.v2.blockOf(p, 'subject', 'notes', '');
         end
-        s.subjects{end+1} = struct('key', char(p.base.id), 'id', char(p.base.id), ...
+        s.subjects{end+1} = struct('key', char(ndi.document.idOf(p)), 'id', char(ndi.document.idOf(p)), ...
             'local_identifier', char(ndi.v2.blockOf(p, 'subject', 'local_identifier', '')), ...
             'description', char(desc)); %#ok<AGROW>
     end
@@ -1237,8 +1237,8 @@ end
 
 function id = docId(b)
 id = '';
-if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
-    id = char(b.base.id);
+if isstruct(b) && ~isempty(ndi.document.idOf(b))   % either layout
+    id = char(ndi.document.idOf(b));
 end
 end
 

@@ -64,7 +64,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             verifyEqual(testCase, r.epochs_on_a_nested_date, 11);
             animal = mintedEntities(testCase.Plan, 'organism');
             verifyNumElements(testCase, animal, 1);
-            verifyEqual(testCase, animal{1}.entity.local_identifier, ...
+            verifyEqual(testCase, ndi.v2.blockOf(animal{1}, 'entity', 'local_identifier'), ...
                 'sd_rat_AVPCre_221128_BNSTI_SCN@dabrowska-lab.rosalindfranklin.edu');
             dec02 = '';
             for k = 1:numel(testCase.V1)
@@ -72,7 +72,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                 if strcmp(b.document_class.class_name, 'subject') && ...
                         strcmp(b.subject.local_identifier, ...
                         'sd_rat_AVPCre_221202_BNSTI_SCN@dabrowska-lab.rosalindfranklin.edu')
-                    dec02 = b.base.id;
+                    dec02 = ndi.document.idOf(b);
                 end
             end
             % #88: the animal's strain is its instance_of relation
@@ -80,7 +80,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             for k = 1:numel(testCase.Migrated)
                 b = testCase.Migrated{k};
                 if strcmp(b.document_class.class_name, 'directed_relation') ...
-                        && ndi.v2.vocabIs('relation', b.directed_relation.relation, 'instance_of') ...
+                        && ndi.v2.vocabIs('relation', ndi.v2.blockOf(b, 'directed_relation', 'relation'), 'instance_of') ...
                         && strcmp(dep(b, 'child_id'), dec02)
                     nStrain = nStrain + 1;
                 end
@@ -89,10 +89,10 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             verifyEqual(testCase, r.new_animal_strain_assertions_copied, nStrain);
             copied = mintedRelations(testCase.Plan, 'instance_of');
             verifyNumElements(testCase, copied, nStrain);
-            verifyEqual(testCase, dep(copied{1}, 'child_id'), animal{1}.base.id);
+            verifyEqual(testCase, dep(copied{1}, 'child_id'), ndi.document.idOf(animal{1}));
 
             slices = mintedEntities(testCase.Plan, 'tissue');
-            lids = sort(cellfun(@(s) s.entity.local_identifier, slices, 'UniformOutput', false));
+            lids = sort(cellfun(@(s) ndi.v2.blockOf(s, 'entity', 'local_identifier'), slices, 'UniformOutput', false));
             verifyEqual(testCase, lids, sort({ ...
                 'sd_rat_AVPCre_221122_BNSTIII_SCN_a@dabrowska-lab.rosalindfranklin.edu', ...
                 'sd_rat_AVPCre_221122_BNSTIII_SCN_b@dabrowska-lab.rosalindfranklin.edu', ...
@@ -100,11 +100,11 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                 'sd_rat_AVPCre_221128_BNSTI_SCN_a@dabrowska-lab.rosalindfranklin.edu'}));
             rels = mintedRelations(testCase.Plan, 'part_of');
             verifyNumElements(testCase, rels, 4);
-            novSlice = slices{strcmp(cellfun(@(s) s.entity.local_identifier, slices, ...
+            novSlice = slices{strcmp(cellfun(@(s) ndi.v2.blockOf(s, 'entity', 'local_identifier'), slices, ...
                 'UniformOutput', false), ...
                 'sd_rat_AVPCre_221128_BNSTI_SCN_a@dabrowska-lab.rosalindfranklin.edu')};
-            rel = rels{cellfun(@(x) strcmp(dep(x, 'child_id'), novSlice.base.id), rels)};
-            verifyEqual(testCase, dep(rel, 'parent_id'), animal{1}.base.id, ...
+            rel = rels{cellfun(@(x) strcmp(dep(x, 'child_id'), ndi.document.idOf(novSlice)), rels)};
+            verifyEqual(testCase, dep(rel, 'parent_id'), ndi.document.idOf(animal{1}), ...
                 'the Nov 28 slice is part_of the new animal');
         end
 
@@ -113,7 +113,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             verifyEqual(testCase, r.epoch_statements_examined, 196, ...
                 '49 baths + 49 probemap stimulator rows + 98 recording rows');
             verifyEqual(testCase, [r.epoch_statements_matched r.epoch_statements_unmatched], [196 0]);
-            sliceIds = cellfun(@(s) s.base.id, mintedEntities(testCase.Plan, 'tissue'), ...
+            sliceIds = cellfun(@(s) ndi.document.idOf(s), mintedEntities(testCase.Plan, 'tissue'), ...
                 'UniformOutput', false);
             for k = 1:numel(testCase.Plan.replaced)
                 s = testCase.Plan.replaced{k};
@@ -139,18 +139,18 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                 m = ms{k};
                 verifyEqual(testCase, {m.document_class.superclasses.class_name}, ...
                     {'interaction', 'statement', 'base', 'term', 'value', 'data'});
-                verifyEqual(testCase, m.interaction.method.term.name, 'optogenetic tetanus stimulation');
-                verifyEqual(testCase, m.interaction.method.term.node, 'EMPTY:0000358');
-                verifyEqual(testCase, m.term.value.node, 'EMPTY:0000358');
+                verifyEqual(testCase, ndi.v2.blockOf(m, 'interaction', 'method').term.name, 'optogenetic tetanus stimulation');
+                verifyEqual(testCase, ndi.v2.blockOf(m, 'interaction', 'method').term.node, 'EMPTY:0000358');
+                verifyEqual(testCase, ndi.v2.valueCell(m, 'term').node, 'EMPTY:0000358');
                 verifyNotEmpty(testCase, dep(m, 'instrument_id'));
-                if isfield(m.statement, 'conditions')
-                    c = m.statement.conditions;
+                if isfield(ndi.v2.blockStruct(m, 'statement'), 'conditions')
+                    c = ndi.v2.blockOf(m, 'statement', 'conditions');
                     verifyEqual(testCase, c.variable.node, 'EMPTY:0000074');
-                    verifyTrue(testCase, startsWith(c.term.node, 'UBERON:'));
+                    verifyTrue(testCase, startsWith(ndi.v2.blockOf(c, 'term', 'node'), 'UBERON:'));
                 end
-                if isfield(m.interaction.method, 'parameters')
+                if isfield(ndi.v2.blockOf(m, 'interaction', 'method'), 'parameters')
                     nParam = nParam + 1;
-                    p = m.interaction.method.parameters;
+                    p = ndi.v2.blockOf(m, 'interaction', 'method').parameters;
                     verifyNumElements(testCase, p, 2, ...
                         'method.parameters is an entry list on did-schema #88');
                     verifyEqual(testCase, {p(1).variable.name, p(2).variable.name}, ...
@@ -191,7 +191,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             refs = mintedOfClass(testCase.Plan, 'relative_time_reference');
             verifyNumElements(testCase, refs, 4);
             for k = 1:numel(ms)
-                ref = refs{cellfun(@(x) strcmp(x.base.id, dep(ms{k}, 'time_reference_id')), refs)};
+                ref = refs{cellfun(@(x) strcmp(ndi.document.idOf(x), dep(ms{k}, 'time_reference_id')), refs)};
                 v = ref.relative_time_reference.value;
                 ndi.unittest.migrate.verifyClock(testCase, v.clock, 'exp_global_time');   % by node [clock terms get nodes]
                 verifyGreaterThan(testCase, v.start.seconds, 0);
@@ -228,7 +228,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             withName = {};
             for k = 1:numel(bodies)
                 b = bodies{k};
-                if isfield(b, 'base') && isfield(b.base, 'name')
+                if isfield(b, 'base') && (isfield(b, 'base') && isfield(b.base, 'name'))
                     withName{end+1} = char(b.document_class.class_name); %#ok<AGROW>
                 end
             end
@@ -240,7 +240,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             plan = ndi.setup.conv.dabrowska.sliceTetanus(testCase.V1, mig, idx);
             n = 0;
             for k = 1:numel(plan.minted)
-                n = n + (isfield(plan.minted{k}, 'base') && isfield(plan.minted{k}.base, 'name'));
+                n = n + (isfield(plan.minted{k}, 'base') && (isfield(plan.minted{k}, 'base') && isfield(plan.minted{k}.base, 'name')));
             end
             verifyEqual(testCase, n, 0, 'pre-#88 spelling: no minted body carries base.name');
         end
@@ -266,10 +266,10 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             kept = [testCase.Migrated, testCase.Plan.minted];
             for k = 1:numel(kept)
                 b = kept{k};
-                if isKey(removed, b.base.id); continue; end
+                if isKey(removed, ndi.document.idOf(b)); continue; end
                 for e = 1:numel(b.depends_on)
                     verifyFalse(testCase, isKey(removed, edgeValue(b.depends_on(e))), ...
-                        sprintf('%s still points at a removed document', b.base.id));
+                        sprintf('%s still points at a removed document', ndi.document.idOf(b)));
                 end
             end
         end
@@ -344,12 +344,12 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             after = applyPlan(k1, plan);
             sliceOf = containers.Map();      % recording id -> slice it was on
             slices = mintedEntities(plan, 'tissue');
-            sliceIds = cellfun(@(b) b.base.id, slices, 'UniformOutput', false);
+            sliceIds = cellfun(@(b) ndi.document.idOf(b), slices, 'UniformOutput', false);
             for k = 1:numel(after)
                 b = after{k};
                 if strcmp(b.document_class.class_name, 'observation') ...
                         && any(strcmp(dep(b, 'entity_id'), sliceIds))
-                    sliceOf(b.base.id) = dep(b, 'entity_id');
+                    sliceOf(ndi.document.idOf(b)) = dep(b, 'entity_id');
                 end
             end
             verifyEqual(testCase, double(sliceOf.Count), 98);
@@ -379,7 +379,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             for k = 1:numel(ids)
                 rec = [];
                 for j = 1:numel(k2)
-                    if strcmp(k2{j}.base.id, ids{k}); rec = k2{j}; break; end
+                    if strcmp(ndi.document.idOf(k2{j}), ids{k}); rec = k2{j}; break; end
                 end
                 part = dep(rec, 'entity_id');
                 verifyTrue(testCase, isKey(parentOf, part), ids{k});
@@ -485,9 +485,9 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             parentOf = containers.Map();
             for k = 1:numel(out)
                 b = out{k};
-                byId(b.base.id) = b;
+                byId(ndi.document.idOf(b)) = b;
                 if strcmp(b.document_class.class_name, 'directed_relation') ...
-                        && ndi.v2.vocabIs('relation', b.directed_relation.relation, 'part_of')
+                        && ndi.v2.vocabIs('relation', ndi.v2.blockOf(b, 'directed_relation', 'relation'), 'part_of')
                     parentOf(dep(b, 'child_id')) = dep(b, 'parent_id');
                 end
             end
@@ -495,8 +495,8 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             for k = 1:numel(plan.minted)
                 b = plan.minted{k};
                 if strcmp(b.document_class.class_name, 'entity') ...
-                        && startsWith(ndi.v2.notesOf(b.entity), 'brain slice')
-                    sliceIds{end+1} = b.base.id; %#ok<AGROW>
+                        && startsWith(ndi.v2.notesOf(ndi.v2.blockStruct(b, 'entity')), 'brain slice')
+                    sliceIds{end+1} = ndi.document.idOf(b); %#ok<AGROW>
                 end
             end
             verifyNumElements(testCase, sliceIds, 4);
@@ -505,15 +505,15 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             for k = 1:numel(out)
                 b = out{k};
                 if ~strcmp(b.document_class.class_name, 'observation') ...
-                        || isempty(dep(b, 'instrument_id')) || strcmp(b.base.id, 'ctl_recording')
+                        || isempty(dep(b, 'instrument_id')) || strcmp(ndi.document.idOf(b), 'ctl_recording')
                     continue;
                 end
                 part = dep(b, 'entity_id');
-                verifyTrue(testCase, isKey(parentOf, part), b.base.id);
+                verifyTrue(testCase, isKey(parentOf, part), ndi.document.idOf(b));
                 if ~isKey(parentOf, part); continue; end
                 sl = parentOf(part);
                 verifyTrue(testCase, any(strcmp(sl, sliceIds)), ...
-                    sprintf('%s is about a part of %s, not of a slice', b.base.id, sl));
+                    sprintf('%s is about a part of %s, not of a slice', ndi.document.idOf(b), sl));
                 if ~any(strcmp(sl, sliceIds)); continue; end
                 verifyTrue(testCase, isKey(parentOf, sl) && ...
                     ndi.migrate.internal.etaShape.isEntity(byId(parentOf(sl)), {'organism'}), ...
@@ -549,7 +549,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                     if any(strcmp(b.depends_on(e).name, {'entity_id', 'child_id'})) ...
                             && ~isempty(v)
                         verifyTrue(testCase, isKey(byId, v), ...
-                            sprintf('%s names %s, which is not in the output', b.base.id, v));
+                            sprintf('%s names %s, which is not in the output', ndi.document.idOf(b), v));
                     end
                 end
             end
@@ -579,10 +579,10 @@ function out = applyPlan(M, plan)
 removed = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(plan.removed); removed(plan.removed{k}) = true; end
 replaced = containers.Map('KeyType', 'char', 'ValueType', 'any');
-for k = 1:numel(plan.replaced); replaced(plan.replaced{k}.base.id) = plan.replaced{k}; end
+for k = 1:numel(plan.replaced); replaced(ndi.document.idOf(plan.replaced{k})) = plan.replaced{k}; end
 out = {};
 for k = 1:numel(M)
-    id = M{k}.base.id;
+    id = ndi.document.idOf(M{k});
     if isKey(removed, id); continue; end
     if isKey(replaced, id); out{end+1} = replaced(id); else; out{end+1} = M{k}; end %#ok<AGROW>
 end
@@ -600,10 +600,10 @@ for k = 1:numel(v1)
     b = v1{k};
     switch b.document_class.class_name
         case 'element'
-            els(b.base.id) = b;
-            elByName([b.base.session_id '|' b.element.name]) = b.base.id;
+            els(ndi.document.idOf(b)) = b;
+            elByName([b.base.session_id '|' b.element.name]) = ndi.document.idOf(b);
         case 'subject'
-            subjByLid(b.subject.local_identifier) = b.base.id;
+            subjByLid(b.subject.local_identifier) = ndi.document.idOf(b);
     end
 end
 n = 0;
@@ -620,7 +620,7 @@ for k = 1:numel(v1)
             a = anchor(s, b.epochid.epochid);
             bathKind = 'formulation';   % a bath is not a dose (Jess Haley, 2026-10-21)
             if pre88; bathKind = 'dose'; end
-            M{end+1} = statement('manipulation', bathKind, b.base.id, s, ...
+            M{end+1} = statement('manipulation', bathKind, ndi.document.idOf(b), s, ...
                 [struct('name', ABOUT, 'value', v1dep(els(st), 'subject_id')), ...
                  struct('name', 'instrument_id', 'value', st), ...
                  struct('name', TR, 'value', a)]); %#ok<AGROW>
@@ -641,12 +641,12 @@ for k = 1:numel(v1)
                 M{end+1} = x; %#ok<AGROW>
             end
         case 'openminds_stimulus'
-            M{end+1} = body('openminds_stimulus', b.base.id, s, ...
+            M{end+1} = body('openminds_stimulus', ndi.document.idOf(b), s, ...
                 struct('name', 'stimulus_element_id', 'value', v1dep(b, 'stimulus_element_id'))); %#ok<AGROW>
         case 'treatment'
             animal = v1dep(b, 'subject_id'); sa = uid(); part = uid();
             M{end+1} = sessionAnchor(sa, s); %#ok<AGROW>
-            t = statement('manipulation', 'term', b.base.id, s, ...
+            t = statement('manipulation', 'term', ndi.document.idOf(b), s, ...
                 [struct('name', ABOUT, 'value', part), struct('name', TR, 'value', sa)]);
             v = struct('variable', struct('node', 'EMPTY:0000074', ...
                 'name', 'Optogenetic Tetanus Stimulation'));
@@ -668,15 +668,15 @@ for k = 1:numel(v1)
             M{end+1} = r; %#ok<AGROW>
         case 'element'
             if pre88
-                M{end+1} = body('subject', b.base.id, s, struct('name', {}, 'value', {})); %#ok<AGROW>
+                M{end+1} = body('subject', ndi.document.idOf(b), s, struct('name', {}, 'value', {})); %#ok<AGROW>
             else
-                M{end+1} = entity(b.base.id, s, 'device'); %#ok<AGROW>
+                M{end+1} = entity(ndi.document.idOf(b), s, 'device'); %#ok<AGROW>
             end
         case 'subject'
             if pre88
-                M{end+1} = body('subject', b.base.id, s, struct('name', {}, 'value', {})); %#ok<AGROW>
+                M{end+1} = body('subject', ndi.document.idOf(b), s, struct('name', {}, 'value', {})); %#ok<AGROW>
             else
-                M{end+1} = entity(b.base.id, s, 'organism'); %#ok<AGROW>
+                M{end+1} = entity(ndi.document.idOf(b), s, 'organism'); %#ok<AGROW>
             end
         case 'openminds_subject'
             if contains(b.openminds.openminds_type, 'Strain')
@@ -739,6 +739,7 @@ function b = entity(id, s, type)
 b = body('entity', id, s, struct('name', {}, 'value', {}));
 b.document_class.superclasses = struct('class_name', 'base', 'class_version', '1.0.0');
 b.entity = struct('type', struct('node', '', 'name', type), 'local_identifier', id);
+b = ndi.v2.layoutBody(b);   % as the generic stage writes it: the loaded schema's layout (did-schema #414)
 end
 
 function b = body(cls, id, s, deps)
@@ -757,6 +758,7 @@ function r = asMigrated(r)
 %   produces a complete document"), so the simulated pass-1 output is complete.
 r.document_class = ndi.migrate.internal.etaShape.docClass(r.document_class.class_name);
 r = ndi.migrate.internal.etaShape.classBlocks(r);
+r = ndi.v2.layoutBody(r);   % the loaded schema's layout (did-schema #414)
 end
 
 function v = v1dep(b, name)
@@ -794,7 +796,7 @@ function out = mintedEntities(plan, type)
 out = {};
 e = mintedOfClass(plan, 'entity');
 for k = 1:numel(e)
-    if ndi.v2.vocabIs('entity_type', e{k}.entity.type, type); out{end+1} = e{k}; end %#ok<AGROW>
+    if ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(e{k}, 'entity', 'type'), type); out{end+1} = e{k}; end %#ok<AGROW>
 end
 end
 
@@ -802,7 +804,7 @@ function out = mintedRelations(plan, name)
 out = {};
 r = mintedOfClass(plan, 'directed_relation');
 for k = 1:numel(r)
-    if ndi.v2.vocabIs('relation', r{k}.directed_relation.relation, name); out{end+1} = r{k}; end %#ok<AGROW>
+    if ndi.v2.vocabIs('relation', ndi.v2.blockOf(r{k}, 'directed_relation', 'relation'), name); out{end+1} = r{k}; end %#ok<AGROW>
 end
 end
 
@@ -810,6 +812,6 @@ function out = tetanusManipulations(plan)
 out = {};
 m = mintedOfClass(plan, 'manipulation');
 for k = 1:numel(m)
-    if strcmp(m{k}.statement.variable.node, 'EMPTY:0000358'); out{end+1} = m{k}; end %#ok<AGROW>
+    if strcmp(ndi.v2.blockOf(m{k}, 'statement', 'variable').node, 'EMPTY:0000358'); out{end+1} = m{k}; end %#ok<AGROW>
 end
 end

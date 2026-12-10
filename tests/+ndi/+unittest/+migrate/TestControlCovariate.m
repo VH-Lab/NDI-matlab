@@ -52,7 +52,7 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             testCase.verifyEqual(r.control_records_folded, 1);
             testCase.verifyEqual(r.control_true, 2);
             testCase.verifyEmpty(r.control_unfolded_reason);
-            testCase.verifyFalse(isfield(m.item.value, 'control_item'));
+            testCase.verifyFalse(isfield(ndi.v2.valueCell(m, 'item'), 'control_item'));
         end
 
         function testEntriesAreTrialNumbersNotStimulusNumbers(testCase)
@@ -147,25 +147,25 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             testCase.verifyNumElements(calcs, 1);
             c = calcs{1};
             testCase.verifyEqual(c.document_class.class_name, 'calculation');
-            testCase.verifyEqual(c.base.id, 'cs_1', 'the v1 id is kept');
+            testCase.verifyEqual(ndi.document.idOf(c), 'cs_1', 'the v1 id is kept');
             testCase.verifyEqual(depValue(c, 'entity_id'), 'animal_1');
             testCase.verifyEqual(depValue(c, 'input_id'), 'pres_1');
             % [presentation and control pairing variables] (Jess Haley,
             % 2026-12-09): INVERTED, was the label 'control trial'
-            testCase.verifyEqual(char(c.statement.variable.node), 'NCIT:C46126');
-            testCase.verifyEqual(char(c.statement.variable.name), 'Ordinal Position');
-            testCase.verifyEqual(arrayfun(@(v) double(v.count), c.count.value(:)'), ...
+            testCase.verifyEqual(char(ndi.v2.blockOf(c, 'statement', 'variable').node), 'NCIT:C46126');
+            testCase.verifyEqual(char(ndi.v2.blockOf(c, 'statement', 'variable').name), 'Ordinal Position');
+            testCase.verifyEqual(arrayfun(@(v) double(v.count), reshape(ndi.v2.valueCell(c, 'count'), 1, [])), ...
                 [3 3 1 3], 'per trial, the 0-based control trial');
             d = dimensionsOf(c);
             testCase.verifyNumElements(d, 1);
-            testCase.verifyEqual(char(d{1}.term.node), 'OBI:0000807');
+            testCase.verifyEqual(char(ndi.v2.blockOf(d{1}, 'term', 'node')), 'OBI:0000807');
             testCase.verifyEqual(double(d{1}.n), 4);
             % the rule, verbatim, CARRIED (INVERTED 2026-12-09: the three
             % fields were pinned as name-only method parameters; decided
             % 2026-12-09, option B on Waltham-Data-Science/did-schema#500,
             % carry register row carry-202): no method parameter, each field
             % a carried field of the calculation
-            testCase.verifyEqual(c.interaction.method.term.name, 'control stimulus pairing');
+            testCase.verifyEqual(ndi.v2.blockOf(c, 'interaction', 'method').term.name, 'control stimulus pairing');
             testCase.verifyEmpty(calcParam(c, 'method'));
             testCase.verifyEmpty(calcParam(c, 'controlid'));
             testCase.verifyEmpty(calcParam(c, 'controlid_value'));
@@ -173,7 +173,7 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid'), 'isblank');
             testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid_value'), 1);
             % the software, and the run environment on the calculation's edges
-            ids = cellfun(@(x) x.base.id, sw, 'UniformOutput', false);
+            ids = cellfun(@(x) ndi.document.idOf(x), sw, 'UniformOutput', false);
             names = cellfun(@entityName, sw, 'UniformOutput', false);
             swId = depValue(c, 'software_id');
             testCase.verifyEqual(names{strcmp(ids, swId)}, 'ndi_app_tuning_response');
@@ -231,7 +231,7 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             fprintf(['CONTROL RULE: %d calculation(s), %d carried field(s) on it, ' ...
                 '%d method parameter(s)\n'], numel(calcs), numel(cf), numel(paramsOf(c)));
             testCase.verifyEmpty(paramsOf(c), 'a control rule field is written as a parameter');
-            testCase.verifyEqual(c.interaction.method.term.name, 'control stimulus pairing');
+            testCase.verifyEqual(ndi.v2.blockOf(c, 'interaction', 'method').term.name, 'control stimulus pairing');
             testCase.verifyNumElements(cf, 3);
             testCase.verifyEqual(unique({cf.carry}), {'carry-202'});
             testCase.verifyEqual(unique({cf.class}), {'control_stimulus_ids'});
@@ -276,7 +276,7 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             testCase.verifyEmpty(r.control_carried);
             testCase.verifyNumElements(calcs, 1);
             c = calcs{1};
-            got = arrayfun(@(v) double(v.count), c.count.value(:)');
+            got = arrayfun(@(v) double(v.count), reshape(ndi.v2.valueCell(c, 'count'), 1, []));
             testCase.verifyEqual(got([1 3]), [1 1]);
             testCase.verifyTrue(isnan(got(2)), 'the trial with no control records NaN');
         end
@@ -291,7 +291,7 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             [~, ~, r, sw, calcs] = emit(ctl, [1 2]);
             testCase.verifyNumElements(calcs, 1);
             testCase.verifyEmpty(r.control_carried);
-            ids = cellfun(@(x) x.base.id, sw, 'UniformOutput', false);
+            ids = cellfun(@(x) ndi.document.idOf(x), sw, 'UniformOutput', false);
             lids = cellfun(@localId, sw, 'UniformOutput', false);
             testCase.verifyEqual(lids{strcmp(ids, depValue(calcs{1}, 'operating_system_id'))}, ...
                 'MACA64@15.6.1');
@@ -365,20 +365,20 @@ end
 
 function n = entityName(doc)
 n = '';
-if isfield(doc, 'entity') && isfield(doc.entity, 'name'); n = char(doc.entity.name); end
+if ndi.v2.hasBlock(doc, 'entity') && isfield(ndi.v2.blockStruct(doc, 'entity'), 'name'); n = char(ndi.v2.blockOf(doc, 'entity', 'name')); end
 end
 
 function n = localId(doc)
 n = '';
-if isfield(doc, 'entity') && isfield(doc.entity, 'local_identifier')
-    n = char(doc.entity.local_identifier);
+if ndi.v2.hasBlock(doc, 'entity') && isfield(ndi.v2.blockStruct(doc, 'entity'), 'local_identifier')
+    n = char(ndi.v2.blockOf(doc, 'entity', 'local_identifier'));
 end
 end
 
 function p = paramsOf(c)
 p = {};
-if isfield(c.interaction.method, 'parameters') && ~isempty(c.interaction.method.parameters)
-    p = c.interaction.method.parameters;
+if isfield(ndi.v2.blockOf(c, 'interaction', 'method'), 'parameters') && ~isempty(ndi.v2.blockOf(c, 'interaction', 'method').parameters)
+    p = ndi.v2.blockOf(c, 'interaction', 'method').parameters;
     if isstruct(p); p = num2cell(p); end
 end
 end
@@ -424,8 +424,8 @@ end
 
 function d = dimensionsOf(b)
 d = {};
-if isfield(b, 'data') && isfield(b.data, 'dimensions')
-    d = ndi.v2.entries(b.data.dimensions);
+if ndi.v2.hasBlock(b, 'data') && isfield(ndi.v2.blockStruct(b, 'data'), 'dimensions')
+    d = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'dimensions'));
 end
 end
 
@@ -499,8 +499,8 @@ end
 
 function c = covariateOf(b, name)
 c = [];
-if ~isfield(b, 'data') || ~isfield(b.data, 'covariates'); return; end
-cs = ndi.v2.entries(b.data.covariates);
+if ~ndi.v2.hasBlock(b, 'data') || ~isfield(ndi.v2.blockStruct(b, 'data'), 'covariates'); return; end
+cs = ndi.v2.entries(ndi.v2.blockOf(b, 'data', 'covariates'));
 for k = 1:numel(cs)
     v = cs{k}.variable;
     if iscell(v), v = v{1}; end

@@ -103,8 +103,9 @@ end
 props = ruleDoc.document_properties;
 cfg = struct();
 blockName = props.document_class.class_name;
-if isfield(props, blockName) && isstruct(props.(blockName))
-    cfg = props.(blockName);
+blk = ndi.v2.blockStruct(props, blockName);   % either layout (did-schema #414)
+if isstruct(blk)
+    cfg = blk;
 end
 
 % ---- the two rigs ------------------------------------------------------
@@ -297,9 +298,9 @@ end
 if isempty(deviceName) && isfield(p, 'base') && isfield(p.base, 'name')
     deviceName = p.base.name;
 end
-if isfield(p, 'acquisition_channels') && isstruct(p.acquisition_channels) ...
-        && isfield(p.acquisition_channels, 'channels')
-    channelSpec = channelsToSpec(p.acquisition_channels.channels);
+channels = ndi.v2.blockOf(p, 'acquisition_channels', 'channels', []);   % either layout
+if ~isempty(channels)
+    channelSpec = channelsToSpec(channels);
 end
 end
 

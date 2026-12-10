@@ -146,6 +146,6 @@ function [docs, cache] = fixture(times, docs)
 cache = containers.Map('KeyType', 'char', 'ValueType', 'any');
 cache('doc:sess') = [];
 for k = 1:numel(times)
-    cache(['doc:' times{k}.base.id]) = times{k};
+    cache(['doc:' ndi.document.idOf(times{k})]) = times{k};
 end
 end

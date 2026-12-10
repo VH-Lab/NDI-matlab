@@ -705,13 +705,13 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             s = ndi.entity.search(S, {'type', bio});
             testCase.verifyEqual(numel(s), sum(ismember(types, bio)));
             docs = S.database_search(ndi.query('', 'isa', 'subject'));
-            testCase.verifyEqual(sort(cellfun(@(d) char(d.document_properties.base.id), docs, ...
+            testCase.verifyEqual(sort(cellfun(@(d) char(ndi.document.idOf(d.document_properties)), docs, ...
                 'UniformOutput', false)), sort(cellfun(@(x) x.document_id, s, 'UniformOutput', false)), ...
                 'isa subject finds the biological types');
             plate = ndi.entity.search(S, {'LocalIdentifier', 'concentration_assayPlate0012'});
             testCase.verifyNumElements(plate, 1, 'a plate is an entity');
             testCase.verifyFalse(ismember(plate{1}.document_id, ...
-                cellfun(@(d) char(d.document_properties.base.id), docs, 'UniformOutput', false)), ...
+                cellfun(@(d) char(ndi.document.idOf(d.document_properties)), docs, 'UniformOutput', false)), ...
                 'and not a subject');
             testCase.verifyError(@() ndi.entity.search(S, {'kind', 'subject'}), 'ndi:entity:search:subjectKind');
         end
@@ -951,7 +951,7 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             testCase.verifyClass(pour{1}, 'ndi.manipulation');
             v = pour{1}.value();
             testCase.verifyEqual(v.class_name, 'dose');
-            testCase.verifyEqual(v.raw.volume.liters, 0.025, 'AbsTol', 1e-12);
+            testCase.verifyEqual(ndi.v2.blockOf(v.raw, 'volume', 'liters'), 0.025, 'AbsTol', 1e-12);
             t = pour{1}.time();
             testCase.verifyNumElements(t, 1);
             testCase.verifyEqual(t.kind, 'relative', 'poured relative to the seeding');
@@ -993,20 +993,19 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             moves = ndi.statement.search(testCase.Session, 'Variable', 'location', 'Method', 'agar plug transfer');
             testCase.assertNotEmpty(moves);
             inline = moves{1}.document_properties();
-            testCase.assertTrue(isfield(inline.interaction.method, 'term'), 'the import writes the block');
+            testCase.assertTrue(isfield(ndi.v2.blockOf(inline, 'interaction', 'method'), 'term'), 'the import writes the block');
             sid = testCase.Session.id();
             prev = did2.schema.cache.strictMode('TermRegistry', false);
             restore = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));
-            m = did2.build.method(inline.interaction.method.term, ...
-                inline.interaction.method.parameters, 'Name', 'house transfer', 'SessionId', sid);
+            m = did2.build.method(ndi.v2.blockOf(inline, 'interaction', 'method').term, ...
+                ndi.v2.blockOf(inline, 'interaction', 'method').parameters, 'Name', 'house transfer', 'SessionId', sid);
             clear restore;
             byEdge = inline;
-            byEdge.base.id = char(ndi.ido.unique_id());
-            byEdge.interaction = rmfield(byEdge.interaction, 'method');
+            byEdge = withoutInlineMethod(withNewId(byEdge));   % either layout
             dep = byEdge.depends_on;
             if iscell(dep), dep = [dep{:}]; end
             dep = struct('name', [{dep.name}, {'method_id'}], ...
-                'document_id', [{dep.document_id}, {m.base.id}]);
+                'document_id', [{dep.document_id}, {ndi.document.idOf(m)}]);
             byEdge.depends_on = dep;
             folder = fullfile(testCase.Root, ['method_' char(ndi.ido.unique_id())]);
             copyfile(testCase.Session.getpath(), folder);
@@ -1015,12 +1014,12 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             db.add({did2.document(m), did2.document(byEdge)});
             db.close();
             S = ndi.session.dir(folder);
-            st = ndi.statement.fromDocument(S, byEdge.base.id);
+            st = ndi.statement.fromDocument(S, ndi.document.idOf(byEdge));
             testCase.verifyEqual(st.method_name(), moves{1}.method_name());
             P = st.method_parameters();
             testCase.verifyEqual(P.variable, moves{1}.method_parameters().variable);
             mb = ndi.v2.methodOf(S, byEdge, 'interaction');
-            testCase.verifyEqual(mb.id, m.base.id);
+            testCase.verifyEqual(mb.id, ndi.document.idOf(m));
             testCase.verifyEqual(mb.name, 'house transfer');
         end
 
@@ -1036,19 +1035,17 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             sid = testCase.Session.id();
             prev = did2.schema.cache.strictMode('TermRegistry', false);
             restore = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));
-            m = did2.build.method(inline.interaction.method.term, ...
-                inline.interaction.method.parameters, 'Name', 'house transfer', 'SessionId', sid);
+            m = did2.build.method(ndi.v2.blockOf(inline, 'interaction', 'method').term, ...
+                ndi.v2.blockOf(inline, 'interaction', 'method').parameters, 'Name', 'house transfer', 'SessionId', sid);
             clear restore;
             dep = inline.depends_on;
             if iscell(dep), dep = [dep{:}]; end
             byEdge = inline;
-            byEdge.base.id = char(ndi.ido.unique_id());
-            byEdge.interaction = rmfield(byEdge.interaction, 'method');
+            byEdge = withoutInlineMethod(withNewId(byEdge));   % either layout
             byEdge.depends_on = struct('name', [{dep.name}, {'method_id'}], ...
-                'document_id', [{dep.document_id}, {m.base.id}]);
+                'document_id', [{dep.document_id}, {ndi.document.idOf(m)}]);
             neither = inline;
-            neither.base.id = char(ndi.ido.unique_id());
-            neither.interaction = rmfield(neither.interaction, 'method');
+            neither = withoutInlineMethod(withNewId(neither));   % either layout
             neither.depends_on = struct('name', {dep.name}, 'document_id', {dep.document_id});
             folder = fullfile(testCase.Root, ['methodsearch_' char(ndi.ido.unique_id())]);
             copyfile(testCase.Session.getpath(), folder);
@@ -1063,15 +1060,15 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             % ndi.statement.search
             [after, info] = ndi.statement.search(S, 'Variable', 'location', 'Method', M);
             got = idOf(after);
-            testCase.verifyTrue(any(strcmp(got, byEdge.base.id)), 'the method_id statement is found by its method term');
+            testCase.verifyTrue(any(strcmp(got, ndi.document.idOf(byEdge))), 'the method_id statement is found by its method term');
             testCase.verifyTrue(all(ismember(before, got)), 'every inline statement is still found');
-            testCase.verifyFalse(any(strcmp(got, neither.base.id)), 'a statement with no method is not found');
+            testCase.verifyFalse(any(strcmp(got, ndi.document.idOf(neither))), 'a statement with no method is not found');
             testCase.verifyNumElements(after, numel(moves) + 1, 'exactly one more: the method_id statement');
             testCase.verifyEqual(info.read, numel(moves) + 1, 'the denominator counts the method_id statement');
-            node = inline.interaction.method.term.node;
+            node = ndi.v2.blockOf(inline, 'interaction', 'method').term.node;
             if ~isempty(node)
                 byNode = idOf(ndi.statement.search(S, 'Variable', 'location', 'Method', char(node)));
-                testCase.verifyTrue(any(strcmp(byNode, byEdge.base.id)), 'found by the method node too');
+                testCase.verifyTrue(any(strcmp(byNode, ndi.document.idOf(byEdge))), 'found by the method node too');
             end
 
             % ndi.v2.searchStatements (the path ndi.entity.search takes)
@@ -1079,10 +1076,10 @@ classdef TestObjectLayer < matlab.unittest.TestCase
                 struct('variable', 'location', 'method', M));
             [docs1, info1] = ndi.v2.searchStatements(S, 'manipulation', ...
                 struct('variable', 'location', 'method', M));
-            ids1 = cellfun(@(d) char(subsref(ndi.v2.props(d), substruct('.', 'base', '.', 'id'))), ...
+            ids1 = cellfun(@(d) char(ndi.document.idOf(ndi.v2.props(d))), ...
                 docs1, 'UniformOutput', false);
-            testCase.verifyTrue(any(strcmp(ids1, byEdge.base.id)), 'searchStatements finds the method_id statement');
-            testCase.verifyFalse(any(strcmp(ids1, neither.base.id)), 'searchStatements: no method, not found');
+            testCase.verifyTrue(any(strcmp(ids1, ndi.document.idOf(byEdge))), 'searchStatements finds the method_id statement');
+            testCase.verifyFalse(any(strcmp(ids1, ndi.document.idOf(neither))), 'searchStatements: no method, not found');
             testCase.verifyNumElements(docs1, numel(docs0) + 1);
             testCase.verifyEqual(info1.structural, info0.structural + 1, 'the structural count includes it');
 
@@ -1240,7 +1237,7 @@ function ids = sids(statements)
 arguments
     statements cell
 end
-ids = reshape(cellfun(@(x) char(x.document_properties().base.id), statements, ...
+ids = reshape(cellfun(@(x) char(ndi.document.idOf(x.document_properties())), statements, ...
     'UniformOutput', false), 1, []);
 end
 
@@ -1262,4 +1259,22 @@ end
 function p = strainProp()
 % the strain's property name: the strain type entity's own name (T17)
 p = 'strain';
+end
+
+function p = withNewId(p)
+% P with a new id, in its layout (did-schema #414: `id` flat, `base.id` nested)
+if ndi.v2.isFlatDocument(p)
+    p.id = char(ndi.ido.unique_id());
+else
+    p.base.id = char(ndi.ido.unique_id());
+end
+end
+
+function p = withoutInlineMethod(p)
+% P with no inline method, in its layout
+if ndi.v2.isFlatDocument(p)
+    p = rmfield(p, 'method');
+else
+    p.interaction = rmfield(p.interaction, 'method');
+end
 end

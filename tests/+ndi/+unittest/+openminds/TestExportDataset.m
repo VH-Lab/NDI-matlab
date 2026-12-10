@@ -140,12 +140,12 @@ classdef TestExportDataset < matlab.unittest.TestCase
             nRoleEdges = 0;
             for k = 1:numel(docs)
                 p = ndi.v2.props(docs{k});
-                if ~isfield(p, 'directed_relation') || ...
-                        ~ndi.v2.vocabIs('relation', p.directed_relation.relation, 'has_author')
+                if ~ndi.v2.hasBlock(p, 'directed_relation') || ...
+                        ~ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'directed_relation', 'relation'), 'has_author')
                     continue;
                 end
                 testCase.verifyEqual(ndi.v2.edgeIds(p, 'child_id'), {dsId});
-                if isfield(p.directed_relation, 'roles') && ~isempty(p.directed_relation.roles)
+                if isfield(ndi.v2.blockStruct(p, 'directed_relation'), 'roles') && ~isempty(ndi.v2.blockOf(p, 'directed_relation', 'roles'))
                     nRoleEdges = nRoleEdges + 1;
                 end
             end
@@ -206,7 +206,7 @@ classdef TestExportDataset < matlab.unittest.TestCase
                 p = ndi.setup.V2.entityDocuments('publication', struct('name', ...
                     sprintf('Paper %d', k), 'global_identifier', struct('scheme', 'doi', ...
                     'value', sprintf('10.5555/paper.%d', 10 + k))), struct(), 'SessionId', id.session);
-                pubIds{k} = p{1}.base.id;
+                pubIds{k} = ndi.document.idOf(p{1});
                 pubs = [pubs, p]; %#ok<AGROW>
             end
             rel = @(parent, varargin) did2.build.directedRelation(id.dataset, parent, ...
@@ -371,7 +371,7 @@ function [dv, onDoc] = exportWithIdentifiers(testCase, base, id, identifiers)
 % DatasetVersion and the report's notExported rows on `documentation`
 p = ndi.setup.V2.entityDocuments('publication', struct('name', 'A paper', ...
     'global_identifier', identifiers), struct(), 'SessionId', id.session);
-e = did2.build.directedRelation(id.dataset, p{1}.base.id, ...
+e = did2.build.directedRelation(id.dataset, ndi.document.idOf(p{1}), ...
     ndi.v2.vocabTerm('relation', 'documented_by'), 'SessionId', id.session);
 [~, dv, report] = ndi.openminds.exportDataset([base, p, {e}]);
 n = report.notExported;
@@ -398,7 +398,7 @@ ds = ndi.setup.V2.entityDocuments('dataset', struct('name', 'Example foraging da
     'version', '1.0.0', 'release_date', '2025-03-01', ...
     'global_identifier', struct('scheme', 'doi', 'value', '10.5555/dataset.1')), ...
     struct(), common{:}, 'Id', sid);
-id.dataset = ds{1}.base.id;
+id.dataset = ndi.document.idOf(ds{1});
 ada = ndi.setup.V2.entityDocuments('person', struct('given_name', 'Ada', ...
     'family_name', 'Lovelace', 'global_identifier', ...
     struct('scheme', 'orcid', 'value', '0000-0002-1825-0097')), struct(), common{:});
@@ -408,10 +408,10 @@ alan = ndi.setup.V2.entityDocuments('person', struct('given_name', 'Alan', ...
     'family_name', 'Turing'), struct(), common{:});
 org = ndi.setup.V2.entityDocuments('organization', struct('name', 'Example University', ...
     'global_identifier', struct('scheme', 'ror', 'value', '03yrm5c26')), struct(), common{:});
-id.ada = ada{1}.base.id;
-id.grace = grace{1}.base.id;
-id.alan = alan{1}.base.id;
-id.org = org{1}.base.id;
+id.ada = ndi.document.idOf(ada{1});
+id.grace = ndi.document.idOf(grace{1});
+id.alan = ndi.document.idOf(alan{1});
+id.org = ndi.document.idOf(org{1});
 
 docs = [ds, ada, grace, alan, org];
 docs{end+1} = rel(id.dataset, id.ada, 'has_author', 'Order', 0);
@@ -437,12 +437,12 @@ if withDocumentation
     pub = ndi.setup.V2.entityDocuments('publication', struct('name', 'A foraging paper', ...
         'global_identifier', struct('scheme', 'doi', 'value', '10.5555/paper.2')), ...
         struct(), common{:});
-    id.publication = pub{1}.base.id;
+    id.publication = ndi.document.idOf(pub{1});
     docs = [docs, pub];
     docs{end+1} = rel(id.dataset, id.publication, 'documented_by');
 end
 if withExtras
     docs{end+1} = rel(id.dataset, id.org, 'hosted_by');
-    id.hostedBy = docs{end}.base.id;
+    id.hostedBy = ndi.document.idOf(docs{end});
 end
 end

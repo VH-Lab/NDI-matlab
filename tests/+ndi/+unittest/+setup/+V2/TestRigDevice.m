@@ -33,10 +33,10 @@ classdef TestRigDevice < matlab.unittest.TestCase
             testCase.assertNumElements(docs, 1, 'one device per rig');
             d = docs{1};
             testCase.verifyEqual(d.document_class.class_name, 'entity');
-            testCase.verifyEqual(ndi.v2.vocabHandle('entity_type', d.entity.type), 'device');
-            testCase.verifyEqual(char(d.entity.name), 'intan1');
-            testCase.verifyFalse(isfield(d.entity, 'local_identifier') && ...
-                ~isempty(d.entity.local_identifier), 'the rig device writes name only');
+            testCase.verifyEqual(ndi.v2.vocabHandle('entity_type', ndi.v2.blockOf(d, 'entity', 'type')), 'device');
+            testCase.verifyEqual(char(ndi.v2.blockOf(d, 'entity', 'name')), 'intan1');
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(d, 'entity'), 'local_identifier') && ...
+                ~isempty(ndi.v2.blockOf(d, 'entity', 'local_identifier')), 'the rig device writes name only');
             testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), {sid}, 'in the session given');
         end
 
@@ -50,13 +50,13 @@ classdef TestRigDevice < matlab.unittest.TestCase
             did2.convert.mintId('-push', cid);
             migrated = did2.convert.mintId('rig device');
             did2.convert.mintId('-popto', depth);
-            testCase.verifyEqual(docs{1}.base.id, migrated);
-            testCase.verifyTrue(did.ido.isvalid(docs{1}.base.id), 'a did.ido id');
+            testCase.verifyEqual(ndi.document.idOf(docs{1}), migrated);
+            testCase.verifyTrue(did.ido.isvalid(ndi.document.idOf(docs{1})), 'a did.ido id');
             % derived, not random: the same configuration gives the same id
             again = ndi.setup.V2.rigDevice('intan1', cid, did.ido.unique_id());
-            testCase.verifyEqual(again{1}.base.id, docs{1}.base.id);
+            testCase.verifyEqual(ndi.document.idOf(again{1}), ndi.document.idOf(docs{1}));
             other = ndi.setup.V2.rigDevice('intan1', did.ido.unique_id(), did.ido.unique_id());
-            testCase.verifyNotEqual(other{1}.base.id, docs{1}.base.id, ...
+            testCase.verifyNotEqual(ndi.document.idOf(other{1}), ndi.document.idOf(docs{1}), ...
                 'another rig (another configuration) is another device');
         end
 

@@ -56,12 +56,13 @@ else
         end
     end
     fieldName = candidates{1};
-    if isfield(props, blockName) && isstruct(props.(blockName)) && isscalar(props.(blockName))
+    blk = ndi.v2.blockStruct(props, blockName);   % either layout
+    if isstruct(blk) && isscalar(blk)
         % The first candidate the document actually carries: the current
         % name for a document built to today's schema, an older one for a
         % document written before the rename.
         for i = 1:numel(candidates)
-            if isfield(props.(blockName), candidates{i})
+            if isfield(blk, candidates{i})
                 fieldName = candidates{i};
                 break;
             end
@@ -69,10 +70,11 @@ else
     end
 end
 
-if ~isfield(props, blockName)
-    return;
-end
-blk = props.(blockName);
+% The block in either layout (ndi.v2.blockStruct): props.(blockName) for a
+% nested document (every did_v1 document), props itself for a flat v2
+% document of that class (did-schema #414, Decided by Jess Haley,
+% 2026-11-30 [flat document layout is the target]).
+blk = ndi.v2.blockStruct(props, blockName);
 if ~isstruct(blk) || ~isscalar(blk) || ~isfield(blk, fieldName)
     return;
 end

@@ -42,8 +42,7 @@ for k = 1:numel(structs)
         report.multi_member_skipped = report.multi_member_skipped + 1;
         continue;
     end
-    if isfield(b, 'data_body') && isfield(b.data_body, 'content_hash') ...
-            && ~isempty(b.data_body.content_hash)
+    if ~isempty(ndi.v2.blockOf(b, 'data_body', 'content_hash', ''))   % either layout
         report.already_described = report.already_described + 1;
         continue;
     end
@@ -53,9 +52,10 @@ for k = 1:numel(structs)
         continue;
     end
     info = dir(p);
-    b.data_body.size_bytes = info.bytes;
-    b.data_body.content_hash = ndi.fun.file.MD5(p);
-    b.data_body.hash_algorithm = 'MD5';
+    % written in the body's layout (ndi.v2.setBlockField; did-schema #414)
+    b = ndi.v2.setBlockField(b, 'data_body', 'size_bytes', info.bytes);
+    b = ndi.v2.setBlockField(b, 'data_body', 'content_hash', ndi.fun.file.MD5(p));
+    b = ndi.v2.setBlockField(b, 'data_body', 'hash_algorithm', 'MD5');
     structs{k} = b;
     report.files_present = report.files_present + 1;
     report.changed_ids{end+1} = char(ndi.document.idOf(b));

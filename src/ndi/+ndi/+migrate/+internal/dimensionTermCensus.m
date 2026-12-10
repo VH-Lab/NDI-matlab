@@ -44,11 +44,10 @@ for k = 1:numel(docs)
         report.unreadable_documents = report.unreadable_documents + 1;
         continue;
     end
-    if ~isstruct(s) || ~isfield(s, 'data') || ~isstruct(s.data) || ~isscalar(s.data) ...
-            || ~isfield(s.data, 'dimensions') || isempty(s.data.dimensions)
+    if ~isstruct(s) || ~isscalar(s) || isempty(ndi.v2.blockOf(s, 'data', 'dimensions', []))   % either layout
         continue;
     end
-    dims = ndi.v2.entries(s.data.dimensions);
+    dims = ndi.v2.entries(ndi.v2.blockOf(s, 'data', 'dimensions', []));
     if isempty(dims)
         continue;
     end

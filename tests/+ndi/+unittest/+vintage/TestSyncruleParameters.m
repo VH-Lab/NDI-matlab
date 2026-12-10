@@ -440,7 +440,7 @@ function hits = byId(docs, q)
 id = q.searchstructure(1).param1;
 hits = {};
 for k = 1:numel(docs)
-    if strcmp(docs{k}.document_properties.base.id, id)
+    if strcmp(ndi.document.idOf(docs{k}.document_properties), id)
         hits{end+1} = docs{k}; %#ok<AGROW>
     end
 end

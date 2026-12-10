@@ -65,8 +65,10 @@ classdef TestArchiveSegmentLengths < matlab.unittest.TestCase
         function testAChunkThatIsNotTheV1LengthDiffers(testCase)
             [structs, v1] = testCase.archive(true);
             out = testCase.secondPass(structs, v1);
-            k = find(cellfun(@(b) strcmp(b.base.id, 'body_ai'), out));
-            out{k}.data.dimensions(1).chunk = 99;
+            k = find(cellfun(@(b) strcmp(ndi.document.idOf(b), 'body_ai'), out));
+            dims = ndi.v2.blockOf(out{k}, 'data', 'dimensions');   % either layout
+            dims(1).chunk = 99;
+            out{k} = ndi.v2.setBlockField(out{k}, 'data', 'dimensions', dims);
             r = ndi.migrate.internal.archiveSegmentLengths(out, v1, testCase.Dir);
             testCase.verifyEqual([r.analog.compared r.analog.equal r.analog.differ], [1 0 1]);
             testCase.verifyEqual([r.digital.compared r.digital.equal r.digital.differ], [1 1 0], ...
@@ -82,8 +84,10 @@ classdef TestArchiveSegmentLengths < matlab.unittest.TestCase
         function testAMissingChunkDiffers(testCase)
             [structs, v1] = testCase.archive(true);
             out = testCase.secondPass(structs, v1);
-            k = find(cellfun(@(b) strcmp(b.base.id, 'body_di'), out));
-            out{k}.data.dimensions(1).chunk = [];
+            k = find(cellfun(@(b) strcmp(ndi.document.idOf(b), 'body_di'), out));
+            dims = ndi.v2.blockOf(out{k}, 'data', 'dimensions');   % either layout
+            dims(1).chunk = [];
+            out{k} = ndi.v2.setBlockField(out{k}, 'data', 'dimensions', dims);
             r = ndi.migrate.internal.archiveSegmentLengths(out, v1, testCase.Dir);
             testCase.verifyEqual([r.digital.compared r.digital.differ], [1 1]);
             testCase.verifyTrue(contains(r.differences(1).why, 'no time chunk'), ...
@@ -131,8 +135,8 @@ classdef TestArchiveSegmentLengths < matlab.unittest.TestCase
             % 1e7 there is a value no converted body holds, not notation
             [structs, v1] = testCase.archive(true);
             out = testCase.secondPass(structs, v1);
-            k = find(cellfun(@(b) strcmp(b.base.id, 'body_di'), out));
-            j = find(cellfun(@(b) strcmp(b.base.id, 'body_di'), structs));
+            k = find(cellfun(@(b) strcmp(ndi.document.idOf(b), 'body_di'), out));
+            j = find(cellfun(@(b) strcmp(ndi.document.idOf(b), 'body_di'), structs));
             testCase.assertNumElements(k, 1);
             testCase.assertNumElements(j, 1);
             out{k} = structs{j};
@@ -204,7 +208,7 @@ classdef TestArchiveSegmentLengths < matlab.unittest.TestCase
             % removes, as ndi.migrate.local does
             [out, ~, removed] = ndi.migrate.internal.ingestedArchiveBodies( ...
                 structs, testCase.Dir, v1);
-            out = out(~cellfun(@(s) any(strcmp(s.base.id, removed)), out));
+            out = out(~cellfun(@(s) any(strcmp(ndi.document.idOf(s), removed)), out));
         end
 
         function [s, v1] = archive(testCase, withDigital)

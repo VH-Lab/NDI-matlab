@@ -3250,7 +3250,7 @@ function c = datasetLayerCensus(docs)
         if ~isDataset && strcmp(cls, 'entity')
             t = [];
             try
-                t = docs{k}.get('entity.type');
+                t = ndi.v2.blockOf(ndi.v2.props(docs{k}), 'entity', 'type', []);   % either layout
             catch
             end
             isDataset = ~isempty(t) && ndi.v2.vocabIs('entity_type', t, 'dataset');   % by node (L2)
@@ -3262,7 +3262,7 @@ function c = datasetLayerCensus(docs)
             if ~isMembership
                 r = [];
                 try
-                    r = docs{k}.get('directed_relation.relation');
+                    r = ndi.v2.blockOf(ndi.v2.props(docs{k}), 'directed_relation', 'relation', []);   % either layout
                 catch
                 end
                 isMembership = ~isempty(r) && ndi.v2.vocabIs('relation', r, 'included_in');   % by node (L1)

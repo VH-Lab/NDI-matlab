@@ -534,7 +534,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 if ~contains(txt, '"stimulus_bath"'); continue; end
                 b = jsondecode(txt);
                 if ~isempty(ndi.migrate.internal.bathUnreadUnitRows(b))
-                    expected{end+1} = b.base.id; %#ok<AGROW>
+                    expected{end+1} = ndi.document.idOf(b); %#ok<AGROW>
                 end
             end
             r = testCase.Result.secondPass.deferred;
@@ -556,7 +556,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             for k = 1:numel(dst)
                 b = dst{k};
                 if strcmp(b.document_class.class_name, 'stimulus_bath')
-                    stamp(b.base.id) = char(b.document_class.schema_version);
+                    stamp(ndi.document.idOf(b)) = char(b.document_class.schema_version);
                 end
             end
             for k = 1:numel(expected)
@@ -610,7 +610,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 st = char(edgeOf(b, 'stimulus_element_id'));
                 if ~isempty(ep) && ~isempty(st) && ~isKey(clockKeys, [st '|' ep]) ...
                         && ~isKey(clockKeys, ['*|' ep])
-                    expected{end+1} = char(b.base.id); %#ok<AGROW>
+                    expected{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
                 end
             end
             r = testCase.Result.secondPass.deferred;
@@ -630,7 +630,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             for k = 1:numel(dst)
                 b = dst{k};
                 if strcmp(b.document_class.class_name, 'stimulus_bath')
-                    stamp(b.base.id) = char(b.document_class.schema_version);
+                    stamp(ndi.document.idOf(b)) = char(b.document_class.schema_version);
                 end
             end
             for k = 1:numel(expected)
@@ -668,7 +668,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 if ~isfield(b, 'document_class'); continue; end
                 switch char(b.document_class.class_name)
                     case 'subject'
-                        subjName(char(b.base.id)) = strtrim(char(b.subject.local_identifier));
+                        subjName(char(ndi.document.idOf(b))) = strtrim(char(b.subject.local_identifier));
                     case 'element'
                         els{end+1} = b; %#ok<AGROW>
                     case 'epochfiles_ingested'
@@ -698,7 +698,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 if ~isKey(rowSubjects, key); continue; end
                 named = rowSubjects(key);
                 if any(~strcmp(named, subjName(sj)) & ~strcmp(named, sj))
-                    expected{end+1} = char(b.base.id); %#ok<AGROW>
+                    expected{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
                     names{end+1} = strtrim(char(b.element.name)); %#ok<AGROW>
                 end
             end
@@ -714,8 +714,8 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             stamp = containers.Map('KeyType', 'char', 'ValueType', 'char');
             for k = 1:numel(dst)
                 b = dst{k};
-                if isfield(b, 'base') && isfield(b.base, 'id') && any(strcmp(expected, char(b.base.id)))
-                    stamp(char(b.base.id)) = char(b.document_class.schema_version);
+                if any(strcmp(expected, char(ndi.document.idOf(b))))
+                    stamp(char(ndi.document.idOf(b))) = char(b.document_class.schema_version);
                 end
             end
             for k = 1:numel(expected)
@@ -961,7 +961,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             isPart = containers.Map('KeyType', 'char', 'ValueType', 'logical');
             for k = 1:numel(mapped)
                 b = mapped{k};
-                byId(b.base.id) = b;
+                byId(ndi.document.idOf(b)) = b;
                 if strcmp(S.className(b), 'directed_relation') && strcmp(S.relationName(b), 'part_of')
                     [ch, pa] = S.relationEnds(b);
                     parentOf(ch) = pa;
@@ -1039,7 +1039,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 fullfile(testCase.MappedRoot, '.ndi')));
             byId = containers.Map('KeyType', 'char', 'ValueType', 'any');
             for k = 1:numel(migrated)
-                byId(migrated{k}.base.id) = migrated{k};
+                byId(ndi.document.idOf(migrated{k})) = migrated{k};
             end
             % did-schema #88 writes no base.name, so the minted documents are
             % told apart by what they ARE (ndi.migrate.internal.sliceTetanus):
@@ -1061,7 +1061,7 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                     desc = '';
                     desc = ndi.v2.notesOf(b.entity);   % [one free-text field: notes]
                     if ndi.v2.vocabIs('entity_type', b.entity.type, 'tissue') && startsWith(desc, 'brain slice')
-                        sliceIds{end+1} = b.base.id; %#ok<AGROW>
+                        sliceIds{end+1} = ndi.document.idOf(b); %#ok<AGROW>
                     elseif ndi.v2.vocabIs('entity_type', b.entity.type, 'organism') && contains(desc, 'nested inside')
                         animals = animals + 1;
                     end
@@ -1162,14 +1162,14 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 if isfield(j,'document_class') && isfield(j.document_class,'class_name') ...
                         && strcmp(j.document_class.class_name, 'ontologyTableRow')
                     nSrc = nSrc + 1;
-                    srcIds{end+1} = j.base.id; %#ok<AGROW>
+                    srcIds{end+1} = ndi.document.idOf(j); %#ok<AGROW>
                 end
             end
 
             dst = destinationBodies(testCase.Result.destination);
             rows = [findAllByClass(dst, 'ontologyTableRow'), ...
                     findAllByClass(dst, 'ontology_table_row')];
-            dstIds = cellfun(@(b) b.base.id, rows, 'UniformOutput', false);
+            dstIds = cellfun(@(b) ndi.document.idOf(b), rows, 'UniformOutput', false);
             nCarried = sum(ismember(srcIds, dstIds));
 
             fprintf(['\n  ONTOLOGY TABLE ROWS (Dab, [table rows carried as v1])\n' ...

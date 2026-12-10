@@ -50,8 +50,8 @@ for k = 1:numel(bodies)
     c.strain_entities = c.strain_entities + 1;
     nm = '';
     if isfield(s.entity, 'name'); nm = char(s.entity.name); end
-    strainName(char(s.base.id)) = nm;
-    strainHome(char(s.base.id)) = char(sid);
+    strainName(char(ndi.document.idOf(s))) = nm;
+    strainHome(char(ndi.document.idOf(s))) = char(sid);
     if isfield(s.entity, 'global_identifier')
         g = s.entity.global_identifier;
         if ischar(g); g = {g}; end

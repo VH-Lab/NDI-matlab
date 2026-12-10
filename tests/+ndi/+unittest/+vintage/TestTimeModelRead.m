@@ -302,14 +302,14 @@ obs = struct();
 obs.document_class = struct('class_name', 'observation');
 obs.base = struct('id', 'ee_1', 'session_id', 'sess');
 obs.depends_on = [struct('name', 'entity_id', 'value', 'el_neuron'), ...
-    struct('name', 'time_reference_id', 'value', own.base.id)];
+    struct('name', 'time_reference_id', 'value', ndi.document.idOf(own))];
 ep = struct();
 ep.document_class = struct('class_name', 'entity');
 ep.base = struct('id', 'ep', 'session_id', 'sess');
 ep.entity = struct('type', struct('node', 'EMPTY:0000383', 'name', 'recording epoch'), ...
     'local_identifier', 't00001');
 ep.depends_on = struct('name', 'session_id', 'value', 'sess');
-docs = containers.Map({own.base.id, 'ep'}, {own, ep});
+docs = containers.Map({ndi.document.idOf(own), 'ep'}, {own, ep});
 lookup = @(id) lookupIn(docs, id);
 end
 

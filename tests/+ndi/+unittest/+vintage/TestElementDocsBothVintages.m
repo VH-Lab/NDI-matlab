@@ -163,7 +163,7 @@ classdef TestElementDocsBothVintages < matlab.unittest.TestCase
         end
 
         function out = ids(docs)
-            out = cellfun(@(d) d.base.id, docs, 'UniformOutput', false);
+            out = cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false);
         end
 
     end

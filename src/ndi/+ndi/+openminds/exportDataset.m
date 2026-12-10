@@ -227,7 +227,7 @@ for k = 1:n
     end
     ctx.isEntity(k) = strcmp(cls, 'entity');
     ctx.isRelation(k) = strcmp(cls, 'directed_relation');
-    ctx.isStatement(k) = isfield(p, 'statement');
+    ctx.isStatement(k) = ndi.v2.hasBlock(p, 'statement');   % either layout
     if ctx.isStatement(k)
         e = ndi.v2.edgeIds(p, 'entity_id');
         if ~isempty(e), ctx.about{k} = e{1}; end

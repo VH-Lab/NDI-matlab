@@ -31,9 +31,9 @@ classdef TestStimulusPresentationCohort < matlab.unittest.TestCase
         function testSeveralAnimalsPointAtTheCohortDistributively(testCase)
             [m, methods, report] = emit2(testCase, @(sid) 'cohort_1');
             testCase.verifyNotEmpty(m, 'ONE manipulation');
-            testCase.verifyEqual(m.base.id, 'pres_multi', 'the v1 id is kept');
+            testCase.verifyEqual(ndi.document.idOf(m), 'pres_multi', 'the v1 id is kept');
             testCase.verifyEqual(depValue(m, 'entity_id'), 'cohort_1');
-            testCase.verifyTrue(isequal(m.statement.distributive, true));
+            testCase.verifyTrue(isequal(ndi.v2.blockOf(m, 'statement', 'distributive'), true));
             testCase.verifyEqual(numel(methods), 4);
             testCase.verifyEqual(report.several_animals, 2);
             testCase.verifyEqual(sort(report.animals), {'animal_1', 'animal_2'});
@@ -76,14 +76,14 @@ classdef TestStimulusPresentationCohort < matlab.unittest.TestCase
             testCase.verifyEqual(numel(docs), 3);
             c = docs{1};
             testCase.verifyEqual(c.document_class.class_name, 'entity');
-            testCase.verifyEqual(c.base.id, 'cohort_1');
-            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', c.entity.type, 'group'));
-            testCase.verifyNotEmpty(c.entity.local_identifier, ...
+            testCase.verifyEqual(ndi.document.idOf(c), 'cohort_1');
+            testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(c, 'entity', 'type'), 'group'));
+            testCase.verifyNotEmpty(ndi.v2.blockOf(c, 'entity', 'local_identifier'), ...
                 'a group requires a local_identifier');
             for k = 2:3
                 rel = docs{k};
                 testCase.verifyEqual(rel.document_class.class_name, 'directed_relation');
-                testCase.verifyTrue(ndi.v2.vocabIs('relation', rel.directed_relation.relation, 'member_of'));
+                testCase.verifyTrue(ndi.v2.vocabIs('relation', ndi.v2.blockOf(rel, 'directed_relation', 'relation'), 'member_of'));
                 testCase.verifyEqual(depValue(rel, 'parent_id'), 'cohort_1');
             end
             testCase.verifyEqual(depValue(docs{2}, 'child_id'), 'animal_1');
@@ -315,13 +315,13 @@ function v = methodParam(doc, variable)
 %METHODPARAM The value of a `method` document's parameter VARIABLE: the
 %   number (numeric), or the term's name; [] when absent.
 v = [];
-p = doc.method.parameters;
+p = ndi.v2.blockOf(doc, 'method', 'parameters');
 if isstruct(p); p = num2cell(p); end
 for k = 1:numel(p)
     e = p{k};
     if strcmp(e.variable.name, variable)
         if isfield(e, 'numeric') && ~isempty(e.numeric); v = e.numeric;
-        elseif isfield(e, 'term') && ~isempty(e.term); v = e.term.name; end
+        elseif isfield(e, 'term') && ~isempty(e.term); v = ndi.v2.blockOf(e, 'term', 'name'); end
         return;
     end
 end
