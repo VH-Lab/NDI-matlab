@@ -18,8 +18,9 @@ function docs = sessionDocuments(database, sessionId)
 %   self-contained (2026-12-02 [a supporting document belongs to the
 %   sessions that use it]). A document shared with another session is
 %   returned too; what a delete may remove is ndi.v2.sessionMembers(...,
-%   'Owned', true). On a DID-matlab without the operator, base.session_id
-%   as before.
+%   'Owned', true). On a schema that stores the session (did-schema main,
+%   ndi.v2.sessionIsStated false), or a DID-matlab without the operator,
+%   base.session_id as before.
 %
 %   See also ndi.v2.copyDocuments, ndi.v2.sessionMembers, ndi.dataset.
 
@@ -27,7 +28,7 @@ arguments
     database (1,1) ndi.database.implementations.database.did2sqlite
     sessionId (1,:) char
 end
-if ndi.session.membershipQueryKnown()
+if ndi.v2.sessionIsStated() && ndi.session.membershipQueryKnown()
     q = did2.query('', 'member_of_session', sessionId);
 else
     q = ndi.database.implementations.database.did2sqlite.toDid2Query( ...

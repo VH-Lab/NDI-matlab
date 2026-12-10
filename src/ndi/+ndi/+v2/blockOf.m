@@ -43,7 +43,8 @@ if ndi.v2.isFlatDocument(p)
     if ~any(ismember(names, ndi.v2.classChain(p)))
         return;
     end
-    flatName = ndi.v2.flatFieldName(names{1}, field);
+    % the READ form: either spelling, whatever the schema declares
+    flatName = ndi.v2.flatFieldName(names{1}, field, 'Declared', false);
     if ~strcmp(flatName, field) && isfield(p, flatName)
         v = p.(flatName);
     elseif isfield(p, field)

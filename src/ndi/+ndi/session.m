@@ -377,7 +377,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 'RestoreDeletedId', options.RestoreDeletedId);
         end % database_add()
 
-        function ndi_session_obj = database_rm(ndi_session_obj, doc_unique_id, options)
+        function [ndi_session_obj, report] = database_rm(ndi_session_obj, doc_unique_id, options)
             % DATABASE_RM - Remove an ndi.document with a given document ID from an ndi.session object
             %
             % NDI_SESSION_OBJ = DATABASE_RM(NDI_SESSION_OBJ, DOC_UNIQUE_ID)
@@ -399,6 +399,20 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % deleted is treated as success. Pass ErrIfNotFound=true when the
             % caller needs to know it asked for something that was not there.
             %
+            % [NDI_SESSION_OBJ, REPORT] = DATABASE_RM(...) also returns what
+            % was done with the dependents, denominator first:
+            %   dependents_found     dependents found (findalldependencies)
+            %   dependents_removed   removed with the documents
+            %   dependents_kept      kept because they are also a stated
+            %                        member of another session (only where
+            %                        membership is stated; ownedDependents)
+            %   dangling_edges       depends_on edges of the kept dependents
+            %                        that name a removed document
+            %   kept_ids             the ids of the kept dependents
+            % A kept dependent's edge to a removed document is left dangling;
+            % DATABASE_RM warns (NDISESSION:danglingDependents) when there is
+            % any.
+            %
             % See also: DATABASE_ADD, ndi.session
 
             % Declared rather than read out of varargin with vlt.data.assign:
@@ -418,6 +432,8 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 onMissing = 'ignore';
             end
 
+            report = struct('dependents_found', 0, 'dependents_removed', 0, ...
+                'dependents_kept', 0, 'dangling_edges', 0, 'kept_ids', {{}});
             if isempty(doc_unique_id)
                 return;
             end % nothing to do
@@ -444,6 +460,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 % still needs all memberships in the session"). A document
                 % named in DOC_UNIQUE_ID itself is still removed. Elsewhere
                 % each document has one session and nothing changes.
+                found_docs = dependent_docs;
                 dependent_docs = ndi_session_obj.ownedDependents(dependent_docs);
                 if numel(dependent_docs)>1
                     warning('NDISESSION:deletingDependents',['Also deleting ' int2str(numel(dependent_docs)) ' dependent docs.']);
@@ -469,6 +486,28 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 % batch at once does so (ndi.database/remove; did-schema
                 % #414, Decided by Jess Haley, 2026-12-03 [the session index
                 % has a batch remove]).
+                % the dependents kept (members of another session too): an
+                % edge of one to a removed document is left dangling; count
+                % and warn, never silently
+                report.dependents_found = numel(found_docs);
+                report.dependents_removed = numel(dependent_docs);
+                found_ids = cellfun(@(d) d.id(), found_docs, 'UniformOutput', false);
+                kept_ids = setdiff(found_ids, removed_ids, 'stable');
+                report.dependents_kept = numel(kept_ids);
+                report.kept_ids = reshape(kept_ids, 1, []);
+                for i = 1:numel(found_docs)
+                    if ~any(strcmp(found_ids{i}, kept_ids))
+                        continue;
+                    end
+                    report.dangling_edges = report.dangling_edges + ...
+                        sum(ismember(ndi.session.edgeTargets(found_docs{i}), removed_ids));
+                end
+                if report.dangling_edges > 0
+                    warning('NDISESSION:danglingDependents', ['Kept %d dependent doc(s) ' ...
+                        'that also belong to another session; %d of their depends_on ' ...
+                        'edge(s) now name a removed document.'], ...
+                        report.dependents_kept, report.dangling_edges);
+                end
                 ndi_session_obj.database.remove(removed_ids, 'OnMissing', onMissing);
             else
                 error(['Did not think we could get here..notify steve.']);
@@ -556,10 +595,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 sid = char(ndi_session_obj.id());
                 inSession = options.AnySession || ...
                     strcmp(char(did2.schema.cache.sessionIdOf(d.toStruct())), sid);
-                if ~inSession && ismethod(db.db, 'sessionsOf')
+                if ~inSession && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionsOf')
                     % by stated membership, as database_search finds it (a
                     % flat v2 document stores no session id; a supporting
-                    % document belongs to every session that uses it)
+                    % document belongs to every session that uses it); only
+                    % where membership is stated, so a schema that stores
+                    % the session reads exactly as before
                     inSession = any(strcmp(db.db.sessionsOf(id), sid));
                 end
                 if inSession
@@ -663,6 +704,22 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
         end % inSessionQuery()
 
+        function q = valuesScopeQuery(ndi_session_obj, searchparameters)
+            % VALUESSCOPEQUERY - the session scope of DATABASE_SEARCH_VALUES / _JSON
+            %
+            % Q = VALUESSCOPEQUERY(NDI_SESSION_OBJ, SEARCHPARAMETERS): where
+            % membership is stated (ndi.v2.sessionIsStated), scoped as
+            % database_search is (INSESSIONQUERY: member_of_session, a flat
+            % v2 document storing no session id); on any other schema
+            % SEARCHPARAMETERS AND base.session_id = <this session's id>,
+            % exactly as before.
+            if ndi.v2.sessionIsStated()
+                q = ndi_session_obj.inSessionQuery(searchparameters);
+            else
+                q = searchparameters & ndi.query('base.session_id','exact_string',ndi_session_obj.id());
+            end
+        end % valuesScopeQuery()
+
         function tf = statedMember(ndi_session_obj, doc)
             % STATEDMEMBER - is a document a stated member of this session (or of none)?
             %
@@ -737,9 +794,8 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     || ~ismethod(db.db, 'searchValues')
                 return;
             end
-            % scoped as database_search is (inSessionQuery)
             q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
-                ndi_session_obj.inSessionQuery(searchparameters));
+                ndi_session_obj.valuesScopeQuery(searchparameters));
             % VARARGIN: searchValues' name/value options ('AllElements')
             rows = db.db.searchValues(q2, paths, varargin{:});
         end % database_search_values()
@@ -809,9 +865,8 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     || ~ismethod(db.db, 'searchJson')
                 return;
             end
-            % scoped as database_search is (inSessionQuery)
             q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
-                ndi_session_obj.inSessionQuery(searchparameters));
+                ndi_session_obj.valuesScopeQuery(searchparameters));
             rows = db.db.searchJson(q2, paths);
         end % database_search_json()
 
@@ -1666,6 +1721,31 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
     end % methods (Protected)
 
     methods (Static) % regular static methods
+        function ids = edgeTargets(doc)
+            % EDGETARGETS - the document ids every depends_on edge of DOC names
+            %
+            % IDS = ndi.session.edgeTargets(DOC), DOC an ndi.document: a
+            % cellstr of the non-empty `value` (or `document_id`) of each
+            % depends_on entry, in either layout.
+            ids = {};
+            p = doc.document_properties;
+            if ~isfield(p, 'depends_on') || isempty(p.depends_on)
+                return;
+            end
+            dep = p.depends_on;
+            if isstruct(dep), dep = num2cell(dep); end
+            for k = 1:numel(dep)
+                e = dep{k};
+                v = '';
+                if isfield(e, 'document_id'), v = e.document_id;
+                elseif isfield(e, 'value'), v = e.value;
+                end
+                if (ischar(v) || isstring(v)) && ~isempty(char(v))
+                    ids{end+1} = char(v); %#ok<AGROW>
+                end
+            end
+        end % edgeTargets()
+
         function S = statedDocuments(documents, sessionIds)
             % STATEDDOCUMENTS - which documents carry no session id because membership is stated
             %

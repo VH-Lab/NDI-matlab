@@ -1,4 +1,4 @@
-function name = fieldName(name)
+function name = fieldName(name, className)
 %FIELDNAME The name the loaded v2 schema gives a field renamed by name.
 %
 %   NAME = ndi.v2.fieldName(NAME) is ndi.v2.flatFieldName('', NAME): the
@@ -6,7 +6,15 @@ function name = fieldName(name)
 %   renames on a nested one (did-schema `main`, no layout key); NAME may be
 %   either spelling, and may be a field path ('filename', 'dimensions[*].n';
 %   its first segment is the field). A name that was not renamed is
-%   returned unchanged. It covers the renames made by name whatever the
+%   returned unchanged. The rename is routed through the class that
+%   declares the field (global_identifier: entity; file_pattern,
+%   epoch_map_pattern, epoch_map_format: epoch_file_pattern; filename,
+%   file_created, file_modified: data_body), and made on a flat schema only
+%   when that class declares the new name and not the old one.
+%   NAME = ndi.v2.fieldName(NAME, CLASSNAME) routes it through CLASSNAME,
+%   the class the field is written on (ndi.v2.flatFieldName(CLASSNAME,
+%   NAME)): a field of a class that does not declare the renamed name keeps
+%   its name. It covers the renames made by name whatever the
 %   class ([field renames for consistency] and the file part of
 %   [timestamps, entity_type and text_kind], Jess Haley, 2026-12-01;
 %   epoch_map_format -> probe_map_class, Jess Haley, 2026-12-10). A rename
@@ -24,7 +32,8 @@ function name = fieldName(name)
 
 arguments
     name {mustBeTextScalar}
+    className {mustBeTextScalar} = ''
 end
 
-name = ndi.v2.flatFieldName('', name);
+name = ndi.v2.flatFieldName(className, name);
 end
