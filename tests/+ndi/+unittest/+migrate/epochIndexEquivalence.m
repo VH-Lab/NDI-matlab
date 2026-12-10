@@ -178,7 +178,7 @@ T = struct('manifest', '', 'epoch', '', 'anchor', '', 'statement', '', 'wiring',
 docs = S.database_search(ndi.vintage.ingestedQuery(sys.nav, S.id()));
 for k = 1:numel(docs)
     p = docs{k}.document_properties;
-    if ~isfield(p, 'ingestion_manifest'); continue; end
+    if ~ndi.v2.hasBlock(p, 'ingestion_manifest'); continue; end   % either layout
     T.manifest = char(ndi.document.idOf(p));
     T.epoch = char(docs{k}.dependency_value('epoch_id', 'ErrorIfNotFound', 0));
     break;
