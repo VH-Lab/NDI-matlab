@@ -670,6 +670,68 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(r3.timing_file, 'declared, not located');
         end
 
+        function testAPresentationFileNotAvailableIsReportedById(testCase)
+            % Decided by Jess Haley, 2026-12-11 [unreadable presentation
+            % file stays attached; term check after nodes] (1): a
+            % presentation_time.bin that cannot be read where migration
+            % runs (not on this computer, or unreadable) leaves the
+            % presentation migrated from its JSON with the file still
+            % attached, and the run's migration report lists it by id as
+            % "presentation file not available"; a file that was read is
+            % not listed
+            testCase.assumeFalse(isempty(which('did2.convert.migrationReport')), ...
+                'did2.convert.migrationReport (DID-matlab V2) is not on the path');
+            did2.convert.migrationReport('begin');
+            testCase.addTeardown(@() did2.convert.migrationReport('end'));
+            stims = { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) };
+            census = struct('file_not_available', 0, 'file_not_available_ids', {{}});
+            % not on this computer
+            gone = presentationBody('pres_gone', [1 2], stims);
+            [mg, ~, rg] = emit(testCase, gone, [], 'PresentationTimeFile', ...
+                fullfile(tempname, 'presentation_time.bin'));
+            census = ndi.migrate.internal.presentationFileNotAvailable(census, rg, mg, 'pres_gone');
+            % declared but not located (no path given), and unreadable (the
+            % status the fold gives when NDI's reader throws: set here, since
+            % the reader reads any bytes it is given without throwing)
+            here = presentationBody('pres_nowhere', [1 2], stims);
+            [mn, ~, rn] = emit(testCase, here);
+            testCase.assertEqual(rn.timing_file, 'declared, not located');
+            census = ndi.migrate.internal.presentationFileNotAvailable(census, rn, mn, 'pres_nowhere');
+            junk = presentationBody('pres_junk', [1 2], stims);
+            [mj, ~, rj] = emit(testCase, junk, [], 'PresentationTimeFile', ...
+                fullfile(tempname, 'presentation_time.bin'));
+            rj.timing_file = 'unreadable: Invalid file identifier.';
+            census = ndi.migrate.internal.presentationFileNotAvailable(census, rj, mj, 'pres_junk');
+            % read, but of the wrong length: the file was read, so it is not
+            % "not available" (it falls back as before)
+            short = presentationBody('pres_short', [1 2], stims);
+            fs = writePresentationTimeFile(testCase, 100, 101);
+            [ms, ~, rs] = emit(testCase, short, [], 'PresentationTimeFile', fs);
+            testCase.assertEqual(rs.timing_file, '1 entr(ies) for 2 trial(s)');
+            census = ndi.migrate.internal.presentationFileNotAvailable(census, rs, ms, 'pres_short');
+            % read: not listed
+            read = presentationBody('pres_read', [1 2], stims);
+            f = writePresentationTimeFile(testCase, [100 200], [101 201]);
+            [mr, ~, rr] = emit(testCase, read, [], 'PresentationTimeFile', f);
+            testCase.assertEqual(rr.timing_file, 'read');
+            census = ndi.migrate.internal.presentationFileNotAvailable(census, rr, mr, 'pres_read');
+
+            ids = {char(did2.document.idOf(mg)), char(did2.document.idOf(mn)), ...
+                char(did2.document.idOf(mj))};
+            fprintf('  presentations: 5 folded; file not available: %d (%s)\n', ...
+                census.file_not_available, strjoin(census.file_not_available_ids, ', '));
+            testCase.verifyEqual(census.file_not_available, 3);
+            testCase.verifyEqual(census.file_not_available_ids, ids);
+            testCase.verifyEqual(mg.files, gone.files, 'the file stays attached');
+            testCase.verifyEqual(mn.files, here.files, 'the file stays attached');
+            R = did2.convert.migrationReport('collect', {mg, mn, mj, ms, mr});
+            nf = R.inputs_not_found;
+            testCase.verifyEqual(sort({nf.document_id}), sort(ids), ...
+                'each presentation whose file could not be read is listed by id, and only those');
+            testCase.verifyEqual(unique({nf.reason}), {'presentation file not available'});
+            testCase.verifyEqual(unique({nf.input}), {'presentation_time.bin'});
+        end
+
         function testNaNOffsetsInTheFileWriteOnsetsOnly(testCase)
             pres = presentationBody('pres_nanoff', [1 2], ...
                 { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });

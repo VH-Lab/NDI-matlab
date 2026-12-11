@@ -4099,6 +4099,10 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
         % report]) of the document it belongs to, now that the presentation
         % folds
         report = recordStimulusCarries(report, rep);
+        % [unreadable presentation file stays attached] (Jess Haley,
+        % 2026-12-11): a presentation_time.bin that cannot be read here is
+        % kept attached and the presentation is listed by id
+        report.timing = ndi.migrate.internal.presentationFileNotAvailable(report.timing, rep, manip, presId);
         % the inline presentation_time fields the fold writes nowhere (their
         % home is not decided): counted and listed per document, never
         % dropped silently (stimulusPresentationToItem, INLINE TIMING FIELDS
@@ -4567,7 +4571,9 @@ function t = newTimingCensus()
         'events_planned',            0, ...
         'events_not_placed',         0, ...
         'file_decoded',              0, ...
-        'file_dropped',              0);
+        'file_dropped',              0, ...
+        'file_not_available',        0, ...
+        'file_not_available_ids',    {{}});
 end
 
 function t = tallyTiming(t, rep)

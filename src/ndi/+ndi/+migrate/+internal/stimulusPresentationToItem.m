@@ -983,15 +983,22 @@ function [b, report] = carryFiles(b, v1Body, report)
 %   when none is), stimopen / stimclose as the setup and shutdown
 %   covariates or equal to onset / offset, one clock type, and no
 %   stimevents. It STAYS ATTACHED otherwise:
-%     - the file is not on this computer, unreadable, or not used (the
-%       corpora: the zips hold no binaries), so nothing was decoded;
+%     - the file is not on this computer or unreadable (the corpora: the
+%       zips hold no binaries), so nothing was decoded: Decided by Jess
+%       Haley, 2026-12-11 [unreadable presentation file stays attached;
+%       term check after nodes] (1): the presentation migrates what its
+%       JSON holds, keeps the reference to the binary attached, and the run
+%       reports it by id as "presentation file not available"
+%       (ndi.migrate.internal.presentationFileNotAvailable);
+%     - the file is not used (the dimension is frames), so nothing was
+%       decoded;
 %     - a field could not be placed (REPORT.setup_shutdown or
 %       stimulus_events_status says which);
 %     - its stimevents wait for their observations: ndi.migrate.local
 %       writes them after the epoch fold and then removes the file
 %       (REPORT.stimulus_events).
-%   Proposed (not decided): keeping the file in those cases; the decision
-%   names no home for bytes that cannot be read here.
+%   Proposed (not decided): keeping the file when it is not used or a field
+%   of it could not be placed; no decision names a home for those bytes.
 %   Locations are settled later, with every other migrated document's, by
 %   ndi.migrate.internal.settleIngestedFiles.
 report.timing_file_decoded = timingFileDecoded(report);
