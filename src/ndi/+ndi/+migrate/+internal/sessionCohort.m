@@ -32,7 +32,8 @@ arguments
     creationTimestamp (1,:) char
 end
 
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by default):
+% every term built here is registered (VH-Lab/NDI-matlab#1399).
 common = {'SessionId', sessionId, 'CreationTimestamp', creationTimestamp, ...
     'Validate', false};
 cohort = did2.build.document('entity', struct( ...   % `entity_type` flat (ndi.v2.flatFieldName)

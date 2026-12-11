@@ -130,10 +130,11 @@ for k = 1:numel(structs)
     args = {'Fields', struct(ndi.v2.fieldName('filename'), 'data.bin'), 'Compression', 'gzip', ...
         'Notes', desc, 'Id', id, 'SessionId', sid, 'Validate', false};
     if ~isempty(ts); args = [args, {'CreationTimestamp', ts}]; end %#ok<AGROW>
-    restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+    % the T19 TermRegistry check is left as the caller set it (armed by
+    % default): the format and the gzip codec are registered terms
+    % (VH-Lab/NDI-matlab#1399)
     body = did2.build.opaqueBody(owners(1), ...
         struct('node', 'EMPTY:0000367', 'name', 'NDI binary format'), args{:});
-    clear restore
     body.files.file_info = struct('name', 'body_data_0', 'locations', {dataBinLocations(s)});
     bodies{end+1} = body; %#ok<AGROW>
     consumed{end+1} = id; %#ok<AGROW>

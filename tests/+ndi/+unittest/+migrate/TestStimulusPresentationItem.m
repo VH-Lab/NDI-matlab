@@ -1481,6 +1481,52 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEmpty(m3); testCase.verifyNotEmpty(r3.reason);
         end
 
+        % ---- VH-Lab/NDI-matlab#1399: built with the T19 term check armed --
+
+        function testAStandaloneTimedItemIsBuiltWithTheTermCheckArmed(testCase)
+            % the presentation axes (OBI:0000807; onset and offset time,
+            % EMPTY:0000368 / EMPTY:0000369, in om:second-Time) and the
+            % standalone item are built with DID's strictMode 'TermRegistry'
+            % armed; the unit is the registered term, node and name
+            armTermCheck(testCase);
+            pres = presentationBody('pres_armed', [1 2 1], ...
+                { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
+            pres.stimulus_presentation.presentation_time = ...
+                [trialTime(0, 4) trialTime(5, 9) trialTime(10, 14)];
+            r = ndi.migrate.internal.bodyResolver({pres});
+            [d, ~, report] = ndi.migrate.internal.stimulusPresentationToItem(pres, r, [], ...
+                'LeaveUnplaced', false);
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed after the build');
+            testCase.verifyEmpty(report.reason);
+            testCase.verifyTrue(report.standalone);
+            testCase.verifyEqual(report.trials_with_timing, 3);
+            for name = {'onset time', 'offset time'}
+                c = covariateOf(d, name{1});
+                testCase.assertNotEmpty(c, name{1});
+                testCase.verifyEqual(char(c.unit.node), 'om:second-Time', name{1});
+                testCase.verifyEqual(char(c.unit.name), 'second', name{1});
+            end
+        end
+
+        function testHartleyOwnParametersAreBuiltWithTheTermCheckArmed(testCase)
+            % the manipulation's inline method parameters (the generator keys
+            % the shared basis does not read) are built armed
+            armTermCheck(testCase);
+            pres = presentationBody('pres_hartley', 1, hartleyGeneratorStim());
+            bodies = { pres, ...
+                responseScalar('resp_1', ndi.document.idOf(pres), 'elem_9'), ...
+                docBody('element', 'elem_9', {'subject_id', 'animal_1'}) };
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            seq = struct('item_ids', {{'g_a', 'g_b'}}, 'order', [1 2 1]);
+            [m, ~, report] = ndi.migrate.internal.stimulusPresentationToItem(pres, r, seq);
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed after the build');
+            testCase.verifyEmpty(report.reason);
+            testCase.verifyTrue(isItemManipulation(m));
+            testCase.verifyEqual(report.hartley_own_parameters, 10);
+        end
+
     end
 end
 
@@ -1932,4 +1978,12 @@ end
 function tf = isItemManipulation(m)
 names = {m.document_class.superclasses.class_name};
 tf = strcmp(m.document_class.class_name, 'manipulation') && any(strcmp(names, 'item'));
+end
+
+function armTermCheck(testCase)
+% arm DID's T19 term check for this test, on a schema that has a registry
+testCase.assumeTrue(did2.schema.termIndex().present, ...
+    'the schema in use has no term registry: nothing to check against');
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 end

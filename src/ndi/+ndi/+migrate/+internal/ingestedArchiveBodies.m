@@ -1171,7 +1171,9 @@ function [value, body, written] = keyedTime(tb, kq, t0, storeDir)
 % always written into new files, and the body names its time channel
 % (condition "time channel", EMPTY:0000374, count KQ.number)
 written = {};
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by default):
+% every term built here is registered, and the format and compression kept
+% are pass 1's, built with the check on (VH-Lab/NDI-matlab#1399).
 sid = char(ndi.migrate.internal.sessionOf(tb, did2.schema.cache.sessionIdOf(tb)));
 ts = char(ndi.v2.rootField(tb, 'creation_timestamp', ''));   % either layout
 tsArg = {};
@@ -1261,9 +1263,9 @@ files.file_info = [out{:}];
 end
 
 function [body, scaleGap, scaleField, nameCounts] = sampledFromOpaque(b, rows, ci, type, types, abbrev, sr, n, seg, timeId, reader)
-% second-pass builders still write labels no registry row carries
-% (ndi.migrate.internal.termRegistryOff)
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by default):
+% every term built here is registered, and the format and compression kept
+% are pass 1's, built with the check on (VH-Lab/NDI-matlab#1399).
 ab = abbrev{strcmp(types, type)};
 [node, label] = channelTypeTerm(ab);
 timeTerm = struct('node', 'om:Time', 'name', 'time');
@@ -1731,7 +1733,8 @@ end
 function [docs, written] = eventDocuments(b, plan, sysId, anchors, storeDir, types, abbrev)
 % the observations, time values and bodies of the unpacked channels, and
 % their files (written last; deleted again if anything fails)
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by default):
+% every term built here is registered (VH-Lab/NDI-matlab#1399).
 docs = {};
 written = {};
 srcId = baseId(b);
