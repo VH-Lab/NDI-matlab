@@ -325,6 +325,12 @@ classdef TestImportHelpers < matlab.unittest.TestCase
             testCase.verifyEqual(S.reference, 's1');
             % the session folder has no study relation of its own: membership is the dataset's
             rel = S.database_search(ndi.v2.isaQuery('directed_relation'));
+            % its subjects' "participates in" relations to the session, where
+            % membership is stated ([every subject states its session]), are
+            % the session's own, not a study relation
+            rel = rel(~cellfun(@(r) ndi.v2.vocabIs('relation', ...
+                ndi.v2.blockOf(r.document_properties, 'directed_relation', 'relation'), ...
+                'participates_in'), rel));
             testCase.verifyEmpty(rel);
             % each session's link is one direct relation to the dataset document,
             % method "database linking" with its Pathname (Jess Haley

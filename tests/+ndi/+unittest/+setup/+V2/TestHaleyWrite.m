@@ -161,16 +161,33 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyEqual(ndi.v2.vocabHandle('entity_type', rig.subject.type), 'device');
                 testCase.verifyEqual(char(rig.subject.name), char(ndi.v2.blockOf(asys{k}, ndi.vintage.acquisitionConfigurationClass(), 'name')));
                 testCase.verifyFalse(isfield(rig.subject, 'local_identifier'), 'the rig device writes name only');
-                testCase.verifyEqual(edge(rig, 'session_id'), edge(asys{k}, 'session_id'), ...
-                    'in the system''s session');
-                testCase.verifyNotEmpty(edge(rig, 'session_id'));
+                if ndi.v2.sessionIsStated()
+                    % no v2 document stores its session; the rig states it
+                    % by "participates in" ([every rig states its session],
+                    % Jess Haley, 2026-12-11), where the migration writes it
+                    testCase.verifyEmpty(edge(rig, 'session_id'));
+                    if did2.convert.writesParticipation()
+                        testCase.verifyTrue(participatesIn(docs, ndi.document.idOf(rig)), ...
+                            'the rig states its session');
+                    end
+                else
+                    testCase.verifyEqual(edge(rig, 'session_id'), edge(asys{k}, 'session_id'), ...
+                        'in the system''s session');
+                    testCase.verifyNotEmpty(edge(rig, 'session_id'));
+                end
                 testCase.verifyEqual(ndi.document.idOf(rig), rigDeviceId(ndi.document.idOf(asys{k})), ...
                     'the id DID-matlab''s migration mints for a rig device');
             end
             testCase.verifyNumElements(unique(devices), numel(devices), 'one device per system');
 
             s = docs{strcmp(classes, 'session')};
-            testCase.verifyNotEmpty(s.depends_on, 'the session names its UTC extent');
+            if ndi.v2.sessionIsStated()
+                % the session names no time (its UTC extent is framed by the
+                % session) and, with no session_id edge, has no edge at all
+                testCase.verifyEmpty(edgeAll(s, 'time_reference_id'), 'the session names no time');
+            else
+                testCase.verifyNotEmpty(s.depends_on, 'the session names its UTC extent');
+            end
 
             b = docs(strcmp(classes, 'opaque_body'));
             b = b{cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'data_body', 'filename'), '2022-02-04_12-10-51_2.mp4'), b)};
@@ -2095,6 +2112,22 @@ depth = did2.convert.mintId('-depth');
 did2.convert.mintId('-push', configurationId);
 id = did2.convert.mintId('rig device');
 did2.convert.mintId('-popto', depth);
+end
+
+function tf = participatesIn(docs, entityId)
+% does a "participates in" relation among DOCS have ENTITYID as its child?
+tf = false;
+for k = 1:numel(docs)
+    d = docs{k};
+    if ~strcmp(d.document_class.class_name, 'directed_relation') || ...
+            ~strcmp(edge(d, 'child_id'), entityId)
+        continue;
+    end
+    if ndi.v2.vocabIs('relation', ndi.v2.blockOf(d, 'directed_relation', 'relation'), 'participates_in')
+        tf = true;
+        return;
+    end
+end
 end
 
 function v = edge(doc, name)
