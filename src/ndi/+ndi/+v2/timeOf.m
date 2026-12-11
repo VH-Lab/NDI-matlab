@@ -272,7 +272,7 @@ for i = 1:numel(ids)
         return;
     end
 end
-if isempty(ids) && isfield(p, 'depends_on') && ~isempty(ndi.v2.edgeIds(p, 'session_id')) ...
+if isempty(ids) && isfield(p, 'depends_on') && isV2Document(p) ...
         && ~any(strcmp(ndi.v2.classChain(p), 'statement'))
     % the time model: an entity names no time; its times are framed by it
     framed = framedTimes(container, did2.document.idOf(p));
@@ -284,6 +284,19 @@ if isempty(ids) && isfield(p, 'depends_on') && ~isempty(ndi.v2.edgeIds(p, 'sessi
         end
     end
 end
+end
+
+function tf = isV2Document(p)
+% a v2 document (props P): one with a `session_id` edge where the schema
+% stores the session; where membership is stated (ndi.v2.sessionIsStated)
+% a flat v2 document stores none ([session membership is stated, not
+% stored], Jess Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md),
+% and is told by its flat shape (ndi.v2.isFlatDocument). Asking for the edge
+% alone left every flat epoch and session unanchored, so a time counted
+% from an epoch never resolved (NDI-matlab No Cloud run 48839080358,
+% TestObjectLayer/testDuringAnotherStatement).
+tf = ~isempty(ndi.v2.edgeIds(p, 'session_id')) ...
+    || (ndi.v2.sessionIsStated() && ndi.v2.isFlatDocument(p));
 end
 
 function d = framedTimes(container, id)
