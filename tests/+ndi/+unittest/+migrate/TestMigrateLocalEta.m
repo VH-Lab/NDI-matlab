@@ -1214,6 +1214,66 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ['the graph does not close. ' resultDiag(result)]);
         end
 
+        function testInlineTimingFieldsNotPlacedAreCountedAndListed(testCase)
+            % The deprecated inline presentation_time holds stimopen,
+            % stimclose, stimevents and clocktype per trial beside onset and
+            % offset; the fold writes only onset and offset. Their home is
+            % not decided, so the run must COUNT and LIST them by document
+            % (result.secondPass.stimulusSequence, and the counts in the
+            % run's migration report), never drop them silently.
+            subjId  = 'aabb1122ccdd3344_5500000000000060';
+            recElem = 'aabb1122ccdd3344_5500000000000061';
+            stimEl  = 'aabb1122ccdd3344_5500000000000062';
+            presId  = 'aabb1122ccdd3344_5500000000000063';
+            respId  = 'aabb1122ccdd3344_5500000000000064';
+            pres = makeStimulusPresentation(presId, stimEl);
+            pres.document_class.superclasses = [pres.document_class.superclasses, ...
+                struct('class_name', 'epochid', 'class_version', '1.0.0')];
+            pres.epochid = struct('epochid', 't00001');
+            pres.stimulus_presentation.presentation_time = struct( ...
+                'clocktype', {'dev_local_time', 'dev_local_time'}, ...
+                'stimopen', {5.9, 6.9}, 'onset', {6, 7}, 'offset', {6.5, 7.5}, ...
+                'stimclose', {6.6, 7.6}, 'stimevents', {[6.1 6.2], []});
+            bodies = { ...
+                jsonencode(makeSessionDoc(session())), ...
+                jsonencode(makeSubject(subjId)), ...
+                jsonencode(makeRecordingElement(recElem, subjId)), ...
+                jsonencode(makeStimulatorElement(stimEl, subjId)), ...
+                jsonencode(makeElementEpoch(stimEl, 't00001', 'dev_local_time')), ...
+                jsonencode(makeStimulusResponse(respId, presId, recElem)), ...
+                jsonencode(pres)};
+            result = runMigrate(testCase, bodies);
+            r = result.secondPass.stimulusSequence;
+            % denominators first
+            verifyEqual(testCase, r.presentations_read, 1, resultDiag(result));
+            verifyEqual(testCase, r.presentations_decomposed, 1, resultDiag(result));
+            verifyEqual(testCase, r.documents_with_inline_timing_not_placed, 1, resultDiag(result));
+            verifyEqual(testCase, r.inline_timing_not_placed, 4, resultDiag(result));
+            verifyEqual(testCase, sort(r.inline_timing_not_placed_names), ...
+                sort({'presentation_time.clocktype', 'presentation_time.stimopen', ...
+                'presentation_time.stimclose', 'presentation_time.stimevents'}));
+            byDoc = r.inline_timing_not_placed_by_document;
+            verifyNumElements(testCase, byDoc, 1);
+            if isempty(byDoc); return; end
+            verifyEqual(testCase, byDoc(1).id, presId);
+            trials = containers.Map(byDoc(1).fields, num2cell(byDoc(1).trials));
+            verifyEqual(testCase, trials('presentation_time.stimevents'), 1);
+            verifyEqual(testCase, trials('presentation_time.stimopen'), 2);
+            % the run's migration report holds the counts
+            found = false;
+            for k = 1:numel(result.migrationReport)
+                c = result.migrationReport(k).counts;
+                if isfield(c, 'run'); c = c.run; end
+                if isfield(c, 'stimulus_inline_timing_fields_not_placed')
+                    found = true;
+                    verifyEqual(testCase, c.stimulus_inline_timing_fields_not_placed, 4);
+                    verifyEqual(testCase, c.stimulus_documents_with_inline_timing_not_placed, 1);
+                end
+            end
+            verifyTrue(testCase, found, ['the run''s migration report does not count the ' ...
+                'inline presentation_time fields not placed']);
+        end
+
         function testPresentationOnsetsAreOffsetsFromItsEpochTimesStart(testCase)
             % [many onsets are data] (Jess Haley, 2026-11-30, did-schema
             % did_v2_go_forward_class_audit.md; did-schema #306): the

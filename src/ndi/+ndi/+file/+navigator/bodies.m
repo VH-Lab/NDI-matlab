@@ -137,7 +137,7 @@ classdef bodies < ndi.file.navigator
                 pattern = obj.fileparameters.filematch{1};
             end
             missing = {};
-            systems = S.database_search(ndi.vintage.acquisitionConfigurationQuery() & ...
+            systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
                 ndi.query('', 'depends_on', 'epoch_file_pattern_id', obj.id()) & inSession);
             for a = 1:numel(systems)
                 % the class's own name field, under either class name

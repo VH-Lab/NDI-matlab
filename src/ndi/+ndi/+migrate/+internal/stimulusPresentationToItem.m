@@ -264,6 +264,22 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %   times do not index it; the supplied frame times are used and the file is
 %   not read ('not used: the dimension is frames').
 %
+%   INLINE TIMING FIELDS NOT PLACED. The deprecated inline
+%   `presentation_time` block holds, per trial, more than `onset` and
+%   `offset` (decoder.m's old way: `stimopen`, `stimclose`, `stimevents`,
+%   `clocktype`). Only `onset` and `offset` are read, and only when the
+%   inline block is the timing source (2. above); the block is otherwise not
+%   written anywhere in the v2 documents (unplacedPresentationFields exempts
+%   the whole `presentation_time` field). Where those fields belong is not
+%   decided, so nothing is decided here; the loss is no longer silent:
+%   REPORT.inline_timing_not_placed lists, for a presentation that folds,
+%   each inline `presentation_time` field with a value in at least one
+%   trial that the fold does not write (`field`, as
+%   'presentation_time.<name>'), with `trials`, the number of trials giving
+%   it. ndi.migrate.local counts and lists them per document
+%   (stimulusSequence.inline_timing_not_placed*), prints them, and adds the
+%   counts to the run's migration report (`counts`).
+%
 %   CARRIED FIELDS. REPORT.carried_fields is a struct array {document_id,
 %   class, field, value, carry, reason}, one per v1 key this function writes
 %   no parameter for ([one-field carry in the migration report], Jess Haley,
@@ -533,6 +549,7 @@ if ~isempty(sequence)
     manipBody = itemBody(report.standalone, presentationId, sessionId, datestamp, ...
         entityId, stimulatorId, itemIds, value, dims, covs, report.distributive, ...
         '', swIds, ownParams);
+    report = inlineTimingNotPlaced(presentationBlock(v1Body), report);
     [manipBody, report] = carryFiles(manipBody, v1Body, report);
     return;
 end
@@ -669,6 +686,7 @@ softwareBodies = [softwareBodies, calcSoftware];
 manipBody = itemBody(report.standalone, presentationId, sessionId, datestamp, ...
     entityId, stimulatorId, itemIds, value, dims, covs, report.distributive, ...
     notesText, swIds);
+report = inlineTimingNotPlaced(block, report);
 [manipBody, report] = carryFiles(manipBody, v1Body, report);
 end
 
@@ -1646,6 +1664,7 @@ r = struct( ...
     'notes_not_written_standalone', false, ...
     'entity_id',           '', ...
     'unplaced_fields',     {{}}, ...
+    'inline_timing_not_placed', {struct('field', {}, 'trials', {})}, ...
     'carried_fields',      {emptyCarriedFields()}, ...
     'reason',              '');
 end
@@ -1813,6 +1832,54 @@ if ~isfield(block, 'presentation_order'); return; end
 raw = block.presentation_order;
 if isnumeric(raw) && ~isempty(raw)
     order = double(raw(:)');
+end
+end
+
+function report = inlineTimingNotPlaced(block, report)
+%INLINETIMINGNOTPLACED The inline `presentation_time` fields the fold does
+%   not write (INLINE TIMING FIELDS NOT PLACED in the help): every field
+%   with a value in at least one trial, except `onset` and `offset` when the
+%   inline block was the timing source. REPORT.inline_timing_not_placed, a
+%   struct array {field, trials}, in the block's field order.
+report.inline_timing_not_placed = struct('field', {}, 'trials', {});
+if ~isstruct(block) || ~isfield(block, 'presentation_time')
+    return;
+end
+times = block.presentation_time;
+if isstruct(times)
+    times = num2cell(times(:)');
+end
+if ~iscell(times) || isempty(times)
+    return;
+end
+placed = {};
+if strcmp(report.timing_source, 'inline (deprecated writer form)')
+    placed = {'onset', 'offset'};
+end
+names = {};
+counts = [];
+for k = 1:numel(times)
+    t = times{k};
+    if ~isstruct(t) || ~isscalar(t)
+        continue;
+    end
+    fn = fieldnames(t);
+    for j = 1:numel(fn)
+        if any(strcmp(fn{j}, placed)) || isempty(t.(fn{j}))
+            continue;
+        end
+        hit = find(strcmp(names, fn{j}), 1);
+        if isempty(hit)
+            names{end+1} = fn{j}; %#ok<AGROW>
+            counts(end+1) = 1; %#ok<AGROW>
+        else
+            counts(hit) = counts(hit) + 1;
+        end
+    end
+end
+for j = 1:numel(names)
+    report.inline_timing_not_placed(end+1) = struct('field', ...
+        ['presentation_time.' names{j}], 'trials', counts(j));
 end
 end
 

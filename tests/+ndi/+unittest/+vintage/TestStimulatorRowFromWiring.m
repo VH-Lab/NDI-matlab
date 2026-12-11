@@ -412,7 +412,7 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             testCase.assertNotEmpty(dev, 'the migrated session has no intan1 system');
             nav = dev.filenavigator;
             cls = nav.epochprobemap_class;
-            docs = S.database_search(ndi.vintage.ingestedQuery(nav.id(), S.id()));
+            docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id()));
             testCase.assertNumElements(docs, numel(testCase.Epochs), ...
                 'the migrated session does not hold one ingestion manifest per epoch');
         end

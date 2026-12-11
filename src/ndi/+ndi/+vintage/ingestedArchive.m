@@ -166,7 +166,9 @@ anchors = S.database_search(ndi.vintage.anchorQuery(epochIds));
 anchorIds = cellfun(@(d) d.id(), anchors, 'UniformOutput', false);
 
 % ---- this reader's systems and their recordings of the epoch ---------
-systems = S.database_search(ndi.vintage.acquisitionConfigurationQuery() & ...
+% INTERIM (ndi.vintage.sessionConfigurations): in the session and through
+% its rigs, until [DAQ setup is statements about the rig] lands
+systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
     ndi.query('', 'depends_on', 'reader_id', readerId) & inSession);
 statements = {};
 if ~isempty(anchors) && ~isempty(systems)

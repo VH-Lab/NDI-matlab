@@ -503,7 +503,7 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
                         expected = expected + 1;
                     end
                 end
-                found = s.database_search(ndi.vintage.ingestedQuery(navId, s.id()));
+                found = ndi.vintage.ingestedSearch(s, ndi.vintage.ingestedQuery(navId, s.id()));
                 E = ndi.vintage.ingestedEpochs(s, found, nav.epochprobemap_class);
                 withId = sum(~cellfun(@isempty, {E.epoch_id}));
                 withMap = sum(~cellfun(@isempty, {E.probemap}));

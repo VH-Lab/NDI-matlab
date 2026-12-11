@@ -1,4 +1,4 @@
-function E = ingestedEpochs(ndi_session_obj, docs, probemapClass, options)
+function [E, report] = ingestedEpochs(ndi_session_obj, docs, probemapClass, options)
 %INGESTEDEPOCHS Each ingested epoch's id, files and probe map, read from either vintage.
 %
 %   E = ndi.vintage.ingestedEpochs(SESSION, DOCS, PROBEMAPCLASS). DOCS are
@@ -124,6 +124,31 @@ function E = ingestedEpochs(ndi_session_obj, docs, probemapClass, options)
 %   [wiring read from the database only], [no new hidden epoch-id files].
 %   Such an entry is not kept in the derived index (it has no manifest).
 %
+%   A ROW WHOSE DEVICE STRING CANNOT BE DERIVED IS LEFT OUT, AND REPORTED.
+%   A row's devicestring is derived from its acquisition system (and the
+%   probe's wiring relation or acquisition_channels record). When the
+%   system the statement or wiring names cannot be read (so neither its
+%   name nor its channels place the probe), the devicestring would be '',
+%   which ndi.epoch.epochprobemap_daqsystem rejects ("Error in devicestring
+%   field") and which v1 never wrote: a v1 probe map row always names its
+%   device. Such a row is not built. It is counted and reported instead:
+%
+%     [E, REPORT] = ndi.vintage.ingestedEpochs(...) returns REPORT, a struct
+%       rows_inspected   the probe-map rows considered (statements and
+%                        wiring relations of the documents' own systems
+%                        whose probe was read), computed this call
+%       rows_unplaced    how many of them were left out for no devicestring
+%       unplaced         a struct array: probe_id (the element entity),
+%                        system_id, epoch_entity_id, source ('statement' or
+%                        'wiring') and source_id (that document's id)
+%
+%   and, when any row was left out, warns once per call
+%   (NDI:vintage:ingestedEpochs:rowNotPlaced) with the count and the probe
+%   ids. A manifest with a row left out is not stored in the derived index,
+%   so it is computed (and reported) again on every read until its system
+%   can be read. Index entries answered from the index were computed with
+%   every row placed, so they add nothing to the report.
+%
 %   See also ndi.vintage.ingestedQuery, ndi.file.navigator/selectfilegroups,
 %   ndi.vintage.folderEpochs.
 
@@ -137,6 +162,8 @@ arguments
 end
 
 E = struct('epoch_id', {}, 'files', {}, 'probemap', {}, 'vintage', {});
+report = struct('rows_inspected', 0, 'rows_unplaced', 0, 'unplaced', ...
+    struct('probe_id', {}, 'system_id', {}, 'epoch_entity_id', {}, 'source', {}, 'source_id', {}));
 % statements: epoch entity id -> the statements timed onto it, read ahead
 % (Batch); relations: the wiring relations read ahead, [] when not read
 cache = struct('doc', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
@@ -146,7 +173,8 @@ cache = struct('doc', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
     'wiringGroups', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
     'own', containers.Map('KeyType', 'char', 'ValueType', 'logical'), ...
     'subjectString', containers.Map('KeyType', 'char', 'ValueType', 'char'), ...
-    'subjectChain', containers.Map('KeyType', 'char', 'ValueType', 'any'));
+    'subjectChain', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
+    'rigAsked', containers.Map('KeyType', 'char', 'ValueType', 'logical'));
 % THE DERIVED INDEX (ndi.vintage.epochIndex; Jess Haley, 2026-11-09:
 % "Build the derived index"): each migrated manifest's entry (epoch id,
 % files, probe-map rows) as computed below, kept with the ids it was read
@@ -192,8 +220,9 @@ for k = 1:numel(docs)
     if isEpochEntity(p)
         % a session folder's epoch (AN EPOCH ENTITY IN DOCS, above)
         epochDocId = did2.document.idOf(p);
-        [pm, cache] = probemapOf(ndi_session_obj, epochDocId, probemapClass, ...
+        [pm, cache, ~, ~, rep1] = probemapOf(ndi_session_obj, epochDocId, probemapClass, ...
             cache, options.PatternId);
+        report = addReport(report, rep1);
         E(end+1) = struct('epoch_id', localIdentifier(p), 'files', {{}}, ...
             'probemap', {pm}, 'vintage', 'V_eta'); %#ok<AGROW>
         continue;
@@ -220,12 +249,15 @@ for k = 1:numel(docs)
     if isempty(patternId)
         patternId = docs{k}.dependency_value('filenavigator_id', 'ErrorIfNotFound', 0);
     end
-    [pm, cache, rowsUsed, wiringDeps] = probemapOf(ndi_session_obj, epochDocId, probemapClass, ...
+    [pm, cache, rowsUsed, wiringDeps, rep1] = probemapOf(ndi_session_obj, epochDocId, probemapClass, ...
         cache, patternId);
+    report = addReport(report, rep1);
     files = ndi.vintage.manifestFiles(p, epochId);
     E(end+1) = struct('epoch_id', epochId, 'files', {files}, 'probemap', {pm}, ...
         'vintage', 'V_eta'); %#ok<AGROW>
-    if useIndex
+    if useIndex && isempty(rep1.unplaced)
+        % (a manifest with a row left out is not indexed: it is computed,
+        % and reported, again until its system can be read)
         newKeys{end+1} = mid; %#ok<AGROW>
         newValues{end+1} = toIndex(epochId, pm, rowsUsed); %#ok<AGROW>
         newDeps{end+1} = unique([depsOf(cache, mid, epochDocId, patternId), wiringDeps]); %#ok<AGROW>
@@ -235,6 +267,29 @@ if useIndex && ~isempty(newKeys)
     ndi.vintage.epochIndex('put', ndi_session_obj, 'ndi.epochs.navigator', probemapClass, ...
         newKeys, newValues, newDeps);
 end
+if report.rows_unplaced > 0
+    probes = unique({report.unplaced.probe_id}, 'stable');
+    warning('NDI:vintage:ingestedEpochs:rowNotPlaced', ...
+        ['%d of %d probe-map row(s) inspected were left out: no devicestring could be ' ...
+        'derived (the acquisition system the row names could not be read, so no wiring ' ...
+        'relation or channel record places the probe). v1 never wrote such a row. ' ...
+        'Probe id(s) (%d): %s'], report.rows_unplaced, report.rows_inspected, ...
+        numel(probes), strjoin(probes, ', '));
+end
+end
+
+function report = addReport(report, r)
+% the call's report, with one epoch's rows added
+report.rows_inspected = report.rows_inspected + r.rows_inspected;
+report.rows_unplaced = report.rows_unplaced + numel(r.unplaced);
+report.unplaced = [report.unplaced, r.unplaced];
+end
+
+function r = noteUnplaced(r, probeId, sysId, epochDocId, source, sourceId)
+% one row left out for no devicestring (A ROW WHOSE DEVICE STRING CANNOT BE
+% DERIVED, in the header)
+r.unplaced(end+1) = struct('probe_id', char(probeId), 'system_id', char(sysId), ...
+    'epoch_entity_id', char(epochDocId), 'source', source, 'source_id', char(sourceId));
 end
 
 function ids = manifestIds(docs)
@@ -322,8 +377,12 @@ end
 
 % ===================== the probe map, put back together ===================
 
-function [pm, cache, rows, wiringDeps] = probemapOf(S, epochDocId, probemapClass, cache, patternId)
+function [pm, cache, rows, wiringDeps, rep] = probemapOf(S, epochDocId, probemapClass, cache, patternId)
 pm = [];
+% the rows inspected and those left out for no devicestring (the header's
+% A ROW WHOSE DEVICE STRING CANNOT BE DERIVED)
+rep = struct('rows_inspected', 0, 'unplaced', ...
+    struct('probe_id', {}, 'system_id', {}, 'epoch_entity_id', {}, 'source', {}, 'source_id', {}));
 rows = struct('n', {{}}, 'r', [], 't', {{}}, 'd', {{}}, 's', {{}});   % the rows made, for the index
 wiringDeps = {};   % the ids the rows from wiring alone were read from (the index's deps)
 if isempty(epochDocId)
@@ -400,6 +459,16 @@ for i = 1:numel(statements)
                 cache, ed.anchors{i}, first(i));
         end
     end
+    rep.rows_inspected = rep.rows_inspected + 1;
+    if isempty(strtrim(char(devicestring)))
+        % no system read, so nothing places the probe: v1 never had this
+        % row, and ndi.epoch.epochprobemap_daqsystem rejects it
+        rowSys = sysId;
+        if isempty(rowSys), rowSys = acId; end
+        rep = noteUnplaced(rep, elId, rowSys, epochDocId, 'statement', ...
+            char(statements{i}.id()));
+        continue;
+    end
     key = strjoin({el.name, num2str(el.reference), el.type, devicestring, subjectString}, char(0));
     if any(strcmp(seen, key))
         continue;
@@ -458,6 +527,12 @@ for w = 1:numel(wirings)
     wiringDeps = [wiringDeps, {el.subject_id}]; %#ok<AGROW>
     if ~isempty(el.subject_id) && isKey(cache.subjectChain, el.subject_id)
         wiringDeps = [wiringDeps, reshape(cache.subjectChain(el.subject_id), 1, [])]; %#ok<AGROW>
+    end
+    rep.rows_inspected = rep.rows_inspected + 1;
+    if isempty(strtrim(char(devicestring)))
+        % the wiring's system could not be read: no devicestring (as above)
+        rep = noteUnplaced(rep, elId, sysId, epochDocId, 'wiring', char(rel.id()));
+        continue;
     end
     key = strjoin({el.name, num2str(el.reference), el.type, devicestring, subjectString}, char(0));
     if any(strcmp(seen, key))
@@ -637,18 +712,19 @@ end
 function [tf, cache] = isOwnSystem(S, sysId, acId, patternId, cache)
 % Is the row's acquisition system the one whose epoch file pattern is
 % PATTERNID? True when either is not stated.
+% The system is read first, whatever PATTERNID (systemDoc: in the session,
+% else among its rigs' configurations; INTERIM, see systemDoc), so the
+% row's devicestring (deviceString, ndi.vintage.wiredDeviceString) finds it
+% in the cache.
 tf = true;
-if isempty(patternId)
-    return;
-end
 if isempty(sysId) && ~isempty(acId)
     [ac, cache] = docById(S, acId, cache);
     if ~isempty(ac)
         sysId = ac.dependency_value('acquisition_system_id', 'ErrorIfNotFound', 0);
     end
 end
-[sys, cache] = docById(S, sysId, cache);
-if isempty(sys)
+[sys, cache] = systemDoc(S, sysId, cache);
+if isempty(patternId) || isempty(sys)
     return;
 end
 p = sys.dependency_value('epoch_file_pattern_id', 'ErrorIfNotFound', 0);
@@ -737,6 +813,54 @@ if ~isempty(d)
     end
 end
 cache.element(id) = el;
+end
+
+function [d, cache] = systemDoc(S, id, cache)
+% The acquisition configuration ID: read by id in the session (docById),
+% else, where membership is stated, among the configurations of the
+% session's rigs (ndi.vintage.sessionConfigurations, as
+% ndi.session/daqsystem_load finds them), kept in cache.doc either way.
+% INTERIM: a configuration states no session of its own, so the in-session
+% search alone does not find it (Dab getprobes); until [DAQ setup is
+% statements about the rig] lands. Asked once per id per call.
+[d, cache] = docById(S, id, cache);
+if ~isempty(d) || isempty(id) || isKey(cache.rigAsked, id)
+    return;
+end
+cache = rigConfigurationsById(S, {id}, cache);
+d = cache.doc(id);
+end
+
+function cache = rigConfigurationsById(S, ids, cache)
+% For each of IDS not yet found (cache.doc holds [] or nothing), the
+% session's rigs' configuration with that id (systemDoc; INTERIM), filed in
+% cache.doc; every id is marked asked (cache.rigAsked).
+ids = unique(reshape(cellstr(ids), 1, []), 'stable');
+ids = ids(~cellfun(@isempty, ids));
+if isempty(ids)
+    return;
+end
+ids = ids(~isKey(cache.rigAsked, ids));
+missing = {};
+for k = 1:numel(ids)
+    cache.rigAsked(ids{k}) = true;
+    if ~isKey(cache.doc, ids{k}) || isempty(cache.doc(ids{k}))
+        missing{end+1} = ids{k}; %#ok<AGROW>
+        cache.doc(ids{k}) = [];
+    end
+end
+if isempty(missing) || ~ndi.v2.sessionIsStated()
+    return;
+end
+for c = 1:200:numel(missing)
+    part = missing(c:min(c + 199, numel(missing)));
+    found = ndi.vintage.sessionRigConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
+        ndi.v2.anyOf(cellfun(@(i) ndi.query('base.id', 'exact_string', i, ''), ...
+            part, 'UniformOutput', false)));
+    for f = 1:numel(found)
+        cache.doc(char(found{f}.id())) = found{f};
+    end
+end
 end
 
 function [d, cache] = docById(S, id, cache)
@@ -953,6 +1077,9 @@ entityIds = [ed.el, ed.entity, ed.subject, wiredProbes];
 rigIds = rigIds(~cellfun(@isempty, rigIds));
 entityIds = entityIds(~cellfun(@isempty, entityIds));
 cache = remember(cache, ndi.vintage.docsById(S, rigIds));
+% INTERIM (systemDoc): the systems the session's search does not find, among
+% its rigs' configurations; until [DAQ setup is statements about the rig]
+cache = rigConfigurationsById(S, [ed.sys, wiredSystems], cache);
 cache = remember(cache, ndi.vintage.docsById(S, entityIds, 'LightPaths', ...
     {'entity.local_identifier', 'entity.name', 'entity.type.node', 'entity.type.name'}, ...
     'RawBlocks', {'base', 'entity'}));

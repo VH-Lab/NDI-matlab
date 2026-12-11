@@ -118,7 +118,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 ( ndi.v2.classFieldQuery('acquisition_configuration','name','exact_string',dev.name,'') | ...
                   ndi.query('acquisition_system.name','exact_string',dev.name,'') | ...
                   ndi.query('base.name','exact_string',dev.name,'') );
-            search_result1 = ndi_session_obj.database_search(sq1);
+            search_result1 = ndi.vintage.sessionConfigurations(ndi_session_obj, sq1);   % the rig's, where membership is stated
             if (numel(search_result) == 0) & (numel(search_result1) == 0)
                 % no match was found, can add to the database
                 doc_set = dev.newdocument();

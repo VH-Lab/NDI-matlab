@@ -634,6 +634,63 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(report.trials_with_timing, 1);
         end
 
+        % ============ inline timing fields not placed (reported) =============
+
+        function testInlineTimingFieldsTheFoldDoesNotWriteAreReported(testCase)
+            % The deprecated inline presentation_time (decoder.m's old way)
+            % holds stimopen, stimclose, stimevents and clocktype beside onset
+            % and offset. Only onset and offset are written (the onset and
+            % offset time covariates); the rest have no decided home, so they
+            % must be REPORTED, never dropped silently (INLINE TIMING FIELDS
+            % NOT PLACED in stimulusPresentationToItem's help).
+            pres = presentationBody('pres_inline_extra', [1 2 1], ...
+                { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
+            t = [trialTime(0, 4) trialTime(5, 9) trialTime(10, 14)];
+            t(2).stimevents = [6 7];   % one trial with stimulus events
+            pres.stimulus_presentation.presentation_time = t;
+            [m, ~, report] = emit(testCase, pres);
+            testCase.verifyEqual(report.timing_source, 'inline (deprecated writer form)');
+            testCase.verifyEqual(covariateOf(m, 'onset time').numeric(:)', [0 5 10]);
+            nt = report.inline_timing_not_placed;
+            fprintf('  inline fields not placed: %s\n', strjoin(arrayfun(@(e) ...
+                sprintf('%s (%d)', e.field, e.trials), nt, 'UniformOutput', false), ', '));
+            testCase.verifyEqual(sort({nt.field}), sort({'presentation_time.clocktype', ...
+                'presentation_time.stimopen', 'presentation_time.stimclose', ...
+                'presentation_time.stimevents'}), ...
+                'the inline fields the fold writes nowhere are not all reported');
+            trials = containers.Map({nt.field}, num2cell([nt.trials]));
+            testCase.verifyEqual(trials('presentation_time.clocktype'), 3);
+            testCase.verifyEqual(trials('presentation_time.stimopen'), 3);
+            testCase.verifyEqual(trials('presentation_time.stimclose'), 3);
+            testCase.verifyEqual(trials('presentation_time.stimevents'), 1, ...
+                'stimevents is given by one trial only');
+        end
+
+        function testWithTheFileTheWholeInlineBlockIsReportedNotPlaced(testCase)
+            % presentation_time.bin is the timing source: no inline field is
+            % written, onset and offset included, so all are reported
+            pres = presentationBody('pres_inline_file', [1 2], ...
+                { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
+            pres.stimulus_presentation.presentation_time = [trialTime(0, 4) trialTime(5, 9)];
+            f = writePresentationTimeFile(testCase, [100 200], [101 201]);
+            [~, ~, report] = emit(testCase, pres, [], 'PresentationTimeFile', f);
+            testCase.verifyEqual(report.timing_source, 'presentation_time.bin');
+            testCase.verifyEqual(sort({report.inline_timing_not_placed.field}), ...
+                sort({'presentation_time.clocktype', 'presentation_time.stimopen', ...
+                'presentation_time.onset', 'presentation_time.offset', ...
+                'presentation_time.stimclose'}));
+        end
+
+        function testNoInlineBlockReportsNoInlineField(testCase)
+            % the real-shaped document (no inline block): nothing to report
+            pres = presentationBody('pres_no_inline', [1 2], ...
+                { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
+            [~, ~, report] = emit(testCase, pres);
+            testCase.verifyTrue(isfield(report, 'inline_timing_not_placed'), ...
+                'the report has no inline_timing_not_placed list');
+            testCase.verifyEmpty(report.inline_timing_not_placed);
+        end
+
         % ================= the grating guard ===============================
 
         function testHartleyWithoutEnumerationIsOneHartleyStimulusMethod(testCase)
@@ -1349,7 +1406,7 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'image_file_note'; 'rcgrating_without_enumeration'; ...
                 'hartley_own_parameters'; ...
                 'notes_not_written_standalone'; 'entity_id'; 'unplaced_fields'; ...
-                'carried_fields'; 'reason'};
+                'inline_timing_not_placed'; 'carried_fields'; 'reason'};
             pres = presentationBody('pres_1', 1, { gratingStim(0, 0.04, 0.5) });
             pres.base.datestamp = '';    % refused before anything is read
             r = ndi.migrate.internal.bodyResolver({pres});
