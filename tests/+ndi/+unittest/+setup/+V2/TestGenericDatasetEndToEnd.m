@@ -100,6 +100,18 @@ classdef TestGenericDatasetEndToEnd < matlab.unittest.TestCase
             % session_id is an edge: to the session for its documents, to the
             % dataset for the dataset's; the session's own points at itself
             sessionOf = @(id) ndi.v2.sessionIdOf(ndi.v2.props(ndi.v2.getDocument(S, id)));
+            if ndi.v2.sessionIsStated()
+                % membership is stated: no v2 document stores a session id;
+                % the session and the dataset entities name themselves
+                testCase.verifyEqual(sessionOf(testCase.Id.session), testCase.Id.session, 'session');
+                testCase.verifyEqual(sessionOf(testCase.Id.dataset), testCase.Id.dataset, 'dataset');
+                for n = {'organism', 'tissue', 'camera', 'observation', 'body', ...
+                        'manipulation', 'method', 'calculation', 'timeReference', 'partOf', ...
+                        'instanceOf', 'strain', 'species', 'abbreviation', 'os', 'software'}
+                    testCase.verifyEmpty(sessionOf(testCase.Id.(n{1})), n{1});
+                end
+                return;
+            end
             for n = {'session', 'organism', 'tissue', 'camera', 'observation', 'body', ...
                     'manipulation', 'method', 'calculation', 'timeReference', 'partOf', 'instanceOf'}
                 testCase.verifyEqual(sessionOf(testCase.Id.(n{1})), testCase.Id.session, n{1});
