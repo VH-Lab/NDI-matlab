@@ -712,7 +712,19 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             % compile; Jess Haley, 2026-11-06: "Speed can't be slower than
             % v1"), else by that search
             if ismethod(session, 'database_read_id') && (ischar(id) || (isstring(id) && isscalar(id)))
-                d = session.database_read_id(char(id));
+                % Where membership is stated (ndi.v2.sessionIsStated), a
+                % component a session's system names by id (its reader,
+                % file pattern, parameter readers) is read whatever its
+                % session: it is a supporting document, a member only of
+                % the sessions that use it, and the system itself is found
+                % through the session's rig ([every rig states its
+                % session], Jess Haley, 2026-12-11). Elsewhere, in this
+                % session only, as before.
+                if ndi.v2.sessionIsStated()
+                    d = session.database_read_id(char(id), 'AnySession', true);
+                else
+                    d = session.database_read_id(char(id));
+                end
                 if isempty(d); docs = {}; else; docs = {d}; end
             else
                 docs = session.database_search(ndi.query('base.id','exact_string',id,''));

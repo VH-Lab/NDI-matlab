@@ -862,12 +862,20 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
 
             o = result.references.orphans;
             verifyGreaterThan(testCase, numel(o), 0, resultDiag(result));
+            % where the migration writes it (did2.convert.writesParticipation),
+            % the subject's "participates in" relation names the absent
+            % session by its parent_id ([every subject states its session],
+            % Jess Haley, 2026-12-11)
+            edges = {'session_id', 'referent_id', 'frame_id'};
+            if did2.convert.writesParticipation()
+                edges{end+1} = 'parent_id';
+            end
             for k = 1:numel(o)
                 verifyEqual(testCase, charField(o(k), 'edge_document_id'), session(), ...
                     ['an orphan other than the absent session document. ' ...
                      resultDiag(result)]);
                 verifyTrue(testCase, ismember(charField(o(k), 'edge_name'), ...
-                    {'session_id', 'referent_id', 'frame_id'}), resultDiag(result));
+                    edges), resultDiag(result));
             end
         end
 
