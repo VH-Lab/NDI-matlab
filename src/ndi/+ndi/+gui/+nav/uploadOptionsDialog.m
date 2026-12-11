@@ -8,9 +8,9 @@ classdef uploadOptionsDialog < handle
 %   and 'canUploadDataset' (see ndi.cloud.internal.getOrganizations): all of
 %   the user's organizations. Every one is listed. Those that NDI Cloud
 %   lists as not allowing upload are marked "(upload may not be allowed)";
-%   they can still be chosen, but ndi.cloud.uploadDataset refuses them. Use
-%   ndi.gui.nav.uploadOptionsDialog.uploadOrganizations to mark them for an
-%   NDI Cloud administrator, who may upload to all.
+%   they can still be chosen. ndi.cloud.uploadDataset refuses them unless
+%   the user is an NDI Cloud administrator, and the window says which
+%   applies (see 'IsAdministrator').
 %
 %   If the user presses "Upload", OK is true and ARGS is a cell array of
 %   name/value pairs to pass to ndi.cloud.uploadDataset:
@@ -32,14 +32,17 @@ classdef uploadOptionsDialog < handle
 %   builds the window without waiting, for example for testing.
 %
 %   Both forms take the name/value pairs:
-%       Parent  - a figure to center the window over. Default [].
-%       Visible - 'on' (default) or 'off'.
+%       Parent          - a figure to center the window over. Default [].
+%       IsAdministrator - true if the user is an NDI Cloud administrator,
+%                         who may upload to any organization. Default false.
+%       Visible         - 'on' (default) or 'off'.
 %
 %   See also: ndi.cloud.uploadDataset, ndi.gui.nav.datasetsPane,
 %             ndi.cloud.internal.getOrganizations
 
     properties (SetAccess = private)
         Organizations                   % struct array with fields id, name, canUploadDataset
+        IsAdministrator (1,1) logical = false % the user may upload to any organization
         Figure                          % the uifigure
         OrganizationDropDown            % organization to upload to
         NameField                       % dataset name on NDI Cloud
@@ -59,6 +62,7 @@ classdef uploadOptionsDialog < handle
                 datasetName (1,:) char
                 organizations (1,:) struct
                 options.Parent = []
+                options.IsAdministrator (1,1) logical = false
                 options.Visible (1,:) char = 'on'
             end
             if isempty(organizations)
@@ -66,6 +70,7 @@ classdef uploadOptionsDialog < handle
                     'There is no organization to upload to.');
             end
             obj.Organizations = organizations;
+            obj.IsAdministrator = options.IsAdministrator;
             obj.build(datasetName, options.Parent, options.Visible);
             obj.refresh();
         end
@@ -94,7 +99,7 @@ classdef uploadOptionsDialog < handle
             message = ndi.gui.nav.uploadOptionsDialog.problem(s);
             obj.UploadButton.Enable = ndi.gui.nav.uploadOptionsDialog.onOff(isempty(message));
             if isempty(message)
-                message = ndi.gui.nav.uploadOptionsDialog.note(s);
+                message = ndi.gui.nav.uploadOptionsDialog.note(s, obj.IsAdministrator);
             end
             obj.MessageLabel.Text = message;
         end
@@ -231,12 +236,14 @@ classdef uploadOptionsDialog < handle
                 datasetName (1,:) char
                 organizations (1,:) struct
                 options.Parent = []
+                options.IsAdministrator (1,1) logical = false
                 options.Visible (1,:) char = 'on'
             end
             args = {};
             ok = false;
             d = ndi.gui.nav.uploadOptionsDialog(datasetName, organizations, ...
-                'Parent', options.Parent, 'Visible', options.Visible);
+                'Parent', options.Parent, 'IsAdministrator', options.IsAdministrator, ...
+                'Visible', options.Visible);
             uiwait(d.Figure);
             if isvalid(d.Figure)
                 if d.Accepted
@@ -271,28 +278,21 @@ classdef uploadOptionsDialog < handle
             end
         end
 
-        function message = note(s)
+        function message = note(s, isAdministrator)
             %NOTE A caution about the state S that does not prevent the upload, or ''.
+            %   ISADMINISTRATOR says whether the user is an NDI Cloud
+            %   administrator, who may upload to any organization.
+            arguments
+                s (1,1) struct
+                isAdministrator (1,1) logical = false
+            end
             message = '';
             if ~isempty(s.organizationID) && ~s.organizationCanUpload
-                message = ['NDI Cloud lists this organization as not allowing dataset upload, ' ...
-                    'so the upload will probably be refused.'];
-            end
-        end
-
-        function organizations = uploadOrganizations(organizations, isAdmin)
-            %UPLOADORGANIZATIONS Mark which organizations the user may upload to.
-            %   ORGANIZATIONS is from ndi.cloud.internal.getOrganizations.
-            %   An NDI Cloud administrator may upload to all of them, so
-            %   canUploadDataset is set for each; for other users the list
-            %   is returned as it is.
-            arguments
-                organizations (1,:) struct
-                isAdmin (1,1) logical
-            end
-            if isAdmin
-                for i = 1:numel(organizations)
-                    organizations(i).canUploadDataset = true;
+                message = 'NDI Cloud lists this organization as not allowing dataset upload. ';
+                if isAdministrator
+                    message = [message 'You are an NDI Cloud administrator, so you can upload to it anyway.'];
+                else
+                    message = [message 'The upload will be refused.'];
                 end
             end
         end
