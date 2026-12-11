@@ -190,6 +190,32 @@ function idx = epochIndexOf(structs)
 idx = struct('session_id', {}, 'local_identifier', {}, 'epoch_document_id', {});
 keyCount = containers.Map('KeyType', 'char', 'ValueType', 'double');
 rows = struct('session_id', {}, 'local_identifier', {}, 'epoch_document_id', {});
+% Where membership is stated an epoch stores no session: it is part of the
+% session it is `included_in` (did-schema docs/did_v2_tenets.md T21; [tenets
+% T21 and T22], Jess Haley, 2026-12-11: "an epoch is part of its session";
+% [membership is included_in on every schema]), read here from the stored
+% relations. An epoch included_in two sessions is left out (never a guess).
+includedIn = containers.Map('KeyType', 'char', 'ValueType', 'any');
+if ndi.v2.sessionIsStated()
+    for k = 1:numel(structs)
+        b = structs{k};
+        if ~isfield(b, 'document_class') || ~strcmp(char(b.document_class.class_name), 'directed_relation')
+            continue;
+        end
+        r = ndi.v2.blockOf(b, 'directed_relation', 'relation', []);   % either layout
+        if ~isstruct(r) || isempty(r) || ~ndi.v2.vocabIs('relation', r, 'included_in')
+            continue;
+        end
+        child = ndi.v2.edgeIds(b, 'child_id');
+        parent = ndi.v2.edgeIds(b, 'parent_id');
+        if ~isscalar(child) || ~isscalar(parent); continue; end
+        if isKey(includedIn, child{1})
+            includedIn(child{1}) = unique([includedIn(child{1}), parent(1)]);
+        else
+            includedIn(child{1}) = parent(1);
+        end
+    end
+end
 for k = 1:numel(structs)
     b = structs{k};
     if ~isfield(b, 'document_class') || ~strcmp(char(b.document_class.class_name), 'entity') ...
@@ -200,6 +226,13 @@ for k = 1:numel(structs)
     lid = '';
     lid = char(ndi.v2.blockOf(b, 'entity', 'local_identifier', ''));   % either layout
     sid = char(did2.schema.cache.sessionIdOf(b));
+    eid = char(ndi.document.idOf(b));
+    if isempty(sid) && isKey(includedIn, eid)
+        parents = includedIn(eid);
+        if isscalar(parents)
+            sid = char(parents{1});
+        end
+    end
     if isempty(lid) || isempty(sid); continue; end
     key = [sid '|' lid];
     if isKey(keyCount, key)
