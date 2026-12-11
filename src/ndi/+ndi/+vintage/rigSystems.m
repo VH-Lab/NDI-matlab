@@ -19,7 +19,9 @@ function M = rigSystems(S, ids)
 %   relation under the system either way (ndi.vintage.wiringIndex), so the
 %   probe map and the epoch tables read the same from both shapes.
 %
-%   One search: the acquisition systems whose `device_id` is any of IDS.
+%   One search: the acquisition systems whose `device_id` is any of IDS,
+%   in the session and (where membership is stated) among the
+%   configurations of its rigs (ndi.vintage.sessionConfigurations; interim).
 %
 %   See also ndi.vintage.wiringIndex, ndi.vintage.wiredDeviceString,
 %            ndi.vintage.ingestedEpochs.
@@ -38,7 +40,11 @@ ids = ids(~cellfun(@isempty, ids));
 if isempty(ids)
     return;
 end
-systems = S.database_search(ndi.vintage.acquisitionConfigurationQuery() & ...
+% INTERIM: the in-session search and, where membership is stated, the
+% configurations of the session's rigs (ndi.vintage.sessionConfigurations,
+% as ndi.session/daqsystem_load finds them): a configuration states no
+% session of its own. Until [DAQ setup is statements about the rig] lands.
+systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
     ndi.vintage.edgeIn('device_id', ids));
 count = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(systems)
