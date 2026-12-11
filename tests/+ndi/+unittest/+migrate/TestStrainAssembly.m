@@ -510,7 +510,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEmpty(relationsFrom(minted, 'op50gfp_doc_2'));
             % stored with the dataset
             for k = 1:numel(minted)
-                testCase.verifyEqual(ndi.v2.sessionIdOf(minted{k}), 'ds_1');
+                verifyStoredSession(testCase, ndi.v2.sessionIdOf(minted{k}), 'ds_1');
             end
             % the remap: the edge AND the table cell
             out = kept{cellfun(@(b) strcmp(ndi.document.idOf(b), 'row_2'), kept)};
@@ -527,7 +527,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(report.strains_merged_away, 0);
             testCase.verifyEqual(report.cross_session_collapsible, 2);
             testCase.verifyNotEmpty(strainWithId(minted, 'op50_doc_2'));
-            testCase.verifyEqual(ndi.v2.sessionIdOf(strainWithId(minted, 'op50_doc_2')), 'sess_2');
+            verifyStoredSession(testCase, ndi.v2.sessionIdOf(strainWithId(minted, 'op50_doc_2')), 'sess_2');
         end
 
         function testReportStatesItsDenominator(testCase)
@@ -778,5 +778,20 @@ for k = 1:numel(s.depends_on)
     if strcmp(s.depends_on(k).name, name)
         v = s.depends_on(k).value; return;
     end
+end
+end
+
+function verifyStoredSession(testCase, actual, expected, varargin)
+% the session a minted body STORES: EXPECTED on a schema that stores the
+% session; none where membership is stated (ndi.v2.sessionIsStated: a v2
+% body carries no session id, and the session index derives its sessions)
+if ndi.v2.sessionIsStated()
+    if iscell(actual)
+        testCase.verifyTrue(all(cellfun(@isempty, actual)), varargin{:});
+    else
+        testCase.verifyEmpty(actual, varargin{:});
+    end
+else
+    testCase.verifyEqual(actual, expected, varargin{:});
 end
 end
