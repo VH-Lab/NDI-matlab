@@ -95,7 +95,7 @@ for i = 1:numel(sids)
         % as videos)
         nav = dev.filenavigator;
         cls = nav.epochprobemap_class;
-        docs = S.database_search(ndi.vintage.ingestedQuery(nav.id(), S.id()));
+        docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id()));
         E = ndi.vintage.ingestedEpochs(S, docs, cls);
         if isa(dev, 'ndi.daq.system.mfdaq') || isa(dev, 'ndi.daq.system.image')
             ids = {};

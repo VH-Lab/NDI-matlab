@@ -111,7 +111,7 @@ function R = compareOnce(R, S, sys, when)
 % Each side's answer, or the error it raises: a change can leave the
 % documents in a state the reader refuses (a removed system leaves a probe
 % map row without a devicestring), and then the index must refuse it too.
-docs = S.database_search(ndi.vintage.ingestedQuery(sys.nav, S.id()));
+docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(sys.nav, S.id()));
 [fresh, freshErr] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls, 'UseIndex', false));
 for pass = 1:2
     [viaIndex, err] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls));
@@ -175,7 +175,7 @@ function T = pickTargets(S, sys, db)
 T = struct('manifest', '', 'epoch', '', 'anchor', '', 'statement', '', 'wiring', '', ...
     'body', '', 'probe', '', 'subject', '', 'assertion', '', 'system', sys.id, ...
     'reader', sys.reader, 'pattern', sys.nav);
-docs = S.database_search(ndi.vintage.ingestedQuery(sys.nav, S.id()));
+docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(sys.nav, S.id()));
 for k = 1:numel(docs)
     p = docs{k}.document_properties;
     if ~ndi.v2.hasBlock(p, 'ingestion_manifest'); continue; end   % either layout

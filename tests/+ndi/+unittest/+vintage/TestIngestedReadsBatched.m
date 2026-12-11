@@ -61,7 +61,7 @@ classdef TestIngestedReadsBatched < matlab.unittest.TestCase
         function testProbeMapsAreTheSame(testCase)
             [S, dev] = testCase.migrated();
             nav = dev.filenavigator;
-            docs = S.database_search(ndi.vintage.ingestedQuery(nav.id(), S.id()));
+            docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id()));
             testCase.assertNumElements(docs, numel(testCase.Epochs), ...
                 'the migrated session does not hold one ingestion manifest per epoch');
             one = ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, 'Batch', false);
@@ -144,7 +144,7 @@ classdef TestIngestedReadsBatched < matlab.unittest.TestCase
             % batched; the batched count does not grow with the epochs
             [S, dev] = testCase.migrated();
             nav = dev.filenavigator;
-            docs = S.database_search(ndi.vintage.ingestedQuery(nav.id(), S.id()));
+            docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id()));
             ids = testCase.ingestedIds(dev);
             P = ndi.unittest.vintage.TestIngestedReadsBatched;
             nOne = P.countSearches(@() P.readOneAtATime(S, docs, nav, dev, ids));
