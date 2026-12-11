@@ -14,7 +14,10 @@ function [codec, settings] = compressionOf(value)
 %               compressor` zstd is v1's 'blosc-zstd'), SETTINGS one key ->
 %               value per parameter, in order, under the source's keys (cname,
 %               clevel, shuffle, blocksize: a v1 lightsheetZarrLevel's
-%               codec_params)
+%               codec_params); the shuffle filter, written as the text
+%               "none", "byte", "bit" or "auto", is read as numcodecs' 0, 1,
+%               2, -1 ([shuffle setting written as text], Jess Haley,
+%               2026-12-11)
 %     a bare {node, name} term   as a block with no parameters
 %     '' / []   '' and struct(): stored uncompressed
 %
@@ -155,7 +158,12 @@ if ~iscell(params), params = {}; end
 for k = 1:numel(params)
     e = params{k};
     if ~isstruct(e) || ~isfield(e, 'variable'), continue; end
-    settings.(settingKey(e.variable)) = entryValue(e);
+    key = settingKey(e.variable);
+    v = entryValue(e);
+    if strcmp(key, 'shuffle') && ischar(v)
+        v = shuffleInteger(v);
+    end
+    settings.(key) = v;
 end
 
 % {spelling, term name, inner compressor}: the same file, codecs
@@ -216,6 +224,17 @@ elseif isfield(e, 'term') && isstruct(e.term) && isfield(e.term, 'name')
 elseif isfield(e, 'text')
     v = '';
 end
+end
+
+function v = shuffleInteger(v)
+% [shuffle setting written as text] (Decided by Jess Haley, 2026-12-11,
+% did-schema did_v2_go_forward_class_audit.md): the shuffle filter is written
+% as "none", "byte", "bit" or "auto", read back as numcodecs' 0, 1, 2, -1
+% (DID-matlab compressionTable.m, shuffle); an integer written before is read
+% as it is
+shuffleTable = {'none', 0; 'byte', 1; 'bit', 2; 'auto', -1};
+hit = find(strcmpi(shuffleTable(:, 1), strtrim(v)), 1);
+if ~isempty(hit), v = shuffleTable{hit, 2}; end
 end
 
 function c = squash(c)
