@@ -720,9 +720,12 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 % through the session's rig ([every rig states its
                 % session], Jess Haley, 2026-12-11). Elsewhere, in this
                 % session only, as before.
+                d = [];
                 if ndi.v2.sessionIsStated()
+                    % [] on a database that is not did2sqlite: read below
                     d = session.database_read_id(char(id), 'AnySession', true);
-                else
+                end
+                if isempty(d)
                     d = session.database_read_id(char(id));
                 end
                 if isempty(d); docs = {}; else; docs = {d}; end
