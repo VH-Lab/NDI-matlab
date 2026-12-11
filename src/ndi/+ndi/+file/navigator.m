@@ -352,7 +352,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                     ndi_filenavigator_obj.session.id()) & ...
                     (ndi.query('epochfiles_ingested.epoch_id','exact_string',epochid) | ...
                      manifests);
-                d = ndi_filenavigator_obj.session.database_search(epoch_query);
+                d = ndi.vintage.ingestedSearch(ndi_filenavigator_obj.session, epoch_query);
                 if ~isempty(d)
                     e = ndi.vintage.ingestedEpochs(ndi_filenavigator_obj.session, d, ...
                         ndi_filenavigator_obj.epochprobemap_class);
@@ -629,7 +629,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                 % epochs found], ndi.vintage.ingestedQuery
                 epoch_query = ndi.vintage.ingestedQuery(ndi_filenavigator_obj.id(), ...
                     ndi_filenavigator_obj.session.id());
-                d_ingested = ndi_filenavigator_obj.session.database_search(epoch_query);
+                d_ingested = ndi.vintage.ingestedSearch(ndi_filenavigator_obj.session, epoch_query);
 
                 ndi_filenavigator_obj.add_cached_value('has_ingested_epoch', 'logical', ~isempty(d_ingested));
             end
@@ -864,7 +864,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % both vintages (ndi.vintage.ingestedQuery)
             epoch_query = ndi.vintage.ingestedQuery(ndi_filenavigator_obj.id(), ...
                 ndi_filenavigator_obj.session.id());
-            d_ingested = ndi_filenavigator_obj.session.database_search(epoch_query);
+            d_ingested = ndi.vintage.ingestedSearch(ndi_filenavigator_obj.session, epoch_query);
         end
 
         %% functions that override ndi.documentservice
