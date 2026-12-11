@@ -171,7 +171,10 @@ classdef TestControlCovariate < matlab.unittest.TestCase
                 'same-repetition control trial pairing');
             testCase.verifyEqual(calcParamTerm(c, 'control stimulus kind'), 'blank screen');
             testCase.verifyNumElements(paramsOf(c), 1);
-            testCase.verifyEmpty(r.carried_fields);
+            % the rule's own fields: the report also lists what the
+            % grating methods carry (fixedDur is carried in every case,
+            % [animation and flicker values], Jess Haley, 2026-12-07)
+            testCase.verifyEmpty(r.carried_fields(strcmp({r.carried_fields.document_id}, 'cs_1')));
             % the software, and the run environment on the calculation's edges
             ids = cellfun(@(x) ndi.document.idOf(x), sw, 'UniformOutput', false);
             names = cellfun(@entityName, sw, 'UniformOutput', false);
@@ -256,7 +259,10 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.blockOf(calcs{1}, 'interaction', 'method').term.name, ...
                 'same-repetition control trial pairing');
             testCase.verifyEqual(ruleCarried(r, 'cs_1', 'method'), 'psuedorandom');
-            testCase.verifyNumElements(r.carried_fields, 1, 'only the spelling is carried');
+            % on the calculation (the grating methods' own carried keys,
+            % e.g. fixedDur, are listed too)
+            testCase.verifyNumElements(r.carried_fields(strcmp({r.carried_fields.document_id}, 'cs_1')), 1, ...
+                'only the spelling is carried');
         end
 
         function testAnotherControlRuleKeepsTheDraftedLabelAndIsCarried(testCase)
