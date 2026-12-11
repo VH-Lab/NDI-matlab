@@ -1266,13 +1266,15 @@ end
 function t = setupStartTimeTerm()
 % [presentation setup and events placed] (a) and [terms owed by today's
 % decisions] (2) (Jess Haley, 2026-12-11): "setup start time", a new EMPTY
-% term under EMPTY:0000091 timepoint, still to be minted: its name only
-t = struct('node', '', 'name', 'setup start time');
+% term under EMPTY:0000091 timepoint, minted as EMPTY:0000579 (did-schema
+% term registry, b4ff2aeb)
+t = did2.build.term('EMPTY:0000579', 'setup start time');
 end
 
 function t = shutdownEndTimeTerm()
-% [terms owed by today's decisions] (3): "shutdown end time", likewise
-t = struct('node', '', 'name', 'shutdown end time');
+% [terms owed by today's decisions] (3): "shutdown end time", likewise,
+% EMPTY:0000580
+t = did2.build.term('EMPTY:0000580', 'shutdown end time');
 end
 
 function t = presentationTerm()
