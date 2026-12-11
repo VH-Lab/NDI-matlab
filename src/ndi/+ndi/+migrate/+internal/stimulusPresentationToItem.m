@@ -844,7 +844,10 @@ if n == 0
 end
 recipe = ndi.migrate.internal.stimulusRecipe(own, 'hartley_generator');
 carried = recipe.carried;   % carry-201 (the caller records them)
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by default):
+% every variable, unit and value term of a hartley_generator entry is a
+% registered {node, name} (a key whose variable is a label is carried, above)
+% (VH-Lab/NDI-matlab#1399).
 params = ndi.migrate.internal.recipeParameterList(recipe.parameters);
 end
 
@@ -859,7 +862,8 @@ function d = standaloneItem(presentationId, sessionId, datestamp, itemIds, value
 %   of stimuli shown, base.id = the v1 presentation id, and no manipulation,
 %   subject or instrument (Jess Haley, 2026-10-21, "a"). `item` is concrete
 %   on did-schema #88 (draft/item.json declares no `abstract`).
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by default):
+% every term built here is registered (VH-Lab/NDI-matlab#1399).
 fields = struct('value', value, 'dimensions', {dims});
 if ~isempty(covs)
     fields.covariates = covs;
@@ -938,17 +942,18 @@ function [dims, covs] = presentationAxes(n, onsets, offsets, control)
 %   (logical) when a v1 control record was placed. Terms: Decided by Jess
 %   Haley, 2026-10-22 [presentation dimension term] (OBI:0000807) and [onset
 %   and offset terms] (EMPTY:0000368 / EMPTY:0000369), did-schema
-%   V_eta_data_body_model_plan.md.
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+%   V_eta_data_body_model_plan.md. The unit is the registered om:second-Time,
+%   node and name, so the T19 TermRegistry check is left as the caller set it
+%   (VH-Lab/NDI-matlab#1399).
 dims = did2.build.list(did2.build.dimension(presentationTerm(), n));
 c = {};
 if ~isempty(onsets)
     c{end+1} = did2.build.covariate(onsetTimeTerm(), 0, ...
-        'Value', double(onsets(:)'), 'Unit', 'second');
+        'Value', double(onsets(:)'), 'Unit', secondTerm());
 end
 if ~isempty(offsets)
     c{end+1} = did2.build.covariate(offsetTimeTerm(), 0, ...
-        'Value', double(offsets(:)'), 'Unit', 'second');
+        'Value', double(offsets(:)'), 'Unit', secondTerm());
 end
 if ~isempty(control)
     c{end+1} = did2.build.covariate(controlConditionTerm(), 0, ...
@@ -973,6 +978,12 @@ end
 function t = offsetTimeTerm()
 % EMPTY:0000369 'offset time' ([onset and offset terms])
 t = did2.build.term('EMPTY:0000369', 'offset time');
+end
+
+function t = secondTerm()
+% om:second-Time 'second', the registered unit (the name alone is not the
+% registered term: did2.schema.termRegistered)
+t = did2.build.term('om:second-Time', 'second');
 end
 
 function t = controlConditionTerm()

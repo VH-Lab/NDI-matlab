@@ -20,7 +20,8 @@ sessionId = char(sessionId);
 if isempty(name) || isempty(sessionId)
     return;
 end
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by default):
+% every term built here is registered (VH-Lab/NDI-matlab#1399).
 % `entity_type` on a flat schema (ndi.v2.flatFieldName)
 ent = struct(ndi.v2.flatFieldName('entity', 'type'), did2.build.term('', 'software'), 'name', name, ...
     'local_identifier', name);

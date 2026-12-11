@@ -1327,6 +1327,63 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(rep2.archives_no_channel_group, 1);
             testCase.verifyEqual(rep2.stimulus_logs_left, 0);
         end
+
+        % ---- VH-Lab/NDI-matlab#1399: built with the T19 term check armed --
+
+        function testAGroupIsConvertedWithTheTermCheckArmed(testCase)
+            % every term of the group's sampled_body (time, Channel, the
+            % channel-type term, the offset, scale, time-channel and
+            % identifier variables, volt and microvolt) is registered, so
+            % the body is built with DID's strictMode 'TermRegistry' armed
+            armTermCheck(testCase);
+            o = struct('reader', struct('class', 'ndi.daq.reader.mfdaq.intan', 'ndr', ''), ...
+                'names', {{'A-001', 'A-002', 'ai3'}});
+            [structs, v1] = testCase.archive(false, true, 0, o);
+            [~, rep] = ndi.migrate.internal.ingestedArchiveBodies(structs, testCase.Dir, v1);
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed after the build');
+            testCase.verifyEqual(rep.archives_converted, 1, rep.first_unconvertible_reason);
+            testCase.verifyEqual(rep.scale_with_unit, 1, 'the microvolt source unit was written');
+            testCase.verifyEqual(rep.channel_name_covariates, 1, 'the Identifier covariate was written');
+        end
+
+        function testAnUnregisteredFormatLeavesTheGroupWhenArmed(testCase)
+            % the control: the check is live at the group's build, so a
+            % format the registry does not hold refuses the body
+            % (did2:build:unregisteredTerm) and the archive is left as it is
+            armTermCheck(testCase);
+            [structs, v1] = testCase.archive(true, true);
+            k = find(cellfun(@(x) strcmp(ndi.document.idOf(x), 'body_ai'), structs));
+            testCase.assertNumElements(k, 1);
+            structs{k} = withFormat(structs{k}, ...
+                struct('node', 'EMPTY:9999999', 'name', 'a made-up format'));
+            [~, rep] = ndi.migrate.internal.ingestedArchiveBodies(structs, testCase.Dir, v1);
+            testCase.verifyEqual(rep.archives_converted, 0);
+            testCase.verifySubstring(rep.first_unconvertible_reason, 'did2:build:unregisteredTerm');
+        end
+
+        function testEventAndTextChannelsAreUnpackedWithTheTermCheckArmed(testCase)
+            armTermCheck(testCase);
+            o = struct('events', true, 'wired', true, 'text', true);
+            [structs, v1] = testCase.archive(false, true, 2, o);
+            [~, rep] = ndi.migrate.internal.ingestedArchiveBodies(structs, testCase.Dir, v1);
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed after the build');
+            testCase.verifyEqual(rep.archives_converted, 1, rep.first_unconvertible_reason);
+            testCase.verifyEqual(rep.event_channels_unpacked, 3, rep.first_event_kept_reason);
+        end
+
+        function testASplitTimeGroupIsConvertedWithTheTermCheckArmed(testCase)
+            % the keyed time values, one per time channel, each naming its
+            % time channel (EMPTY:0000374) as a condition
+            armTermCheck(testCase);
+            [structs, v1] = testCase.splitTimeGroup(struct('t0', 5));
+            [~, rep] = ndi.migrate.internal.ingestedArchiveBodies(structs, testCase.Dir, v1);
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed after the build');
+            testCase.verifyEqual(rep.archives_converted, 1, rep.first_unconvertible_reason);
+            testCase.verifyEqual(rep.uneven_time_channels_split, 2);
+        end
     end
 
     methods
@@ -1877,5 +1934,22 @@ if isstruct(fi); fi = num2cell(fi); end
 x = [];
 for m = 1:numel(fi)
     x = [x; readTime(memberPath(dir, b, sprintf('body_data_%d', m - 1)))]; %#ok<AGROW>
+end
+end
+
+function armTermCheck(testCase)
+% arm DID's T19 term check for this test, on a schema that has a registry
+testCase.assumeTrue(did2.schema.termIndex().present, ...
+    'the schema in use has no term registry: nothing to check against');
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+end
+
+function s = withFormat(s, f)
+% the body's data_body `format`, in either layout
+if ndi.v2.isFlatDocument(s)
+    s.format = f;
+else
+    s.data_body.format = f;
 end
 end
