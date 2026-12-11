@@ -913,6 +913,61 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEmpty(bad, strjoin(bad, newline));
         end
 
+        function testADecidedRowPendingItsNodeIsCarried(testCase)
+            % The rows decided on 2026-12-07 and 2026-12-11 whose terms are
+            % still to be minted ([animation and flicker definitions],
+            % [aperture alignment definitions], [offset terms minted and
+            % color range unit]; stimulusSettingTerm('-pending')) are wired
+            % in the recipe tables but written only once their node is
+            % there: until then each field is carried (carry-201), and the
+            % fraction unit is left off, as before
+            pending = ndi.migrate.internal.stimulusSettingTerm('-pending');
+            testCase.verifyGreaterThanOrEqual(size(pending, 1), 13, 'the table was read');
+            unminted = pending(cellfun(@isempty, pending(:, 2)), 1);
+            p = bar();
+            r = ndi.migrate.internal.stimulusRecipe(p, 'periodicstim_bars');
+            if any(strcmp(unminted, 'animation type'))
+                verifyCarried(testCase, r, 'animType', p.animType);
+            end
+            if any(strcmp(unminted, 'flicker type'))
+                verifyCarried(testCase, r, 'flickerType', p.flickerType);
+            end
+            if any(strcmp(unminted, 'aperture alignment'))
+                verifyCarried(testCase, r, 'windowShape', p.windowShape);
+            end
+            if any(strcmp(unminted, 'line stimulus offset from receptive field center'))
+                verifyCarried(testCase, r, 'lineoffset', p.lineoffset);
+            end
+            if any(strcmp(unminted, 'fraction of the low-to-high color range'))
+                testCase.verifyEmpty(entryOf(r, 'stimulus background color').unit);
+            end
+            sm = ndi.migrate.internal.stimulusRecipe(shape('disparity', -40), 'shapemoviestim');
+            if any(strcmp(unminted, 'stereoscopic depth offset from screen plane'))
+                verifyCarried(testCase, sm, 'disparity', -40);
+            end
+            verifyUniqueVariables(testCase, r);
+        end
+
+        function testEveryPendingTermIsDecidedAndItsNodeIsFilledOnceMinted(testCase)
+            % a pending row's node is '' until the term is minted; once
+            % did-schema's registry holds the name with a node, that node
+            % must be filled in here, or the recipe goes on carrying a field
+            % it could write
+            ix = registryOrSkip(testCase);
+            pending = ndi.migrate.internal.stimulusSettingTerm('-pending');
+            bad = {};
+            for k = 1:size(pending, 1)
+                t = struct('name', pending{k, 1}, 'node', pending{k, 2});
+                [tf, why] = did2.schema.termRegistered(t, ix);
+                if ~tf && ~contains(why, 'is not in the term registry')
+                    bad{end+1} = sprintf('%s: %s', pending{k, 1}, why); %#ok<AGROW>
+                end
+            end
+            fprintf('PENDING STIMULUS TERMS: %d row(s), %d registered and not filled in\n', ...
+                size(pending, 1), numel(bad));
+            testCase.verifyEmpty(bad, strjoin(bad, newline));
+        end
+
         function testEveryTermTheRecipesWriteIsRegistered(testCase)
             % Every {node, name} a recipe writes, on a fixture of every kind
             % (the recipe's term, each variable, unit, source unit and term

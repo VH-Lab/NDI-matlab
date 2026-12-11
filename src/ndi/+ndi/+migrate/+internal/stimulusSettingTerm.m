@@ -12,6 +12,35 @@ function t = stimulusSettingTerm(name)
 %   NAMES = ndi.migrate.internal.stimulusSettingTerm() returns the table, an
 %   n x 2 cell {name, node}.
 %
+%   PENDING = ndi.migrate.internal.stimulusSettingTerm('-pending') returns
+%   the DECIDED TERMS STILL TO BE REGISTERED, an n x 3 cell {name, node,
+%   decision}: terms the team has decided (name, and the definition in the
+%   decision line) whose node is not yet in did-schema's term registry. T
+%   = stimulusSettingTerm(NAME) returns such a term as {node, name} with
+%   the node from this table, '' until it is minted. A recipe writes a
+%   setting only when its variable (and its value term) has a node, so a
+%   row whose node is '' is still CARRIED (carry-201, [stimulus parameters
+%   by a closed mapping]): filling its node in here (and moving the row to
+%   the table above) is what turns the decided mapping on. The rows:
+%     [animation and flicker values] (2026-12-07) and [animation and flicker
+%       definitions] (2026-12-11): T25 "animation type" and its value
+%       "drifting motion" (code 4), T26 "flicker type" and its values
+%       "pattern-background flicker" (0), "reversed pattern-background
+%       flicker" (1), "counterphase flicker" (2). "fixed on-duration flash"
+%       (code 5) waits under [corpora first], so code 5 stays carried.
+%     [aperture shape split three ways] (2026-12-07) and [aperture alignment
+%       definitions] (2026-12-11): "aperture alignment" with "screen-aligned"
+%       and "orientation-aligned" ("grating-aligned", renamed), and the
+%       logical "central region removed". "orthogonal to orientation" is
+%       minted only when used (no corpus stimulus has code 4 or 5) and
+%       "Gaussian window" has no decided definition, so codes 4, 5 and 8
+%       stay carried.
+%     [B line offset and depth offset terms] (2026-12-04) and [offset terms
+%       minted and color range unit] (2026-12-11): T72 "line stimulus offset
+%       from receptive field center", T73 "stereoscopic depth offset from
+%       screen plane", and the unit "fraction of the low-to-high color
+%       range" ([display region and color rows], 2026-12-07).
+%
 %   THE DECISIONS. did-schema did_v2_go_forward_class_audit.md, the decision
 %   lines that name STIMULUS_PARAMETER_TERMS.md (Jess Haley, 2026-12-04 and
 %   2026-12-07; built in did-schema c3f23aef and empty-ontology 98137676):
@@ -26,12 +55,29 @@ function t = stimulusSettingTerm(name)
 %
 %   Every row is checked against the registry by
 %   ndi.unittest.migrate.TestStimulusRecipe (testEveryStimulusSettingTermIsRegistered).
-%   The rows still open in #89 are not here: T25 animation type and T26
-%   flicker type and their values, T27's alignment and central-region
-%   variables, T45 and its value, T59, T64, T72, T73, the six glider
-%   values, and the unit "fraction of the low-to-high color range".
+%   The rows still open in #89 are not here: T45 and its value, T59, T64
+%   and the six glider values. T25, T26, T27's alignment and
+%   central-region variables, T72, T73 and the unit "fraction of the
+%   low-to-high color range" are decided and PENDING (above).
 
-persistent rows
+persistent rows pending
+if isempty(pending)
+    % {name, node ('' until minted), decision}: see PENDING in the help
+    pending = {
+        'animation type',                       '', 'animation and flicker definitions';
+        'drifting motion',                      '', 'animation and flicker definitions';
+        'flicker type',                         '', 'animation and flicker definitions';
+        'pattern-background flicker',           '', 'animation and flicker values';
+        'reversed pattern-background flicker',  '', 'animation and flicker values';
+        'counterphase flicker',                 '', 'animation and flicker definitions';
+        'aperture alignment',                   '', 'aperture alignment definitions';
+        'screen-aligned',                       '', 'aperture alignment definitions';
+        'orientation-aligned',                  '', 'aperture alignment definitions';
+        'central region removed',               '', 'aperture alignment definitions';
+        'line stimulus offset from receptive field center', '', 'offset terms minted and color range unit';
+        'stereoscopic depth offset from screen plane',      '', 'offset terms minted and color range unit';
+        'fraction of the low-to-high color range',          '', 'offset terms minted and color range unit'};
+end
 if isempty(rows)
     rows = {
         % ---- registered before this batch ([stimulus parameter terms batch 1], [B stimulus labels mapped])
@@ -114,6 +160,7 @@ if isempty(rows)
         'Random',                               'NCIT:C60702';
         'sequential order',                     'EMPTY:0000544';
         'Rectangle',                            'NCIT:C48347';
+        'Oval',                                 'NCIT:C48345';   % [aperture shape split three ways]
         'Polygon',                              'NCIT:C73492';
         % ---- unit ([fraction value kind]: a part of a whole, in om:one)
         'one',                                  'om:one'};
@@ -122,10 +169,19 @@ if nargin == 0
     t = rows;
     return;
 end
+if strcmp(name, '-pending')
+    t = pending;
+    return;
+end
 k = find(strcmp(rows(:, 1), name), 1);
+if ~isempty(k)
+    t = struct('node', rows{k, 2}, 'name', rows{k, 1});
+    return;
+end
+k = find(strcmp(pending(:, 1), name), 1);
 if isempty(k)
     error('ndi:migrate:stimulusSettingTerm:unknown', ...
         'stimulusSettingTerm: no registered stimulus setting term ''%s''.', name);
 end
-t = struct('node', rows{k, 2}, 'name', rows{k, 1});
+t = struct('node', pending{k, 2}, 'name', pending{k, 1});
 end
