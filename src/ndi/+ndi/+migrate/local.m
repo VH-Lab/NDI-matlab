@@ -1917,7 +1917,7 @@ function result = local(path, options)
                 migrationReport.counts.(f{k}) = counts.(f{k});
             end
         else
-            [records, migrationReport] = did2.convert.migrationRecord( ...
+            [records, migrationReport, recordTools] = did2.convert.migrationRecord( ...
                 convertResult.migrated, 'Counts', counts, ...
                 'Validate', options.Validate, 'SchemaCache', options.SchemaCache);
             if ~isempty(records)
@@ -1927,7 +1927,11 @@ function result = local(path, options)
                     records(2:2:end), 'UniformOutput', false);
                 migrationRecordIds.migration_id = migrationRecordIds.migration_ids{1};
                 migrationRecordIds.report_id = migrationRecordIds.report_ids{1};
-                convertResult.migrated = [reshape(convertResult.migrated, 1, []), records];
+                % recordTools: the software entity the record names by
+                % software_id where the schema declares it ([migration record
+                % restored], did-schema, Jess Haley, 2026-12-11); {} otherwise
+                convertResult.migrated = [reshape(convertResult.migrated, 1, []), records, ...
+                    reshape(recordTools, 1, [])];
             end
         end
         for r = 1:numel(migrationReport)
@@ -1950,6 +1954,16 @@ function result = local(path, options)
                 'class (%d document(s), %d class(es)): %s\n'], ...
                 rr.counts.carried_as_v1 - rr.counts.carried_citing_a_row, ...
                 numel(uncited), ndi.migrate.internal.classCountsText(uncited, 'class'));
+            % [corpora first] and [table rows need a dataset map] (did-schema,
+            % Jess Haley, 2026-12-11): the documents not migrated, by why
+            % (needs a dataset map, waits for its v2 home, malformed, ...),
+            % of the report's documents; listed by id in the report's
+            % `not_migrated` (DID-matlab did2.convert.migrationReport)
+            if isfield(rr.counts, 'not_migrated')
+                fprintf(['[migrate step]     not migrated: %d of %d document(s), ' ...
+                    'by why: %s\n'], rr.counts.not_migrated, rr.counts.documents, ...
+                    ndi.migrate.internal.classCountsText(rr.counts.not_migrated_by_why, 'why'));
+            end
         end
     end
     tStep = migrateStepMark('migration record', tStart, tStep, convertResult);
