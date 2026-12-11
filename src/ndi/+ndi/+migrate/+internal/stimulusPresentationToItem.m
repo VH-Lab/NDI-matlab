@@ -705,12 +705,34 @@ end
 
 methodBodies = cell(1, numel(distinct));
 itemIds = cell(1, numel(distinct));
+unregistered = {};
 for d = 1:numel(distinct)
-    methodBodies{d} = ndi.migrate.internal.stimulusMethod(distinct{d}, sessionId, datestamp);
+    try
+        methodBodies{d} = ndi.migrate.internal.stimulusMethod(distinct{d}, sessionId, datestamp);
+    catch ME
+        % [unreadable presentation file stays attached; term check after
+        % nodes] (2) (Jess Haley, 2026-12-11): with the term check on
+        % (ndi.migrate.internal.stimulusTermCheck), a stimulus whose term is
+        % not registered is refused, and the presentation with it
+        if ~strcmp(ME.identifier, 'did2:build:unregisteredTerm')
+            rethrow(ME);
+        end
+        t = distinct{d}.term;
+        if isstruct(t); t = t.name; end
+        unregistered{end+1} = sprintf('%s (%s)', char(t), ME.message); %#ok<AGROW>
+        continue;
+    end
     itemIds{d} = ndi.document.idOf(methodBodies{d});
     % carry-201: the keys with no registered term, on their method document
     report = addStimulusCarries(report, char(itemIds{d}), distinct{d}.carried, ...
         distinctKinds{d});
+end
+if ~isempty(unregistered)
+    methodBodies = {};
+    % carry-register: carry-084
+    report.reason = ['[carry-084] a stimulus whose term is not registered, refused ' ...
+        '(the term check is on): ' strjoin(unique(unregistered), '; ')];
+    return;
 end
 
 value = struct('item', mapToDistinct(order) - 1);   % 0-based (T14)

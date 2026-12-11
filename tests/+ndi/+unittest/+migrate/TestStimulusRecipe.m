@@ -968,6 +968,54 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEmpty(bad, strjoin(bad, newline));
         end
 
+        function testTheStimulusTermCheckWaitsOnlyForCorpusKindTerms(testCase)
+            % [unreadable presentation file stays attached; term check after
+            % nodes] (2) (Jess Haley, 2026-12-11): the term check at
+            % stimulusMethod is on once every term the corpora's stimuli
+            % write has its node (ndi.migrate.internal.stimulusTermCheck).
+            % For each corpus kind, the recipe's kind term is a registered
+            % {node, name} exactly when it is NOT in the blocking list: a
+            % row whose term the recipe now writes registered must go (that
+            % edit switches the check on), and a corpus kind whose term is
+            % not registered must be listed (or the check would refuse a
+            % corpus presentation)
+            ix = registryOrSkip(testCase);
+            [armed, blocking] = ndi.migrate.internal.stimulusTermCheck();
+            testCase.verifyEqual(armed, isempty(blocking), 'on exactly when nothing blocks it');
+            fx = kindFixtures();
+            corpusKinds = {'grating', 'blank', 'periodicstim_bars', 'stochasticgridstim', ...
+                'blinkingstim', 'shapemoviestim'};
+            bad = {};
+            names = {};
+            for c = 1:numel(corpusKinds)
+                r = ndi.migrate.internal.stimulusRecipe(fx.(corpusKinds{c}), corpusKinds{c});
+                t = r.term;
+                registered = false;
+                if isstruct(t)
+                    registered = did2.schema.termRegistered(t, ix);
+                    name = char(t.name);
+                else
+                    name = char(t);
+                end
+                names{end+1} = name; %#ok<AGROW>
+                listed = any(strcmp(blocking(:, 1), name));
+                if registered && listed
+                    bad{end+1} = sprintf(['%s (%s): the recipe writes the registered term; ' ...
+                        'remove it from stimulusTermCheck''s list'], name, corpusKinds{c}); %#ok<AGROW>
+                elseif ~registered && ~listed
+                    bad{end+1} = sprintf(['%s (%s): not written as a registered term, and ' ...
+                        'not in stimulusTermCheck''s list'], name, corpusKinds{c}); %#ok<AGROW>
+                end
+            end
+            stray = setdiff(blocking(:, 1), names);
+            for k = 1:numel(stray)
+                bad{end+1} = sprintf('%s: listed, but no corpus kind writes it', stray{k}); %#ok<AGROW>
+            end
+            fprintf('STIMULUS TERM CHECK: %d corpus kind(s), %d blocking (%s); on: %d\n', ...
+                numel(corpusKinds), size(blocking, 1), strjoin(blocking(:, 1)', ', '), armed);
+            testCase.verifyEmpty(bad, strjoin(bad, newline));
+        end
+
         function testEveryTermTheRecipesWriteIsRegistered(testCase)
             % Every {node, name} a recipe writes, on a fixture of every kind
             % (the recipe's term, each variable, unit, source unit and term

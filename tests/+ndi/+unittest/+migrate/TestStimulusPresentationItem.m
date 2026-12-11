@@ -1704,6 +1704,35 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             end
         end
 
+        function testWithTheStimulusTermCheckOnAnUnregisteredKindIsRefused(testCase)
+            % [unreadable presentation file stays attached; term check after
+            % nodes] (2) (Jess Haley, 2026-12-11): once the term check at
+            % stimulusMethod is on, "a stimulus kind that is not registered
+            % is refused and its presentation reported as not migrated
+            % ([corpora first])". It is switched on here by force (it waits
+            % on ndi.migrate.internal.stimulusTermCheck's list): a sound,
+            % whose kind term "sound stimulus" no registry holds, is refused
+            % under carry-084, naming the term; with the check off (the
+            % control) the same presentation folds
+            armTermCheck(testCase);
+            pres = presentationBody('pres_sound_armed', [1 1], {newStimDefault('wavsound')});
+            prev = ndi.migrate.internal.stimulusTermCheck('-force', false);
+            testCase.addTeardown(@() ndi.migrate.internal.stimulusTermCheck('-force', prev));
+            [m0, methods0, r0] = emit(testCase, pres);
+            testCase.verifyEmpty(r0.reason, 'the control: with the check off the sound folds');
+            testCase.verifyNotEmpty(m0);
+            testCase.verifyNumElements(methods0, 1);
+            ndi.migrate.internal.stimulusTermCheck('-force', true);
+            [m, methods, report] = emit(testCase, pres);
+            fprintf('  refused: %s\n', report.reason);
+            testCase.verifyEmpty(m, 'the presentation is not migrated');
+            testCase.verifyEmpty(methods);
+            testCase.verifySubstring(report.reason, '[carry-084]');
+            testCase.verifySubstring(report.reason, 'sound stimulus');
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed after the build');
+        end
+
         function testHartleyOwnParametersAreBuiltWithTheTermCheckArmed(testCase)
             % the manipulation's inline method parameters (the generator keys
             % the shared basis does not read) are built armed
