@@ -253,6 +253,21 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             for i=1:numel(dev_doc)
                 dev{i} = ndi.database.fun.ndi_document2ndi_object(dev_doc{i},ndi_session_obj);
             end
+            % rigs stated only by their epoch file formats, built in code
+            % (ndi.daq.statedRigs; [DAQ setup is statements about the rig],
+            % [reader lookup in NDI code], Jess Haley, 2026-12-10/11). Asked
+            % only with no search parameter but 'name'.
+            onlyName = all(cellfun(@(k) any(strcmpi(k, {'name', 'base.name'})), varargin(1:2:end)));
+            if onlyName && ndi.daq.reader.isv2database(ndi_session_obj)
+                rx = '';
+                for i = 1:2:numel(varargin)
+                    if ~ndi.session.isMatchAllRegexp(varargin{i+1})
+                        rx = varargin{i+1};
+                    end
+                end
+                stated = ndi.daq.statedRigs(ndi_session_obj, 'NameRegexp', rx);
+                dev = [dev, reshape(stated, 1, [])];
+            end
 
             if numel(dev)==1
                 dev = dev{1};
@@ -685,6 +700,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 % database_read_id would check (did2.schema.cache.sessionIdOf)
                 [found, sid] = db.db.sessionOfId(char(id));
                 tf = found && strcmp(char(sid), char(ndi_session_obj.id()));
+                if found && ~tf && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionsOf')
+                    % by stated membership, as database_read_id checks it:
+                    % a flat v2 document stores no session id, so the
+                    % stored column alone answered false for every one
+                    tf = any(strcmp(db.db.sessionsOf(char(id)), char(ndi_session_obj.id())));
+                end
                 return;
             end
             rows = ndi_session_obj.database_search_values( ...

@@ -35,8 +35,9 @@ function recipe = stimulusRecipe(parameters, kind)
 %                            parameters are method parameters], see
 %                            gratingOrBlank below)
 %     'stochasticgridstim'   term 'dense noise'         (NewStim verifystochasticgridstim)
-%     'blinkingstim'         term 'sparse noise' when `random` is 1, else
-%                            'sequential grid flash'    (@blinkingstim verify)
+%     'blinkingstim'         term 'grid square flash'   (@blinkingstim verify;
+%                            [stimulus kinds defined]: its order, random or
+%                            sequential, is the `presentation order` parameter)
 %     'shapemoviestim'       term 'shape movie'         (verifyshapemoviestim)
 %     'periodicstim_bars'    term 'uniform luminance field' (periodicstim
 %                            imageType 0: "field (single luminance across
@@ -72,7 +73,15 @@ function recipe = stimulusRecipe(parameters, kind)
 %   TERMS. No stimulus-kind term is in the term registry
 %   (did-schema V_eta_term_registry.json, 2026-10-21), so every KIND's term is
 %   a LABEL ({name}, no node), as the method plan's own grating example is
-%   (except the flashed bar, EMPTY:0000366).
+%   (except the flashed bar, EMPTY:0000366). [one grating kind] and
+%   [stimulus kinds defined] (Jess Haley, 2026-12-11) decide five of them as
+%   new EMPTY terms: "grating", "grid square flash", "dense noise", "shape
+%   movie" and "blank screen"; they are written by name until minted. The
+%   other kind labels are not decided.
+%   UNITS are registered terms {node, name} (om:degree included, since
+%   VH-Lab/NDI-matlab#1399); "cycles per degree" is the one unit written by
+%   name (staged in the registry with no node; [Hartley gratings and
+%   spatial frequency units] makes it a new EMPTY unit).
 %   THE SETTINGS are registered terms, by a fixed table per kind
 %   ([stimulus parameters by a closed mapping] and the decision lines that
 %   name STIMULUS_PARAMETER_TERMS.md, Jess Haley, 2026-12-04 and 2026-12-07,
@@ -170,13 +179,14 @@ switch kind
         term = 'dense noise';
         rows = [gridRows(); {'values', T('grid color set'), AU, 'palette'; ...
                               'dist', T('grid color weights'), '', 'row'; ...
-                              'angle', T('grid rotation'), 'degree', ''}];
+                              'angle', T('grid rotation'), DEGREE, ''}];
     case 'blinkingstim'
-        term = 'sequential grid flash';
-        r = numberOf(parameters, 'random');
-        if ~isempty(r) && r == 1
-            term = 'sparse noise';
-        end
+        % Decided by Jess Haley, 2026-12-11 [stimulus kinds defined] (1):
+        % "`blinkingstim` is one kind "grid square flash" ...; its order
+        % stays the `presentation order` parameter, and "sparse noise" and
+        % "sequential grid flash" are not minted as kinds" (it was 'sparse
+        % noise' when `random` is 1, else 'sequential grid flash')
+        term = 'grid square flash';
         [bgVariable, bgUnit, bgShape] = bgpauseRow(parameters);
         rows = [gridRows(); {'value', T('flashed square color'), AU, 'row'; ...
                               'random', T('presentation order'), '', orderCodes(); ...
@@ -184,7 +194,11 @@ switch kind
                               'bgpause', bgVariable, bgUnit, bgShape}];
     case 'shapemoviestim'
         % `angle` is the swept bar's orientation ([B stimulus labels mapped]
-        % U1); `disparity` is carried (row T73 is still open in #89)
+        % U1); `disparity` is T73 "stereoscopic depth offset from screen
+        % plane", in cm ([B line offset and depth offset terms], [offset
+        % terms minted and color range unit]; only on this kind: B's 473
+        % disparity values are all on shapemoviestims, the writer the line
+        % names), a decided term PENDING its node, so carried until minted
         term = 'shape movie';
         rows = {'rect', T('stimulus rectangle'), PIXEL, 'row'; ...
                  'BG', T('stimulus background color'), AU, 'row'; ...
@@ -192,8 +206,8 @@ switch kind
                  'fps', T('frame rate'), HERTZ, ''; ...
                  'N', T('Number of Frames'), '', 'count'; ...
                  'isi', T('interstimulus interval'), SECOND, ''; ...
-                 'angle', T('Orientation'), 'degree', ''; ...
-                 'disparity', 'disparity', '', ''};
+                 'angle', T('Orientation'), DEGREE, ''; ...
+                 'disparity', T('stereoscopic depth offset from screen plane'), CENTIMETRE, ''};
     case 'periodicstim_bars'
         % Decided by Jess Haley, 2026-10-22 [flashed bar]: imageType 0 drawn
         % in a NARROW oriented rectangle (windowShape 2, short side <= 50 px)
@@ -251,7 +265,7 @@ switch kind
                               'correlator_sign', T('glider correlator sign'), '', ...
                                   codes({-1, 'negative correlation'; 1, 'positive correlation'}); ...
                               'correlator_version', 'correlator version', '', 'count'; ...
-                              'angle', T('grid rotation'), 'degree', ''}];
+                              'angle', T('grid rotation'), DEGREE, ''}];
     case 'polygonstim'
         % VH-Lab/vhlab-NewStim-matlab @polygonstim (polygonstim.m help,
         % loadstim.m drawpoly): a rectangle (shape 0) or polygon (shape 1) on
@@ -266,14 +280,14 @@ switch kind
         offsetUnit = PIXEL;
         u = numberOf(parameters, 'units');
         if ~isempty(u) && u == 0
-            offsetUnit = 'degree';
+            offsetUnit = DEGREE;
         end
         rows = {'rect', T('stimulus rectangle'), PIXEL, 'row'; ...
                 'shape', T('polygon figure type'), '', ...
                     codes({0, 'Rectangle'; 1, 'Polygon'}); ...
                 'points', T('polygon figure points'), PIXEL, 'row'; ...
                 'distance', T('viewing distance'), CENTIMETRE, ''; ...
-                'orientation', T('Orientation'), 'degree', ''; ...
+                'orientation', T('Orientation'), DEGREE, ''; ...
                 'units', 'offset units', '', 'count'; ...
                 'offsetxy', T('figure offset'), offsetUnit, 'row'; ...
                 'offsettheta', T('figure offset across orientation'), offsetUnit, ''; ...
@@ -337,17 +351,19 @@ switch kind
         % random permutation's seed, dir / prefix the image files' directory
         % and file-name stem; chromhigh / chromlow 0..255 RGB. A field the
         % help gives no unit for (distance, fixedDur) is carried.
-        % `background` and `backdrop` keep the number as written, with no
-        % unit: the unit "fraction of the low-to-high color range" is still
-        % open in #89.
+        % `background` and a one-number `backdrop` take the unit "fraction of
+        % the low-to-high color range" ([display region and color rows],
+        % [offset terms minted and color range unit]), the number as
+        % written; the unit is PENDING its node, so until it is minted they
+        % are written with no unit, as before.
         term = 'buffered image sequence';
         rows = {'chromhigh', T('pattern high color'), AU, 'row'; ...
                 'chromlow', T('pattern low color'), AU, 'row'; ...
                 'rect', T('stimulus rectangle'), PIXEL, 'row'; ...
-                'angle', T('Orientation'), 'degree', ''; ...
+                'angle', T('Orientation'), DEGREE, ''; ...
                 'contrast', T('Contrast'), '', ''; ...
-                'background', T('stimulus background color'), '', ''; ...
-                'backdrop', T('stimulus backdrop color'), '', ''; ...
+                'background', T('stimulus background color'), FRACTION_RANGE, ''; ...
+                'backdrop', T('stimulus backdrop color'), FRACTION_RANGE, ''; ...
                 'loops', T('motion reversal count'), '', 'count'; ...
                 'nCycles', T('temporal cycle count'), '', 'count'; ...
                 'imgnumber', T('image count'), '', 'count'; ...
@@ -387,7 +403,7 @@ switch kind
                 'order', T('presentation order'), '', orderCodes(); ...
                 'pausebetweenreps', T('pause between repetitions'), SECOND, ''; ...
                 'dur', T('element duration'), SECOND, ''; ...
-                'orientations', T('Orientation'), 'degree', 'row'; ...
+                'orientations', T('Orientation'), DEGREE, 'row'; ...
                 'spatialfrequencies', T('Spatial Frequency'), 'cycles per degree', 'row'; ...
                 'spatialphases', T('spatial phase'), RADIAN, 'row'; ...
                 'randState', 'Random Seed', '', 'column'; ...
@@ -495,6 +511,13 @@ for i = 1:numel(names)
         continue;
     end
     [variable, unit, shape] = rows{row, 2:4};
+    if strcmp(f, 'backdrop') && numel(v) > 1 && isstruct(unit) ...
+            && strcmp(unit.name, 'fraction of the low-to-high color range')
+        % [display region and color rows]: the fraction unit is a
+        % one-number periodicstim / imagebufferstim backdrop's; an [r g b]
+        % one keeps no unit, as before
+        unit = '';
+    end
     if strcmp(f, 'randState')
         variable = SEED;
     end
@@ -549,12 +572,34 @@ isNumber = (isnumeric(v) || islogical(v)) && isscalar(v);
 switch s.kind
     case 'code'
         % [stimulus parameter terms batch 2] V2: a number code is written
-        % as the registered value term of that code
+        % as the registered value term of that code (a decided value term
+        % still pending its node is not written: the field is carried)
+        if isNumber
+            k = find(s.codes == double(v), 1);
+            if ~isempty(k) && isTerm(T(s.terms{k}))
+                entries(end+1) = entry(variable, '', 'term', T(s.terms{k}));
+                ok = true;
+            end
+        end
+    case 'aperture'
+        % [aperture shape split three ways] (Jess Haley, 2026-12-07) and
+        % [aperture alignment definitions] (2026-12-11): periodicstim
+        % `windowShape` is three values, the aperture's shape, its alignment
+        % and whether its central region is removed; written only when the
+        % code has a decided row and every term of it has its node
         if isNumber
             k = find(s.codes == double(v), 1);
             if ~isempty(k)
-                entries(end+1) = entry(variable, '', 'term', T(s.terms{k}));
-                ok = true;
+                shape = T(s.shapes{k});
+                align = T('aperture alignment');
+                alignValue = T(s.alignments{k});
+                removed = T('central region removed');
+                if all(cellfun(@isTerm, {shape, align, alignValue, removed}))
+                    entries(end+1) = entry(variable, '', 'term', shape);
+                    entries(end+1) = entry(align, '', 'term', alignValue);
+                    entries(end+1) = entry(removed, '', 'logical', s.removed(k));
+                    ok = true;
+                end
             end
         end
     case 'logical'
@@ -675,18 +720,27 @@ function t = periodicRows(p)
 % NewStim periodicstim (verifyperiodicstim.m); colours chromhigh / chromlow
 % are 0..255 RGB, so they take the arbitrary unit; `background`, a one-number
 % `backdrop` and `barColor` are a 0..1 fraction from chromlow to chromhigh,
-% kept as written with no unit (the unit "fraction of the low-to-high color
-% range" is still open in #89). Rows still open in #89 are carried:
-% animType (T25), flickerType (T26), windowShape (T27's alignment and
-% central-region variables are open, and its shape alone would lose the
-% code), lineoffset (T72). `fixedDur` is carried in every case ([animation
-% and flicker values]).
+% in the unit "fraction of the low-to-high color range" ([display region
+% and color rows]). DECIDED AND PENDING THEIR NODES (stimulusSettingTerm
+% '-pending'), so CARRIED until minted (a variable or value term with no
+% node is never written): animType (T25, [animation and flicker values],
+% [animation and flicker definitions]; code 5 waits under [corpora
+% first]), flickerType (T26), windowShape split three ways ([aperture shape
+% split three ways], [aperture alignment definitions]: shape, alignment,
+% central region removed; codes 4, 5, 8 and -1 have no minted value),
+% lineoffset (T72, [offset terms minted and color range unit]), and the
+% fraction unit (written with no unit until minted). `fixedDur` is carried
+% in every case ([animation and flicker values]).
 t = {'imageType', T('spatial waveform'), '', codes( ...
         {0, 'Uniform'; 1, 'square wave'; 2, 'sine wave'; 3, 'triangle wave'; ...
          4, 'inverse sawtooth wave'; 5, 'sawtooth wave'; 6, 'bar pattern profile'; ...
          7, 'edge profile'; 8, 'bump profile'}); ...
-     'animType', 'animation type', '', 'count'; ...
-     'flickerType', 'flicker type', '', 'count'; ...
+     'animType', T('animation type'), '', codes( ...
+        {0, 'Uniform'; 1, 'square wave'; 2, 'sine wave'; 3, 'sawtooth wave'; ...
+         4, 'drifting motion'}); ...
+     'flickerType', T('flicker type'), '', codes( ...
+        {0, 'pattern-background flicker'; 1, 'reversed pattern-background flicker'; ...
+         2, 'counterphase flicker'}); ...
      'angle', T('Orientation'), DEGREE, ''; ...
      'chromhigh', T('pattern high color'), AU, 'row'; ...
      'chromlow', T('pattern low color'), AU, 'row'; ...
@@ -698,14 +752,14 @@ t = {'imageType', T('spatial waveform'), '', codes( ...
      'rect', T('stimulus rectangle'), PIXEL, 'row'; ...
      'nCycles', T('temporal cycle count'), '', 'count'; ...
      'contrast', T('Contrast'), '', ''; ...
-     'background', T('stimulus background color'), '', ''; ...
-     'backdrop', T('stimulus backdrop color'), '', ''; ...
-     'barColor', T('bar color'), '', ''; ...
+     'background', T('stimulus background color'), FRACTION_RANGE, ''; ...
+     'backdrop', T('stimulus backdrop color'), FRACTION_RANGE, ''; ...
+     'barColor', T('bar color'), FRACTION_RANGE, ''; ...
      'nSmoothPixels', T('profile smoothing width'), '', profileFraction(); ...
      'fixedDur', 'fixed duration', FRAME, ''; ...   % display frames (NewStim loadstim: highVal(1:fixedDur))
-     'windowShape', 'window shape', '', 'count'; ...
+     'windowShape', T('stimulus aperture shape'), '', apertureCodes(); ...
      'loops', T('motion reversal count'), '', 'count'; ...
-     'lineoffset', 'line offset', PIXEL, ''; ...
+     'lineoffset', T('line stimulus offset from receptive field center'), PIXEL, ''; ...
      'linenumber', T('Ordinal Position'), '', 'count'; ...
      'stimnum', T('Ordinal Position'), '', 'count'};
 t = ordinalPositionOnce(p, t);
@@ -715,6 +769,22 @@ function s = codes(map)
 %CODES A number-code row: MAP is {code, registered term name; ...}. A code
 %   not in MAP is carried (carry-201).
 s = struct('kind', 'code', 'codes', [map{:, 1}], 'terms', {map(:, 2)'});
+end
+
+function s = apertureCodes()
+% [aperture shape split three ways]: code -> {shape, alignment, central
+% region removed}, for the codes whose terms are decided and minted or
+% pending: 0 rectangle, screen-aligned; 1 oval, screen-aligned; 2 rectangle,
+% orientation-aligned; 3 oval, orientation-aligned; 6 / 7 the same with the
+% central region removed ([aperture alignment definitions] renames
+% "grating-aligned" "orientation-aligned"). Codes 4 and 5 (orthogonal to
+% orientation, minted only when used), 8 (Gaussian window, no decided
+% definition) and -1 are carried.
+s = struct('kind', 'aperture', 'codes', [0 1 2 3 6 7], ...
+    'shapes', {{'Rectangle', 'Oval', 'Rectangle', 'Oval', 'Rectangle', 'Oval'}}, ...
+    'alignments', {{'screen-aligned', 'screen-aligned', 'orientation-aligned', ...
+        'orientation-aligned', 'orientation-aligned', 'orientation-aligned'}}, ...
+    'removed', logical([0 0 0 0 1 1]));
 end
 
 function s = orderCodes()
@@ -809,6 +879,12 @@ end
 function t = FRAME
 t = struct('node', 'EMPTY:0000260', 'name', 'frame');
 end
+function t = FRACTION_RANGE
+% "fraction of the low-to-high color range" ([display region and color
+% rows]; parent NCIT:C25709, [offset terms minted and color range unit]),
+% PENDING its node: see addTyped
+t = T('fraction of the low-to-high color range');
+end
 
 % ===================== entries ============================================
 
@@ -841,6 +917,12 @@ function [entries, ok] = addTyped(entries, variable, unit, shape, v)
 %ADDTYPED One entry from the value's form; OK false (nothing written) for a
 %   value that is neither text nor numeric, which the caller carries.
 ok = true;
+if isstruct(unit) && ~isTerm(unit)
+    % a decided unit still pending its node (the fraction of the
+    % low-to-high color range): the number is written with no unit, as
+    % before the decision, until the unit is minted
+    unit = '';
+end
 if ischar(v) || (isstring(v) && isscalar(v))
     entries(end+1) = entry(variable, '', 'text', char(v));
     return;

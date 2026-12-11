@@ -1222,10 +1222,16 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
         function testInlineTimingFieldsNotPlacedAreCountedAndListed(testCase)
             % The deprecated inline presentation_time holds stimopen,
             % stimclose, stimevents and clocktype per trial beside onset and
-            % offset; the fold writes only onset and offset. Their home is
-            % not decided, so the run must COUNT and LIST them by document
-            % (result.secondPass.stimulusSequence, and the counts in the
-            % run's migration report), never drop them silently.
+            % offset. What the fold does not write must be COUNTED and LISTED
+            % by document (result.secondPass.stimulusSequence, and the counts
+            % in the run's migration report), never dropped silently.
+            % INVERTED 2026-12-11 (VH-Lab/NDI-matlab#1400; [presentation
+            % setup and events placed], Jess Haley): the fold wrote only
+            % onset and offset, so all four were listed. Now stimopen /
+            % stimclose (0.1 s before and after) are the setup start and
+            % shutdown end covariates and the one clocktype is placed; only
+            % trial 1's stimevents [6.1 6.2], one (time, channel) pair on a
+            % channel no decided variable names, is listed.
             subjId  = 'aabb1122ccdd3344_5500000000000060';
             recElem = 'aabb1122ccdd3344_5500000000000061';
             stimEl  = 'aabb1122ccdd3344_5500000000000062';
@@ -1253,17 +1259,16 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, r.presentations_read, 1, resultDiag(result));
             verifyEqual(testCase, r.presentations_decomposed, 1, resultDiag(result));
             verifyEqual(testCase, r.documents_with_inline_timing_not_placed, 1, resultDiag(result));
-            verifyEqual(testCase, r.inline_timing_not_placed, 4, resultDiag(result));
-            verifyEqual(testCase, sort(r.inline_timing_not_placed_names), ...
-                sort({'presentation_time.clocktype', 'presentation_time.stimopen', ...
-                'presentation_time.stimclose', 'presentation_time.stimevents'}));
+            verifyEqual(testCase, r.inline_timing_not_placed, 1, resultDiag(result));
+            verifyEqual(testCase, cellstr(r.inline_timing_not_placed_names), ...
+                {'presentation_time.stimevents'});
             byDoc = r.inline_timing_not_placed_by_document;
             verifyNumElements(testCase, byDoc, 1);
             if isempty(byDoc); return; end
             verifyEqual(testCase, byDoc(1).id, presId);
             trials = containers.Map(byDoc(1).fields, num2cell(byDoc(1).trials));
             verifyEqual(testCase, trials('presentation_time.stimevents'), 1);
-            verifyEqual(testCase, trials('presentation_time.stimopen'), 2);
+            verifyEqual(testCase, r.timing.setup_shutdown_written, 1, resultDiag(result));
             % the run's migration report holds the counts
             found = false;
             for k = 1:numel(result.migrationReport)
@@ -1271,7 +1276,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 if isfield(c, 'run'); c = c.run; end
                 if isfield(c, 'stimulus_inline_timing_fields_not_placed')
                     found = true;
-                    verifyEqual(testCase, c.stimulus_inline_timing_fields_not_placed, 4);
+                    verifyEqual(testCase, c.stimulus_inline_timing_fields_not_placed, 1);
                     verifyEqual(testCase, c.stimulus_documents_with_inline_timing_not_placed, 1);
                 end
             end
@@ -1537,10 +1542,42 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, char(off.variable.node), 'EMPTY:0000369');
             dims = ndi.v2.entries(ndi.v2.blockOf(manip, 'data', 'dimensions'));
             verifyEqual(testCase, char(ndi.v2.blockOf(dims{1}, 'term', 'node')), 'OBI:0000807');
-            % the raw source stays attached, pointing at the bytes in the store
-            verifyTrue(testCase, isfield(manip, 'files') && ...
+            % [presentation setup and events placed] (a) (Jess Haley,
+            % 2026-12-11): stimopen 0.5 s before each onset, stimclose 0.5 s
+            % after each offset
+            su = covs{strcmp(names, 'setup start time')};
+            sd = covs{strcmp(names, 'shutdown end time')};
+            verifyEqual(testCase, su.numeric(:)', [0.5 6.5]);
+            verifyEqual(testCase, sd.numeric(:)', [3.5 9.5]);
+            % (b): the stimevents, channel 1 at each onset and channel 2 at
+            % each offset, are two observations about the stimulator, on the
+            % presentation's time, the times in a data body with each event's
+            % trial as a covariate
+            ev = result.secondPass.stimulatorEvents;
+            verifyEqual(testCase, ev.plans, 1, resultDiag(result));
+            verifyEqual(testCase, ev.presentations_written, 1, resultDiag(result));
+            verifyEqual(testCase, ev.observations_written, 2);
+            verifyEqual(testCase, ev.events_written, 4);
+            obs = findAllByClass(result.destination, 'observation');
+            vars = cellfun(@(o) char(ndi.v2.blockOf(o, 'statement', 'variable').name), obs, ...
+                'UniformOutput', false);
+            frame = obs(strcmp(vars, 'display frame time'));
+            refresh = obs(strcmp(vars, 'display refresh time'));
+            verifyNumElements(testCase, frame, 1);
+            verifyNumElements(testCase, refresh, 1);
+            if ~isempty(frame)
+                verifyEqual(testCase, depValue(frame{1}, 'entity_id'), ...
+                    depValue(manip, 'instrument_id'), 'the observation is about the stimulator');
+                verifyEqual(testCase, depValue(frame{1}, 'time_reference_id'), ...
+                    depValue(manip, 'time_reference_id'));
+            end
+            % [presentation file decoded]: the file is no longer attached
+            % (INVERTED: it stayed attached as the raw source)
+            verifyFalse(testCase, isfield(manip, 'files') && ~isempty(manip.files) && ...
                 any(strcmp(cellstr(manip.files.file_list), 'presentation_time.bin')), ...
-                'presentation_time.bin is no longer attached to the presentation');
+                'presentation_time.bin is still attached to the presentation');
+            verifyEqual(testCase, t.file_dropped, 0, ...
+                'the file waits for the events, then the events pass drops it');
             % the dimension-term census ([covariate details] 5.4): measured,
             % and this presentation's dimension has its node
             dt = result.secondPass.dimensionTerms;

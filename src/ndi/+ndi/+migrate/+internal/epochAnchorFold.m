@@ -853,13 +853,23 @@ end
 
 function tf = isOnsetCovariate(c)
 % EMPTY:0000368 'onset time' / EMPTY:0000369 'offset time' ([onset and offset
-% terms]), by node, else by name
+% terms]), by node, else by name; and 'setup start time' / 'shutdown end
+% time', by name, node or not ([presentation setup and events placed] and
+% [terms owed by today's decisions] (2), (3), Jess Haley, 2026-12-11: the
+% presentation's v1 stimopen / stimclose, raw readings of the same clock as
+% its onsets, so they are shifted with them; their nodes are still to be
+% minted)
 tf = false;
+setupNames = {'setup start time', 'shutdown end time'};
 if ~isstruct(c) || ~isscalar(c) || ~isfield(c, 'variable'); return; end
 v = c.variable;
 if iscell(v) && ~isempty(v); v = v{1}; end
 if isstruct(v) && ~isempty(v)
     v = v(1);
+    if isfield(v, 'name') && ~isempty(v.name) && any(strcmp(char(v.name), setupNames))
+        tf = true;
+        return;
+    end
     if isfield(v, 'node') && ~isempty(v.node)
         tf = any(strcmp(char(v.node), {'EMPTY:0000368', 'EMPTY:0000369'}));
         return;
@@ -868,7 +878,7 @@ if isstruct(v) && ~isempty(v)
         tf = any(strcmp(char(v.name), {'onset time', 'offset time'}));
     end
 elseif ischar(v) || (isstring(v) && isscalar(v))
-    tf = any(strcmp(char(v), {'onset time', 'offset time'}));
+    tf = any(strcmp(char(v), [{'onset time', 'offset time'}, setupNames]));
 end
 end
 

@@ -1,0 +1,63 @@
+function rigs = statedRigs(session, options)
+%STATEDRIGS The session's rigs that are stated only by their epoch file formats.
+%
+%   RIGS = ndi.daq.statedRigs(SESSION) builds, in code, an ndi.daq.system for
+%   each rig device of SESSION that states epoch file format assertions
+%   (ndi.daq.rigFileFormats) and that no acquisition configuration names by
+%   `device_id`: a rig NDI added from its formats. The classes come from
+%   ndi.daq.rigFromFormats ([reader lookup in NDI code]). A rig whose formats
+%   name no reader is skipped with a warning ('ndi:daq:statedRigs:noReader').
+%
+%   ndi.daq.statedRigs(SESSION, 'NameRegexp', RX) keeps the rigs whose name
+%   matches the regular expression RX; 'ExcludeDeviceIds' drops the rigs of
+%   those devices (the devices the configurations already loaded name).
+%
+%   A migrated rig states its formats too, beside its configuration
+%   documents, until the v1 ids find their homes (did-schema #414): it is
+%   loaded from its configuration, as before, not here.
+%
+%   See also ndi.daq.rigFileFormats, ndi.daq.rigFromFormats, ndi.session/daqsystem_load.
+
+arguments
+    session
+    options.NameRegexp {mustBeTextScalar} = ''
+    options.ExcludeDeviceIds = {}
+end
+
+rigs = {};
+rows = ndi.daq.rigFileFormats(session);
+if isempty(rows)
+    return;
+end
+named = {};
+cfg = session.database_search(ndi.vintage.isaQuery('daqsystem'));
+for i = 1:numel(cfg)
+    d = ndi.v2.edgeIds(cfg{i}.document_properties, 'device_id');
+    named = [named, reshape(cellstr(d), 1, [])]; %#ok<AGROW>
+end
+named = [named, reshape(cellstr(options.ExcludeDeviceIds), 1, [])];
+devices = unique({rows.device_id}, 'stable');
+for i = 1:numel(devices)
+    if any(strcmp(devices{i}, named))
+        continue;
+    end
+    devDoc = session.database_search(ndi.query('base.id', 'exact_string', devices{i}, ''));
+    if isempty(devDoc)
+        continue;
+    end
+    name = char(ndi.v2.blockOf(devDoc{1}.document_properties, 'entity', 'name', ''));
+    if ~isempty(options.NameRegexp) && isempty(regexp(name, options.NameRegexp, 'once'))
+        continue;
+    end
+    mine = rows(strcmp({rows.device_id}, devices{i}));
+    try
+        rigs{end+1} = ndi.daq.rigFromFormats(session, name, {mine.format}, {mine.pattern}); %#ok<AGROW>
+    catch err
+        if strcmp(err.identifier, 'ndi:daq:rigFromFormats:noReader')
+            warning('ndi:daq:statedRigs:noReader', '%s', err.message);
+        else
+            rethrow(err);
+        end
+    end
+end
+end

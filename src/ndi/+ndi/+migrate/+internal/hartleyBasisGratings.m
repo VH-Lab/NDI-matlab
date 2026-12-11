@@ -6,9 +6,14 @@ function [gratingBodies, byPresentation, report] = hartleyBasisGratings(bodies)
 %   [G, BYPRES, REPORT] = hartleyBasisGratings(BODIES) reads a decoded v1 body
 %   set and returns
 %
-%     G        a cell of standalone `method` documents ({term 'Hartley basis
-%              grating', parameters}) -- the DISTINCT basis functions of the
-%              session, MINTED ONCE.
+%     G        a cell of standalone `method` documents ({term 'grating',
+%              parameters}) -- the DISTINCT basis functions of the session,
+%              MINTED ONCE. Decided by Jess Haley, 2026-12-11 [Hartley
+%              gratings and spatial frequency units] (1): "a Hartley basis
+%              function's `method.term` is "grating" ([one grating kind])
+%              with the parameter `spatial waveform` = sine wave; "Hartley
+%              basis grating" ... is not minted" (it was 'Hartley basis
+%              grating').
 %     BYPRES   a containers.Map from stimulus_presentation id to
 %                 .item_ids       cell of the G ids that presentation uses
 %                 .order          [1 x nFrames] index into item_ids,
@@ -318,30 +323,43 @@ function recipe = basisRecipe(kx, ky, s, M, contrast, duration)
 %                        own unit rather than written into cycles per degree.
 %     contrast           from the generator spec.
 %     duration           1/fps, unit second -- omitted when fps is absent.
+%     spatial waveform   sine wave (wikidata:Q207527): cas is a sinusoid
+%                        ([Hartley gratings and spatial frequency units] (1),
+%                        Jess Haley, 2026-12-11).
+%   The term is "grating" ([one grating kind]), a new EMPTY term written by
+%   name until it is minted.
+%   UNITS: om:degree and om:second-Time, node and name (T19; VH-Lab/NDI-matlab#1399);
+%   "cycles per pixel" by name: [Hartley gratings and spatial frequency
+%   units] (2) makes it a new EMPTY unit, still to be minted.
 %   The variables are registered terms ([stimulus parameter terms batch 1]
 %   (T1) and [distance, phase, smoothing and background time rows], Jess
 %   Haley, 2026-12-04 and 2026-12-07; ndi.migrate.internal.stimulusSettingTerm;
 %   Waltham-Data-Science/did-schema#89): Orientation NCIT:C165680, spatial
 %   phase EMPTY:0000497, Spatial Frequency NCIT:C75389, Contrast
-%   NCIT:C70754, Duration NCIT:C25330. The units stay names, as before.
+%   NCIT:C70754, Duration NCIT:C25330, spatial waveform EMPTY:0000502.
+degree = struct('node', 'om:degree', 'name', 'degree');
 entries = struct('variable', {}, 'unit', {}, 'form', {}, 'value', {});
-entries(end+1) = struct('variable', settingTerm('Orientation'), 'unit', 'degree', ...
+entries(end+1) = struct('variable', settingTerm('Orientation'), 'unit', degree, ...
     'form', 'quantity', 'value', mod(atan2d(double(ky), double(kx)), 360));
 phase = -45;
 if s < 0
     phase = 135;
 end
-entries(end+1) = struct('variable', settingTerm('spatial phase'), 'unit', 'degree', ...
+entries(end+1) = struct('variable', settingTerm('spatial phase'), 'unit', degree, ...
     'form', 'quantity', 'value', phase);
 entries(end+1) = struct('variable', settingTerm('Spatial Frequency'), 'unit', 'cycles per pixel', ...
     'form', 'quantity', 'value', hypot(double(kx), double(ky)) / double(M));
 entries(end+1) = struct('variable', settingTerm('Contrast'), 'unit', '', ...
     'form', 'quantity', 'value', contrast);
 if duration > 0
-    entries(end+1) = struct('variable', settingTerm('Duration'), 'unit', 'second', ...
+    entries(end+1) = struct('variable', settingTerm('Duration'), ...
+        'unit', struct('node', 'om:second-Time', 'name', 'second'), ...
         'form', 'quantity', 'value', duration);
 end
-recipe = struct('term', 'Hartley basis grating', 'parameters', entries);
+% [Hartley gratings and spatial frequency units] (1): cas is a sinusoid
+entries(end+1) = struct('variable', settingTerm('spatial waveform'), 'unit', '', ...
+    'form', 'term', 'value', settingTerm('sine wave'));
+recipe = struct('term', 'grating', 'parameters', entries);
 end
 
 function k = recipeKey(recipe)
@@ -352,7 +370,13 @@ for i = 1:numel(recipe.parameters)
     p = recipe.parameters(i);
     v = p.variable;
     if isstruct(v); v = v.name; end
-    parts{end+1} = sprintf('%s=%.17g%s', v, p.value, p.unit); %#ok<AGROW>
+    u = p.unit;
+    if isstruct(u); u = u.name; end   % a registered unit {node, name}
+    if isstruct(p.value)
+        parts{end+1} = sprintf('%s=%s', v, p.value.name); %#ok<AGROW>   % a term value
+    else
+        parts{end+1} = sprintf('%s=%.17g%s', v, p.value, u); %#ok<AGROW>
+    end
 end
 k = strjoin(parts, ';');
 end
