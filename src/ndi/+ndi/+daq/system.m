@@ -672,6 +672,15 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 'Id', ndi_daqsystem_obj.id(), 'SessionId', sid);
             docs = [{ndi.document(a)}, ...
                 cellfun(@(x) ndi.document(x), [sw, dev], 'UniformOutput', false)];
+            % a rig built from its epoch file formats (ndi.daq.rigFromFormats)
+            % states them about its device ([rig output file format
+            % assertions], Jess Haley, 2026-12-11), as the migration does
+            nav = ndi_daqsystem_obj.filenavigator;
+            if ~isempty(dev) && isa(nav, 'ndi.file.navigator.stems') && ~isempty(nav.formats)
+                fa = ndi.setup.V2.rigFileFormatAssertions(edges.device_id, nav.formats, ...
+                    nav.fileparameters.filematch, sid);
+                docs = [docs, cellfun(@(x) ndi.document(x), fa, 'UniformOutput', false)];
+            end
         end % newdocumentV2()
 
         function sq = searchquery(ndi_daqsystem_obj)

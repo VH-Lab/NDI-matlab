@@ -410,6 +410,10 @@ function result = local(path, options)
     % resolveStimulusPresentations -> resolveEpochAnchorFold ([presentation
     % anchored to its epoch], Jess Haley, 2026-10-27)
     presentationAnchors = [];
+    % resolveStimulusPresentations -> resolveStimulatorEvents ([presentation
+    % setup and events placed], Jess Haley, 2026-12-11)
+    stimulusEventPlans = emptyStimulusEventPlans();
+    stimulatorEventsReport = [];
     strainReport = [];
     subjectStrainReport = [];
     openmindsCitationsReport = [];
@@ -922,7 +926,7 @@ function result = local(path, options)
         %   BATCH-PASS-REMOVES: stimulus_presentation
         try
             noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
-            [convertResult, stimulusSequenceReport, presentationAnchors] = ...
+            [convertResult, stimulusSequenceReport, presentationAnchors, stimulusEventPlans] = ...
                 resolveStimulusPresentations(convertResult, bodies, options, resolver, ndiDir);
             % the presentations' clocks (Jess Haley, 2026-11-26, "Build it
             % that way"): from a clock record, from presentation_time.bin,
@@ -1141,6 +1145,42 @@ function result = local(path, options)
                  'documents.'], ME.message);
         end
         tStep = migrateStepMark('resolveEpochAnchorFold', tStart, tStep, convertResult);
+        %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
+        %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
+        %   second pass's order from these and checks it.
+        %   BATCH-PASS-READS: manipulation(stimulus presentation),
+        %       ndi.stimulus_event_plans
+        %   BATCH-PASS-ADDS: observation(stimulator events),
+        %       sampled_body(stimulator events)
+        %   BATCH-PASS-CHANGES: manipulation(stimulus presentation)
+        %   BATCH-PASS-REMOVES: NONE -- the presentation keeps its id; only its
+        %       presentation_time.bin is dropped once its events are statements
+        % [presentation setup and events placed] (b) and [presentation file
+        % decoded] (Jess Haley, 2026-12-11): each presentation's v1 stimevents,
+        % planned by resolveStimulusPresentations, become the stimulator's
+        % event observations, one per event channel, on the manipulation's
+        % time now that the epoch fold has given it (and shifted its onsets)
+        try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
+            [convertResult, stimulatorEventsReport] = resolveStimulatorEvents( ...
+                convertResult, stimulusEventPlans, ndiDir, options);
+            fprintf(['[migrate step]   stimulator events: %d presentation(s) with events ' ...
+                'planned; written %d (%d observation(s), %d event(s)), presentation ' ...
+                'not in the batch %d, its onsets not shifted by one amount %d, ' ...
+                'not valid (reverted) %d\n'], stimulatorEventsReport.plans, ...
+                stimulatorEventsReport.presentations_written, ...
+                stimulatorEventsReport.observations_written, ...
+                stimulatorEventsReport.events_written, ...
+                stimulatorEventsReport.presentation_not_in_batch, ...
+                stimulatorEventsReport.shift_not_one_amount, ...
+                stimulatorEventsReport.reverted);
+        catch ME
+            stepErrors(end+1) = struct('step', 'stimulatorEventsFailed', 'message', ME.message); %#ok<AGROW>
+            warning('NDI:migrate:stimulatorEventsFailed', ...
+                ['Second-pass stimulator events failed (%s); leaving ' ...
+                 'presentation_time.bin attached to its presentations.'], ME.message);
+        end
+        tStep = migrateStepMark('resolveStimulatorEvents', tStart, tStep, convertResult);
         %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
         %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
         %   second pass's order from these and checks it.
@@ -2122,6 +2162,7 @@ function result = local(path, options)
         'ontologyRowsCarried', ontologyRowReport, ...
         'ontologyLabelSubjects', ontologyLabelReport, ...
         'stimulusSequence',    stimulusSequenceReport, ...
+        'stimulatorEvents',    stimulatorEventsReport, ...
         'openmindsCitations',  openmindsCitationsReport, ...
         'datasetEntities',     datasetEntitiesReport, ...
         'epochMint',           epochMintReport, ...
@@ -3738,7 +3779,7 @@ function [convertResult, report] = resolveSoftwareDedup(convertResult)
     convertResult.summary = recountSummary(convertResult);
 end
 
-function [convertResult, report, presentationAnchors] = resolveStimulusPresentations(convertResult, bodies, options, resolver, ndiDir)
+function [convertResult, report, presentationAnchors, eventPlans] = resolveStimulusPresentations(convertResult, bodies, options, resolver, ndiDir)
 %RESOLVESTIMULUSPRESENTATIONS V_eta second pass: DECOMPOSE each legacy
 %   stimulus_presentation into the did-schema #88 stimulus shape -- one
 %   standalone `method` document per distinct stimulus (a recipe:
@@ -3819,6 +3860,9 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
 %   `visual_grating`, `visual_grating_manipulation`, `timed_sequence` and
 %   `timed_sequence_manipulation` are gone from #88; nothing here emits them.
     report = newStimulusSequenceReport();
+    % [presentation setup and events placed] (b): the stimevents of each
+    % manipulation, for resolveStimulatorEvents after the epoch fold
+    eventPlans = emptyStimulusEventPlans();
     presentationAnchors = struct('anchor_id', {}, 'session_id', {}, ...
         'epoch_string', {}, 'epoch_clock', {});
     manipEpochs = struct('session_id', {}, 'epoch_string', {}, 'epoch_clock', {}, ...
@@ -4112,6 +4156,13 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
             report.distributive_manipulations = report.distributive_manipulations + 1;
         end
         manips{end+1} = manip; %#ok<AGROW>
+        if isfield(rep, 'stimulus_events') && ~isempty(rep.stimulus_events)
+            eventPlans(end+1) = struct('presentation_id', char(presId), ...
+                'session_id', char(ndi.migrate.internal.sessionOf(b)), ...
+                'datestamp', char(b.base.datestamp), ...
+                'raw_onsets', onsetValues(manip), ...
+                'channels', rep.stimulus_events); %#ok<AGROW>
+        end
         presentationKeys(end+1) = struct('session_id', char(ndi.migrate.internal.sessionOf(b)), ...
             'epoch_id', char(rep.epoch_id), 'id', presId); %#ok<AGROW>
         % [presentation anchored to its epoch]: epochClock is the
@@ -4273,6 +4324,227 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
     convertResult.summary = recountSummary(convertResult);
 end
 
+function [convertResult, report] = resolveStimulatorEvents(convertResult, plans, ndiDir, options)
+%RESOLVESTIMULATOREVENTS The stimulator's event observations of each
+%   presentation whose v1 `stimevents` resolveStimulusPresentations planned.
+%
+%   Decided by Jess Haley, 2026-12-11 [presentation setup and events placed]
+%   (b) (did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#535):
+%   "`stimevents` become observations about the stimulator (the
+%   presentation's `instrument_id` device entity), one per event channel,
+%   holding the event times in a data body with the trial each event was
+%   collected for as a covariate (kept because overlapping trial windows
+%   would put one event in two trials)"; and [presentation file decoded]:
+%   "the v1 binary is no longer carried on `manipulation` or `item`". The
+%   variables are [terms owed by today's decisions] (4) "display frame time"
+%   (channel 1) and (5) "display refresh time" (channel 2), new EMPTY terms
+%   written by name until minted, so the T19 check is off while they are
+%   built.
+%
+%   For each plan (stimulusPresentationToItem REPORT.stimulus_events) whose
+%   manipulation is in the batch:
+%     observation  entity_id the manipulation's instrument_id (the
+%                  stimulator), value kind `time`, data_body true, float64,
+%                  time_reference_id the manipulation's (the epoch's time
+%                  the fold gave it, or its session time), notes naming the
+%                  channel and the presentation
+%     sampled_body one dimension of the events (om:Time 'time', as an
+%                  unpacked event channel's), member body_data_0 the event
+%                  times, little-endian float64, EDAM:format_2333; a
+%                  covariate along it, 'presentation of stimulus'
+%                  (OBI:0000807), `count`: the 0-based position along the
+%                  presentation's dimension of the trial each event was
+%                  collected for
+%   The times are v1's raw readings of the stimulator's clock, as the
+%   onsets were: each is shifted by the amount the fold shifted the
+%   presentation's onsets ([many onsets are data]), so both are offsets from
+%   the start of the same time. Then the manipulation's
+%   presentation_time.bin is dropped, and the documents are validated
+%   together (did2.convert.v1_to_v2); a presentation whose set does not
+%   validate is left as it was (the file stays attached) and counted.
+%   Proposed (not decided): the event dimension term, the trial
+%   covariate's variable and form, the shared time and the shift.
+%
+%   REPORT, denominators first: plans, presentations_written,
+%   observations_written, events_written, presentation_not_in_batch,
+%   shift_not_one_amount, reverted, written_ids.
+report = struct('plans', numel(plans), 'presentations_written', 0, ...
+    'observations_written', 0, 'events_written', 0, ...
+    'presentation_not_in_batch', 0, 'shift_not_one_amount', 0, ...
+    'reverted', 0, 'reverted_reasons', {{}}, 'written_ids', {{}});
+if isempty(plans)
+    return;
+end
+if isempty(ndiDir)
+    % no store to write the bodies into: nothing is written, counted
+    report.reverted = numel(plans);
+    report.reverted_reasons{end+1} = 'no NDI directory to write the event bodies into';
+    return;
+end
+storeDir = fullfile(ndiDir, 'files');
+docs = convertResult.migrated;
+idx = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = 1:numel(docs)
+    idx(char(docs{k}.get('base.id'))) = k;
+end
+timeTerm = struct('node', 'om:Time', 'name', 'time');
+binary = struct('node', 'EDAM:format_2333', 'name', 'Binary format');
+trialTerm = struct('node', 'OBI:0000807', 'name', 'presentation of stimulus');
+added = {};
+for p = 1:numel(plans)
+    plan = plans(p);
+    if ~isKey(idx, plan.presentation_id) ...
+            || ~strcmp(docs{idx(plan.presentation_id)}.className(), 'manipulation')
+        % carried as v1 after the fold (carry-196), or not written: the v1
+        % presentation keeps its file
+        report.presentation_not_in_batch = report.presentation_not_in_batch + 1;
+        continue;
+    end
+    m = docs{idx(plan.presentation_id)}.toStruct();
+    folded = onsetValues(m);
+    raw = double(plan.raw_onsets(:)');
+    if isempty(folded) || numel(folded) ~= numel(raw)
+        report.shift_not_one_amount = report.shift_not_one_amount + 1;
+        continue;
+    end
+    shift = raw(1) - folded(1);
+    if any(abs((raw - folded) - shift) > 1e-9 * max(1, max(abs(raw))))
+        report.shift_not_one_amount = report.shift_not_one_amount + 1;
+        continue;
+    end
+    timeRefs = ndi.vintage.edgeTargets(m, 'time_reference_id');
+    stimulator = ndi.vintage.edgeTargets(m, 'instrument_id');
+    if isempty(timeRefs) || isempty(stimulator)
+        report.shift_not_one_amount = report.shift_not_one_amount + 1;
+        continue;
+    end
+    sid = char(plan.session_id);
+    tsArg = {};
+    if ~isempty(plan.datestamp)
+        tsArg = {'CreationTimestamp', char(plan.datestamp)};
+    end
+    made = {};
+    written = {};
+    nEvents = 0;
+    try
+        restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+        for c = 1:numel(plan.channels)
+            ch = plan.channels(c);
+            key = sprintf('%s|%d', plan.presentation_id, ch.channel);
+            obsId = did2.convert.mintId('stimulator event channel', key);
+            n = numel(ch.times);
+            note = sprintf(['The stimulator''s %s events (v1 stimevents channel %d) ' ...
+                'during the stimulus presentation %s: %d event(s), times in seconds ' ...
+                'on the presentation''s time, each with the trial it was collected for.'], ...
+                ch.variable, ch.channel, plan.presentation_id, n);
+            obs = did2.build.statement('observation', stimulator{1}, ...
+                struct('node', '', 'name', ch.variable), [], 'ValueKind', 'time', ...
+                'DataBody', true, 'DatumType', 'float64', ...
+                'TimeReferenceIds', timeRefs(1), 'Notes', note, 'Id', obsId, ...
+                'SessionId', sid, 'Validate', false, tsArg{:});
+            [fi, w] = writeEventTimes(double(ch.times(:)') - shift, storeDir, key);
+            written{end+1} = w; %#ok<AGROW>
+            body = did2.build.sampledBody(obsId, did2.build.dimension(timeTerm, n), ...
+                'Covariates', did2.build.covariate(trialTerm, 0, ...
+                    'Count', double(ch.trials(:)')), ...
+                'ByteOrder', 'little', 'Format', binary, ...
+                'Id', did2.convert.mintId('stimulator event channel body', key), ...
+                'SessionId', sid, 'Validate', false, tsArg{:});
+            body.files = struct('file_list', {{'body_data_0'}}, 'file_info', fi);
+            made = [made, {obs, body}]; %#ok<AGROW>
+            nEvents = nEvents + n;
+        end
+        clear restore
+        ndi.migrate.internal.bodySessions('record', made, sid);
+        if isfield(m, 'files')
+            files = ndi.migrate.internal.withoutAttachedFile(m.files, 'presentation_time.bin');
+            if isempty(files)
+                m = rmfield(m, 'files');
+            else
+                m.files = files;
+            end
+        end
+        restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+        sub = did2.convert.v1_to_v2([{m}, made], ...
+            'Validate', options.Validate, ...
+            'SchemaCache', options.SchemaCache, ...
+            'TargetVersion', options.TargetVersion, ...
+            'Verbose', false);
+        clear restore
+    catch ME
+        clear restore
+        deleteWritten(written);
+        report.reverted = report.reverted + 1;
+        report.reverted_reasons{end+1} = [plan.presentation_id ': ' ME.message];
+        continue;
+    end
+    if ~isempty(sub.quarantine) || numel(sub.migrated) ~= 1 + numel(made) ...
+            || ~any(cellfun(@(d) strcmp(char(d.get('base.id')), plan.presentation_id), sub.migrated))
+        deleteWritten(written);
+        report.reverted = report.reverted + 1;
+        report.reverted_reasons{end+1} = sprintf('%s: %d document(s) quarantined', ...
+            plan.presentation_id, numel(sub.quarantine));
+        continue;
+    end
+    subIds = cellfun(@(d) char(d.get('base.id')), sub.migrated, 'UniformOutput', false);
+    isManip = strcmp(subIds, plan.presentation_id);
+    docs{idx(plan.presentation_id)} = sub.migrated{find(isManip, 1)};
+    added = [added, sub.migrated(~isManip)]; %#ok<AGROW>
+    report.presentations_written = report.presentations_written + 1;
+    report.observations_written = report.observations_written + numel(plan.channels);
+    report.events_written = report.events_written + nEvents;
+    report.written_ids{end+1} = plan.presentation_id;
+end
+convertResult.migrated = [docs, added];
+convertResult.summary = recountSummary(convertResult);
+end
+
+function v = onsetValues(m)
+% the manipulation's `onset time` covariate values (EMPTY:0000368), [] when none
+v = [];
+covs = ndi.v2.blockOf(m, 'data', 'covariates', []);   % either layout
+if isempty(covs); return; end
+if ~iscell(covs); covs = num2cell(covs); end
+for k = 1:numel(covs)
+    c = covs{k};
+    if ~isstruct(c) || ~isfield(c, 'variable'); continue; end
+    var = c.variable;
+    if iscell(var); var = var{1}; end
+    if isstruct(var) && isfield(var, 'node') && strcmp(char(var.node), 'EMPTY:0000368')
+        if isfield(c, 'numeric') && ~isempty(c.numeric)
+            v = double(c.numeric(:)');
+        elseif isfield(c, 'quantity') && isstruct(c.quantity) && isfield(c.quantity, 'value')
+            v = double(c.quantity.value(:)');
+        end
+        return;
+    end
+end
+end
+
+function [fi, dest] = writeEventTimes(t, storeDir, key)
+% the event times as one uncompressed little-endian float64 member, into
+% the store under a uid derived from KEY (as an unpacked event channel's,
+% [unpacked event bodies are uncompressed])
+if ~isfolder(storeDir)
+    mkdir(storeDir);
+end
+uid = char(did2.convert.mintId('stimulator event file', key));
+dest = fullfile(storeDir, uid);
+fid = fopen(dest, 'w', 'ieee-le');
+if fid < 0
+    error('NDI:migrate:resolveStimulatorEvents:write', 'Cannot write %s.', dest);
+end
+fwrite(fid, t, 'float64');
+fclose(fid);
+fi = struct('name', 'body_data_0', 'locations', struct('delete_original', 0, 'uid', uid, ...
+    'location', dest, 'parameters', '', 'location_type', 'file', 'ingest', 1));
+end
+
+function p = emptyStimulusEventPlans()
+p = struct('presentation_id', {}, 'session_id', {}, 'datestamp', {}, ...
+    'raw_onsets', {}, 'channels', {});
+end
+
 function t = newTimingCensus()
 %NEWTIMINGCENSUS Where each folded presentation's trial times came from
 %   ([presentation times from the file]); `presentations_folded` is the
@@ -4288,7 +4560,14 @@ function t = newTimingCensus()
         'file_not_on_this_computer', 0, ...
         'file_unusable',             0, ...
         'file_unusable_reasons',     {{}}, ...
-        'files_attached',            0);
+        'files_attached',            0, ...
+        'setup_shutdown_written',    0, ...
+        'setup_shutdown_none_recorded', 0, ...
+        'setup_shutdown_not_placed', 0, ...
+        'events_planned',            0, ...
+        'events_not_placed',         0, ...
+        'file_decoded',              0, ...
+        'file_dropped',              0);
 end
 
 function t = tallyTiming(t, rep)
@@ -4323,6 +4602,25 @@ function t = tallyTiming(t, rep)
         end
     end
     t.files_attached = t.files_attached + (rep.files_attached > 0);
+    % [presentation setup and events placed], [presentation file decoded]
+    % (Jess Haley, 2026-12-11): the setup and shutdown covariates, the
+    % stimulator's events, and the file once every field of it is a statement
+    if isfield(rep, 'setup_shutdown')
+        switch rep.setup_shutdown
+            case 'written'
+                t.setup_shutdown_written = t.setup_shutdown_written + 1;
+            case 'equal to the onsets and offsets: none recorded'
+                t.setup_shutdown_none_recorded = t.setup_shutdown_none_recorded + 1;
+            otherwise
+                t.setup_shutdown_not_placed = t.setup_shutdown_not_placed + ...
+                    strncmp(rep.setup_shutdown, 'not placed', 10);
+        end
+        t.events_planned = t.events_planned + ~isempty(rep.stimulus_events);
+        t.events_not_placed = t.events_not_placed + ...
+            strncmp(rep.stimulus_events_status, 'not placed', 10);
+        t.file_decoded = t.file_decoded + rep.timing_file_decoded;
+        t.file_dropped = t.file_dropped + rep.timing_file_dropped;
+    end
 end
 
 function [report, folded] = tallyControl(report, rep, controls, folded)

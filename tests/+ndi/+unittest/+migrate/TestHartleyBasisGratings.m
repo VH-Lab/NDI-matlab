@@ -166,9 +166,38 @@ classdef TestHartleyBasisGratings < matlab.unittest.TestCase
             if isstruct(p); p = num2cell(p); end
             got = cellfun(@(e) [char(e.variable.name) ' ' char(e.variable.node)], p, ...
                 'UniformOutput', false);
+            % 'spatial waveform' added 2026-12-11 ([Hartley gratings and
+            % spatial frequency units] (1), Jess Haley)
             testCase.verifyEqual(sort(got(:))', sort({'Orientation NCIT:C165680', ...
                 'spatial phase EMPTY:0000497', 'Spatial Frequency NCIT:C75389', ...
-                'Contrast NCIT:C70754', 'Duration NCIT:C25330'}));
+                'Contrast NCIT:C70754', 'Duration NCIT:C25330', ...
+                'spatial waveform EMPTY:0000502'}));
+        end
+
+        function testABasisFunctionIsAGratingWithASineWaveform(testCase)
+            % Decided by Jess Haley, 2026-12-11 [Hartley gratings and spatial
+            % frequency units] (1): "a Hartley basis function's `method.term`
+            % is "grating" ([one grating kind]) with the parameter `spatial
+            % waveform` = sine wave". Degree and second carry their
+            % registered nodes (T19; VH-Lab/NDI-matlab#1399); cycles per pixel
+            % stays a name until it is minted ((2) of the same line).
+            basis = struct('kx', 3, 'ky', 4, 's', 1, 'order', 1);
+            bodies = presentationAndCalcs('pres_a', basis, 0);
+            gratings = ndi.migrate.internal.hartleyBasisGratings(bodies);
+            g = gratings{1};
+            testCase.verifyEqual(ndi.v2.blockOf(g, 'method', 'term').name, 'grating');
+            p = ndi.v2.blockOf(g, 'method', 'parameters');
+            if isstruct(p); p = num2cell(p); end
+            byName = containers.Map();
+            for k = 1:numel(p)
+                byName(char(p{k}.variable.name)) = p{k};
+            end
+            w = byName('spatial waveform');
+            testCase.verifyEqual(char(ndi.v2.blockOf(w, 'term', 'node')), 'wikidata:Q207527');
+            testCase.verifyEqual(char(byName('Orientation').unit.node), 'om:degree');
+            testCase.verifyEqual(char(byName('spatial phase').unit.node), 'om:degree');
+            testCase.verifyEqual(char(byName('Duration').unit.node), 'om:second-Time');
+            testCase.verifyEqual(char(byName('Spatial Frequency').unit.name), 'cycles per pixel');
         end
 
         function testTheMintedDocumentIsAStandaloneMethod(testCase)
@@ -177,7 +206,9 @@ classdef TestHartleyBasisGratings < matlab.unittest.TestCase
             gratings = ndi.migrate.internal.hartleyBasisGratings(bodies);
             g = gratings{1};
             testCase.verifyEqual(g.document_class.class_name, 'method');
-            testCase.verifyEqual(ndi.v2.blockOf(g, 'method', 'term').name, 'Hartley basis grating');
+            % [Hartley gratings and spatial frequency units] (1) (Jess Haley,
+            % 2026-12-11): the term was 'Hartley basis grating'
+            testCase.verifyEqual(ndi.v2.blockOf(g, 'method', 'term').name, 'grating');
             testCase.verifyNotEmpty(ndi.document.idOf(g));
             testCase.verifyNotEmpty(char(ndi.v2.rootField(g, 'creation_timestamp', '')));
             % a stimulus recipe names no entity: it is a method, not a statement

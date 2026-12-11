@@ -6,6 +6,11 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
 %   The variables and the waveform values are registered terms ([stimulus
 %   parameter terms batch 1] (T1) and [waveform values from Wikidata], Jess
 %   Haley, 2026-12-04 and 2026-12-07; Waltham-Data-Science/did-schema#89).
+%   The term of every grating is "grating" (INVERTED 2026-12-11 from
+%   'drifting sinusoidal grating' / 'drifting square-wave grating' /
+%   'drifting grating': Decided by Jess Haley, 2026-12-11 [one grating
+%   kind]), and degree and hertz carry their registered nodes (T19;
+%   VH-Lab/NDI-matlab#1399; they were pinned as names).
 %
 %   Run with:  runtests('ndi.unittest.migrate.TestGratingRecipe')
 
@@ -14,13 +19,13 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
         function testNewStimNamesMapToMethodParameters(testCase)
             r = ndi.migrate.internal.gratingRecipe(struct('imageType', 2, ...
                 'angle', 45, 'sFrequency', 0.5, 'tFrequency', 2, 'contrast', 1));
-            testCase.verifyEqual(r.term, 'drifting sinusoidal grating');
+            testCase.verifyEqual(r.term, 'grating');
             testCase.verifyEqual(param(r, 'Orientation'), 45);
-            testCase.verifyEqual(unit(r, 'Orientation'), 'degree');
+            testCase.verifyEqual(unit(r, 'Orientation'), struct('node', 'om:degree', 'name', 'degree'));
             testCase.verifyEqual(param(r, 'Spatial Frequency'), 0.5);
             testCase.verifyEqual(unit(r, 'Spatial Frequency'), 'cycles per degree');
             testCase.verifyEqual(param(r, 'Temporal Frequency'), 2);
-            testCase.verifyEqual(unit(r, 'Temporal Frequency'), 'hertz');
+            testCase.verifyEqual(unit(r, 'Temporal Frequency'), struct('node', 'om:hertz', 'name', 'hertz'));
             testCase.verifyEqual(param(r, 'Contrast'), 1);
             testCase.verifyEqual(param(r, 'spatial waveform'), ...
                 struct('node', 'wikidata:Q207527', 'name', 'sine wave'));
@@ -32,7 +37,8 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
 
         function testImageType1IsASquareWave(testCase)
             r = ndi.migrate.internal.gratingRecipe(struct('imageType', 1, 'angle', 0));
-            testCase.verifyEqual(r.term, 'drifting square-wave grating');
+            % [one grating kind]: the waveform is the parameter, not the term
+            testCase.verifyEqual(r.term, 'grating');
             testCase.verifyEqual(param(r, 'spatial waveform'), ...
                 struct('node', 'wikidata:Q1136640', 'name', 'square wave'));
         end
@@ -42,7 +48,7 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
             % which reads as a measurement.
             r = ndi.migrate.internal.gratingRecipe(struct('angle', 90));
             testCase.verifyEqual(names(r), {'Orientation'});
-            testCase.verifyEqual(r.term, 'drifting grating');
+            testCase.verifyEqual(r.term, 'grating');
         end
 
         function testAStaticGratingKeepsItsZeroTemporalFrequency(testCase)

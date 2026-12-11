@@ -5,8 +5,9 @@ function recipe = gratingRecipe(parameters, kind)
 %   RECIPE = ndi.migrate.internal.gratingRecipe(PARAMETERS, KIND) maps ONE
 %   stimulus_presentation `stimuli(i).parameters` struct to
 %
-%       recipe.term        the stimulus kind, a name (a label: the term
-%                          registry does not carry these words yet)
+%       recipe.term        the stimulus kind, a name: 'grating' or 'blank
+%                          screen' (labels until the term registry carries
+%                          them; see THE KIND TERM below)
 %       recipe.parameters  struct array {variable, unit, form, value}:
 %                          variable a registered term {node, name}; form
 %                          'quantity' (value numeric, in unit) or 'term'
@@ -26,9 +27,9 @@ function recipe = gratingRecipe(parameters, kind)
 %   WHAT IS READ, AND ONLY WHAT IS PRESENT IS WRITTEN. An absent NewStim field
 %   is left out of the list rather than written as 0 (the old value filled
 %   absent fields with 0, which reads as a measurement):
-%       angle       -> Orientation NCIT:C165680         unit degree
+%       angle       -> Orientation NCIT:C165680         unit om:degree
 %       sFrequency  -> Spatial Frequency NCIT:C75389    unit cycles per degree
-%       tFrequency  -> Temporal Frequency NCIT:C25515   unit hertz
+%       tFrequency  -> Temporal Frequency NCIT:C25515   unit om:hertz
 %       contrast    -> Contrast NCIT:C70754             (no unit)
 %       imageType   -> spatial waveform EMPTY:0000502   2 sine wave
 %                      (wikidata:Q207527), 1 square wave (wikidata:Q1136640)
@@ -36,12 +37,24 @@ function recipe = gratingRecipe(parameters, kind)
 %   terms batch 1] (T1) and [waveform values from Wikidata] (Jess Haley,
 %   2026-12-04 and 2026-12-07, did-schema did_v2_go_forward_class_audit.md;
 %   ndi.migrate.internal.stimulusSettingTerm; Waltham-Data-Science/did-schema#89).
-%   The units stay names, as before.
+%   UNITS. degree and hertz are written with their registered nodes
+%   (om:degree, om:hertz; the T19 term registry: a name registered with a
+%   node, given without it, is not the registered term; VH-Lab/NDI-matlab#1399).
+%   "cycles per degree" is written by name: it is staged in the registry with
+%   no node yet, and [Hartley gratings and spatial frequency units] (Jess
+%   Haley, 2026-12-11) makes it a new EMPTY unit, still to be minted.
 %   imageType 2 = sine, 1 = square is the reading the grating guard already
 %   uses; NDI's own Briggs reader writes `imageType = 2; % assume sinewave`
-%   (+ndi/+setup/+daq/+metadatareader/BriggsStims.m:115). The waveform also
-%   names the term ('drifting sinusoidal grating' / 'drifting square-wave
-%   grating'); a periodicstim with no imageType is a 'drifting grating'.
+%   (+ndi/+setup/+daq/+metadatareader/BriggsStims.m:115).
+%
+%   THE KIND TERM. Decided by Jess Haley, 2026-12-11 [one grating kind]
+%   (did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#89):
+%   "a NewStim grating's `method.term` is one general term "grating" ...
+%   and its motion and waveform are stated only by the parameters already
+%   written (`animation type`, `spatial waveform`)". So every grating is
+%   'grating', whatever its imageType (it was 'drifting sinusoidal
+%   grating', 'drifting square-wave grating' or 'drifting grating'). The
+%   term is a new EMPTY term still to be minted, so it is written by name.
 %
 %   A BLANK IS A BLANK WHATEVER ITS CLASS (Jess Haley, 2026-10-21): term
 %   'blank screen', no parameters -- the plan's own example.
@@ -65,21 +78,20 @@ if strcmp(kind, 'blank')
 end
 
 entries = addNumber(entries, parameters, {'angle', 'orientation'}, ...
-    T('Orientation'), 'degree');
+    T('Orientation'), DEGREE);
 entries = addNumber(entries, parameters, {'sFrequency', 'spatial_frequency', 'sf'}, ...
     T('Spatial Frequency'), 'cycles per degree');
 entries = addNumber(entries, parameters, {'tFrequency', 'temporal_frequency', 'tf'}, ...
-    T('Temporal Frequency'), 'hertz');
+    T('Temporal Frequency'), HERTZ);
 entries = addNumber(entries, parameters, {'contrast'}, T('Contrast'), '');
 
-term = 'drifting grating';
+% [one grating kind]: one term; the waveform is the parameter below
+term = 'grating';
 [t, have] = getNum(parameters, {'imageType'});
 if have && t == 2
-    term = 'drifting sinusoidal grating';
     entries(end+1) = struct('variable', T('spatial waveform'), 'unit', '', ...
         'form', 'term', 'value', T('sine wave'));
 elseif have && t == 1
-    term = 'drifting square-wave grating';
     entries(end+1) = struct('variable', T('spatial waveform'), 'unit', '', ...
         'form', 'term', 'value', T('square wave'));
 end
@@ -90,6 +102,14 @@ end
 
 function t = T(name)
 t = ndi.migrate.internal.stimulusSettingTerm(name);
+end
+
+function t = DEGREE
+t = struct('node', 'om:degree', 'name', 'degree');
+end
+
+function t = HERTZ
+t = struct('node', 'om:hertz', 'name', 'hertz');
 end
 
 function entries = addNumber(entries, s, names, variable, unit)
