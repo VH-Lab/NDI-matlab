@@ -199,6 +199,47 @@ classdef TestControlCovariate < matlab.unittest.TestCase
                 'the pairing calculation does not validate');
         end
 
+        function testAPairingCalculationIsBuiltWithTheTermCheckArmed(testCase)
+            % VH-Lab/NDI-matlab#1399: the rule [presentation and control
+            % method terms] names (every corpus record's) is built with DID's
+            % strictMode 'TermRegistry' armed; its method term, parameter
+            % variable and value are the registered EMPTY terms, node and name
+            armTermCheck(testCase);
+            testCase.assumeTrue(did2.schema.termRegistered(struct('node', 'EMPTY:0000578', ...
+                'name', 'same-repetition control trial pairing')), ...
+                'the schema in use does not register the decided method term yet');
+            ctl = withApp(controlDoc('cs_armed', [2 2 2]));
+            ctl.control_stimulus_ids.control_stimulus_id_method.method = 'psuedorandom';
+            [~, ~, r, ~, calcs] = emit(ctl, [1 2 1]);
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed after the build');
+            testCase.assertNumElements(calcs, 1);
+            testCase.verifyEqual(r.control_calculations, 1);
+            t = ndi.v2.blockOf(calcs{1}, 'interaction', 'method').term;
+            testCase.verifyEqual(char(t.node), 'EMPTY:0000578');
+            testCase.verifyEqual(char(t.name), 'same-repetition control trial pairing');
+            p = paramsOf(calcs{1});
+            testCase.assertNumElements(p, 1);
+            testCase.verifyEqual(char(p{1}.variable.node), 'EMPTY:0000583');
+            testCase.verifyEqual(char(p{1}.variable.name), 'control stimulus kind');
+            testCase.verifyEqual(char(ndi.v2.blockOf(p{1}, 'term', 'node')), 'EMPTY:0000575');
+            testCase.verifyEqual(char(ndi.v2.blockOf(p{1}, 'term', 'name')), 'blank screen');
+        end
+
+        function testTheArmedCheckRefusesTheDraftedLabel(testCase)
+            % the control: armed, the builder refuses the drafted label
+            % 'control stimulus pairing' (no registry row), so the test above
+            % would fail if the decided rule still wrote a name-only term
+            armTermCheck(testCase);
+            testCase.verifyError(@() did2.build.statement('calculation', 'animal_1', ...
+                did2.build.term('NCIT:C46126', 'Ordinal Position'), ...
+                did2.build.valueCell('count', [0 1]), 'ValueKind', 'count', ...
+                'Method', 'control stimulus pairing', 'InputIds', {'pres_1'}, ...
+                'TimeReferenceIds', {'tref_1'}, ...
+                'SessionId', 'sess_1', 'Validate', false), ...
+                'did2:build:unregisteredTerm');
+        end
+
         function testTheMisspellingIsKeptVerbatim(testCase)
             % INVERTED 2026-12-09 from testDabsSpellingIsKeptVerbatim, which
             % read the spelling from a name-only method parameter: it is now
@@ -383,6 +424,14 @@ classdef TestControlCovariate < matlab.unittest.TestCase
 end
 
 % ===================== driver and fixtures ================================
+
+function armTermCheck(testCase)
+% arm DID's T19 term check for this test, on a schema that has a registry
+testCase.assumeTrue(did2.schema.termIndex().present, ...
+    'the schema in use has no term registry: nothing to check against');
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+end
 
 function d = withApp(d)
 % 20211116's control record app block
