@@ -108,9 +108,11 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
         end
 
         function testWithoutThePassTheReaderStillGetsTheLabel(testCase)
-            % A bare v1_to_v2 call leaves the multiscales name after the
-            % migrator's separator in notes; the reader's separator must be
-            % the same literal, so the label it reads is the label alone.
+            % A bare v1_to_v2 call. Since [notes are not storage] (did-schema,
+            % Jess Haley, 2026-12-11) the notes are the label alone and the
+            % multiscales name is a carried field in the run's migration
+            % report (carry-208); the reader still splits at the old
+            % separator for an observation migrated before.
             out = did2.convert.v1_to_v2({ndi.unittest.vintage.TestLightsheetMigrated.v1Pyramid()}, ...
                 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.assertEmpty(out.quarantine, ...
@@ -122,8 +124,16 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
             end
             testCase.assertNotEmpty(obs);
             notes = char(ndi.v2.blockOf(obs, 'statement', 'notes', ''));
-            testCase.verifySubstring(notes, 'NGFF multiscales name "mean"', ...
-                'without the pass the name is still on the notes');
+            testCase.verifyEqual(notes, 'brain 7 cleared', ...
+                'without the pass the notes are the label alone');
+            f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
+            testCase.verifyTrue(any(strcmp({f.field}, 'pyramid_name')), ...
+                'without the pass the name is a carried field of the report');
+            old = obs;
+            old = setNotes(old, sprintf('brain 7 cleared\n-- store body: NGFF multiscales name "mean"'));
+            q = ndi.vintage.lightsheetPyramid(old);
+            testCase.verifyEqual(q.label, 'brain 7 cleared', ...
+                'an observation migrated before still reads its label alone');
             p = ndi.vintage.lightsheetPyramid(obs);
             testCase.verifyEqual(p.label, 'brain 7 cleared');
         end
@@ -290,4 +300,14 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
         end
 
     end
+end
+
+function d = setNotes(d, notes)
+% the statement's notes, set where the document's layout keeps them: at the
+% top level of a flat document, in the `statement` block of a nested one
+if isfield(d, 'statement') && isstruct(d.statement)
+    d.statement.notes = notes;
+else
+    d.notes = notes;
+end
 end
