@@ -98,7 +98,17 @@ classdef TestRelationPasses < matlab.unittest.TestCase
                  termAssertion(id.st, 'short name', 'ST', sid), ...
                  did2.build.statement('assertion', id.org, did2.build.term('NCIT:C45293', 'Species'), ...
                     did2.build.term('NCBITaxon:6239', 'Caenorhabditis elegans'), c{:}, 'ValueKind', 'term')}];
-            S = ndi.setup.V2.createSession(testCase.Dir, 'passes', 'SessionId', sid, 'Documents', docs);
+            % the session is filed under the study ('StudyIds': the session
+            % `included_in` the study), so the study is in the session's
+            % sessions by that link: did-schema did_v2_go_forward_class_audit.md,
+            % Jess Haley, 2026-12-11 [relations place by link and by
+            % containment] (1) ("studies (`isPartOf`) ... take sessions this
+            % way") and (3) ("strains, products and studies stay off it, so
+            % one that nothing uses is reported as an orphan"); a study filed
+            % only under the dataset is in no session ([dataset-level
+            % documents have no session membership], 2026-12-10)
+            S = ndi.setup.V2.createSession(testCase.Dir, 'passes', 'SessionId', sid, 'Documents', docs, ...
+                'StudyIds', {id.st});
 
             % physical part_of passes assertions
             slice = ndi.entity.fromDocument(S, id.slice);
