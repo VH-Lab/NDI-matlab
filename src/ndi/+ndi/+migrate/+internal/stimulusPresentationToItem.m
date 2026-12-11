@@ -705,12 +705,34 @@ end
 
 methodBodies = cell(1, numel(distinct));
 itemIds = cell(1, numel(distinct));
+unregistered = {};
 for d = 1:numel(distinct)
-    methodBodies{d} = ndi.migrate.internal.stimulusMethod(distinct{d}, sessionId, datestamp);
+    try
+        methodBodies{d} = ndi.migrate.internal.stimulusMethod(distinct{d}, sessionId, datestamp);
+    catch ME
+        % [unreadable presentation file stays attached; term check after
+        % nodes] (2) (Jess Haley, 2026-12-11): with the term check on
+        % (ndi.migrate.internal.stimulusTermCheck), a stimulus whose term is
+        % not registered is refused, and the presentation with it
+        if ~strcmp(ME.identifier, 'did2:build:unregisteredTerm')
+            rethrow(ME);
+        end
+        t = distinct{d}.term;
+        if isstruct(t); t = t.name; end
+        unregistered{end+1} = sprintf('%s (%s)', char(t), ME.message); %#ok<AGROW>
+        continue;
+    end
     itemIds{d} = ndi.document.idOf(methodBodies{d});
     % carry-201: the keys with no registered term, on their method document
     report = addStimulusCarries(report, char(itemIds{d}), distinct{d}.carried, ...
         distinctKinds{d});
+end
+if ~isempty(unregistered)
+    methodBodies = {};
+    % carry-register: carry-084
+    report.reason = ['[carry-084] a stimulus whose term is not registered, refused ' ...
+        '(the term check is on): ' strjoin(unique(unregistered), '; ')];
+    return;
 end
 
 value = struct('item', mapToDistinct(order) - 1);   % 0-based (T14)
@@ -983,15 +1005,22 @@ function [b, report] = carryFiles(b, v1Body, report)
 %   when none is), stimopen / stimclose as the setup and shutdown
 %   covariates or equal to onset / offset, one clock type, and no
 %   stimevents. It STAYS ATTACHED otherwise:
-%     - the file is not on this computer, unreadable, or not used (the
-%       corpora: the zips hold no binaries), so nothing was decoded;
+%     - the file is not on this computer or unreadable (the corpora: the
+%       zips hold no binaries), so nothing was decoded: Decided by Jess
+%       Haley, 2026-12-11 [unreadable presentation file stays attached;
+%       term check after nodes] (1): the presentation migrates what its
+%       JSON holds, keeps the reference to the binary attached, and the run
+%       reports it by id as "presentation file not available"
+%       (ndi.migrate.internal.presentationFileNotAvailable);
+%     - the file is not used (the dimension is frames), so nothing was
+%       decoded;
 %     - a field could not be placed (REPORT.setup_shutdown or
 %       stimulus_events_status says which);
 %     - its stimevents wait for their observations: ndi.migrate.local
 %       writes them after the epoch fold and then removes the file
 %       (REPORT.stimulus_events).
-%   Proposed (not decided): keeping the file in those cases; the decision
-%   names no home for bytes that cannot be read here.
+%   Proposed (not decided): keeping the file when it is not used or a field
+%   of it could not be placed; no decision names a home for those bytes.
 %   Locations are settled later, with every other migrated document's, by
 %   ndi.migrate.internal.settleIngestedFiles.
 report.timing_file_decoded = timingFileDecoded(report);
@@ -1563,11 +1592,6 @@ if isfield(env, 'interpreter')
         fieldOr(env, 'interpreter_version'), '', sid, ts);
     software = [software, d];
 end
-% the method term and its parameter are decided names still to be minted
-% ([presentation and control method terms], [terms owed by today's
-% decisions], Jess Haley, 2026-12-11), so the T19 check is off while this
-% calculation is built (VH-Lab/NDI-matlab#1399)
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
 carried = struct('field', {}, 'value', {});
 blk = rec.control_stimulus_ids;
 rule = struct();
@@ -1575,6 +1599,17 @@ if isfield(blk, 'control_stimulus_id_method') && isstruct(blk.control_stimulus_i
     rule = blk.control_stimulus_id_method;
 end
 [methodTerm, methodParams] = controlRuleMethod(rule);
+% The T19 TermRegistry check is left as the caller set it (armed by default)
+% for the rule [presentation and control method terms] names: its method
+% term, parameter variable and value are registered {node, name} (EMPTY:0000578,
+% EMPTY:0000583, EMPTY:0000575; empty-ontology #63) (VH-Lab/NDI-matlab#1399).
+% Any other rule keeps the drafted label 'control stimulus pairing', which no
+% registry row holds, so the check is off for that build only. Proposed (not
+% decided): that fallback. A did-schema whose registry does not hold the three
+% terms yet (main, before the flat switch) also builds with the check off.
+if isempty(methodParams) || ~controlTermsRegistered()
+    restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+end
 if ~isempty(methodParams) && ~strcmp(char(rule.method), 'pseudorandom')
     % the term says "pseudorandom"; a v1 spelling other than that exact
     % word (B's "psuedorandom") is kept verbatim as a carried field
@@ -1642,7 +1677,9 @@ function [term, params] = controlRuleMethod(rule)
 %   what the decision names: PARAMS is [] and the term the drafted label
 %   'control stimulus pairing', and the caller carries the rule's fields
 %   (carry-202), as before. Proposed (not decided): that fallback.
-%   The three terms are new EMPTY terms still to be minted, written by name.
+%   The three terms are the registered EMPTY terms, node and name
+%   (EMPTY:0000578, EMPTY:0000583, EMPTY:0000575; did-schema
+%   schemas/registry/did_v2_term_registry.json, empty-ontology #63).
 term = 'control stimulus pairing';
 params = [];
 method = lower(strtrim(textOf(rule, 'method')));
@@ -1659,10 +1696,37 @@ if ~any(strcmp(method, {'pseudorandom', 'psuedorandom'})) ...
         || ~strcmp(controlid, 'isblank') || ~isequal(value, 1) || ~isempty(others)
     return;
 end
-term = 'same-repetition control trial pairing';
-params = did2.build.list(did2.build.parameter( ...
-    struct('node', '', 'name', 'control stimulus kind'), ...
-    'Term', struct('node', '', 'name', 'blank screen')));
+[mt, variable, kind] = controlRuleTerms();
+term = did2.build.term(mt.node, mt.name);
+params = did2.build.list(did2.build.parameter(variable, 'Term', kind));
+end
+
+function [method, variable, value] = controlRuleTerms()
+%CONTROLRULETERMS The decided rule's method term, its parameter's variable
+%   and its value ([presentation and control method terms], [terms owed by
+%   today's decisions] (6), [stimulus kinds defined]), node and name.
+method = struct('node', 'EMPTY:0000578', 'name', 'same-repetition control trial pairing');
+variable = struct('node', 'EMPTY:0000583', 'name', 'control stimulus kind');
+value = struct('node', 'EMPTY:0000575', 'name', 'blank screen');
+end
+
+function tf = controlTermsRegistered()
+%CONTROLTERMSREGISTERED Does the schema in use register the three terms of
+%   controlRuleTerms, node and name? True when the schema has no term
+%   registry (the check then refuses nothing).
+ix = did2.schema.termIndex();
+tf = true;
+if ~ix.present
+    return;
+end
+[a, b, c] = controlRuleTerms();
+terms = {a, b, c};
+for k = 1:numel(terms)
+    if ~did2.schema.termRegistered(terms{k}, ix)
+        tf = false;
+        return;
+    end
+end
 end
 
 function v = textOf(s, name)

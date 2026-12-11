@@ -700,6 +700,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 % database_read_id would check (did2.schema.cache.sessionIdOf)
                 [found, sid] = db.db.sessionOfId(char(id));
                 tf = found && strcmp(char(sid), char(ndi_session_obj.id()));
+                if found && ~tf && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionsOf')
+                    % by stated membership, as database_read_id checks it:
+                    % a flat v2 document stores no session id, so the
+                    % stored column alone answered false for every one
+                    tf = any(strcmp(db.db.sessionsOf(char(id)), char(ndi_session_obj.id())));
+                end
                 return;
             end
             rows = ndi_session_obj.database_search_values( ...

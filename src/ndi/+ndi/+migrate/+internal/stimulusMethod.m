@@ -14,8 +14,14 @@ function doc = stimulusMethod(recipe, sessionId, creationTimestamp)
 %   term matches, else a name. Most are LABELS ({name}, no node): the plan
 %   says so ("until the term registry carries them -- follow-up (a)"), so
 %   the T19 TermRegistry check is off while the document is built, exactly as
-%   DID-matlab's batch passes do. Validation is left to the caller's
-%   v1_to_v2 fold, as for every other second-pass document.
+%   DID-matlab's batch passes do, UNTIL every term the corpora's stimuli
+%   write has its node: then it is on ([unreadable presentation file stays
+%   attached; term check after nodes] (2), Jess Haley, 2026-12-11;
+%   ndi.migrate.internal.stimulusTermCheck says which, and what still blocks
+%   it), and a term that is not registered is refused
+%   (did2:build:unregisteredTerm; stimulusPresentationToItem refuses the
+%   presentation). Validation is left to the caller's v1_to_v2 fold, as for
+%   every other second-pass document.
 
 arguments
     recipe (1,1) struct
@@ -23,7 +29,9 @@ arguments
     creationTimestamp (1,:) char
 end
 
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+if ~ndi.migrate.internal.stimulusTermCheck()
+    restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+end
 
 params = ndi.migrate.internal.recipeParameterList(recipe.parameters);
 doc = did2.build.method(recipe.term, params, 'SessionId', sessionId, ...
