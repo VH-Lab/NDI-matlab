@@ -355,20 +355,35 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             pres = withApp(presentationBody('pres_app', [1 2], ...
                 { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) }));
             [m, ~, report, sw] = emit(testCase, pres);
-            % the program, then the OS and the interpreter: each an entity
-            % with its version assertion
-            testCase.verifyNumElements(sw, 6);
+            % CHANGED 2026-12-11 ([software components are named as their
+            % repo calls them], amending [software is the program at its
+            % version], Decided by Jess Haley, did-schema
+            % did_v2_go_forward_class_audit.md): the component that ran,
+            % named as NDI-matlab names it at fa67d45d
+            % (+ndi/+app/+stimulus/decoder.m: ndi.app.stimulus.decoder, not
+            % v1's 'ndi_app_stimulus_decoder'), then its program (NDI-matlab,
+            % from app.url, with the url) and the program's version
+            % assertion, then the component "part of" the program; then the
+            % OS and the interpreter, each an entity with its version
+            % assertion
+            testCase.verifyNumElements(sw, 8);
             e = sw{1};
             testCase.verifyEqual(e.document_class.class_name, 'entity');
-            testCase.verifyEqual(ndi.v2.blockOf(e, 'entity', 'name'), 'ndi_app_stimulus_decoder');
+            testCase.verifyEqual(ndi.v2.blockOf(e, 'entity', 'name'), 'ndi.app.stimulus.decoder');
             testCase.verifyEqual(ndi.v2.blockOf(e, 'entity', 'local_identifier'), ...
-                'ndi_app_stimulus_decoder@fa67d45d0d957ce9ab3bb2e272a6799f02333996');
-            testCase.verifySubstring(jsonencode(ndi.v2.blockOf(e, 'entity', 'global_identifier')), ...
+                'ndi.app.stimulus.decoder@fa67d45d0d957ce9ab3bb2e272a6799f02333996');
+            p = sw{2};
+            testCase.verifyEqual(ndi.v2.blockOf(p, 'entity', 'name'), 'NDI-matlab');
+            testCase.verifySubstring(jsonencode(ndi.v2.blockOf(p, 'entity', 'global_identifier')), ...
                 'https://github.com/VH-lab/NDI-matlab');
-            testCase.verifyEqual(sw{2}.document_class.class_name, 'assertion');
-            testCase.verifyEqual(depValue(sw{2}, 'entity_id'), ndi.document.idOf(e));
-            testCase.verifySubstring(jsonencode(sw{2}), ...
+            testCase.verifyEqual(sw{3}.document_class.class_name, 'assertion');
+            testCase.verifyEqual(depValue(sw{3}, 'entity_id'), ndi.document.idOf(p));
+            testCase.verifySubstring(jsonencode(sw{3}), ...
                 'fa67d45d0d957ce9ab3bb2e272a6799f02333996');
+            testCase.verifyEqual(sw{4}.document_class.class_name, 'directed_relation');
+            testCase.verifyEqual(depValue(sw{4}, 'child_id'), ndi.document.idOf(e));
+            testCase.verifyEqual(depValue(sw{4}, 'parent_id'), ndi.document.idOf(p));
+            testCase.verifySubstring(jsonencode(sw{4}), 'BFO:0000050');
             testCase.verifyEqual(depValue(m, 'software_id'), ndi.document.idOf(e));
             testCase.verifyEqual(report.software_minted, 1);
             testCase.verifyTrue(report.software_referenced);
