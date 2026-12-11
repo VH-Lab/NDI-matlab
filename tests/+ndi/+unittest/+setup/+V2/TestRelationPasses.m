@@ -157,10 +157,18 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.sessionIdOf(p), sid, 'a struct reads the same');
             other = ndi.ido.unique_id();
             d2 = d.set_session_id(other);
-            testCase.verifyEqual(d2.session_id(), other);
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(d2.document_properties, 'base'), 'session_id'), ...
-                'set_session_id moves the edge, adding no field');
-            testCase.verifyEqual(ndi.v2.edgeIds(d2.document_properties, 'session_id'), {other});
+            if ndi.v2.sessionIsStated()
+                % where membership is stated, a v2 document stores no
+                % session: set_session_id returns it unchanged (did-schema
+                % [session membership is stated, not stored])
+                testCase.verifyEqual(d2.document_properties, d.document_properties, ...
+                    'where membership is stated, set_session_id changes no v2 document');
+            else
+                testCase.verifyEqual(d2.session_id(), other);
+                testCase.verifyFalse(isfield(ndi.v2.blockStruct(d2.document_properties, 'base'), 'session_id'), ...
+                    'set_session_id moves the edge, adding no field');
+                testCase.verifyEqual(ndi.v2.edgeIds(d2.document_properties, 'session_id'), {other});
+            end
 
             % the field, where a document has one (v1, and migrated V_eta)
             q = p;
@@ -169,25 +177,44 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             e = ndi.document(q);
             testCase.verifyEqual(e.session_id(), sid);
             e2 = e.set_session_id(other);
-            testCase.verifyEqual(e2.document_properties.base.session_id, other);
+            if ndi.v2.sessionIsStated()
+                testCase.verifyEqual(e2.document_properties, e.document_properties, ...
+                    'where membership is stated, set_session_id changes no v2 document');
+            else
+                testCase.verifyEqual(e2.document_properties.base.session_id, other);
+            end
             testCase.verifyEmpty(ndi.v2.edgeIds(e2.document_properties, 'session_id'));
 
             % neither: a V_eta document gets the edge
             r = q;
             r.base = rmfield(ndi.v2.blockStruct(r, 'base'), 'session_id');
             f = ndi.document(r).set_session_id(sid);
-            testCase.verifyEqual(f.session_id(), sid);
             testCase.verifyFalse(isfield(ndi.v2.blockStruct(f.document_properties, 'base'), 'session_id'));
-            testCase.verifyEqual(ndi.v2.edgeIds(f.document_properties, 'session_id'), {sid});
+            if ndi.v2.sessionIsStated()
+                % neither field nor edge is added: the document's sessions
+                % are the session index's
+                testCase.verifyEmpty(f.session_id());
+                testCase.verifyEmpty(ndi.v2.edgeIds(f.document_properties, 'session_id'));
+            else
+                testCase.verifyEqual(f.session_id(), sid);
+                testCase.verifyEqual(ndi.v2.edgeIds(f.document_properties, 'session_id'), {sid});
+            end
         end
 
         function testBuiltDocumentsCarryTheSessionEdge(testCase)
             % did2.build with 'SessionId' writes the edge (DID-matlab #218)
             sid = ndi.ido.unique_id();
             d = termAssertion(ndi.ido.unique_id(), 'short name', 'X', sid);
-            testCase.verifyEqual(ndi.v2.sessionIdOf(d), sid);
             testCase.verifyFalse(isfield(ndi.v2.blockStruct(d, 'base'), 'session_id'));
-            testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), {sid});
+            if ndi.v2.sessionIsStated()
+                % where membership is stated the root declares no
+                % session_id: did2.build writes neither field nor edge
+                testCase.verifyEmpty(ndi.v2.sessionIdOf(d));
+                testCase.verifyEmpty(ndi.v2.edgeIds(d, 'session_id'));
+            else
+                testCase.verifyEqual(ndi.v2.sessionIdOf(d), sid);
+                testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), {sid});
+            end
         end
     end
 end

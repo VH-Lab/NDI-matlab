@@ -445,11 +445,15 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
 
             result = ndi.migrate.local(testCase.SessionRoot, 'Validate', false);
 
+            % where the migration states a subject's session, the subject
+            % migrator also writes its "participates in" relation ([every
+            % subject states its session], Jess Haley, 2026-12-11)
+            pin = double(ndi.v2.sessionIsStated() && did2.convert.writesParticipation());
             verifyEqual(testCase, result.summary.quarantine_count, 0);
-            verifyEqual(testCase, result.summary.migrated_count, 2);
+            verifyEqual(testCase, result.summary.migrated_count, 2 + pin);
             % the summary reports the count carried as v1, denominator first
             verifyEqual(testCase, result.summary.carried_as_v1, 1);
-            verifyEqual(testCase, result.carriedAsV1.documents_inspected, 2);
+            verifyEqual(testCase, result.carriedAsV1.documents_inspected, 2 + pin);
             verifyEqual(testCase, result.carriedAsV1.passed_through_pass_one, 1);
             verifyEqual(testCase, result.carriedAsV1.carried_as_v1, 1);
             verifyEqual(testCase, {result.carriedAsV1.carried_by_class.class_name}, {'projectvar'});
@@ -457,7 +461,7 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             db = did2.database.sqlitedb(result.destination);
             cleanup = onCleanup(@() db.close()); %#ok<NASGU>
             [nV1, nTotal] = db.countV1();
-            verifyEqual(testCase, [nV1, nTotal], [1, 2 + 2]);   % + the migration record
+            verifyEqual(testCase, [nV1, nTotal], [1, 2 + pin + 2]);   % + the migration record
 
             % the unchanged document IS its v1 source, plus the stamp
             expected = jsondecode(jsonencode(alpha));
