@@ -197,6 +197,8 @@ report.dataset_level_move        = 'measured';   % 'stated: not moved' where mem
 report.dataset_level_not_moved   = 0;   % stated: one entity, no session written (decided)
 report.object_software           = 0;   % H1 (a): kept in its session
 report.object_software_rule      = 'kept in each session';   % 'merged (stated)' where membership is stated
+report.part_of_relations_seen    = 0;   % component "part of" program relations
+report.part_of_relations_dropped = 0;   % duplicates once their ends merged
 report.changed                   = false;
 
 n = numel(structs);
@@ -253,6 +255,54 @@ for i = 1:n
 end
 report.software_seen = sum(isSoftware);
 
+% [software components are named as their repo calls them] (Decided by Jess
+% Haley, 2026-12-11, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+% a component is a software entity "part of" (BFO:0000050) its program's
+% software entity, which carries the version. The relation's two ends are
+% references, retargeted like software_id (not pins), and a component's
+% version is its program's: two copies of one component at one program
+% version merge, at two versions they stay apart. Once the ends merge, the
+% copies of the relation are one fact, kept once.
+isPartOf = false(1, n);
+partChild = cell(1, n);
+partParent = cell(1, n);
+for j = 1:n
+    if ~strcmp(classNameOf(structs{j}), 'directed_relation')
+        continue;
+    end
+    rel = ndi.v2.blockOf(structs{j}, 'directed_relation', 'relation', []);
+    rnode = ''; rname = '';
+    if isstruct(rel) && isscalar(rel)
+        if isfield(rel, 'node') && ~isempty(rel.node), rnode = char(rel.node); end
+        if isfield(rel, 'name') && ~isempty(rel.name), rname = char(rel.name); end
+    elseif ischar(rel) || (isstring(rel) && isscalar(rel))
+        rname = char(rel);
+    end
+    if ~(strcmpi(rnode, 'BFO:0000050') || any(strcmpi(rname, {'part of', 'part_of'})))
+        continue;
+    end
+    deps = depsOf(structs{j});
+    c = ''; p = '';
+    for k = 1:numel(deps)
+        switch depName(deps(k))
+            case 'child_id', c = depTarget(deps(k));
+            case 'parent_id', p = depTarget(deps(k));
+        end
+    end
+    ci = find(isSoftware & strcmp(idOf, c), 1);
+    pi_ = find(isSoftware & strcmp(idOf, p), 1);
+    if isempty(c) || isempty(p) || isempty(ci) || isempty(pi_)
+        continue;
+    end
+    isPartOf(j) = true;
+    partChild{j} = c;
+    partParent{j} = p;
+    if isempty(versOf{ci})
+        versOf{ci} = versOf{pi_};
+    end
+end
+report.part_of_relations_seen = sum(isPartOf);
+
 softwareIdx = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for i = find(isSoftware)
     if ~isempty(idOf{i}) && ~isKey(softwareIdx, idOf{i})
@@ -283,6 +333,9 @@ for j = 1:n
         end
         if strcmp(depName(deps(k)), 'session_id')
             continue;   % #88: a record's session edge is not a reference to it
+        end
+        if isPartOf(j) && any(strcmp(depName(deps(k)), {'child_id', 'parent_id'}))
+            continue;   % a component's "part of" its program: retargeted, not a pin
         end
         if ~any(strcmp(depName(deps(k)), referenceEdges))
             pinned(softwareIdx(tgt)) = true;
@@ -483,6 +536,22 @@ for j = 1:n
     end
     [structs{j}, nFixed] = retargetDeps(structs{j}, survivorOf);
     report.edges_retargeted = report.edges_retargeted + nFixed;
+end
+
+% the component "part of" program relations whose ends merged: one kept
+seenPart = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for j = find(isPartOf & ~removeMask)
+    c = partChild{j};
+    p = partParent{j};
+    if isKey(survivorOf, c), c = survivorOf(c); end
+    if isKey(survivorOf, p), p = survivorOf(p); end
+    key = [c '|' p];
+    if isKey(seenPart, key)
+        removeMask(j) = true;
+        report.part_of_relations_dropped = report.part_of_relations_dropped + 1;
+    else
+        seenPart(key) = true;
+    end
 end
 
 kept = structs(~removeMask);
