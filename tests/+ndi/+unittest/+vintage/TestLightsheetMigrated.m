@@ -55,6 +55,9 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
             testCase.assertEmpty(out.quarantine, ...
                 ndi.unittest.vintage.TestLightsheetMigrated.reasons(out));
             testCase.Out = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
+            % the batch holds no session document, so the pass framed no
+            % time; frame the pyramid as it would where membership is stated
+            testCase.Out = F.framedOnTheSession(testCase.Out);
 
             sessionDir = fullfile(testCase.Dir, 'session');
             mkdir(sessionDir);
