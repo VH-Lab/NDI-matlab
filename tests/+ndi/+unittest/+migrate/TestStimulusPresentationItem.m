@@ -1251,6 +1251,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
         end
 
         function testNewStimGeneratorsFoldAndRoundTrip(testCase)
+            % the kinds here have no registered kind term; this test is of
+            % their recipes, so the T19 check is off ([unreadable
+            % presentation file stays attached; term check after nodes] (2):
+            % once it is on, an unregistered kind is refused, which
+            % testWithTheStimulusTermCheckOnAnUnregisteredKindIsRefused covers)
+            prev = ndi.migrate.internal.stimulusTermCheck('-force', false);
+            testCase.addTeardown(@() ndi.migrate.internal.stimulusTermCheck('-force', prev));
             % carry-084 (did-schema #94): a NewStim kind with no recipe was
             % refused. [non-grating stimuli as methods] (Jess Haley,
             % 2026-10-21) covers every visual non-grating stimulus;
@@ -1339,6 +1346,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
         end
 
         function testSoundImageAndMovieKindsFoldAsOneMethodEach(testCase)
+            % the kinds here have no registered kind term; this test is of
+            % their recipes, so the T19 check is off ([unreadable
+            % presentation file stays attached; term check after nodes] (2):
+            % once it is on, an unregistered kind is refused, which
+            % testWithTheStimulusTermCheckOnAnUnregisteredKindIsRefused covers)
+            prev = ndi.migrate.internal.stimulusTermCheck('-force', false);
+            testCase.addTeardown(@() ndi.migrate.internal.stimulusTermCheck('-force', prev));
             % Decided by Jess Haley, 2026-11-30 [stimulus kinds extend to any
             % recipe] (@wavsound) and [image and movie stimuli as one method]
             % (@imageseq, @flashimageseqstim, @imagebufferstim, @quicktimestim,

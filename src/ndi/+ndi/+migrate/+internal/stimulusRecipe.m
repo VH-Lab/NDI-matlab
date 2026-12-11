@@ -176,7 +176,7 @@ switch kind
         recipe = gratingOrBlank(parameters, kind);
         return;
     case 'stochasticgridstim'
-        term = 'dense noise';
+        term = ndi.migrate.internal.stimulusKindTerm('dense noise');
         rows = [gridRows(); {'values', T('grid color set'), AU, 'palette'; ...
                               'dist', T('grid color weights'), '', 'row'; ...
                               'angle', T('grid rotation'), DEGREE, ''}];
@@ -186,7 +186,7 @@ switch kind
         % stays the `presentation order` parameter, and "sparse noise" and
         % "sequential grid flash" are not minted as kinds" (it was 'sparse
         % noise' when `random` is 1, else 'sequential grid flash')
-        term = 'grid square flash';
+        term = ndi.migrate.internal.stimulusKindTerm('grid square flash');
         [bgVariable, bgUnit, bgShape] = bgpauseRow(parameters);
         rows = [gridRows(); {'value', T('flashed square color'), AU, 'row'; ...
                               'random', T('presentation order'), '', orderCodes(); ...
@@ -199,7 +199,7 @@ switch kind
         % terms minted and color range unit]; only on this kind: B's 473
         % disparity values are all on shapemoviestims, the writer the line
         % names), a decided term PENDING its node, so carried until minted
-        term = 'shape movie';
+        term = ndi.migrate.internal.stimulusKindTerm('shape movie');
         rows = {'rect', T('stimulus rectangle'), PIXEL, 'row'; ...
                  'BG', T('stimulus background color'), AU, 'row'; ...
                  'scale', T('virtual pixel scale'), '', ''; ...

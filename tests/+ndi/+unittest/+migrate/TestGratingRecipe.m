@@ -19,7 +19,7 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
         function testNewStimNamesMapToMethodParameters(testCase)
             r = ndi.migrate.internal.gratingRecipe(struct('imageType', 2, ...
                 'angle', 45, 'sFrequency', 0.5, 'tFrequency', 2, 'contrast', 1));
-            testCase.verifyEqual(r.term, 'grating');
+            testCase.verifyEqual(kindName(r.term), 'grating');
             testCase.verifyEqual(param(r, 'Orientation'), 45);
             testCase.verifyEqual(unit(r, 'Orientation'), struct('node', 'om:degree', 'name', 'degree'));
             testCase.verifyEqual(param(r, 'Spatial Frequency'), 0.5);
@@ -38,7 +38,7 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
         function testImageType1IsASquareWave(testCase)
             r = ndi.migrate.internal.gratingRecipe(struct('imageType', 1, 'angle', 0));
             % [one grating kind]: the waveform is the parameter, not the term
-            testCase.verifyEqual(r.term, 'grating');
+            testCase.verifyEqual(kindName(r.term), 'grating');
             testCase.verifyEqual(param(r, 'spatial waveform'), ...
                 struct('node', 'wikidata:Q1136640', 'name', 'square wave'));
         end
@@ -48,7 +48,7 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
             % which reads as a measurement.
             r = ndi.migrate.internal.gratingRecipe(struct('angle', 90));
             testCase.verifyEqual(names(r), {'Orientation'});
-            testCase.verifyEqual(r.term, 'grating');
+            testCase.verifyEqual(kindName(r.term), 'grating');
         end
 
         function testAStaticGratingKeepsItsZeroTemporalFrequency(testCase)
@@ -58,7 +58,7 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
 
         function testABlankIsABlankScreenWithNoParameters(testCase)
             r = ndi.migrate.internal.gratingRecipe(struct('isblank', 1, 'angle', 0), 'blank');
-            testCase.verifyEqual(r.term, 'blank screen');
+            testCase.verifyEqual(kindName(r.term), 'blank screen');
             testCase.verifyEmpty(r.parameters);
         end
 
@@ -96,4 +96,11 @@ end
 function n = names(r)
 % the variables' names (each variable is a {node, name} term)
 n = arrayfun(@(e) e.variable.name, r.parameters, 'UniformOutput', false);
+end
+
+function n = kindName(t)
+% a recipe's kind term: {node, name} where the term registry in use holds
+% the node (ndi.migrate.internal.stimulusKindTerm), else the name
+n = t;
+if isstruct(t); n = t.name; end
 end

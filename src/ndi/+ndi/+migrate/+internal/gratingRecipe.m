@@ -73,7 +73,7 @@ end
 
 entries = struct('variable', {}, 'unit', {}, 'form', {}, 'value', {});
 if strcmp(kind, 'blank')
-    recipe = struct('term', 'blank screen', 'parameters', entries);
+    recipe = struct('term', ndi.migrate.internal.stimulusKindTerm('blank screen'), 'parameters', entries);
     return;
 end
 
@@ -86,7 +86,7 @@ entries = addNumber(entries, parameters, {'tFrequency', 'temporal_frequency', 't
 entries = addNumber(entries, parameters, {'contrast'}, T('Contrast'), '');
 
 % [one grating kind]: one term; the waveform is the parameter below
-term = 'grating';
+term = ndi.migrate.internal.stimulusKindTerm('grating');
 [t, have] = getNum(parameters, {'imageType'});
 if have && t == 2
     entries(end+1) = struct('variable', T('spatial waveform'), 'unit', '', ...

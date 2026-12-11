@@ -17,7 +17,9 @@ function t = stimulusSettingTerm(name)
 %   decision}: terms the team has decided (name, and the definition in the
 %   decision line) whose node is not yet in did-schema's term registry. T
 %   = stimulusSettingTerm(NAME) returns such a term as {node, name} with
-%   the node from this table, '' until it is minted. A recipe writes a
+%   the node from this table, or else the node the term registry in use
+%   holds for its name (ndi.migrate.internal.registryNode), '' where it holds
+%   none (did-schema main before the terms are registered). A recipe writes a
 %   setting only when its variable (and its value term) has a node, so a
 %   row whose node is '' is still CARRIED (carry-201, [stimulus parameters
 %   by a closed mapping]): filling its node in here (and moving the row to
@@ -172,6 +174,11 @@ if nargin == 0
 end
 if strcmp(name, '-pending')
     t = pending;
+    for k = 1:size(t, 1)
+        if isempty(t{k, 2})
+            t{k, 2} = ndi.migrate.internal.registryNode(t{k, 1});
+        end
+    end
     return;
 end
 k = find(strcmp(rows(:, 1), name), 1);
@@ -184,5 +191,11 @@ if isempty(k)
     error('ndi:migrate:stimulusSettingTerm:unknown', ...
         'stimulusSettingTerm: no registered stimulus setting term ''%s''.', name);
 end
-t = struct('node', pending{k, 2}, 'name', pending{k, 1});
+node = pending{k, 2};
+if isempty(node)
+    % the node the term registry in use holds for it ('' where it holds
+    % none, e.g. did-schema main before EMPTY:0000559-0000571)
+    node = ndi.migrate.internal.registryNode(pending{k, 1});
+end
+t = struct('node', node, 'name', pending{k, 1});
 end

@@ -359,13 +359,15 @@ end
 % [Hartley gratings and spatial frequency units] (1): cas is a sinusoid
 entries(end+1) = struct('variable', settingTerm('spatial waveform'), 'unit', '', ...
     'form', 'term', 'value', settingTerm('sine wave'));
-recipe = struct('term', 'grating', 'parameters', entries);
+recipe = struct('term', ndi.migrate.internal.stimulusKindTerm('grating'), 'parameters', entries);
 end
 
 function k = recipeKey(recipe)
 %RECIPEKEY A char key identical exactly when the recipe is. %.17g
 %   round-trips a double, so two keys match only when the numbers do.
-parts = {recipe.term};
+t = recipe.term;
+if isstruct(t); t = t.name; end   % a registered kind term {node, name}
+parts = {t};
 for i = 1:numel(recipe.parameters)
     p = recipe.parameters(i);
     v = p.variable;
