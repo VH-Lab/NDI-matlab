@@ -24,7 +24,7 @@ function datasetId = newDataset(D)
         D (1,1) {mustBeA(D,'ndi.dataset')}
     end
 
-    [success, datasetId, message] = ndi.cloud.uploadDataset(D);
+    [success, datasetId, message] = ndi.cloud.uploadDataset(D, 'skipMetadataEditorMetadata', false);
 
     if ~success
         error('NDI:Cloud:Upload:NewDatasetFailed', ...

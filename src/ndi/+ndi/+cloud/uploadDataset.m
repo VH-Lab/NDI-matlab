@@ -28,11 +28,11 @@ function [success, cloudDatasetId, message] = uploadDataset(ndiDataset, syncOpti
     % |                              | be removed, but the original remote dataset will not be deleted.         |
     % |                              | Default is false. If a remote dataset exists and this is false,          |
     % |                              | the function will proceed to sync documents and files to it.             |
-    % | 'skipMetadataEditorMetadata' | (logical) If true, the function will skip generating metadata from the   |
-    % |                              | dataset. Default is false. If you use this option, you must also provide |
-    % |                              | 'remoteDatasetName'.                                                     |
-    % | 'remoteDatasetName'          | (char) The name to be assigned to the dataset on the remote server. This |
-    % |                              | is *required* if 'skipMetadataEditorMetadata' is true.                   |
+    % | 'skipMetadataEditorMetadata' | (logical) If true (the default), the new remote dataset is created with  |
+    % |                              | only a name (see 'remoteDatasetName'). If false, its name and other      |
+    % |                              | metadata are generated from the dataset's metadata editor documents.     |
+    % | 'remoteDatasetName'          | (char) The name to be assigned to the dataset on the remote server when  |
+    % |                              | 'skipMetadataEditorMetadata' is true. Default is the dataset's reference.|
     % | 'organizationName'           | (char/string) The NAME of the NDI Cloud organization a NEW remote        |
     % |                              | dataset should be created under. The current user must belong to it and  |
     % |                              | be allowed to upload to it. Names are matched case-sensitively.          |
@@ -52,7 +52,7 @@ function [success, cloudDatasetId, message] = uploadDataset(ndiDataset, syncOpti
         ndiDataset (1,1) ndi.dataset
         syncOptions.?ndi.cloud.sync.SyncOptions
         options.uploadAsNew (1,1) logical = false
-        options.skipMetadataEditorMetadata (1,1) logical = false
+        options.skipMetadataEditorMetadata (1,1) logical = true
         options.remoteDatasetName (1,:) char = ''
         options.organizationName (1,:) char = ''
         options.organizationID (1,:) char = ''
@@ -85,11 +85,16 @@ function [success, cloudDatasetId, message] = uploadDataset(ndiDataset, syncOpti
     if isempty(cloudDatasetId)
         % Step 1: Create the dataset record on NDI Cloud and insert the metadata
         if options.skipMetadataEditorMetadata
-            if isempty(options.remoteDatasetName)
-                message = 'If skipMetadataEditorMetadata is true, remoteDatasetName cannot be empty.';
+            remoteDatasetName = options.remoteDatasetName;
+            if isempty(remoteDatasetName)
+                remoteDatasetName = char(ndiDataset.reference);
+            end
+            if isempty(remoteDatasetName)
+                message = ['The dataset has no reference to use as its name on NDI Cloud; ' ...
+                    'provide remoteDatasetName.'];
                 return;
             end
-            cloud_dataset_info.name = options.remoteDatasetName;
+            cloud_dataset_info.name = remoteDatasetName;
         else
             %   Step 1a: Retrieve metadata from the dataset
             metadata_struct = ndi.database.metadata_ds_core.ndidataset2metadataeditorstruct(ndiDataset);
