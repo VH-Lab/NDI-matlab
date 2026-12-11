@@ -161,12 +161,17 @@ function [S, report] = importLi2008Experiment(dirname, options)
     subjectTable = table(string(S.getpath()), string(S.id()), row.subjectIdentifier, ...
         options.BiologicalSex, "Mustela putorius furo", ...
         'VariableNames', {'sessionPath', 'sessionID', 'subjectIdentifier', 'BiologicalSex', 'species'});
-    existingSubjectDocs = S.database_search(ndi.query('', 'isa', 'subject'));
-    subM = ndi.setup.NDIMaker.subjectMaker();
-    subjectInfo = subM.getSubjectInfoFromTable(subjectTable, ...
-        ndi.setup.conv.vhlab.SubjectInformationCreator());
-    subDocStruct = subM.makeSubjectDocuments(subjectInfo, 'existingSubjectDocs', existingSubjectDocs);
-    subM.addSubjectsToSessions({S}, subDocStruct.documents);
+    % The subject maker makes the species document again each time it runs, so
+    % make the subject only if the session does not have it.
+    existingSubjectDocs = S.database_search(ndi.query('', 'isa', 'subject') & ...
+        ndi.query('subject.local_identifier', 'exact_string', char(row.subjectIdentifier)));
+    if isempty(existingSubjectDocs)
+        subM = ndi.setup.NDIMaker.subjectMaker();
+        subjectInfo = subM.getSubjectInfoFromTable(subjectTable, ...
+            ndi.setup.conv.vhlab.SubjectInformationCreator());
+        subDocStruct = subM.makeSubjectDocuments(subjectInfo);
+        subM.addSubjectsToSessions({S}, subDocStruct.documents);
+    end
 
     % --- Step 5: before/after training approaches ---
 
@@ -182,10 +187,27 @@ function [S, report] = importLi2008Experiment(dirname, options)
             end
         end
     end
-    approachT = table(epochid, approachMapping);
-    stimMaker = ndi.setup.NDIMaker.stimulusDocMaker(S, 'vhlab');
-    stimMaker.table2approachDocs(approachT, 'approachMapping', ...
-        'FilenameVariable', 'epochid', 'Overwrite', options.Overwrite);
+    % The stimulus document maker looks for existing documents by the mapping
+    % string, but the documents hold the ontology label, so it does not find
+    % them. Look for them here so that a second run does not make them again.
+    keep = true(numel(epochid), 1);
+    for i = 1:numel(epochid)
+        [~, ontologyLabel] = ndi.ontology.lookup(approachMapping{i});
+        oldDocs = S.database_search(ndi.query('epochid.epochid', 'exact_string', epochid{i}) & ...
+            ndi.query('openminds.fields.name', 'exact_string', char(ontologyLabel)));
+        if ~isempty(oldDocs)
+            if options.Overwrite
+                S.database_rm(oldDocs);
+            else
+                keep(i) = false;
+            end
+        end
+    end
+    approachT = table(epochid(keep), approachMapping(keep), 'VariableNames', {'epochid', 'approachMapping'});
+    if ~isempty(approachT)
+        stimMaker = ndi.setup.NDIMaker.stimulusDocMaker(S, 'vhlab');
+        stimMaker.table2approachDocs(approachT, 'approachMapping', 'FilenameVariable', 'epochid');
+    end
 
     % --- Step 6: treatments ---
 
