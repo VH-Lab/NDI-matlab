@@ -1006,8 +1006,12 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             methods = findAllByClass(migrated, 'method');
             nBasis = 0;
             for k = 1:numel(methods)
-                if ndi.v2.hasBlock(methods{k}, 'method') && isfield(ndi.v2.blockStruct(methods{k}, 'method'), 'term') ...
-                        && strcmp(ndi.v2.blockOf(methods{k}, 'method', 'term').name, 'Hartley basis grating')
+                % [Hartley gratings and spatial frequency units] (Jess Haley,
+                % 2026-12-11): a basis function's term is "grating" (it was
+                % 'Hartley basis grating', which this matched), so a basis
+                % method is a grating whose spatial frequency is in cycles
+                % per pixel, a unit no other grating writes
+                if isHartleyBasisMethod(methods{k})
                     nBasis = nBasis + 1;
                 end
             end
@@ -1367,5 +1371,27 @@ for k = 1:numel(deps)
     if ~isstruct(d) || ~strcmp(char(d.name), name); continue; end
     if isfield(d, 'value') && ~isempty(d.value); v{end+1} = char(d.value); %#ok<AGROW>
     elseif isfield(d, 'document_id') && ~isempty(d.document_id); v{end+1} = char(d.document_id); end %#ok<AGROW>
+end
+end
+
+function tf = isHartleyBasisMethod(m)
+% a `method` whose term is "grating" and whose Spatial Frequency is in
+% cycles per pixel (ndi.migrate.internal.hartleyBasisGratings basisRecipe)
+tf = false;
+if ~ndi.v2.hasBlock(m, 'method') || ~isfield(ndi.v2.blockStruct(m, 'method'), 'term') ...
+        || ~strcmp(ndi.v2.blockOf(m, 'method', 'term').name, 'grating') ...
+        || ~isfield(ndi.v2.blockStruct(m, 'method'), 'parameters')
+    return;
+end
+p = ndi.v2.blockOf(m, 'method', 'parameters');
+if isstruct(p); p = num2cell(p); end
+for k = 1:numel(p)
+    e = p{k};
+    if isstruct(e.variable) && strcmp(char(e.variable.name), 'Spatial Frequency') ...
+            && isfield(e, 'unit') && isstruct(e.unit) && ~isempty(e.unit) ...
+            && strcmp(char(e.unit.name), 'cycles per pixel')
+        tf = true;
+        return;
+    end
 end
 end

@@ -78,8 +78,12 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
         end
 
         function testSparseNoiseIsBlinkingstimWithRandomOrder(testCase)
+            % INVERTED 2026-12-11: the term was 'sparse noise' (random 1) or
+            % 'sequential grid flash' (random 0). Decided by Jess Haley,
+            % 2026-12-11 [stimulus kinds defined] (1): one kind "grid square
+            % flash", its order the `presentation order` parameter
             r = ndi.migrate.internal.stimulusRecipe(blinking(1), 'blinkingstim');
-            testCase.verifyEqual(r.term, 'sparse noise');
+            testCase.verifyEqual(r.term, 'grid square flash');
             testCase.verifyEqual(entryOf(r, 'flashed square color').value, [255 255 255]);
             testCase.verifyEqual(entryOf(r, 'repetition count').value, 30);
             testCase.verifyEqual(entryOf(r, 'inter-flash background duration').unit.node, 'EMPTY:0000260');
@@ -87,7 +91,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 struct('node', 'NCIT:C60702', 'name', 'Random'));
             testCase.verifyEqual(entryOf(r, 'grid square size').value, [40 40]);
             r0 = ndi.migrate.internal.stimulusRecipe(blinking(0), 'blinkingstim');
-            testCase.verifyEqual(r0.term, 'sequential grid flash');
+            testCase.verifyEqual(r0.term, 'grid square flash');
             testCase.verifyEqual(entryOf(r0, 'presentation order').value, ...
                 struct('node', 'EMPTY:0000544', 'name', 'sequential order'));
         end
@@ -434,8 +438,12 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'polygon figure points').value, [10 5]);
             testCase.verifyEqual(entryOf(r, 'polygon figure points').unit.node, 'om:pixel', ...
                 'drawpoly draws points in pixels whatever units says');
-            testCase.verifyEqual(entryOf(r, 'figure offset').unit, 'degree', 'units 0: degrees');
-            testCase.verifyEqual(entryOf(r, 'figure offset across orientation').unit, 'degree');
+            % degree carries its registered node (T19; VH-Lab/NDI-matlab#1399;
+            % the name 'degree' was pinned)
+            testCase.verifyEqual(entryOf(r, 'figure offset').unit, ...
+                struct('node', 'om:degree', 'name', 'degree'), 'units 0: degrees');
+            testCase.verifyEqual(entryOf(r, 'figure offset across orientation').unit, ...
+                struct('node', 'om:degree', 'name', 'degree'));
             testCase.verifyEqual(entryOf(r, 'viewing distance').unit.node, 'om:centimetre');
             testCase.verifyEqual(entryOf(r, 'Duration').value, 5);
             % foreground: row T64 is still open, so it is carried (INVERTED

@@ -58,7 +58,7 @@
 %                          2026-10-21): one standalone `method` document per
 %                          distinct stimulus (stimulusRecipe + stimulusMethod;
 %                          every recognised NewStim kind -- grating, blank,
-%                          uniform field / bars, dense noise, sparse noise,
+%                          uniform field / bars, dense noise, grid square flash,
 %                          shape movie, centre-surround spot, glider noise,
 %                          polygon -- per [non-grating stimuli as methods],
 %                          Jess Haley 2026-10-21)
