@@ -119,7 +119,7 @@ for a = 1:numel(anchors)
 end
 
 % ---- this reader's systems and their recordings of those epochs ---------
-systems = S.database_search(ndi.vintage.acquisitionConfigurationQuery() & ...
+systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
     ndi.query('', 'depends_on', 'reader_id', readerId) & inSession);
 if isempty(systems) || isempty(anchors)
     D = noRecordingDeps(epochIds, entityIdsOf, anchors, anchorRows);

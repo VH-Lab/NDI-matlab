@@ -501,7 +501,7 @@ try
     for d = 1:numel(devs)
         dev = devs{d};
         nav = dev.filenavigator;
-        docs = S.database_search(ndi.vintage.ingestedQuery(nav.id(), S.id()));
+        docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id()));
         if isempty(docs); continue; end
         cls = nav.epochprobemap_class;
         E = ndi.vintage.ingestedEpochs(S, docs, cls);
