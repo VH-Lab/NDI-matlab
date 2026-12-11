@@ -741,12 +741,10 @@ classdef datasetsPane < ndi.gui.nav.pane
                     uialert(fig, 'Your NDI Cloud account does not belong to any organizations.', title);
                     return;
                 end
-                % An administrator may upload to any organization; the
-                % window still marks those listed as not allowing upload.
                 isAdmin = ~all([organizations.canUploadDataset]) && ndi.cloud.internal.userIsAdmin();
+                organizations = ndi.gui.nav.uploadOptionsDialog.uploadOrganizations(organizations, isAdmin);
                 [uploadArgs, ok] = ndi.gui.nav.uploadOptionsDialog.ask( ...
-                    char(ds.reference), organizations, 'Parent', fig, ...
-                    'IsAdministrator', isAdmin);
+                    char(ds.reference), organizations, 'Parent', fig);
             catch ME
                 uialert(fig, ME.message, title);
                 return;

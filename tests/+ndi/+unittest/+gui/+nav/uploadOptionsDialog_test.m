@@ -25,23 +25,13 @@ classdef uploadOptionsDialog_test < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function testNote(testCase)
-            s = testCase.state();
-            testCase.verifyEmpty(ndi.gui.nav.uploadOptionsDialog.note(s, false));
-            s.organizationCanUpload = false;
-            testCase.verifySubstring(ndi.gui.nav.uploadOptionsDialog.note(s, false), 'will be refused');
-            testCase.verifySubstring(ndi.gui.nav.uploadOptionsDialog.note(s, true), 'administrator');
-        end
-
-        function testWindowForAdministratorKeepsTheMark(testCase)
+        function testUploadOrganizations(testCase)
             orgs = testCase.organizations();
-            d = ndi.gui.nav.uploadOptionsDialog('myds', orgs, 'IsAdministrator', true, 'Visible', 'off');
-            testCase.addTeardown(@() delete(d.Figure));
-            testCase.verifySubstring(d.OrganizationDropDown.Items{2}, 'upload may not be allowed');
-            d.OrganizationDropDown.Value = 'org2';
-            d.refresh();
-            testCase.verifyEqual(char(d.UploadButton.Enable), 'on');
-            testCase.verifySubstring(d.MessageLabel.Text, 'administrator');
+            c = ndi.gui.nav.uploadOptionsDialog.uploadOrganizations(orgs, false);
+            testCase.verifyEqual({c.id}, {'org1', 'org2'});
+            testCase.verifyEqual([c.canUploadDataset], [true false]);
+            c = ndi.gui.nav.uploadOptionsDialog.uploadOrganizations(orgs, true);
+            testCase.verifyEqual([c.canUploadDataset], [true true]);
         end
 
         function testOrganizationItems(testCase)
