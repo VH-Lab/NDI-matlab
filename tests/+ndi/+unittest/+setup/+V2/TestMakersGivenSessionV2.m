@@ -247,7 +247,10 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.document.idOf(props{1}), termId, 'DOC is not the term');
             for k = 1:numel(props)
                 if ndi.v2.sessionIsStated()
-                    testCase.verifyEmpty(char(ndi.v2.sessionIdOf(props{k})), ...
+                    % what a document STORES (ndi.v2.storedSessionId): a Data
+                    % Set entity reads its own id as its session
+                    % (ndi.v2.sessionIdOf), which is not a stored session
+                    testCase.verifyEmpty(char(ndi.v2.storedSessionId(props{k})), ...
                         'where membership is stated no v2 document stores its session');
                 else
                     testCase.verifyEqual(char(ndi.v2.sessionIdOf(props{k})), S.id());
@@ -275,9 +278,19 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.edgeIds(props{6}, 'child_id'), {ndi.document.idOf(props{3})});
             testCase.verifyEqual(ndi.v2.edgeIds(props{6}, 'parent_id'), {ndi.document.idOf(props{5})});
 
-            % all of it is in the database
+            % all of it is in the database. Where membership is stated a
+            % document with no session membership (the Data Set entities,
+            % and the term and body while nothing names them) is found by a
+            % search of the whole database, not of the session (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-10 [dataset-level documents have no session
+            % membership]: "found by a dataset search, not a session search")
+            inDatabase = @(q) S.database_search(q);
+            if ndi.v2.sessionIsStated()
+                inDatabase = @(q) S.database_search_with_dataset(q);
+            end
             for k = 1:numel(props)
-                testCase.verifyNumElements(S.database_search(ndi.query('base.id', ...
+                testCase.verifyNumElements(inDatabase(ndi.query('base.id', ...
                     'exact_string', ndi.document.idOf(props{k}), '')), 1, ...
                     sprintf('the %s was not written', classes{k}));
             end

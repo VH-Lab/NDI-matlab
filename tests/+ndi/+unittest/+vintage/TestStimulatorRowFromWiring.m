@@ -713,11 +713,23 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             % the migration record (`migration`) and its report body
             % (`opaque_body` naming it as owner_id): removing them removes
             % the carried fields ([one-field carry in the migration report])
-            % (the bodies first: each depends on its record)
-            recs = S.database_search(ndi.query('', 'isa', 'migration', ''));
+            % (the bodies first: each depends on its record). Searched as
+            % ndi.vintage.carriedSubjects reads them, over the session's
+            % database and its dataset's: the record is a session-less kind
+            % (did-schema did_v2_go_forward_class_audit.md, Jess
+            % Haley, 2026-12-11 [migration record restored]; 2026-12-10
+            % [dataset-level documents have no session membership]: "found by
+            % a dataset search, not a session search"), so where membership
+            % is stated a session search finds none
+            if ismethod(S, 'database_search_with_dataset')
+                search = @(q) S.database_search_with_dataset(q);
+            else
+                search = @(q) S.database_search(q);
+            end
+            recs = search(ndi.query('', 'isa', 'migration', ''));
             ids = {};
             for k = 1:numel(recs)
-                b = S.database_search(ndi.query('', 'isa', 'opaque_body', '') & ...
+                b = search(ndi.query('', 'isa', 'opaque_body', '') & ...
                     ndi.query('', 'depends_on', 'owner_id', char(recs{k}.id())));
                 ids = [ids, reshape(cellfun(@(d) char(d.id()), b, 'UniformOutput', false), 1, [])]; %#ok<AGROW>
             end

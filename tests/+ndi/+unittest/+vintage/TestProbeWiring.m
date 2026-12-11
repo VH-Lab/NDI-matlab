@@ -84,7 +84,14 @@ classdef TestProbeWiring < matlab.unittest.TestCase
             conds = did2.build.list( ...
                 did2.build.condition(T('EMPTY:0000370'), 'Matrix', [11 12 13 14], shapeArgs{:}), ...
                 did2.build.condition(T('EMPTY:0000372'), 'Matrix', 1, shapeArgs{:}));
-            wire = did2.build.directedRelation(probeId, ndi.document.idOf(sys), ...
+            % the wiring names the rig's device, not the configuration
+            % (did-schema did_v2_standing_wiring_plan.md, Jess
+            % Haley, 2026-11-19 [acquisition system is a device entity]: "a
+            % probe's `connected to` wiring points at that device entity");
+            % where membership is stated the device states its session
+            % ([every rig states its session]) and the wiring takes it, while
+            % a configuration is in no session
+            wire = did2.build.directedRelation(probeId, ndi.document.idOf(rig{1}), ...
                 T('RO:0002170'), 'TimeReferenceIds', {ndi.document.idOf(anchor)}, ...
                 'Fields', struct('conditions', {conds}), S{:});
             if strcmp(NumericShape, 'old')
@@ -156,7 +163,12 @@ classdef TestProbeWiring < matlab.unittest.TestCase
 
         function testTheSystemFindsItsRecordingByItsOwnEdge(testCase)
             S = testCase.Session;
-            inSession = ndi.query('base.session_id', 'exact_string', testCase.Ids.session, '');
+            % the session term a reader ANDs in, as ndi.file.navigator.bodies
+            % builds it: base.session_id where the session is stored, none
+            % where membership is stated (the search is scoped by
+            % member_of_session; did-schema [session membership is stated,
+            % not stored], Jess Haley, 2026-11-30)
+            inSession = ndi.v2.sessionScopeQuery(testCase.Ids.session);
             found = ndi.vintage.systemStatements(S, testCase.Ids.system, inSession);
             docs = [found{:}];
             ids = cellfun(@(d) d.id(), docs, 'UniformOutput', false);

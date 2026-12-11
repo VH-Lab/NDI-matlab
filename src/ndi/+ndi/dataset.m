@@ -1229,6 +1229,13 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 if ~isempty(doc_input)
                     doc = doc_input{1};
                     session_id = doc.session_id();
+                    % where membership is stated a v2 document stores no
+                    % session id: its session is the one the dataset's
+                    % session index lists (homeSessionIds, as document_session
+                    % reads it; did-schema [session membership is stated, not
+                    % stored], Jess Haley, 2026-11-30)
+                    session_id = ndi_dataset_obj.homeSessionIds({doc}, {session_id}, true);
+                    session_id = session_id{1};
 
                     % session matches one of the linked sessions
                     if ~strcmp(session_id, ndi_dataset_obj.id())
@@ -1260,6 +1267,11 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             if ~isempty(doc_input)
                 doc = doc_input{1};
                 session_id = doc.session_id();
+                % where membership is stated, the session the dataset's
+                % session index lists (homeSessionIds, as document_session
+                % and database_openbinarydoc read it)
+                session_id = ndi_dataset_obj.homeSessionIds({doc}, {session_id}, true);
+                session_id = session_id{1};
                 if ~strcmp(session_id, ndi_dataset_obj.id())
                     % session matches one of the linked sessions
                     % (actually docinput2docs found it, so it's either in dataset or linked session)

@@ -128,6 +128,7 @@ end
 
 sessDocs = cell(1, n);
 external = {};
+folderDocs = cell(1, n);   % what each linked session's folder is given
 for k = 1:n
     own = sessionRecord(char(cellOf(T, 'local_identifier', k)), char(cellOf(T, 'session_id', k)), ...
         'Name', cellOf(T, 'name', k), 'Description', cellOf(T, 'description', k), ...
@@ -143,6 +144,7 @@ for k = 1:n
         % linked; its own documents go to its folder (checked here as one set)
         sessDocs{k} = [own(2:end), link];
         external = [external, own(1), docs]; %#ok<AGROW>
+        folderDocs{k} = [own(1), docs];
     else
         d = [own, link, docs];
         if options.KeepOriginals
@@ -176,6 +178,9 @@ end
 [Tw, out.sessionObjects] = ndi.setup.V2.makeSessions(Tw, 'Overwrite', options.Overwrite, ...
     'Validate', options.Validate, 'Progress', options.Progress, 'BatchSize', options.BatchSize);
 out.sessions.session_id = Tw.session_id;
+if ndi.v2.sessionIsStated()
+    out.report.documents = linkedCensus(out.report.documents, Tw, folderDocs);
+end
 ds = ndi.dataset.dir(path);
 [out.sessionReferences, out.sessionIds] = ds.session_list();
 end
@@ -215,6 +220,73 @@ if linked
 end
 link = {ndi.v2.sessionLinkRelation(entityId, parentId, linked, 'ndi.session.dir', ...
     pathname, datasetSessionId)};
+end
+
+function documents = linkedCensus(documents, T, folderDocs)
+%LINKEDCENSUS The import's own census, with its linked session folders, where membership is stated.
+%
+%   createDataset counts the documents it writes by class (the linked
+%   sessions' own documents included, as 'External') and, where membership is
+%   stated, per session from the DATASET database's session index only. Each
+%   linked session's folder is written after it, by createSession, which also
+%   writes each subject's and rig's "participates in" (RO:0000056) relation
+%   to the session (ndi.setup.V2.sessionParticipation; did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11
+%   [every subject states its session], [every rig states its session]).
+%   Here those relations are added to the class counts (the same call
+%   createSession makes, on the same documents: the same ids), and each
+%   folder's documents to the per-session counts, from that folder's session
+%   index (ndi.setup.V2.statedSessionCensus, as ndi.setup.conv.haley.verifyDataset
+%   counts every database of the dataset: a document of several sessions in
+%   each, of none under '').
+arguments
+    documents struct
+    T table
+    folderDocs cell
+end
+added = {};
+sids = {};
+counts = [];
+for k = 1:height(T)
+    sid = char(cellOf(T, 'session_id', k));
+    rels = ndi.setup.V2.sessionParticipation(folderDocs{k}, sid);
+    for r = 1:numel(rels)
+        p = ndi.v2.props(rels{r});
+        added{end+1} = char(p.document_class.class_name); %#ok<AGROW>
+    end
+    dbFile = fullfile(char(cellOf(T, 'path', k)), '.ndi', ...
+        ndi.database.implementations.database.did2sqlite.DEFAULTFILENAME());
+    if ~isfile(dbFile)
+        continue;
+    end
+    db = did2.database.sqlitedb(dbFile);
+    [bs, bn] = ndi.setup.V2.statedSessionCensus(db);
+    db.close();
+    sids = [sids, reshape(bs, 1, [])]; %#ok<AGROW>
+    counts = [counts, reshape(double(bn), 1, [])]; %#ok<AGROW>
+end
+byClass = documents.byClass;
+for k = 1:numel(added)
+    at = strcmp(cellstr(string(byClass.class)), added{k});
+    if any(at)
+        byClass.GroupCount(at) = byClass.GroupCount(at) + 1;
+    else
+        byClass = [byClass; table({added{k}}, 1, ...
+            'VariableNames', {'class', 'GroupCount'})]; %#ok<AGROW>
+    end
+end
+documents.byClass = byClass;
+bySession = documents.bySession;
+for k = 1:numel(sids)
+    at = strcmp(cellstr(string(bySession.session_id)), sids{k});
+    if any(at)
+        bySession.GroupCount(at) = bySession.GroupCount(at) + counts(k);
+    else
+        bySession = [bySession; table({sids{k}}, counts(k), ...
+            'VariableNames', {'session_id', 'GroupCount'})]; %#ok<AGROW>
+    end
+end
+documents.bySession = bySession;
 end
 
 function v = cellOf(T, var, k)
