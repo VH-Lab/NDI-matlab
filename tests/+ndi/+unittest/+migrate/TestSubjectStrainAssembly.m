@@ -794,6 +794,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
         % checks them after it (ndi.migrate.internal.strainFieldsAfterSecondPass).
 
         function testStrainFieldsAfterTheSecondPassMatchV1(testCase)
+            inMigrationRun(testCase);
             [v1, mig] = twoRatsSameGenotype();
             v1 = describeStrain(v1, 'rat1_strain', 'a Cre line');
             v1 = describeStrain(v1, 'rat2_strain', 'a Cre line');
@@ -846,6 +847,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
         end
 
         function testStrainFieldCheckFindsAWrongSpecies(testCase)
+            inMigrationRun(testCase);
             [v1, mig] = twoRatsSameGenotype();
             [kept, minted] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             cre = strainNamed(minted, 'OTR-IRES-Cre');
@@ -870,6 +872,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
         end
 
         function testStrainFieldCheckFindsALostBackground(testCase)
+            inMigrationRun(testCase);
             [v1, mig] = twoRatsSameGenotype();
             [kept, minted] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             S = ndi.migrate.internal.etaShape;
@@ -1601,6 +1604,19 @@ for k = 1:numel(list)
         out{end+1} = b; %#ok<AGROW>
     end
 end
+end
+
+function inMigrationRun(testCase)
+% The assembly and the check run here as ndi.migrate.local runs them: inside
+% one migration run (ndi.migrate.internal.bodySessions 'begin' ... 'end').
+% Where membership is stated a minted body stores no session (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-11-30
+% [session membership is stated, not stored]); the run keeps the session each
+% body was built for, and ndi.migrate.internal.sessionOf reads it there, so an
+% ancestor strain is found by its name in its session. On a schema that
+% stores the session nothing is recorded and nothing changes.
+ndi.migrate.internal.bodySessions('begin');
+testCase.addTeardown(@() ndi.migrate.internal.bodySessions('end'));
 end
 
 function sid = sessionOf(b)
