@@ -33,6 +33,16 @@ end
 markers = ndi.daq.rigStimulusMarkers(session);
 named = {};
 cfg = session.database_search(ndi.vintage.isaQuery('daqsystem'));
+% where membership is stated a configuration states no session of its own,
+% so the session's search above does not return it; its rig does
+% (ndi.vintage.sessionRigConfigurations, as daqsystem_load reads them).
+% Without these a migrated rig was built here a second time, with an id no
+% document holds.
+more = ndi.vintage.sessionRigConfigurations(session, ndi.vintage.isaQuery('daqsystem'));
+if ~iscell(cfg)
+    cfg = {};
+end
+cfg = [reshape(cfg, 1, []), reshape(more, 1, [])];
 for i = 1:numel(cfg)
     d = ndi.v2.edgeIds(cfg{i}.document_properties, 'device_id');
     named = [named, reshape(cellstr(d), 1, [])]; %#ok<AGROW>
