@@ -299,7 +299,9 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             verifyFalse(testCase, second.wroteDestination);
             verifyFalse(testCase, second.backup.created);
             % the document and the first run's migration record and report
-            verifyEqual(testCase, second.summary.migrated_count, 1 + 2);
+            % (and its tool's documents, [migration record restored])
+            verifyEqual(testCase, second.summary.migrated_count, ...
+                1 + 2 + numel(first.migrationRecord.tool_ids));
         end
 
         function testQuarantineWrittenForMalformedDoc(testCase)
@@ -427,8 +429,15 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             end
             % + the migration record's own edges: its report's owner_id, and
             % the session_id of the record and of its report
+            % [migration record restored] (did-schema, Jess Haley, 2026-12-11):
+            % where the record names its tool, the record's entity_id and
+            % software_id edges and the version assertion's entity_id edge
+            toolEdges = 0;
+            if ~isempty(result.migrationRecord.tool_ids)
+                toolEdges = 2 + numel(result.migrationRecord.tool_ids) - 1;
+            end
             verifyEqual(testCase, result.references.edges_examined, ...
-                1 + sessionEdges + 1 + 2 * sessionEdges);
+                1 + sessionEdges + 1 + 2 * sessionEdges + toolEdges);
         end
 
         % ---- the final v1 stamp ([passthrough stays v1: how]) --------------
@@ -463,7 +472,8 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             db = did2.database.sqlitedb(result.destination);
             cleanup = onCleanup(@() db.close()); %#ok<NASGU>
             [nV1, nTotal] = db.countV1();
-            verifyEqual(testCase, [nV1, nTotal], [1, 2 + pin + 2]);   % + the migration record
+            verifyEqual(testCase, [nV1, nTotal], ...
+                [1, 2 + pin + 2 + numel(result.migrationRecord.tool_ids)]);   % + the migration record (and its tool)
 
             % the unchanged document IS its v1 source, plus the stamp
             expected = jsondecode(jsonencode(alpha));
