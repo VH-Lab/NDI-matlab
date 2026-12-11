@@ -177,8 +177,8 @@ Uploads an `ndi.dataset` object to NDI Cloud. This is the recommended high-level
 
 **Additional name-value inputs:**
 - `uploadAsNew` (logical) — If `true`, a new remote dataset is always created even if one already exists for this local dataset. The local reference to the original remote dataset is removed, but the original remote dataset is not deleted. Default: `false`.
-- `skipMetadataEditorMetadata` (logical) — If `true`, skips automatic metadata generation from the dataset. You must provide `remoteDatasetName` when using this option. Default: `false`.
-- `remoteDatasetName` (char) — The name to assign to the dataset on the remote server. Required if `skipMetadataEditorMetadata` is `true`.
+- `skipMetadataEditorMetadata` (logical) — If `true`, the new remote dataset is created with only a name (see `remoteDatasetName`). If `false`, its name and other metadata are generated from the dataset's metadata editor documents. Default: `true`.
+- `remoteDatasetName` (char) — The name to assign to the dataset on the remote server when `skipMetadataEditorMetadata` is `true`. Default: the dataset's reference.
 
 **Outputs:**
 - `success` (logical) — `true` if the upload succeeded.
