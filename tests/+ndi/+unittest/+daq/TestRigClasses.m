@@ -74,6 +74,49 @@ classdef TestRigClasses < matlab.unittest.TestCase
             testCase.verifyClass(sys.daqmetadatareader{1}, ?ndi.daq.metadatareader.NewStimStims);
         end
 
+        function testTheDabrowskaLayoutIsReadThroughNdr(testCase)
+            % [image formats are the EDAM rows; Dab MAT layout] (2): the Dab
+            % rig's (.+)\.mat files; v1 read them with NDR's 'dabrowska'
+            C = ndi.daq.rigClasses({struct('node', 'EMPTY:0000556', 'name', 'Dabrowska lab MAT layout'), ...
+                struct('node', 'EMPTY:0000552', 'name', 'NDI epoch probe map format')});
+            testCase.verifyEqual(C.reader, 'ndi.daq.reader.mfdaq.ndr');
+            testCase.verifyEqual(C.ndrReader, 'dabrowska');
+            testCase.verifyEqual(C.probeMapFormat, 2);
+        end
+
+        function testTheBuiltRigKeepsItsFormats(testCase)
+            f = names('VH-Lab reference list format', 'Intan RHD format', 'VH-Lab channel grouping format');
+            p = {'([^/]+)/reference\.txt', '([^/]+)/[^/]*\.rhd', '([^/]+)/vhintan_channelgrouping\.txt'};
+            sys = ndi.daq.rigFromFormats([], 'vhintan', f, p);
+            testCase.verifyEqual(sys.filenavigator.formats, f, ...
+                'newdocumentV2 writes them as the device''s epoch file format assertions');
+        end
+
+        function testTheWriterStatesOneAssertionPerFileKind(testCase)
+            % [rig output file format assertions], [epoch file format
+            % variable], [terms owed by today's decisions] (1)
+            testCase.assumeTrue(~isempty(which('did2.build.statement')), ...
+                'did2.build (DID-matlab V2) is not on the path');
+            schemaPath = getenv('DID_SCHEMA_PATH');
+            testCase.assumeTrue(~isempty(schemaPath) && ...
+                isfile(ndi.v2.schemaFile(schemaPath, 'assertion.json')), ...
+                'DID_SCHEMA_PATH does not hold a v2 schema with `assertion`');
+            f = names('VH-Lab reference list format', 'Intan RHD format');
+            p = {'([^/]+)/reference\.txt', '([^/]+)/[^/]*\.rhd'};
+            docs = ndi.setup.V2.rigFileFormatAssertions('dev_1', f, p, 'session_1');
+            testCase.verifyNumElements(docs, 2);
+            for k = 1:2
+                t = jsonencode(docs{k});
+                testCase.verifyTrue(contains(t, '"epoch file format"'));
+                testCase.verifyTrue(contains(t, '"Regular expression"'));
+                testCase.verifyTrue(contains(t, ['"' f{k}.name '"']));
+                testCase.verifyTrue(contains(t, strrep(p{k}, '\', '\\')));
+                testCase.verifyTrue(contains(t, '"dev_1"'), 'about the rig device');
+            end
+            testCase.verifyError(@() ndi.setup.V2.rigFileFormatAssertions('dev_1', f(1), {'(a)(b)'}), ...
+                'ndi:setup:V2:rigFileFormatAssertions:badPattern');
+        end
+
         function testAMetadataFileIsFoundOnItsFullPath(testCase)
             rx = ndi.daq.fullPathRegexp('([^/]+)/stims\.mat');
             testCase.verifyNotEmpty(regexpi('/data/s/t00001/stims.mat', rx, 'once'));

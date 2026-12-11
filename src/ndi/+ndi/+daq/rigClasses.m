@@ -7,6 +7,7 @@ function C = rigClasses(formats)
 %   returns a struct with fields
 %     system          the ndi.daq.system class ('' when no format names one)
 %     reader          the ndi.daq.reader class ('' when none)
+%     ndrReader       the NDR reader string, for an NDR reader ('' else)
 %     readerFormat    the index into FORMATS of the format that chose it
 %     probeMap        the epoch probe map class ('' when none)
 %     probeMapFormat  the index of the file kind read as the probe map
@@ -32,7 +33,7 @@ arguments
 end
 
 T = ndi.daq.rigFormats();
-C = struct('system', '', 'reader', '', 'readerFormat', [], 'probeMap', '', ...
+C = struct('system', '', 'reader', '', 'ndrReader', '', 'readerFormat', [], 'probeMap', '', ...
     'probeMapFormat', [], 'metadataReaders', struct('class', {}, 'format', {}), 'unknown', []);
 rowOf = zeros(1, numel(formats));
 for k = 1:numel(formats)
@@ -58,6 +59,7 @@ for k = find(rowOf)
     if r.precedence > best
         best = r.precedence;
         C.reader = r.reader;
+        C.ndrReader = r.ndrReader;
         C.system = r.system;
         C.readerFormat = k;
     elseif r.precedence == best && ~strcmp(r.reader, C.reader)

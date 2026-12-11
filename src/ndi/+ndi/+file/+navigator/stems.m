@@ -9,7 +9,10 @@ classdef stems < ndi.file.navigator
     %   equal form one epoch (ndi.file.pattern.stemGroups), in path order.
     %   PROBEMAPCLASS is the epoch probe map class and PROBEMAPPATTERN the
     %   pattern of the file kind read as the probe map (see
-    %   ndi.daq.rigClasses); either may be ''.
+    %   ndi.daq.rigClasses); either may be ''. OBJ = ndi.file.navigator.stems(
+    %   ..., FORMATS) also keeps each kind's format term (a cell array in
+    %   pattern order), which ndi.daq.system/newdocumentV2 writes as the rig
+    %   device's epoch file format assertions.
     %
     %   This is the navigator NDI builds in code from a rig's epoch file
     %   format statements (did-schema did_v2_go_forward_class_audit.md,
@@ -30,18 +33,23 @@ classdef stems < ndi.file.navigator
 
     properties (SetAccess = protected)
         probemap_pattern = ''   % the I-Regexp of the probe-map file kind
+        formats = {}            % each file kind's format term, in pattern order
     end
 
     methods
-        function obj = stems(session_, patterns, probemapClass, probemapPattern)
+        function obj = stems(session_, patterns, probemapClass, probemapPattern, formats)
             if nargin < 3 || isempty(probemapClass)
                 probemapClass = 'ndi.epoch.epochprobemap_daqsystem';
             end
             if nargin < 4
                 probemapPattern = '';
             end
+            if nargin < 5
+                formats = {};
+            end
             obj = obj@ndi.file.navigator(session_, cellstr(patterns), probemapClass, {});
             obj.probemap_pattern = char(probemapPattern);
+            obj.formats = formats;
         end
 
         function epochfiles_disk = selectfilegroups_disk(obj)

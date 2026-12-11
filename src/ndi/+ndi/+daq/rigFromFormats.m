@@ -17,9 +17,12 @@ function [sys, C] = rigFromFormats(session, name, formats, patterns)
 %   ndi.file.navigator.stems over all the patterns ([epochs are equal
 %   stems]); the probe map is read from the probe-map format's file kind, and
 %   each metadata reader from its format's file kind. Nothing is written to
-%   the database. The objects take new identifiers: giving them the ids of
-%   the rig's documents ([rig v1 ids go to their assertions]) waits on the
-%   stored shape, which is not built (see the did-schema #414 build report).
+%   the database; when the rig is added to a session, ndi.daq.system's
+%   newdocumentV2 writes the formats and patterns as the rig device's epoch
+%   file format assertions (ndi.setup.V2.rigFileFormatAssertions). The
+%   objects take new identifiers: where the v1 navigator and reader ids go
+%   ([rig v1 ids go to their assertions]) waits on the team (did-schema
+%   #414).
 %
 %   It is an error when no format names a reader (C.reader is ''), e.g. a
 %   format with no row in ndi.daq.rigFormats.
@@ -46,8 +49,12 @@ probemapPattern = '';
 if ~isempty(C.probeMapFormat)
     probemapPattern = patterns{C.probeMapFormat};
 end
-nav = ndi.file.navigator.stems(session, patterns, C.probeMap, probemapPattern);
-reader = feval(C.reader);
+nav = ndi.file.navigator.stems(session, patterns, C.probeMap, probemapPattern, formats);
+if ~isempty(C.ndrReader)
+    reader = feval(C.reader, C.ndrReader);
+else
+    reader = feval(C.reader);
+end
 mdrs = {};
 for k = 1:numel(C.metadataReaders)
     mdrs{end+1} = feval(C.metadataReaders(k).class, ...
