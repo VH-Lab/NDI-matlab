@@ -1921,7 +1921,7 @@ function result = local(path, options)
     % dataset, each with its own report; migration_id / report_id are the
     % first pair's, migration_ids / report_ids every pair's
     migrationRecordIds = struct('migration_id', '', 'report_id', '', ...
-        'migration_ids', {{}}, 'report_ids', {{}});
+        'migration_ids', {{}}, 'report_ids', {{}}, 'tool_ids', {{}});
     if ~alreadyMigrated && iscell(convertResult.migrated)
         counts = struct('source_documents', numel(bodies), ...
             'quarantined', numel(convertResult.quarantine));
@@ -1956,6 +1956,8 @@ function result = local(path, options)
                 % recordTools: the software entity the record names by
                 % software_id where the schema declares it ([migration record
                 % restored], did-schema, Jess Haley, 2026-12-11); {} otherwise
+                migrationRecordIds.tool_ids = cellfun(@(d) char(did2.document.idOf(d)), ...
+                    recordTools, 'UniformOutput', false);
                 convertResult.migrated = [reshape(convertResult.migrated, 1, []), records, ...
                     reshape(recordTools, 1, [])];
             end
