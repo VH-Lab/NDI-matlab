@@ -236,6 +236,24 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % its study, minted in stage 3 since decision #50)
             subjectIdSet = values(idOf);
             rel = rel(cellfun(@(r) any(strcmp(edge(r, 'child_id'), subjectIdSet)), rel));
+            % a subject's "participates in" relation to its session ([every
+            % subject states its session], Jess Haley, 2026-12-11) is between
+            % a subject and the session, not two subjects: written only
+            % where the migration writes it (did2.convert.writesParticipation),
+            % and always to a session
+            isPin = cellfun(@(r) ndi.v2.vocabIs('relation', ndi.v2.blockOf(r, 'directed_relation', 'relation'), ...
+                'participates_in'), rel);
+            pins = rel(isPin);
+            rel = rel(~isPin);
+            if did2.convert.writesParticipation()
+                testCase.verifyNotEmpty(pins, 'the subjects state their session');
+            else
+                testCase.verifyEmpty(pins, 'no participates_in where the migration writes none');
+            end
+            for k = 1:numel(pins)
+                testCase.verifyFalse(any(strcmp(edge(pins{k}, 'parent_id'), subjectIdSet)), ...
+                    'a participates_in relation names the session, not a subject');
+            end
             testCase.verifyEqual(numel(rel), 4 + 3 + 8 + 4 + 4 + 1, ['4 assay-plate patches and ' ...
                 '3 acclimation-plate patches contained_in their plate (#107), 8 worms ' ...
                 'member_of their cohort, 4 cohorts in their assay plate, 4 in their acclimation ' ...
