@@ -2302,7 +2302,12 @@ if minted('aperture alignment') && minted('central region removed')
         'term', 'node'), shape);
     testCase.verifyEqual(ndi.v2.blockOf(paramEntry(doc, 'aperture alignment'), ...
         'term', 'node'), alignment);
-    testCase.verifyEqual(logical(methodParam(doc, 'central region removed')), removed);
+    % a logical entry holds its value in `logical`, which methodParam does not read
+    e = paramEntry(doc, 'central region removed');
+    testCase.verifyNotEmpty(e, 'no "central region removed" entry');
+    if ~isempty(e)
+        testCase.verifyEqual(logical(e.logical), removed);
+    end
     testCase.verifyEmpty(carriedValue(report, carrier, 'windowShape'));
 else
     testCase.verifyEqual(carriedValue(report, carrier, 'windowShape'), code);
