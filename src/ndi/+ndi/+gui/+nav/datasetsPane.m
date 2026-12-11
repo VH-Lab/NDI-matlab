@@ -559,7 +559,8 @@ classdef datasetsPane < ndi.gui.nav.pane
             %       Cloud info...        - determine whether the dataset is
             %                              linked to NDI Cloud, badge the node,
             %                              and show name, local path and cloud id.
-            %       Upload to Cloud      - create/refresh the remote dataset
+            %       Upload to Cloud      - ask for the upload options, then
+            %                              create/refresh the remote dataset
             %                              and upload all documents and files.
             %       Cloud comparison...  - compare local and cloud documents and
             %                              sync from there (the only place the
@@ -720,12 +721,34 @@ classdef datasetsPane < ndi.gui.nav.pane
             %   any missing documents/files to the existing remote dataset. On
             %   success the dataset node's cloud badge is refreshed, since the
             %   first upload is what links the dataset to the cloud.
+            %
+            %   The user is first asked for the options of the upload (the
+            %   organization, the dataset name on NDI Cloud, whether to skip
+            %   the metadata editor metadata, and so on) with
+            %   ndi.gui.nav.uploadOptionsDialog; cancelling uploads nothing.
             fig = obj.Navigator.Figure;
             title = 'Upload to Cloud';
+            try
+                organizations = ndi.cloud.internal.getOrganizations();
+                isAdmin = all([organizations.canUploadDataset]) || ndi.cloud.internal.userIsAdmin();
+                candidates = ndi.gui.nav.uploadOptionsDialog.uploadOrganizations(organizations, isAdmin);
+                if isempty(candidates)
+                    uialert(fig, 'None of your NDI Cloud organizations allows dataset upload.', title);
+                    return;
+                end
+                [uploadArgs, ok] = ndi.gui.nav.uploadOptionsDialog.ask( ...
+                    char(ds.reference), candidates, 'Parent', fig);
+            catch ME
+                uialert(fig, ME.message, title);
+                return;
+            end
+            if ~ok
+                return;
+            end
             dlg = uiprogressdlg(fig, 'Title', title, ...
                 'Message', 'Uploading dataset to NDI Cloud...', 'Indeterminate', 'on');
             try
-                [success, ~, message] = ndi.cloud.uploadDataset(ds, 'Verbose', false);
+                [success, ~, message] = ndi.cloud.uploadDataset(ds, uploadArgs{:});
             catch ME
                 delete(dlg);
                 uialert(fig, ME.message, title);
