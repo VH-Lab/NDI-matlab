@@ -873,6 +873,13 @@ if isKey(cache.doc, id)
     return;
 end
 r = S.database_search(ndi.query('base.id', 'exact_string', id, ''));
+if isempty(r) && ndi.v2.sessionIsStated() && ismethod(S, 'database_search_with_dataset')
+    % where membership is stated a document this session's own documents
+    % name by id (a stimulator's device, named only by its wiring; a
+    % configuration found through the session's rig) may be in no session:
+    % it is read by its id over the session's whole database
+    r = S.database_search_with_dataset(ndi.query('base.id', 'exact_string', id, ''));
+end
 if ~isempty(r)
     d = r{1};
 end

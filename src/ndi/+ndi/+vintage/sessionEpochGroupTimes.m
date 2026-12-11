@@ -30,7 +30,17 @@ groups = reshape(unique(groups(~cellfun(@isempty, groups)), 'stable'), 1, []);
 if isempty(groups)
     return;
 end
-times = S.database_search(ndi.query('', 'isa', 'time_reference', '') & ...
-    ndi.vintage.edgeIn('frame_id', groups));
+% Where membership is stated a time framed by a group of epochs is in no
+% session (deriveSessionMembership: a frame that names no session, epoch or
+% dataset gives none), so a session-scoped search misses every one; the
+% groups searched for are this session's epochs' own, so the search runs
+% over the session's whole database (database_search_with_dataset). As before
+% on a schema that stores the session.
+q = ndi.query('', 'isa', 'time_reference', '') & ndi.vintage.edgeIn('frame_id', groups);
+if ndi.v2.sessionIsStated() && ismethod(S, 'database_search_with_dataset')
+    times = S.database_search_with_dataset(q);
+else
+    times = S.database_search(q);
+end
 m = ndi.vintage.epochGroupTimes([reshape(rels, 1, []), reshape(times, 1, [])], epochIds);
 end

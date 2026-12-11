@@ -103,8 +103,20 @@ classdef TestProbeWiring < matlab.unittest.TestCase
 
             sessionDir = fullfile(testCase.Dir, 'session');
             mkdir(sessionDir);
+            docs = {sys, rig{1}, anchor, obs, wire};
+            if ndi.v2.sessionIsStated()
+                % where membership is stated the recording is in the session
+                % through its time's frame, the epoch, which must then exist
+                % and state its session (ndi.setup.V2.epochSessionLink)
+                epochType = did2.convert.registeredTerm( ...
+                    did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch');
+                epoch = did2.build.document('entity', ...
+                    struct(ndi.v2.flatFieldName('entity', 'type'), epochType, 'local_identifier', 'epoch_test'), ...
+                    'Id', 'epoch_test', S{:});
+                docs = [docs, {epoch}, ndi.setup.V2.epochSessionLink(epoch, sid)];
+            end
             testCase.Session = ndi.setup.V2.createSession(sessionDir, 'probe wiring', ...
-                'SessionId', sid, 'Documents', {sys, rig{1}, anchor, obs, wire}, 'Validate', false);
+                'SessionId', sid, 'Documents', docs, 'Validate', false);
             testCase.Ids = struct('system', ndi.document.idOf(sys), 'observation', ndi.document.idOf(obs), ...
                 'probe', probeId, 'session', sid);
             testCase.Shape = NumericShape;
