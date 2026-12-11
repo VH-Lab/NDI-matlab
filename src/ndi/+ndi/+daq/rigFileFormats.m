@@ -52,8 +52,18 @@ for i = 1:numel(docs)
     if ~isstruct(conds) || numel(conds) ~= 1 || ~isfield(conds, 'text') || isempty(conds.text)
         continue;
     end
+    % a stored term may hold its name only (a name-only term is written
+    % with no `node` field; ndi.v2.statementValue reads it as a term)
+    node = '';
+    if isfield(value, 'node')
+        node = char(value.node);
+    end
+    name = '';
+    if isfield(value, 'name')
+        name = char(value.name);
+    end
     rows(end+1) = struct('device_id', dev, 'assertion_id', char(ndi.document.idOf(p)), ...
-        'format', struct('node', char(value.node), 'name', char(value.name)), ...
+        'format', struct('node', node, 'name', name), ...
         'pattern', char(conds.text)); %#ok<AGROW>
 end
 if ~isempty(rows)

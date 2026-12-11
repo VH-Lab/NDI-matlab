@@ -1,4 +1,4 @@
-function C = rigClasses(formats)
+function C = rigClasses(formats, markers)
 %RIGCLASSES The classes NDI reads a rig with, chosen in code from its epoch file formats.
 %
 %   C = ndi.daq.rigClasses(FORMATS) takes FORMATS, a cell array of format
@@ -21,6 +21,19 @@ function C = rigClasses(formats)
 %   kind of the chosen reader's format when that row names a probe map, else
 %   from the one other kind whose row does (two are an error).
 %
+%   C = ndi.daq.rigClasses(FORMATS, MARKERS) also takes MARKERS, the values
+%   (terms) of the rig's "stimulus marker signal" (EMPTY:0000586)
+%   assertions. A rig whose Intan RHD files are read and whose stimulus
+%   presentations are marked by an "active-low pulse" (EMPTY:0000587) is read
+%   by ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries through NDR's
+%   'intan', with the ndi.daq.metadatareader.RayoLabStims metadata reader on
+%   its probe-map file kind, as v1 read PRED's stimulus rig (did-schema
+%   did_v2_go_forward_class_audit.md, Decided by Jess Haley, 2026-12-11
+%   [stimulus marker signal terms]: "NDI chooses the reader from this
+%   assertion and the rig's Intan RHD format"; [PRED rigs settled] (3)). The
+%   metadata reader's file kind is Proposed (not decided): RayoLabStims reads
+%   no file, and v1 named the probe-map pattern.
+%
 %   did-schema did_v2_go_forward_class_audit.md, Decided by Jess Haley,
 %   2026-12-11 [reader lookup in NDI code]. The precedence and probe-map
 %   rules are Proposed (not decided); they reproduce the v1 classes of every
@@ -30,6 +43,7 @@ function C = rigClasses(formats)
 
 arguments
     formats cell
+    markers cell = {}
 end
 
 T = ndi.daq.rigFormats();
@@ -89,6 +103,26 @@ end
 for k = find(rowOf)
     if ~isempty(T(rowOf(k)).metadataReader)
         C.metadataReaders(end+1) = struct('class', T(rowOf(k)).metadataReader, 'format', k);
+    end
+end
+
+if strcmp(C.reader, 'ndi.daq.reader.mfdaq.intan') && isActiveLowPulse(markers)
+    C.reader = 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries';
+    C.ndrReader = 'intan';
+    if ~isempty(C.probeMapFormat)
+        C.metadataReaders(end+1) = struct('class', 'ndi.daq.metadatareader.RayoLabStims', ...
+            'format', C.probeMapFormat);
+    end
+end
+end
+
+function tf = isActiveLowPulse(markers)
+tf = false;
+for k = 1:numel(markers)
+    [node, name] = termParts(markers{k});
+    if strcmp(node, 'EMPTY:0000587') || (isempty(node) && strcmp(name, 'active-low pulse'))
+        tf = true;
+        return;
     end
 end
 end

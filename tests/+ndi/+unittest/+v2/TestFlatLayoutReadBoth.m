@@ -269,8 +269,10 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
                 testCase.assertNotEmpty(d, sprintf('entity %s was not read', ids{k}));
                 testCase.verifyTrue(ndi.v2.isFlatDocument(d), 'read in its flat shape');
                 testCase.verifyEqual(d.id(), ids{k});
-                testCase.verifyEqual(ndi.v2.blockOf(d, 'entity', 'local_identifier'), want{k});
-                testCase.verifyEqual(ndi.v2.blockOf(d, 'entity', 'type'), ...
+                % ndi.v2.blockOf reads document properties (a struct)
+                p = d.document_properties;
+                testCase.verifyEqual(ndi.v2.blockOf(p, 'entity', 'local_identifier'), want{k});
+                testCase.verifyEqual(ndi.v2.blockOf(p, 'entity', 'type'), ...
                     testCase.Entities{k}.entity.type);
                 testCase.verifyTrue(isfield(d.document_properties, 'depends_on'));
             end

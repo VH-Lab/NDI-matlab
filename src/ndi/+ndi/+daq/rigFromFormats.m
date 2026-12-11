@@ -1,4 +1,4 @@
-function [sys, C] = rigFromFormats(session, name, formats, patterns)
+function [sys, C] = rigFromFormats(session, name, formats, patterns, markers)
 %RIGFROMFORMATS Build a rig's NDI objects in code from its epoch file formats and patterns.
 %
 %   [SYS, C] = ndi.daq.rigFromFormats(SESSION, NAME, FORMATS, PATTERNS)
@@ -24,6 +24,9 @@ function [sys, C] = rigFromFormats(session, name, formats, patterns)
 %   ([rig v1 ids go to their assertions]) waits on the team (did-schema
 %   #414).
 %
+%   ndi.daq.rigFromFormats(..., MARKERS) passes the rig's stimulus marker
+%   signal values to ndi.daq.rigClasses ([stimulus marker signal terms]).
+%
 %   It is an error when no format names a reader (C.reader is ''), e.g. a
 %   format with no row in ndi.daq.rigFormats.
 %
@@ -34,12 +37,13 @@ arguments
     name {mustBeTextScalar}
     formats cell
     patterns cell
+    markers cell = {}
 end
 
 if numel(formats) ~= numel(patterns)
     error('ndi:daq:rigFromFormats:sizes', '%d formats but %d patterns.', numel(formats), numel(patterns));
 end
-C = ndi.daq.rigClasses(formats);
+C = ndi.daq.rigClasses(formats, markers);
 if isempty(C.reader)
     error('ndi:daq:rigFromFormats:noReader', ...
         'No format of rig %s names a reader in ndi.daq.rigFormats (unknown formats: %s).', ...

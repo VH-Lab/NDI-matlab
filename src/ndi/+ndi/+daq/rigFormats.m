@@ -42,12 +42,14 @@ function T = rigFormats()
 %   "NewStim stimulus record MAT layout" has no node yet and matches by name.
 %   A term with a node matches a row by node; with none, by name.
 %
-%   Not here (team questions, did-schema #414): the Rayo lab files of the
-%   PRED corpus, and other NDR-read rigs, which need the reading software
-%   ([DAQ setup is statements about the rig]: "a relation to the software
-%   that reads its files"), whose relation term is not decided. The Dabrowska
-%   layout is read only through NDR's 'dabrowska' reader, so its row names
-%   it.
+%   The PRED corpus's rigs hold Intan RHD files and an NDI epoch probe map
+%   file; a rig has no relation to the software that reads its files, and
+%   NDI chooses the reading program in code from the format (Decided by Jess
+%   Haley, 2026-12-11 [PRED rigs settled] (1), (2)), so PRED's rigs are read
+%   by NDI's Intan reader; its stimulus rig's reader is chosen from its
+%   stimulus marker signal by ndi.daq.rigClasses ([stimulus marker signal
+%   terms]). The Dabrowska layout is read only through NDR's 'dabrowska'
+%   reader, so its row names it.
 %
 %   See also ndi.daq.rigClasses.
 

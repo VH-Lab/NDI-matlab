@@ -37,7 +37,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
 
         function testDenseNoiseCarriesEveryParameter(testCase)
             r = ndi.migrate.internal.stimulusRecipe(noise(), 'stochasticgridstim');
-            testCase.verifyEqual(r.term, 'dense noise');
+            testCase.verifyEqual(kindName(r.term), 'dense noise');
             vars = variables(r);
             for v = {'stimulus rectangle', 'stimulus background color', 'grid square size', ...
                     'Number of Frames', 'frame rate', 'Random Seed', 'grid color set', ...
@@ -83,7 +83,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             % 2026-12-11 [stimulus kinds defined] (1): one kind "grid square
             % flash", its order the `presentation order` parameter
             r = ndi.migrate.internal.stimulusRecipe(blinking(1), 'blinkingstim');
-            testCase.verifyEqual(r.term, 'grid square flash');
+            testCase.verifyEqual(kindName(r.term), 'grid square flash');
             testCase.verifyEqual(entryOf(r, 'flashed square color').value, [255 255 255]);
             testCase.verifyEqual(entryOf(r, 'repetition count').value, 30);
             testCase.verifyEqual(entryOf(r, 'inter-flash background duration').unit.node, 'EMPTY:0000260');
@@ -91,7 +91,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 struct('node', 'NCIT:C60702', 'name', 'Random'));
             testCase.verifyEqual(entryOf(r, 'grid square size').value, [40 40]);
             r0 = ndi.migrate.internal.stimulusRecipe(blinking(0), 'blinkingstim');
-            testCase.verifyEqual(r0.term, 'grid square flash');
+            testCase.verifyEqual(kindName(r0.term), 'grid square flash');
             testCase.verifyEqual(entryOf(r0, 'presentation order').value, ...
                 struct('node', 'EMPTY:0000544', 'name', 'sequential order'));
         end
@@ -131,11 +131,19 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
         function testShapeMovieCarriesItsDisparity(testCase)
             % INVERTED 2026-12-09 from testShapeMovieKeepsItsLabel.
             r = ndi.migrate.internal.stimulusRecipe(shape('disparity', -40), 'shapemoviestim');
-            testCase.verifyEqual(r.term, 'shape movie');
-            % `disparity`: row T73 is still open in #89, so it is carried
-            % ([stimulus parameters by a closed mapping]), not a label
+            testCase.verifyEqual(kindName(r.term), 'shape movie');
+            % `disparity`: T73 is carried ([stimulus parameters by a closed
+            % mapping]), not a label, while the term registry in use holds no
+            % node for it; once it does ([offset terms minted and color range
+            % unit], EMPTY:0000570) it is written in cm
             testCase.verifyEmpty(entryOf(r, 'disparity'));
-            verifyCarried(testCase, r, 'disparity', -40);
+            if minted('stereoscopic depth offset from screen plane')
+                e = entryOf(r, 'stereoscopic depth offset from screen plane');
+                testCase.verifyEqual(e.variable.node, 'EMPTY:0000570');
+                testCase.verifyEqual(e.value, -40);
+            else
+                verifyCarried(testCase, r, 'disparity', -40);
+            end
             testCase.verifyEqual(entryOf(r, 'interstimulus interval').unit.node, 'om:second-Time');
             testCase.verifyEqual(entryOf(r, 'interstimulus interval').variable.node, 'wikidata:Q16944465');
             testCase.verifyEqual(entryOf(r, 'Number of Frames').value, 160);
@@ -177,19 +185,39 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 struct('node', 'NCIT:C73944', 'name', 'Uniform'));
             testCase.verifyEqual(entryOf(r, 'spatial waveform').form, 'term');
             testCase.verifyEqual(entryOf(r, 'Orientation').value, 180);
-            % lineoffset: row T72 is held with T73 in #89, so it is carried
-            % (INVERTED 2026-12-09: its label 'line offset' was pinned)
+            % lineoffset: T72 is carried while the term registry in use holds
+            % no node for it (INVERTED 2026-12-09: its label 'line offset'
+            % was pinned); once it does ([offset terms minted and color range
+            % unit], EMPTY:0000569) it is written in pixels
             testCase.verifyEmpty(entryOf(r, 'line offset'));
-            verifyCarried(testCase, r, 'lineoffset', -196);
+            if minted('line stimulus offset from receptive field center')
+                testCase.verifyEqual(entryOf(r, ...
+                    'line stimulus offset from receptive field center').value, -196);
+            else
+                verifyCarried(testCase, r, 'lineoffset', -196);
+            end
             testCase.verifyEqual(entryOf(r, 'Ordinal Position').value, 1);
             testCase.verifyEqual(entryOf(r, 'pattern high color').value, [255 255 255]);
             testCase.verifyEqual(entryOf(r, 'stimulus rectangle').value, [20 108 820 115]);
             % 22 fields + 2 extras - dispprefs (1 pair) + 1 color depth, less
-            % the 5 carried (animType, flickerType, fixedDur, windowShape,
-            % lineoffset)
-            testCase.verifyEqual(numel(r.parameters), 24 - 1 + 1 + 1 - 5);
-            testCase.verifyEqual(sort({r.carried.field}), sort({'animType', ...
-                'flickerType', 'fixedDur', 'windowShape', 'lineoffset'}));
+            % the carried: fixedDur always ([animation and flicker values]),
+            % and animType, flickerType, windowShape and lineoffset while the
+            % term registry in use holds no node for their terms; written,
+            % windowShape is three entries ([aperture shape split three ways])
+            pendingFields = {'animType', 'animation type', 1; 'flickerType', 'flicker type', 1; ...
+                'windowShape', 'aperture alignment', 3; ...
+                'lineoffset', 'line stimulus offset from receptive field center', 1};
+            carriedWant = {'fixedDur'};
+            n = 24 - 1 + 1 + 1 - 5;
+            for k = 1:size(pendingFields, 1)
+                if minted(pendingFields{k, 2})
+                    n = n + pendingFields{k, 3};
+                else
+                    carriedWant{end+1} = pendingFields{k, 1}; %#ok<AGROW>
+                end
+            end
+            testCase.verifyEqual(numel(r.parameters), n);
+            testCase.verifyEqual(sort({r.carried.field}), sort(carriedWant));
         end
 
         function testAnUnmappedFieldIsCarriedNotWritten(testCase)
@@ -246,13 +274,13 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             % a blank: still 'blank screen'; randState the registered Random
             % Seed, the blank flag no entry
             b = struct('isblank', 1);
-            testCase.verifyEqual(ndi.migrate.internal.stimulusRecipe(b, 'blank').term, ...
+            testCase.verifyEqual(kindName(ndi.migrate.internal.stimulusRecipe(b, 'blank').term), ...
                 'blank screen');
             testCase.verifyEmpty(ndi.migrate.internal.stimulusRecipe(b, 'blank').parameters);
             b.BG = [127.5 127.5 127.5];
             b.randState = [1; 2; 3];
             r = ndi.migrate.internal.stimulusRecipe(b, 'blank');
-            testCase.verifyEqual(r.term, 'blank screen');
+            testCase.verifyEqual(kindName(r.term), 'blank screen');
             testCase.verifyEqual(entryOf(r, 'Random Seed').variable.node, 'NCIT:C64220');
             testCase.verifyEqual(entryOf(r, 'Random Seed').value, [1; 2; 3]);
             testCase.verifyEmpty(entryOf(r, 'isblank'));
@@ -513,10 +541,17 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'File name').value, 'frame');
             testCase.verifyEqual(entryOf(r, 'Directory name').value, ...
                 '/Users/vhlab/Documents/depackaged');
-            % background keeps its number with no unit: the unit "fraction of
-            % the low-to-high color range" is still open
+            % background keeps its number with no unit while the term registry
+            % in use holds no node for the unit "fraction of the low-to-high
+            % color range"; once it does ([offset terms minted and color range
+            % unit], EMPTY:0000571) the number is written in that unit
             e = entryOf(r, 'stimulus background color');
-            testCase.verifyEqual([e.value, double(isempty(e.unit))], [0.5 1]);
+            if minted('fraction of the low-to-high color range')
+                testCase.verifyEqual(e.value, 0.5);
+                testCase.verifyEqual(e.unit.node, 'EMPTY:0000571');
+            else
+                testCase.verifyEqual([e.value, double(isempty(e.unit))], [0.5 1]);
+            end
             % 13 fields + color depth (dispprefs empty: no entry)
             testCase.verifyEqual(numel(r.parameters), 14);
             verifyUniqueVariables(testCase, r);
@@ -713,17 +748,28 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             % the fields decided to be carried are in recipe.carried (carry-201)
             p = bar(); p.stimnum = 7;
             r = ndi.migrate.internal.stimulusRecipe(p, 'periodicstim_bars');
-            for v = {'animation type', 'flicker type', 'window shape', 'fixed duration', ...
-                    'line offset', 'stimulus number'}
+            for v = {'window shape', 'fixed duration', 'line offset', 'stimulus number'}
                 testCase.verifyEmpty(entryOf(r, v{1}), [v{1} ' is written as a label']);
             end
-            for f = {'animType', 'flickerType', 'windowShape', 'fixedDur', 'lineoffset'}
-                verifyCarried(testCase, r, f{1}, p.(f{1}));
+            % carried while the term registry in use holds no node for its
+            % term (fixedDur always, [animation and flicker values])
+            pendingFields = {'animType', 'animation type'; 'flickerType', 'flicker type'; ...
+                'windowShape', 'aperture alignment'; ...
+                'lineoffset', 'line stimulus offset from receptive field center'};
+            verifyCarried(testCase, r, 'fixedDur', p.fixedDur);
+            for k = 1:size(pendingFields, 1)
+                if ~minted(pendingFields{k, 2})
+                    testCase.verifyEmpty(entryOf(r, pendingFields{k, 2}), ...
+                        [pendingFields{k, 2} ' is written with no node']);
+                    verifyCarried(testCase, r, pendingFields{k, 1}, p.(pendingFields{k, 1}));
+                end
             end
-            % the low-to-high unit is open: the variables are registered, the
-            % number is kept with no unit
-            for v = {'stimulus background color', 'stimulus backdrop color', 'bar color'}
-                testCase.verifyEmpty(entryOf(r, v{1}).unit, [v{1} ': its unit is still open']);
+            % the low-to-high unit: the variables are registered, the number
+            % is kept with no unit until the unit has its node
+            if ~minted('fraction of the low-to-high color range')
+                for v = {'stimulus background color', 'stimulus backdrop color', 'bar color'}
+                    testCase.verifyEmpty(entryOf(r, v{1}).unit, [v{1} ': its unit is still open']);
+                end
             end
             % linenumber and stimnum both mean Ordinal Position ([B stimulus
             % labels mapped] U3); on one stimulus the second is carried
@@ -965,6 +1011,54 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             end
             fprintf('PENDING STIMULUS TERMS: %d row(s), %d registered and not filled in\n', ...
                 size(pending, 1), numel(bad));
+            testCase.verifyEmpty(bad, strjoin(bad, newline));
+        end
+
+        function testTheStimulusTermCheckWaitsOnlyForCorpusKindTerms(testCase)
+            % [unreadable presentation file stays attached; term check after
+            % nodes] (2) (Jess Haley, 2026-12-11): the term check at
+            % stimulusMethod is on once every term the corpora's stimuli
+            % write has its node (ndi.migrate.internal.stimulusTermCheck).
+            % For each corpus kind, the recipe's kind term is a registered
+            % {node, name} exactly when it is NOT in the blocking list: a
+            % row whose term the recipe now writes registered must go (that
+            % edit switches the check on), and a corpus kind whose term is
+            % not registered must be listed (or the check would refuse a
+            % corpus presentation)
+            ix = registryOrSkip(testCase);
+            [armed, blocking] = ndi.migrate.internal.stimulusTermCheck();
+            testCase.verifyEqual(armed, isempty(blocking), 'on exactly when nothing blocks it');
+            fx = kindFixtures();
+            corpusKinds = {'grating', 'blank', 'periodicstim_bars', 'stochasticgridstim', ...
+                'blinkingstim', 'shapemoviestim'};
+            bad = {};
+            names = {};
+            for c = 1:numel(corpusKinds)
+                r = ndi.migrate.internal.stimulusRecipe(fx.(corpusKinds{c}), corpusKinds{c});
+                t = r.term;
+                registered = false;
+                if isstruct(t)
+                    registered = did2.schema.termRegistered(t, ix);
+                    name = char(t.name);
+                else
+                    name = char(t);
+                end
+                names{end+1} = name; %#ok<AGROW>
+                listed = any(strcmp(blocking(:, 1), name));
+                if registered && listed
+                    bad{end+1} = sprintf(['%s (%s): the recipe writes the registered term; ' ...
+                        'remove it from stimulusTermCheck''s list'], name, corpusKinds{c}); %#ok<AGROW>
+                elseif ~registered && ~listed
+                    bad{end+1} = sprintf(['%s (%s): not written as a registered term, and ' ...
+                        'not in stimulusTermCheck''s list'], name, corpusKinds{c}); %#ok<AGROW>
+                end
+            end
+            stray = setdiff(blocking(:, 1), names);
+            for k = 1:numel(stray)
+                bad{end+1} = sprintf('%s: listed, but no corpus kind writes it', stray{k}); %#ok<AGROW>
+            end
+            fprintf('STIMULUS TERM CHECK: %d corpus kind(s), %d blocking (%s); on: %d\n', ...
+                numel(corpusKinds), size(blocking, 1), strjoin(blocking(:, 1)', ', '), armed);
             testCase.verifyEmpty(bad, strjoin(bad, newline));
         end
 
@@ -1397,6 +1491,18 @@ codes = {'imageType', {'NCIT:C73944', 'wikidata:Q1136640', 'wikidata:Q207527', .
          'order', {'EMPTY:0000544', 'NCIT:C60702'}, [0 1]; ...
          'correlator_sign', {'EMPTY:0000542', 'EMPTY:0000543'}, [-1 1]; ...
          'shape', {'NCIT:C48347', 'NCIT:C73492'}, [0 1]};
+% the rows written once the term registry in use holds the nodes of their
+% decided terms (stimulusSettingTerm '-pending'): animType and flickerType
+% by their codes ([animation and flicker values], [animation and flicker
+% definitions]), and windowShape's three values back to the one code
+% ([aperture shape split three ways]: rectangle, screen-aligned = 0; oval,
+% screen-aligned = 1; rectangle, orientation-aligned = 2; oval,
+% orientation-aligned = 3; the same with the central region removed = 6 and
+% 7, [aperture alignment definitions] renaming grating-aligned)
+pendingCodes = {'EMPTY:0000559', 'animType', {'NCIT:C73944', 'wikidata:Q1136640', ...
+        'wikidata:Q207527', 'wikidata:Q1742397', 'EMPTY:0000560'}, 0:4; ...
+    'EMPTY:0000561', 'flickerType', {'EMPTY:0000562', 'EMPTY:0000563', 'EMPTY:0000564'}, 0:2};
+aperture = struct('shape', '', 'alignment', '', 'removed', []);
 v1 = struct();
 flashSeconds = [];
 offsetUnit = [];
@@ -1405,7 +1511,27 @@ for k = 1:numel(r.parameters)
     e = r.parameters(k);
     assert(isstruct(e.variable), 'a name-only variable: %s', nameOf(e.variable));
     node = e.variable.node;
+    c = pendingCodes(strcmp(pendingCodes(:, 1), node), :);
+    if ~isempty(c)
+        v1.(c{2}) = c{4}(strcmp(c{3}, e.value.node));
+        continue;
+    end
     switch node
+        case 'EMPTY:0000503'
+            aperture.shape = e.value.node;   % stimulus aperture shape
+            continue;
+        case 'EMPTY:0000565'
+            aperture.alignment = e.value.node;   % aperture alignment
+            continue;
+        case 'EMPTY:0000568'
+            aperture.removed = logical(e.value);   % central region removed
+            continue;
+        case 'EMPTY:0000569'
+            v1.lineoffset = e.value;   % [offset terms minted and color range unit]
+            continue;
+        case 'EMPTY:0000570'
+            v1.disparity = e.value;   % [offset terms minted and color range unit]
+            continue;
         case 'wikidata:Q690110'
             continue;   % the colour depth (not a v1 field)
         case 'EMPTY:0000500'
@@ -1442,6 +1568,21 @@ for k = 1:numel(r.parameters)
         offsetUnit = e.unit;
     end
     v1.(f) = v;
+end
+if ~isempty(aperture.shape)
+    % [aperture shape split three ways]: {shape, alignment, removed} -> code
+    apertureCodes = {'NCIT:C48347', 'EMPTY:0000566', false, 0; ...
+        'NCIT:C48345', 'EMPTY:0000566', false, 1; ...
+        'NCIT:C48347', 'EMPTY:0000567', false, 2; ...
+        'NCIT:C48345', 'EMPTY:0000567', false, 3; ...
+        'NCIT:C48347', 'EMPTY:0000567', true, 6; ...
+        'NCIT:C48345', 'EMPTY:0000567', true, 7};
+    hit = strcmp(apertureCodes(:, 1), aperture.shape) & ...
+        strcmp(apertureCodes(:, 2), aperture.alignment) & ...
+        cellfun(@(x) isequal(x, aperture.removed), apertureCodes(:, 3));
+    assert(nnz(hit) == 1, 'windowShape: no code for %s, %s, %d', aperture.shape, ...
+        aperture.alignment, aperture.removed);
+    v1.windowShape = apertureCodes{hit, 4};
 end
 if ~isempty(flashSeconds)
     v1.bgpause = [flashSeconds, v1.bgpause];
@@ -1488,4 +1629,18 @@ t = {};
 if isstruct(x) && isscalar(x) && isfield(x, 'node') && ~isempty(x.node)
     t = {x};
 end
+end
+
+function n = kindName(t)
+% a recipe's kind term: {node, name} where the term registry in use holds
+% the node (ndi.migrate.internal.stimulusKindTerm), else the name
+n = t;
+if isstruct(t); n = t.name; end
+end
+
+function tf = minted(name)
+% the term registry in use holds a node for this decided stimulus setting
+% term (ndi.migrate.internal.stimulusSettingTerm reads it from there)
+t = ndi.migrate.internal.stimulusSettingTerm(name);
+tf = isstruct(t) && ~isempty(t.node);
 end

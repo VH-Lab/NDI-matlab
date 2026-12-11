@@ -3,7 +3,8 @@ function rigs = statedRigs(session, options)
 %
 %   RIGS = ndi.daq.statedRigs(SESSION) builds, in code, an ndi.daq.system for
 %   each rig device of SESSION that states epoch file format assertions
-%   (ndi.daq.rigFileFormats) and that no acquisition configuration names by
+%   (ndi.daq.rigFileFormats), with its stimulus marker signal assertions
+%   (ndi.daq.rigStimulusMarkers), and that no acquisition configuration names by
 %   `device_id`: a rig NDI added from its formats. The classes come from
 %   ndi.daq.rigFromFormats ([reader lookup in NDI code]). A rig whose formats
 %   name no reader is skipped with a warning ('ndi:daq:statedRigs:noReader').
@@ -29,8 +30,19 @@ rows = ndi.daq.rigFileFormats(session);
 if isempty(rows)
     return;
 end
+markers = ndi.daq.rigStimulusMarkers(session);
 named = {};
 cfg = session.database_search(ndi.vintage.isaQuery('daqsystem'));
+% where membership is stated a configuration states no session of its own,
+% so the session's search above does not return it; its rig does
+% (ndi.vintage.sessionRigConfigurations, as daqsystem_load reads them).
+% Without these a migrated rig was built here a second time, with an id no
+% document holds.
+more = ndi.vintage.sessionRigConfigurations(session, ndi.vintage.isaQuery('daqsystem'));
+if ~iscell(cfg)
+    cfg = {};
+end
+cfg = [reshape(cfg, 1, []), reshape(more, 1, [])];
 for i = 1:numel(cfg)
     d = ndi.v2.edgeIds(cfg{i}.document_properties, 'device_id');
     named = [named, reshape(cellstr(d), 1, [])]; %#ok<AGROW>
@@ -51,7 +63,12 @@ for i = 1:numel(devices)
     end
     mine = rows(strcmp({rows.device_id}, devices{i}));
     try
-        rigs{end+1} = ndi.daq.rigFromFormats(session, name, {mine.format}, {mine.pattern}); %#ok<AGROW>
+        myMarkers = {};
+        if ~isempty(markers)
+            myMarkers = {markers(strcmp({markers.device_id}, devices{i})).marker};
+        end
+        rigs{end+1} = ndi.daq.rigFromFormats(session, name, {mine.format}, {mine.pattern}, ...
+            myMarkers); %#ok<AGROW>
     catch err
         if strcmp(err.identifier, 'ndi:daq:rigFromFormats:noReader')
             warning('ndi:daq:statedRigs:noReader', '%s', err.message);

@@ -705,12 +705,34 @@ end
 
 methodBodies = cell(1, numel(distinct));
 itemIds = cell(1, numel(distinct));
+unregistered = {};
 for d = 1:numel(distinct)
-    methodBodies{d} = ndi.migrate.internal.stimulusMethod(distinct{d}, sessionId, datestamp);
+    try
+        methodBodies{d} = ndi.migrate.internal.stimulusMethod(distinct{d}, sessionId, datestamp);
+    catch ME
+        % [unreadable presentation file stays attached; term check after
+        % nodes] (2) (Jess Haley, 2026-12-11): with the term check on
+        % (ndi.migrate.internal.stimulusTermCheck), a stimulus whose term is
+        % not registered is refused, and the presentation with it
+        if ~strcmp(ME.identifier, 'did2:build:unregisteredTerm')
+            rethrow(ME);
+        end
+        t = distinct{d}.term;
+        if isstruct(t); t = t.name; end
+        unregistered{end+1} = sprintf('%s (%s)', char(t), ME.message); %#ok<AGROW>
+        continue;
+    end
     itemIds{d} = ndi.document.idOf(methodBodies{d});
     % carry-201: the keys with no registered term, on their method document
     report = addStimulusCarries(report, char(itemIds{d}), distinct{d}.carried, ...
         distinctKinds{d});
+end
+if ~isempty(unregistered)
+    methodBodies = {};
+    % carry-register: carry-084
+    report.reason = ['[carry-084] a stimulus whose term is not registered, refused ' ...
+        '(the term check is on): ' strjoin(unique(unregistered), '; ')];
+    return;
 end
 
 value = struct('item', mapToDistinct(order) - 1);   % 0-based (T14)
@@ -983,15 +1005,22 @@ function [b, report] = carryFiles(b, v1Body, report)
 %   when none is), stimopen / stimclose as the setup and shutdown
 %   covariates or equal to onset / offset, one clock type, and no
 %   stimevents. It STAYS ATTACHED otherwise:
-%     - the file is not on this computer, unreadable, or not used (the
-%       corpora: the zips hold no binaries), so nothing was decoded;
+%     - the file is not on this computer or unreadable (the corpora: the
+%       zips hold no binaries), so nothing was decoded: Decided by Jess
+%       Haley, 2026-12-11 [unreadable presentation file stays attached;
+%       term check after nodes] (1): the presentation migrates what its
+%       JSON holds, keeps the reference to the binary attached, and the run
+%       reports it by id as "presentation file not available"
+%       (ndi.migrate.internal.presentationFileNotAvailable);
+%     - the file is not used (the dimension is frames), so nothing was
+%       decoded;
 %     - a field could not be placed (REPORT.setup_shutdown or
 %       stimulus_events_status says which);
 %     - its stimevents wait for their observations: ndi.migrate.local
 %       writes them after the epoch fold and then removes the file
 %       (REPORT.stimulus_events).
-%   Proposed (not decided): keeping the file in those cases; the decision
-%   names no home for bytes that cannot be read here.
+%   Proposed (not decided): keeping the file when it is not used or a field
+%   of it could not be placed; no decision names a home for those bytes.
 %   Locations are settled later, with every other migrated document's, by
 %   ndi.migrate.internal.settleIngestedFiles.
 report.timing_file_decoded = timingFileDecoded(report);
@@ -1237,13 +1266,15 @@ end
 function t = setupStartTimeTerm()
 % [presentation setup and events placed] (a) and [terms owed by today's
 % decisions] (2) (Jess Haley, 2026-12-11): "setup start time", a new EMPTY
-% term under EMPTY:0000091 timepoint, still to be minted: its name only
-t = struct('node', '', 'name', 'setup start time');
+% term under EMPTY:0000091 timepoint, minted as EMPTY:0000579 (did-schema
+% term registry, b4ff2aeb)
+t = did2.build.term('EMPTY:0000579', 'setup start time');
 end
 
 function t = shutdownEndTimeTerm()
-% [terms owed by today's decisions] (3): "shutdown end time", likewise
-t = struct('node', '', 'name', 'shutdown end time');
+% [terms owed by today's decisions] (3): "shutdown end time", likewise,
+% EMPTY:0000580
+t = did2.build.term('EMPTY:0000580', 'shutdown end time');
 end
 
 function t = presentationTerm()

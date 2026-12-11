@@ -680,6 +680,13 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 fa = ndi.setup.V2.rigFileFormatAssertions(edges.device_id, nav.formats, ...
                     nav.fileparameters.filematch, sid);
                 docs = [docs, cellfun(@(x) ndi.document(x), fa, 'UniformOutput', false)];
+                % and how its stimulus presentations are marked, for the
+                % reader NDI chooses from it ([stimulus marker signal
+                % terms], Jess Haley, 2026-12-11)
+                if isa(ndi_daqsystem_obj.daqreader, 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries')
+                    sm = ndi.setup.V2.rigStimulusMarkerAssertion(edges.device_id, sid);
+                    docs = [docs, cellfun(@(x) ndi.document(x), sm, 'UniformOutput', false)];
+                end
             end
         end % newdocumentV2()
 
