@@ -870,6 +870,11 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             if did2.convert.writesParticipation()
                 edges{end+1} = 'parent_id';
             end
+            % the migration record points at the dataset it migrated by
+            % entity_id (did-schema did_v2_go_forward_class_audit.md
+            % [migration record restored], Jess Haley, 2026-12-11); with no
+            % session document that is the absent session's id
+            edges{end+1} = 'entity_id';
             for k = 1:numel(o)
                 verifyEqual(testCase, charField(o(k), 'edge_document_id'), session(), ...
                     ['an orphan other than the absent session document. ' ...

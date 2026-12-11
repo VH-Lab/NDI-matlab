@@ -1234,8 +1234,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                     % session index lists (homeSessionIds, as document_session
                     % reads it; did-schema [session membership is stated, not
                     % stored], Jess Haley, 2026-11-30)
-                    session_id = ndi_dataset_obj.homeSessionIds({doc}, {session_id}, true);
-                    session_id = session_id{1};
+                    session_id = ndi_dataset_obj.binaryDocSessionId(doc, session_id);
 
                     % session matches one of the linked sessions
                     if ~strcmp(session_id, ndi_dataset_obj.id())
@@ -1270,8 +1269,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 % where membership is stated, the session the dataset's
                 % session index lists (homeSessionIds, as document_session
                 % and database_openbinarydoc read it)
-                session_id = ndi_dataset_obj.homeSessionIds({doc}, {session_id}, true);
-                session_id = session_id{1};
+                session_id = ndi_dataset_obj.binaryDocSessionId(doc, session_id);
                 if ~strcmp(session_id, ndi_dataset_obj.id())
                     % session matches one of the linked sessions
                     % (actually docinput2docs found it, so it's either in dataset or linked session)
@@ -1769,6 +1767,42 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 end
             end
         end % homeSessionIds()
+
+        function sid = binaryDocSessionId(ndi_dataset_obj, doc, sid)
+            % BINARYDOCSESSIONID - the session whose folder holds a document's files
+            %
+            % SID = BINARYDOCSESSIONID(NDI_DATASET_OBJ, DOC, SID): SID (DOC's
+            % stored session id) where it stores one. Where membership is
+            % stated a v2 document stores none: then the listed session the
+            % dataset's session index names (homeSessionIds), and when that
+            % is none, the listed LINKED session whose own folder's database
+            % holds DOC (a linked session's documents are in its folder, not
+            % in the dataset's database, so the dataset's index does not
+            % list them); else the dataset's own id, as before.
+            stated = ndi.session.statedDocuments({doc}, {sid});
+            r = ndi_dataset_obj.homeSessionIds({doc}, {sid}, true);
+            sid = r{1};
+            if ~stated(1) || ~strcmp(sid, ndi_dataset_obj.id())
+                return;
+            end
+            if isempty(ndi_dataset_obj.session_info)
+                ndi_dataset_obj.build_session_info();
+            end
+            listed = {ndi_dataset_obj.session_info.session_id};
+            for k = 1:numel(listed)
+                if strcmp(listed{k}, ndi_dataset_obj.id())
+                    continue;
+                end
+                try
+                    S = ndi_dataset_obj.open_session(listed{k});
+                    if ~isempty(S.database_read_id(doc.id(), 'AnySession', true))
+                        sid = listed{k};
+                        return;
+                    end
+                catch
+                end
+            end
+        end % binaryDocSessionId()
 
         function v2Remove(ndi_dataset_obj, ids)
             % V2REMOVE - delete documents (by id) from the dataset's database
