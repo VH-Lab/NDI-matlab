@@ -15,6 +15,12 @@ function docs = sessionConfigurations(S, q)
 %
 %   DOCS is a 1-by-N cell of ndi.document.
 %
+%   INTERIM: the readers that find a session's configurations by another
+%   route (ndi.vintage.rigSystems, ndi.vintage.ingestedArchive,
+%   ndi.vintage.ingestedEpochs' system reads) use this lookup until [DAQ
+%   setup is statements about the rig] lands, when a rig's DAQ setup is read
+%   from statements about the rig instead.
+%
 %   See also ndi.vintage.sessionRigConfigurations, ndi.session/daqsystem_load.
 
 arguments

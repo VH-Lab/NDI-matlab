@@ -944,6 +944,21 @@ function result = local(path, options)
                 ndi.migrate.internal.classCountsText( ...
                     stimulusSequenceReport.carried_fields_by_row, 'row'), ...
                 strjoin(stimulusSequenceReport.carried_field_names, ', '));
+            % the inline presentation_time fields written nowhere (their home
+            % is not decided), denominators first, then each document
+            fprintf(['[migrate step]   stimulus inline presentation_time fields not placed: ' ...
+                'of %d presentation(s) read, %d decomposed; %d field(s) on %d document(s) ' ...
+                '(distinct fields: %s)\n'], stimulusSequenceReport.presentations_read, ...
+                stimulusSequenceReport.presentations_decomposed, ...
+                stimulusSequenceReport.inline_timing_not_placed, ...
+                stimulusSequenceReport.documents_with_inline_timing_not_placed, ...
+                strjoin(stimulusSequenceReport.inline_timing_not_placed_names, ', '));
+            byDoc = stimulusSequenceReport.inline_timing_not_placed_by_document;
+            for k = 1:numel(byDoc)
+                fprintf('[migrate step]     %s: %s\n', byDoc(k).id, strjoin(arrayfun( ...
+                    @(j) sprintf('%s (%d trial(s))', byDoc(k).fields{j}, byDoc(k).trials(j)), ...
+                    1:numel(byDoc(k).fields), 'UniformOutput', false), ', '));
+            end
         catch ME
             stepErrors(end+1) = struct('step', 'presentationResolveFailed', 'message', ME.message); %#ok<AGROW>
             warning('NDI:migrate:presentationResolveFailed', ...
@@ -1910,6 +1925,17 @@ function result = local(path, options)
     if ~alreadyMigrated && iscell(convertResult.migrated)
         counts = struct('source_documents', numel(bodies), ...
             'quarantined', numel(convertResult.quarantine));
+        if isstruct(stimulusSequenceReport) && isfield(stimulusSequenceReport, ...
+                'inline_timing_not_placed')
+            % the inline presentation_time fields written nowhere (their home
+            % is not decided; recordInlineTimingNotPlaced): the counts go in
+            % the run's report, the per-document list in
+            % result.stimulusSequence
+            counts.stimulus_inline_timing_fields_not_placed = ...
+                stimulusSequenceReport.inline_timing_not_placed;
+            counts.stimulus_documents_with_inline_timing_not_placed = ...
+                stimulusSequenceReport.documents_with_inline_timing_not_placed;
+        end
         if options.DryRun
             migrationReport = did2.convert.migrationReport('collect', convertResult.migrated);
             f = fieldnames(counts);
@@ -4013,6 +4039,11 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
         % report]) of the document it belongs to, now that the presentation
         % folds
         report = recordStimulusCarries(report, rep);
+        % the inline presentation_time fields the fold writes nowhere (their
+        % home is not decided): counted and listed per document, never
+        % dropped silently (stimulusPresentationToItem, INLINE TIMING FIELDS
+        % NOT PLACED)
+        report = recordInlineTimingNotPlaced(report, rep, presId);
         if rep.standalone
             % No subject resolves (Jess Haley, 2026-10-21, "a"): a standalone
             % `item`, no manipulation, so no time-reference marker either.
@@ -4579,7 +4610,36 @@ function r = newStimulusSequenceReport()
         'documents_with_carried_fields', 0, ...
         'carried_fields_by_row',      struct('row', {}, 'count', {}), ...
         'carried_field_names',        {{}}, ...
-        'carried_document_ids',       {{}});
+        'carried_document_ids',       {{}}, ...
+        'inline_timing_not_placed',   0, ...
+        'documents_with_inline_timing_not_placed', 0, ...
+        'inline_timing_not_placed_names', {{}}, ...
+        'inline_timing_not_placed_by_document', struct('id', {}, 'fields', {}, 'trials', {}));
+end
+
+function report = recordInlineTimingNotPlaced(report, rep, presId)
+%RECORDINLINETIMINGNOTPLACED A folded presentation's inline
+%   `presentation_time` fields that no v2 document holds
+%   (stimulusPresentationToItem's REPORT.inline_timing_not_placed: stimopen,
+%   stimclose, stimevents, clocktype, and onset / offset when the inline
+%   block was not the timing source). Where they belong is not decided; they
+%   are counted (every field of every document, and the documents) and
+%   listed by document id, so the loss is never silent.
+    if ~isfield(rep, 'inline_timing_not_placed') || isempty(rep.inline_timing_not_placed)
+        return;
+    end
+    nt = rep.inline_timing_not_placed;
+    fields = reshape({nt.field}, 1, []);
+    report.inline_timing_not_placed = report.inline_timing_not_placed + numel(fields);
+    report.documents_with_inline_timing_not_placed = ...
+        report.documents_with_inline_timing_not_placed + 1;
+    report.inline_timing_not_placed_by_document(end+1) = struct('id', char(presId), ...
+        'fields', {fields}, 'trials', [nt.trials]);
+    for k = 1:numel(fields)
+        if ~any(strcmp(report.inline_timing_not_placed_names, fields{k}))
+            report.inline_timing_not_placed_names{end+1} = fields{k};
+        end
+    end
 end
 
 function report = recordStimulusCarries(report, rep)

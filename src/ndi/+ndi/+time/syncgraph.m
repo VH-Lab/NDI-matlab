@@ -444,8 +444,11 @@ classdef syncgraph < ndi.ido
                                 ginfo.mapping{j_,i_} = mappinghere.reverse;
                             end
                             if match
-                                ginfo.syncRuleG(i_,j_) = K;
-                                ginfo.syncRuleG(j_,i_) = K;
+                                % the rule that made the mapping (the
+                                % cheapest), not the loop's last rule K
+                                % (VH-Lab/NDI-matlab#1398)
+                                ginfo.syncRuleG(i_,j_) = match;
+                                ginfo.syncRuleG(j_,i_) = match;
                             end
                         end
                     end
