@@ -4,9 +4,13 @@ classdef uploadOptionsDialog < handle
 %   [ARGS, OK] = ndi.gui.nav.uploadOptionsDialog.ask(DATASETNAME, ORGANIZATIONS, ...)
 %   opens a modal window that shows the options of ndi.cloud.uploadDataset
 %   and waits for the user. DATASETNAME is the name offered for the dataset
-%   on NDI Cloud. ORGANIZATIONS is a struct array with fields 'id' and
-%   'name' (see ndi.cloud.internal.getOrganizations): the organizations the
-%   user may upload to.
+%   on NDI Cloud. ORGANIZATIONS is a struct array with fields 'id', 'name'
+%   and 'canUploadDataset' (see ndi.cloud.internal.getOrganizations): all of
+%   the user's organizations. Every one is listed. Those that NDI Cloud
+%   lists as not allowing upload are marked "(upload may not be allowed)";
+%   they can still be chosen, but ndi.cloud.uploadDataset refuses them. Use
+%   ndi.gui.nav.uploadOptionsDialog.uploadOrganizations to mark them for an
+%   NDI Cloud administrator, who may upload to all.
 %
 %   If the user presses "Upload", OK is true and ARGS is a cell array of
 %   name/value pairs to pass to ndi.cloud.uploadDataset:
@@ -35,7 +39,7 @@ classdef uploadOptionsDialog < handle
 %             ndi.cloud.internal.getOrganizations
 
     properties (SetAccess = private)
-        Organizations                   % struct array with fields id, name
+        Organizations                   % struct array with fields id, name, canUploadDataset
         Figure                          % the uifigure
         OrganizationDropDown            % organization to upload to
         NameField                       % dataset name on NDI Cloud
@@ -70,6 +74,7 @@ classdef uploadOptionsDialog < handle
             %STATE The choices now shown in the window, as a struct.
             s = struct( ...
                 'organizationID', char(obj.OrganizationDropDown.Value), ...
+                'organizationCanUpload', obj.canUpload(char(obj.OrganizationDropDown.Value)), ...
                 'remoteDatasetName', strtrim(char(obj.NameField.Value)), ...
                 'skipMetadataEditorMetadata', logical(obj.SkipMetadataCheckBox.Value), ...
                 'uploadAsNew', logical(obj.UploadAsNewCheckBox.Value), ...
@@ -81,9 +86,23 @@ classdef uploadOptionsDialog < handle
             %REFRESH Enable the name field and the Upload button as the choices allow.
             s = obj.state();
             obj.NameField.Enable = ndi.gui.nav.uploadOptionsDialog.onOff(s.skipMetadataEditorMetadata);
+            obj.showMessage(s);
+        end
+
+        function showMessage(obj, s)
+            %SHOWMESSAGE Show the problem with S (and disable Upload), or its note.
             message = ndi.gui.nav.uploadOptionsDialog.problem(s);
-            obj.MessageLabel.Text = message;
             obj.UploadButton.Enable = ndi.gui.nav.uploadOptionsDialog.onOff(isempty(message));
+            if isempty(message)
+                message = ndi.gui.nav.uploadOptionsDialog.note(s);
+            end
+            obj.MessageLabel.Text = message;
+        end
+
+        function tf = canUpload(obj, organizationID)
+            %CANUPLOAD Whether the organization with this id allows upload.
+            match = strcmp({obj.Organizations.id}, organizationID);
+            tf = any(match) && all([obj.Organizations(match).canUploadDataset]);
         end
 
         function accept(obj)
@@ -105,7 +124,7 @@ classdef uploadOptionsDialog < handle
     methods (Access = private)
         function build(obj, datasetName, parent, visible)
             c = ndi.gui.cloudColors();
-            w = 560; h = 330;
+            w = 560; h = 350;
             pos = [200 200 w h];
             if ~isempty(parent) && isvalid(parent)
                 p = parent.Position;
@@ -126,10 +145,14 @@ classdef uploadOptionsDialog < handle
             changed = @(~,~) obj.refresh();
 
             obj.label(g, 1, c, 'Organization:');
-            labels = ndi.cloud.ui.dialog.organizationLabels( ...
-                {obj.Organizations.name}, {obj.Organizations.id});
+            labels = ndi.gui.nav.uploadOptionsDialog.organizationItems(obj.Organizations);
+            % start on the first organization that allows upload
+            first = find([obj.Organizations.canUploadDataset], 1);
+            if isempty(first)
+                first = 1;
+            end
             obj.OrganizationDropDown = uidropdown(g, 'Items', labels, ...
-                'ItemsData', {obj.Organizations.id}, 'Value', obj.Organizations(1).id, ...
+                'ItemsData', {obj.Organizations.id}, 'Value', obj.Organizations(first).id, ...
                 'Tag', 'ndiUploadOrganization', 'ValueChangedFcn', changed);
             obj.OrganizationDropDown.Layout.Row = 1;
             obj.OrganizationDropDown.Layout.Column = [2 3];
@@ -197,9 +220,7 @@ classdef uploadOptionsDialog < handle
             %TYPING Keep the Upload button in step while the name is typed.
             s = obj.state();
             s.remoteDatasetName = strtrim(char(value));
-            message = ndi.gui.nav.uploadOptionsDialog.problem(s);
-            obj.MessageLabel.Text = message;
-            obj.UploadButton.Enable = ndi.gui.nav.uploadOptionsDialog.onOff(isempty(message));
+            obj.showMessage(s);
         end
     end
 
@@ -250,18 +271,43 @@ classdef uploadOptionsDialog < handle
             end
         end
 
-        function candidates = uploadOrganizations(organizations, isAdmin)
-            %UPLOADORGANIZATIONS The organizations the user may upload to.
+        function message = note(s)
+            %NOTE A caution about the state S that does not prevent the upload, or ''.
+            message = '';
+            if ~isempty(s.organizationID) && ~s.organizationCanUpload
+                message = ['NDI Cloud lists this organization as not allowing dataset upload, ' ...
+                    'so the upload will probably be refused.'];
+            end
+        end
+
+        function organizations = uploadOrganizations(organizations, isAdmin)
+            %UPLOADORGANIZATIONS Mark which organizations the user may upload to.
             %   ORGANIZATIONS is from ndi.cloud.internal.getOrganizations.
-            %   An NDI Cloud administrator may upload to all of them; other
-            %   users only to those with canUploadDataset set.
+            %   An NDI Cloud administrator may upload to all of them, so
+            %   canUploadDataset is set for each; for other users the list
+            %   is returned as it is.
             arguments
                 organizations (1,:) struct
                 isAdmin (1,1) logical
             end
-            candidates = organizations;
-            if ~isAdmin && ~isempty(organizations)
-                candidates = organizations([organizations.canUploadDataset]);
+            if isAdmin
+                for i = 1:numel(organizations)
+                    organizations(i).canUploadDataset = true;
+                end
+            end
+        end
+
+        function labels = organizationItems(organizations)
+            %ORGANIZATIONITEMS The list entries for the organizations.
+            %   The name of each (see ndi.cloud.ui.dialog.organizationLabels),
+            %   followed by "(upload may not be allowed)" where NDI Cloud
+            %   lists the organization as not allowing upload.
+            labels = ndi.cloud.ui.dialog.organizationLabels( ...
+                {organizations.name}, {organizations.id});
+            for i = 1:numel(organizations)
+                if ~organizations(i).canUploadDataset
+                    labels{i} = [labels{i} ' (upload may not be allowed)'];
+                end
             end
         end
 

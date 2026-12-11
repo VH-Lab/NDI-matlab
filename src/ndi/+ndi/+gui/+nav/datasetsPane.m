@@ -729,15 +729,22 @@ classdef datasetsPane < ndi.gui.nav.pane
             fig = obj.Navigator.Figure;
             title = 'Upload to Cloud';
             try
-                organizations = ndi.cloud.internal.getOrganizations();
-                isAdmin = all([organizations.canUploadDataset]) || ndi.cloud.internal.userIsAdmin();
-                candidates = ndi.gui.nav.uploadOptionsDialog.uploadOrganizations(organizations, isAdmin);
-                if isempty(candidates)
-                    uialert(fig, 'None of your NDI Cloud organizations allows dataset upload.', title);
+                % Ask the server, so that an organization the user joined
+                % since logging in is listed; fall back to the list kept
+                % at login if the server cannot be reached.
+                try
+                    organizations = ndi.cloud.internal.getOrganizations('Refresh', true);
+                catch
+                    organizations = ndi.cloud.internal.getOrganizations();
+                end
+                if isempty(organizations)
+                    uialert(fig, 'Your NDI Cloud account does not belong to any organizations.', title);
                     return;
                 end
+                isAdmin = ~all([organizations.canUploadDataset]) && ndi.cloud.internal.userIsAdmin();
+                organizations = ndi.gui.nav.uploadOptionsDialog.uploadOrganizations(organizations, isAdmin);
                 [uploadArgs, ok] = ndi.gui.nav.uploadOptionsDialog.ask( ...
-                    char(ds.reference), candidates, 'Parent', fig);
+                    char(ds.reference), organizations, 'Parent', fig);
             catch ME
                 uialert(fig, ME.message, title);
                 return;

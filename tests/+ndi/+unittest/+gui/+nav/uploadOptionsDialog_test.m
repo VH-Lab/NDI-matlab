@@ -17,7 +17,8 @@ classdef uploadOptionsDialog_test < matlab.unittest.TestCase
         end
 
         function s = state()
-            s = struct('organizationID', 'org1', 'remoteDatasetName', 'myds', ...
+            s = struct('organizationID', 'org1', 'organizationCanUpload', true, ...
+                'remoteDatasetName', 'myds', ...
                 'skipMetadataEditorMetadata', true, 'uploadAsNew', false, ...
                 'FileUploadStrategy', 'batch', 'Verbose', false);
         end
@@ -27,9 +28,38 @@ classdef uploadOptionsDialog_test < matlab.unittest.TestCase
         function testUploadOrganizations(testCase)
             orgs = testCase.organizations();
             c = ndi.gui.nav.uploadOptionsDialog.uploadOrganizations(orgs, false);
-            testCase.verifyEqual({c.id}, {'org1'});
-            c = ndi.gui.nav.uploadOptionsDialog.uploadOrganizations(orgs, true);
             testCase.verifyEqual({c.id}, {'org1', 'org2'});
+            testCase.verifyEqual([c.canUploadDataset], [true false]);
+            c = ndi.gui.nav.uploadOptionsDialog.uploadOrganizations(orgs, true);
+            testCase.verifyEqual([c.canUploadDataset], [true true]);
+        end
+
+        function testOrganizationItems(testCase)
+            labels = ndi.gui.nav.uploadOptionsDialog.organizationItems(testCase.organizations());
+            testCase.verifyEqual(labels{1}, 'Lab One');
+            testCase.verifyEqual(labels{2}, 'Lab Two (upload may not be allowed)');
+        end
+
+        function testWindowListsEveryOrganization(testCase)
+            orgs = testCase.organizations();
+            d = ndi.gui.nav.uploadOptionsDialog('myds', orgs, 'Visible', 'off');
+            testCase.addTeardown(@() delete(d.Figure));
+            testCase.verifyNumElements(d.OrganizationDropDown.Items, 2);
+            d.OrganizationDropDown.Value = 'org2';
+            d.refresh();
+            % it can be chosen; the window only cautions
+            testCase.verifyEqual(char(d.UploadButton.Enable), 'on');
+            testCase.verifySubstring(d.MessageLabel.Text, 'not allowing dataset upload');
+            s = d.state();
+            testCase.verifyEqual(s.organizationID, 'org2');
+            testCase.verifyFalse(s.organizationCanUpload);
+        end
+
+        function testWindowStartsOnAnOrganizationThatAllowsUpload(testCase)
+            orgs = testCase.organizations();
+            d = ndi.gui.nav.uploadOptionsDialog('myds', orgs([2 1]), 'Visible', 'off');
+            testCase.addTeardown(@() delete(d.Figure));
+            testCase.verifyEqual(char(d.OrganizationDropDown.Value), 'org1');
         end
 
         function testProblem(testCase)
@@ -39,8 +69,11 @@ classdef uploadOptionsDialog_test < matlab.unittest.TestCase
             testCase.verifySubstring(ndi.gui.nav.uploadOptionsDialog.problem(s), 'dataset name');
             s.skipMetadataEditorMetadata = false;
             testCase.verifyEmpty(ndi.gui.nav.uploadOptionsDialog.problem(s));
+            s.organizationCanUpload = false;
+            testCase.verifyEmpty(ndi.gui.nav.uploadOptionsDialog.problem(s));
+            testCase.verifySubstring(ndi.gui.nav.uploadOptionsDialog.note(s), 'not allowing dataset upload');
             s.organizationID = '';
-            testCase.verifySubstring(ndi.gui.nav.uploadOptionsDialog.problem(s), 'organization');
+            testCase.verifySubstring(ndi.gui.nav.uploadOptionsDialog.problem(s), 'Choose an organization');
         end
 
         function testUploadArgumentsSkippingMetadata(testCase)
