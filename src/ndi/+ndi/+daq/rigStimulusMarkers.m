@@ -44,8 +44,17 @@ for i = 1:numel(docs)
     if ~strcmp(kind, 'term')
         continue;
     end
+    % a stored term may hold its name only (see ndi.daq.rigFileFormats)
+    node = '';
+    if isfield(value, 'node')
+        node = char(value.node);
+    end
+    name = '';
+    if isfield(value, 'name')
+        name = char(value.name);
+    end
     rows(end+1) = struct('device_id', dev, 'assertion_id', char(ndi.document.idOf(p)), ...
-        'marker', struct('node', char(value.node), 'name', char(value.name))); %#ok<AGROW>
+        'marker', struct('node', node, 'name', name)); %#ok<AGROW>
 end
 if ~isempty(rows)
     [~, order] = sort({rows.assertion_id});
