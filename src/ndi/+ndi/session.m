@@ -235,6 +235,20 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 end
             end
             dev_doc = ndi_session_obj.database_search(q);
+            % where membership is stated, also the configurations of the
+            % rigs that participate in this session ([every rig states its
+            % session], Jess Haley, 2026-12-11): a configuration states no
+            % session of its own
+            more = ndi.vintage.sessionRigConfigurations(ndi_session_obj, q);
+            if ~isempty(more)
+                have = cellfun(@(d) d.id(), dev_doc, 'UniformOutput', false);
+                for i = 1:numel(more)
+                    if ~any(strcmp(have, more{i}.id()))
+                        dev_doc{end+1} = more{i}; %#ok<AGROW>
+                        have{end+1} = more{i}.id(); %#ok<AGROW>
+                    end
+                end
+            end
             % dev is cell list of ndi.document objects
             for i=1:numel(dev_doc)
                 dev{i} = ndi.database.fun.ndi_document2ndi_object(dev_doc{i},ndi_session_obj);
@@ -372,6 +386,23 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             Ji = find(J);
             for j=1:numel(Ji)
                 document{Ji(j)}=document{Ji(j)}.set_session_id(current_session_id);
+            end
+            % A subject (organism or culture) or a rig (the device an
+            % acquisition configuration names) added where membership is
+            % stated gets its "participates in" (RO:0000056) relation to
+            % this session, unless it is among DOCUMENT or in the database
+            % already (did-schema did_v2_go_forward_class_audit.md, Decided
+            % by Jess Haley, 2026-12-11 [every subject states its session],
+            % [every rig states its session]: "NDI writes it whenever a
+            % subject is added to a session"; ndi.setup.V2.sessionParticipation).
+            % A dataset's own session (its id is the Data Set entity's) is
+            % not a Session, and gets none.
+            if any(S) && ~ndi_session_obj.isDatasetSession()
+                rels = ndi.setup.V2.sessionParticipation(document(S), current_session_id, ...
+                    'Exists', @(id) ~isempty(ndi_session_obj.database_read_id(id, 'AnySession', true)));
+                for k = 1:numel(rels)
+                    document{end+1} = ndi.document(rels{k}); %#ok<AGROW>
+                end
             end
             ndi_session_obj.database.add(document, ...
                 'RestoreDeletedId', options.RestoreDeletedId);
@@ -556,6 +587,22 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 counts = ndi.v2.layoutCounts(ndi_document_obj);
             end
         end % database_search();
+
+        function tf = isDatasetSession(ndi_session_obj)
+            % ISDATASETSESSION - is this the session a dataset keeps its own documents in?
+            %
+            % TF = ISDATASETSESSION(NDI_SESSION_OBJ) is true when the document
+            % whose id is this session's id is a Data Set entity (a dataset's
+            % own session takes the dataset's id), false otherwise, also when
+            % there is no such document yet.
+            tf = false;
+            d = ndi_session_obj.database_read_id(ndi_session_obj.id(), 'AnySession', true);
+            if isempty(d)
+                return;
+            end
+            t = did2.document.entityTypeOf(ndi.v2.props(d));
+            tf = ~isempty(t) && strcmp(ndi.v2.vocabHandle('entity_type', t), 'dataset');
+        end % isDatasetSession()
 
         function doc = database_read_id(ndi_session_obj, id, options)
             % DATABASE_READ_ID - the session's document with an id, read by its key
