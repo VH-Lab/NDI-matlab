@@ -156,7 +156,9 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             % the 3 documents, the run's `migration` document and its report
             % (Decided by Jess Haley, 2026-11-01 [migration record writer]:
             % NDI writes one record per run)
-            verifyEqual(testCase, db.count(), 3 + 2);
+            % + the tool's software documents the record names by software_id where
+            % the schema declares it ([migration record restored], did-schema)
+            verifyEqual(testCase, db.count(), 3 + 2 + numel(result.migrationRecord.tool_ids));
             m = db.get(result.migrationRecord.migration_id);
             verifyEqual(testCase, m.className(), 'migration');
             verifyEqual(testCase, char(ndi.v2.blockOf(m.get('migration.method'), 'term', 'node')), ...
@@ -191,8 +193,8 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             verifyNumElements(testCase, result.migrationReport, 2);
             db = did2.database.sqlitedb(result.destination);
             cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-            verifyEqual(testCase, db.count(), 3 + 2 * 2, ...
-                'three documents, two migration records and two reports');
+            verifyEqual(testCase, db.count(), 3 + 2 * 2 + numel(result.migrationRecord.tool_ids), ...
+                'three documents, two migration records and two reports (and the one tool both name)');
             anchors = cell(1, 2);
             for k = 1:2
                 m = db.get(ids{k});
@@ -235,7 +237,7 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             verifyEqual(testCase, result.summary.migrated_count, 2);
             db = did2.database.sqlitedb(result.destination);
             cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-            verifyEqual(testCase, db.count(), 2 + 2);   % + the migration record
+            verifyEqual(testCase, db.count(), 2 + 2 + numel(result.migrationRecord.tool_ids));   % + the migration record (and its tool)
         end
 
         function testBackupCreatedByDefault(testCase)
