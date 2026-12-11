@@ -66,8 +66,30 @@ classdef TestIngestedStimulusRead < matlab.unittest.TestCase
 
             sessionDir = fullfile(testCase.Dir, 'session');
             mkdir(sessionDir);
+            docs = reshape(bodies, 1, []);
+            if ndi.v2.sessionIsStated()
+                % where membership is stated a body is in its owner's
+                % sessions, and the owner, an interaction, in those of its
+                % time's frame: write each owning presentation (here a
+                % stand-in interaction with its id), timed during its epoch,
+                % and the epoch with its included_in relation to the session
+                epochType = did2.convert.registeredTerm( ...
+                    did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch');
+                for k = 1:numel(presentations)
+                    ep = did2.build.document('entity', ...
+                        struct(ndi.v2.flatFieldName('entity', 'type'), epochType, ...
+                        'local_identifier', presentations(k).epoch_id), ...
+                        'SessionId', sid, 'Validate', false);
+                    during = did2.convert.epochDuringTime(char(ndi.document.idOf(ep)), sid);
+                    owner = did2.build.statement('observation', 'subject_test', ...
+                        ndi.setup.V2.registeredTerm('PATO:0000008'), [], ...
+                        'TimeReferenceIds', {ndi.document.idOf(during)}, 'Id', presentations(k).id, ...
+                        'SessionId', sid, 'Validate', false, 'ValueKind', 'velocity');
+                    docs = [docs, {ep, during, owner}, ndi.setup.V2.epochSessionLink(ep, sid)]; %#ok<AGROW>
+                end
+            end
             testCase.Session = ndi.setup.V2.createSession(sessionDir, 'ingested stimulus', ...
-                'SessionId', sid, 'Documents', bodies, 'Validate', false);
+                'SessionId', sid, 'Documents', docs, 'Validate', false);
         end
     end
 
