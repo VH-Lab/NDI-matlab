@@ -108,6 +108,7 @@ if isempty(rows)
         'background duration before stimulus',  'EMPTY:0000500';
         'background duration after stimulus',   'EMPTY:0000501';
         'spatial waveform',                     'EMPTY:0000502';
+        'stimulus aperture shape',              'EMPTY:0000503';   % T27, [aperture shape split three ways]
         'bar width',                            'EMPTY:0000504';
         'bar color',                            'EMPTY:0000505';
         'temporal cycle count',                 'EMPTY:0000506';
