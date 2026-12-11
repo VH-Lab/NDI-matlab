@@ -31,7 +31,17 @@ arguments
     pattern {mustBeTextScalar}
 end
 
-rx = ['^(?:' char(pattern) ')$'];
+% The stem is read from a pattern anchored WITHOUT a wrapping group whenever
+% the pattern has no top-level '|': MATLAB's regexp returned an empty token
+% for the stem group nested in '^(?:' p ')$' (every stem came back '' in
+% MATLAB while Octave returned it: DID-matlab run 48875799432,
+% testRigFilePatterns). '^' p '$' matches exactly what '^(?:' p ')$' does
+% when p has no top-level alternation; a pattern with one keeps the wrapper.
+if hasTopLevelBar(char(pattern))
+    rx = ['^(?:' char(pattern) ')$'];
+else
+    rx = ['^' char(pattern) '$'];
+end
 grouped = ndi.file.pattern.hasStem(pattern);
 if iscell(subject)
     tf = false(size(subject));
@@ -50,5 +60,39 @@ stem = '';
 tf = ~isempty(first);
 if tf && grouped && ~isempty(tok)
     stem = tok{1};
+end
+end
+
+function tf = hasTopLevelBar(p)
+% whether p holds a '|' outside every group and bracket expression (an
+% escaped character is skipped, as hasStem skips it)
+tf = false;
+depth = 0;
+inClass = false;
+i = 1;
+while i <= numel(p)
+    c = p(i);
+    if c == '\'
+        i = i + 2;
+        continue;
+    end
+    if inClass
+        if c == ']'
+            inClass = false;
+        end
+    elseif c == '['
+        inClass = true;
+        if i < numel(p) && p(i+1) == '^'
+            i = i + 1;
+        end
+    elseif c == '('
+        depth = depth + 1;
+    elseif c == ')'
+        depth = depth - 1;
+    elseif c == '|' && depth == 0
+        tf = true;
+        return;
+    end
+    i = i + 1;
 end
 end
