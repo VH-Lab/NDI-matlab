@@ -6,7 +6,8 @@ function report = removeDuplicateOpenMindsDocs(S, options)
 % Finds the 'openminds' documents of the ndi.session (or ndi.dataset) S that
 % repeat one another, and removes all but the oldest of each set. Two
 % documents repeat one another if they have the same document class, the
-% same session, the same openMINDS type and fields, the same epoch (if they
+% same session, the same openMINDS type and fields (the openMINDS identifier,
+% which differs for every document, is not compared), the same epoch (if they
 % have one), and the same dependencies.
 %
 % Importers that were run more than once on a session could leave such
@@ -58,7 +59,7 @@ function report = removeDuplicateOpenMindsDocs(S, options)
             dependencies = strjoin(names(order) + "=" + values(order), ";");
         end
         key(i) = strjoin([documentTypeAll(i), string(p.base.session_id), epochidAll(i), ...
-            dependencies, string(jsonencode(p.openminds))], "|");
+            dependencies, string(p.openminds.openminds_type), string(jsonencode(p.openminds.fields))], "|");
         stamp(i) = datetime(p.base.datestamp, 'TimeZone', 'UTCLeapSeconds');
     end
 
