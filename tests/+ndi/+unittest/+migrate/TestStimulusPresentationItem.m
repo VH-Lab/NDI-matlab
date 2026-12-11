@@ -124,7 +124,10 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             for k = 1:numel(methods)
                 testCase.verifyEqual(methods{k}.document_class.class_name, 'method');
             end
-            testCase.verifyEqual(ndi.v2.blockOf(methods{2}, 'method', 'term').name, 'drifting sinusoidal grating');
+            % [one grating kind] (Jess Haley, 2026-12-11): the term was
+            % 'drifting sinusoidal grating'; the waveform is the parameter
+            testCase.verifyEqual(ndi.v2.blockOf(methods{2}, 'method', 'term').name, 'grating');
+            testCase.verifyEqual(methodParam(methods{2}, 'spatial waveform'), 'sine wave');
             testCase.verifyEqual(methodParam(methods{2}, 'Orientation'), 45);
             testCase.verifyEqual(methodParam(methods{2}, 'Spatial Frequency'), 0.04);
             testCase.verifyEqual(methodParam(methods{2}, 'Temporal Frequency'), 0.5);
@@ -477,7 +480,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 pres, r, [], 'LeaveUnplaced', false);
             testCase.verifyTrue(report.standalone);
             testCase.verifyEmpty(depValues(d, 'software_id'));
-            testCase.verifyNumElements(sw, 2, 'the program only; no OS / interpreter edges');
+            % CHANGED 2026-12-11 ([software components are named as their
+            % repo calls them], Decided by Jess Haley, did-schema
+            % did_v2_go_forward_class_audit.md; built in e1985edf8): was 2,
+            % the program and its version assertion; now the component, its
+            % program, the program's version assertion and the "part of"
+            % relation (testTheAppBecomesASoftwareEntityOnSoftwareId)
+            testCase.verifyNumElements(sw, 4, 'the component and its program only; no OS / interpreter edges');
             testCase.verifyFalse(report.software_referenced);
             testCase.verifyEqual(report.software_unreferenced, 1);
             testCase.verifyEqual(report.run_environment_unplaced, ...
@@ -917,7 +926,10 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyNotEmpty(m);
             testCase.verifyEqual(numel(methods), 2);
             testCase.verifyEqual(report.stimulus_kinds.grating, 1);
-            testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').name, 'drifting square-wave grating');
+            % [one grating kind] (Jess Haley, 2026-12-11): the term was
+            % 'drifting square-wave grating'; the waveform is the parameter
+            testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').name, 'grating');
+            testCase.verifyEqual(methodParam(methods{1}, 'spatial waveform'), 'square wave');
         end
 
         % ================= every kind is a method ==========================
@@ -1069,7 +1081,9 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyNotEmpty(m);
             testCase.verifyEmpty(report.reason);
             terms = cellfun(@(d) ndi.v2.blockOf(d, 'method', 'term').name, methods, 'UniformOutput', false);
-            testCase.verifyEqual(terms, {'drifting sinusoidal grating', ...
+            % [one grating kind] (Jess Haley, 2026-12-11): the grating's term
+            % was 'drifting sinusoidal grating'
+            testCase.verifyEqual(terms, {'grating', ...
                 'flashed bar', 'dense noise', 'blank screen'});
         end
 

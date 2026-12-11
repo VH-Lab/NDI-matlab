@@ -176,7 +176,10 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             ids = cellfun(@(x) ndi.document.idOf(x), sw, 'UniformOutput', false);
             names = cellfun(@entityName, sw, 'UniformOutput', false);
             swId = depValue(c, 'software_id');
-            testCase.verifyEqual(names{strcmp(ids, swId)}, 'ndi_app_tuning_response');
+            % [software components are named as their repo calls them]
+            % (Jess Haley, 2026-12-11; built in e1985edf8): was v1's
+            % 'ndi_app_tuning_response'
+            testCase.verifyEqual(names{strcmp(ids, swId)}, 'ndi.app.stimulus.tuning_response');
             testCase.verifyEqual(names{strcmp(ids, depValue(c, 'operating_system_id'))}, 'MACA64');
             testCase.verifyEqual(names{strcmp(ids, depValue(c, 'interpreter_id'))}, 'MATLAB');
             % the time marker, as on the manipulation
