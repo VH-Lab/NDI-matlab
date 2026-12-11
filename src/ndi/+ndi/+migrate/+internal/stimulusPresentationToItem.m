@@ -57,16 +57,26 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %                                                    trial's end, s, see TIMING
 %                                      'control condition' (XCO:0000099,
 %                                                    logical) see CONTROL
+%                                      'setup start time' / 'shutdown end
+%                                                    time' (s) when v1
+%                                                    recorded a setup or
+%                                                    shutdown; see SETUP,
+%                                                    SHUTDOWN AND EVENTS
 %                                    (the two time terms: Decided by Jess
 %                                    Haley, 2026-10-22 [onset and offset
 %                                    terms])
-%                     files          the v1 document's `files` block, carried
-%                                    unchanged: presentation_time.bin stays
-%                                    attached as the presentation's raw source
-%                                    ([presentation times from the file])
-%                     method         inline {term 'visual stimulation'}: how
-%                                    the sequence was delivered (the plan's
-%                                    own example); what each stimulus was is
+%                     files          the v1 document's `files` block, without
+%                                    presentation_time.bin once every field
+%                                    of it is a statement ([presentation file
+%                                    decoded]; see carryFiles); with it
+%                                    while one is not, or the file was not
+%                                    read
+%                     method         inline {term OBI:0000807 'presentation
+%                                    of stimulus'} ([presentation and control
+%                                    method terms] (1), Jess Haley,
+%                                    2026-12-11; 'visual stimulation'
+%                                    before): how the sequence was
+%                                    delivered; what each stimulus was is
 %                                    on the documents the playlist names. On
 %                                    the SEQUENCE (Hartley) path its
 %                                    `parameters` are the generator settings
@@ -102,7 +112,7 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %   stimulus is one of the kinds ndi.migrate.internal.stimulusRecipe
 %   describes: a periodicstim grating (imageType 1 or 2), a blank, a
 %   periodicstim uniform field (imageType 0, flashed bars) or other imageType,
-%   a stochasticgridstim (dense noise), a blinkingstim (sparse noise), a
+%   a stochasticgridstim (dense noise), a blinkingstim (grid square flash), a
 %   shapemoviestim (shape movie), a centersurroundstim (centre-surround
 %   spot), a glidergridstim (glider noise), a polygonstim (polygon), a
 %   wavsound (sound stimulus; [stimulus kinds extend to any recipe]), an
@@ -212,15 +222,21 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %     software_id      the record's `app` (ndi_app_tuning_response)
 %     operating_system_id / interpreter_id   the record's app OS and
 %                      interpreter, as software entities
-%     method           {term 'control stimulus pairing' (a label)}, no
-%                      parameters: the rule's fields (method, controlid,
-%                      controlid_value) have no registered terms, so each is
-%                      CARRIED (decided 2026-12-09, option B on
-%                      Waltham-Data-Science/did-schema#500; carry register
-%                      row carry-202): REPORT.carried_fields lists it as the
-%                      field 'control_stimulus_ids.control_stimulus_id_method.
-%                      <key>' of the calculation, its v1 value verbatim (B's
-%                      "psuedorandom" included)
+%     method           {term 'same-repetition control trial pairing',
+%                      parameters: control stimulus kind = 'blank screen'}
+%                      for the rule every corpus record holds (method
+%                      pseudorandom, B's "psuedorandom" included; controlid
+%                      isblank; controlid_value 1): Decided by Jess Haley,
+%                      2026-12-11 [presentation and control method terms]
+%                      (2) and [terms owed by today's decisions] (6); the
+%                      three are new EMPTY terms written by name until
+%                      minted (controlRuleMethod). Any other rule keeps the
+%                      drafted label 'control stimulus pairing' and no
+%                      parameters, and its fields are CARRIED (carry-202,
+%                      option B on Waltham-Data-Science/did-schema#500):
+%                      REPORT.carried_fields lists each as the field
+%                      'control_stimulus_ids.control_stimulus_id_method.
+%                      <key>' of the calculation, its v1 value verbatim
 %     value            kind `count`, one per trial along ONE dimension
 %                      'presentation of stimulus' (OBI:0000807, n = trials):
 %                      the 0-based position of that trial's control trial
@@ -264,14 +280,42 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %   times do not index it; the supplied frame times are used and the file is
 %   not read ('not used: the dimension is frames').
 %
+%   SETUP, SHUTDOWN AND EVENTS. Decided by Jess Haley, 2026-12-11
+%   [presentation setup and events placed] and [presentation file decoded]
+%   (did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#535).
+%   Each trial of the timing source (the file, or the inline block, 1. and
+%   2. above; VH-Lab/NDI-matlab#1400) also holds `stimopen` / `stimclose`
+%   and `stimevents`:
+%     (a) "a presentation whose every trial has stimopen/stimclose equal to
+%         its onset/offset recorded no setup or shutdown and gets no
+%         covariate for them; otherwise two covariates ... are written for
+%         every trial along the presentation dimension (OBI:0000807), beside
+%         `onset time` and `offset time`": 'setup start time' and 'shutdown
+%         end time' ([terms owed by today's decisions] (2) and (3)), in
+%         om:second-Time, by name until minted. A setup or shutdown time
+%         that is not a finite number is not written (REPORT.setup_shutdown).
+%     (b) "`stimevents` become observations about the stimulator (the
+%         presentation's `instrument_id` device entity), one per event
+%         channel, holding the event times in a data body with the trial
+%         each event was collected for as a covariate": channel 1 'display
+%         frame time', channel 2 'display refresh time' ([terms owed by
+%         today's decisions] (4), (5)). This function plans them
+%         (REPORT.stimulus_events: per channel the raw event times and the
+%         0-based trial positions); ndi.migrate.local writes them after the
+%         epoch fold, on the manipulation's time and with the onsets' shift
+%         from that time's start, because the times are raw readings of the
+%         stimulator's clock, as the onsets are. A channel other than 1 or 2,
+%         a time that is not a number, or a standalone item (no time, no
+%         stimulator) leaves them unplanned (REPORT.stimulus_events_status).
+%   The inline `clocktype` is read as the file's is (REPORT.timing_clocktype).
+%
 %   INLINE TIMING FIELDS NOT PLACED. The deprecated inline
-%   `presentation_time` block holds, per trial, more than `onset` and
-%   `offset` (decoder.m's old way: `stimopen`, `stimclose`, `stimevents`,
-%   `clocktype`). Only `onset` and `offset` are read, and only when the
-%   inline block is the timing source (2. above); the block is otherwise not
-%   written anywhere in the v2 documents (unplacedPresentationFields exempts
-%   the whole `presentation_time` field). Where those fields belong is not
-%   decided, so nothing is decided here; the loss is no longer silent:
+%   `presentation_time` block holds, per trial, `onset`, `offset`,
+%   `stimopen`, `stimclose`, `stimevents` and `clocktype` (decoder.m's old
+%   way). They are read when the inline block is the timing source (2.
+%   above), as SETUP, SHUTDOWN AND EVENTS says; otherwise the block is not
+%   written anywhere in the v2 documents (unplacedPresentationFields
+%   exempts the whole `presentation_time` field). The loss is never silent:
 %   REPORT.inline_timing_not_placed lists, for a presentation that folds,
 %   each inline `presentation_time` field with a value in at least one
 %   trial that the fold does not write (`field`, as
@@ -531,7 +575,7 @@ if ~isempty(sequence)
     if ~isempty(options.PresentationTimeFile)
         report.timing_file = 'not used: the dimension is frames';
     end
-    [dims, covs] = presentationAxes(numel(frameOrder), onsets, offsets, control);
+    [dims, covs] = presentationAxes(numel(frameOrder), onsets, offsets, control, [], []);
     [softwareBodies, swIds, report] = presentationSoftware(v1Body, report);
     [controlCalcs, calcSoftware, report] = controlCalculations( ...
         options.ControlRecords, presentationId, entityId, numel(order), false, report);
@@ -674,10 +718,11 @@ value = struct('item', mapToDistinct(order) - 1);   % 0-based (T14)
 % names a trial, an index into presentation_order, not a stimulus)
 report.trial_positions = value.item;
 
-[onsets, offsets, report] = presentationTimes(block, ...
+[timing, report] = presentationTimes(block, ...
     options.PresentationTimeFile, numel(order), report);
 [control, report] = controlCovariate(options.ControlRecords, numel(order), true, report);
-[dims, covs] = presentationAxes(numel(order), onsets, offsets, control);
+[dims, covs, pending] = presentationAxes(numel(order), timing.onsets, timing.offsets, ...
+    control, timing.setups, timing.shutdowns);
 [softwareBodies, swIds, report] = presentationSoftware(v1Body, report);
 [controlCalcs, calcSoftware, report] = controlCalculations( ...
     options.ControlRecords, presentationId, entityId, numel(order), true, report);
@@ -685,23 +730,34 @@ softwareBodies = [softwareBodies, calcSoftware];
 
 manipBody = itemBody(report.standalone, presentationId, sessionId, datestamp, ...
     entityId, stimulatorId, itemIds, value, dims, covs, report.distributive, ...
-    notesText, swIds);
+    notesText, swIds, [], pending);
+report = stimulusEventPlan(timing, report, stimulatorId);
 report = inlineTimingNotPlaced(block, report);
 [manipBody, report] = carryFiles(manipBody, v1Body, report);
 end
 
 % ===================== timing and the raw source ==========================
 
-function [onsets, offsets, report] = presentationTimes(block, file, nTrials, report)
-%PRESENTATIONTIMES The trial onsets and offsets, from presentation_time.bin,
-%   else the deprecated inline block, else none (see TIMING in the help).
-onsets = []; offsets = [];
-[fOn, fOff, report] = fileTiming(file, nTrials, report);
+function [timing, report] = presentationTimes(block, file, nTrials, report)
+%PRESENTATIONTIMES The trials' times, from presentation_time.bin, else the
+%   deprecated inline block, else none (see TIMING in the help). TIMING is a
+%   struct: onsets and offsets (the `onset time` / `offset time`
+%   covariates; [] when not written), setups and shutdowns (the setup start
+%   and shutdown end covariates; [] when not written) and entries (the
+%   source's per-trial entries, for the stimulus events; [] when the times
+%   came from no source). See SETUP, SHUTDOWN AND EVENTS in the help.
+timing = struct('onsets', [], 'offsets', [], 'setups', [], 'shutdowns', [], ...
+    'entries', [], 'source', 'none');
+[fOn, fOff, report, pt] = fileTiming(file, nTrials, report);
 if ~isempty(fOn)
-    onsets = fOn;
-    offsets = fOff;
+    timing.onsets = fOn;
+    timing.offsets = fOff;
+    timing.entries = pt;
+    timing.source = 'file';
     report.trials_with_timing = numel(fOn);
     report.timing_source = 'presentation_time.bin';
+    report.timing_offsets_written_or_none = ~isempty(fOff) || all(isnan(fileOffsets(pt)));
+    [timing, report] = setupShutdown(timing, pt, report);
     return;
 end
 times = struct([]);
@@ -711,18 +767,92 @@ end
 [iOn, iOff, timingOk] = trialTiming(times, nTrials);
 report.trials_with_timing = sum(timingOk);
 if ~isempty(timingOk) && all(timingOk)
-    onsets = iOn;
-    offsets = iOff;
+    timing.onsets = iOn;
+    timing.offsets = iOff;
+    timing.entries = times(:)';
+    timing.source = 'inline';
     report.timing_source = 'inline (deprecated writer form)';
+    % VH-Lab/NDI-matlab#1400: the inline block's clock type is read as the
+    % file's is, so the second pass can anchor the presentation on it
+    if isfield(times, 'clocktype')
+        ct = arrayfun(@(e) textValue(e.clocktype), times(:)', 'UniformOutput', false);
+        ct = unique(ct(~cellfun(@isempty, ct)));
+        if ~isempty(ct)
+            report.timing_clocktype = strjoin(ct, ', ');
+        end
+    end
+    [timing, report] = setupShutdown(timing, timing.entries, report);
 else
     report.timing_source = 'none';
 end
 end
 
-function [onsets, offsets, report] = fileTiming(file, nTrials, report)
+function v = textValue(x)
+v = '';
+if ischar(x) || (isstring(x) && isscalar(x))
+    v = char(x);
+end
+end
+
+function off = fileOffsets(pt)
+off = nan(1, numel(pt));
+for k = 1:numel(pt)
+    [v, present] = numericField(pt(k), 'offset');
+    if present; off(k) = v; end
+end
+end
+
+function [timing, report] = setupShutdown(timing, entries, report)
+%SETUPSHUTDOWN The setup and shutdown times of the trials (v1 `stimopen` /
+%   `stimclose`), as SETUP, SHUTDOWN AND EVENTS in the help says.
+%   REPORT.setup_shutdown says what was done.
+n = numel(timing.onsets);
+so = nan(1, n);
+sc = nan(1, n);
+haveAny = false;
+for k = 1:n
+    [v, present] = numericField(entries(k), 'stimopen');
+    if present; so(k) = v; haveAny = true; end
+    [v, present] = numericField(entries(k), 'stimclose');
+    if present; sc(k) = v; haveAny = true; end
+end
+if ~haveAny
+    report.setup_shutdown = 'none in the source';
+    return;
+end
+on = double(timing.onsets(:)');
+offRaw = nan(1, n);
+if strcmp(timing.source, 'file')
+    % the file's own offsets, NaN included: stimclose equals the offset
+    % (NaN or not) when v1 had no setup or shutdown information
+    offRaw = fileOffsets(entries);
+elseif ~isempty(timing.offsets)
+    offRaw = double(timing.offsets(:)');
+end
+same = @(a, b) (a == b) | (isnan(a) & isnan(b));
+if all(same(so, on)) && all(same(sc, offRaw))
+    % [presentation setup and events placed] (a): "a presentation whose
+    % every trial has stimopen/stimclose equal to its onset/offset recorded
+    % no setup or shutdown and gets no covariate for them"
+    report.setup_shutdown = 'equal to the onsets and offsets: none recorded';
+    return;
+end
+if ~all(isfinite(so)) || ~all(isfinite(sc))
+    % a time that is not a number cannot be a covariate value; the source
+    % keeps it (the file stays attached, an inline field is reported)
+    report.setup_shutdown = 'not placed: a setup or shutdown time is not a finite number';
+    return;
+end
+timing.setups = so;
+timing.shutdowns = sc;
+report.setup_shutdown = 'written';
+end
+
+function [onsets, offsets, report, pt] = fileTiming(file, nTrials, report)
 %FILETIMING Read presentation_time.bin with NDI's own reader. Empty ONSETS
 %   when the file is not given or cannot be used; REPORT.timing_file says why.
-onsets = []; offsets = [];
+%   PT is the file's entries (NDI's reader, 1 x N), [] when it is not used.
+onsets = []; offsets = []; pt = [];
 file = char(file);
 if isempty(file)
     return;     % the caller's status ('not declared' / 'not on this computer') stands
@@ -735,6 +865,7 @@ try
     [~, pt] = ndi.database.fun.read_presentation_time_structure(file);
 catch ME
     report.timing_file = ['unreadable: ' ME.message];
+    pt = [];
     return;
 end
 report.timing_file_entries = numel(pt);
@@ -747,6 +878,7 @@ if ~isempty(pt) && isfield(pt, 'clocktype')
 end
 if numel(pt) ~= nTrials
     report.timing_file = sprintf('%d entr(ies) for %d trial(s)', numel(pt), nTrials);
+    pt = [];
     return;
 end
 on = nan(1, nTrials);
@@ -759,6 +891,7 @@ for k = 1:nTrials
 end
 if nTrials == 0 || ~all(isfinite(on))
     report.timing_file = 'an onset is not a finite number';
+    pt = [];
     return;
 end
 report.timing_file = 'read';
@@ -766,6 +899,67 @@ onsets = on;
 if all(isfinite(off))
     offsets = off;
 end
+pt = pt(:)';
+end
+
+function report = stimulusEventPlan(timing, report, stimulatorId)
+%STIMULUSEVENTPLAN The v1 `stimevents` of the trials, by event channel, for
+%   the stimulator's event observations ([presentation setup and events
+%   placed] (b); see SETUP, SHUTDOWN AND EVENTS in the help).
+%   REPORT.stimulus_events is a struct array {channel, variable, times,
+%   trials}: one per event channel, TIMES the event times as v1 wrote them
+%   (raw readings of the stimulator's clock, as the onsets are) and TRIALS
+%   the 0-based position along the presentation dimension of the trial each
+%   event was collected for. REPORT.stimulus_events_status says what was done.
+report.stimulus_events = emptyEventPlan();
+if isempty(timing.entries) || ~isfield(timing.entries, 'stimevents')
+    report.stimulus_events_status = 'none in the source';
+    return;
+end
+rows = zeros(0, 3);
+for k = 1:numel(timing.entries)
+    ev = timing.entries(k).stimevents;
+    if isempty(ev)
+        continue;
+    end
+    if ~isnumeric(ev) || size(ev, 2) ~= 2
+        report.stimulus_events_status = sprintf(['not placed: the stimevents of ' ...
+            'trial %d is not an N x 2 list of (time, channel)'], k);
+        return;
+    end
+    ev = double(ev);
+    rows = [rows; ev, repmat(k - 1, size(ev, 1), 1)]; %#ok<AGROW>
+end
+if isempty(rows)
+    report.stimulus_events_status = 'none in the source';
+    return;
+end
+channels = unique(rows(:, 2))';
+% [terms owed by today's decisions] (4) and (5): channel 1 the display's
+% frame updates, channel 2 its refresh (NDI +app/+stimulus/decoder.m)
+variables = {'display frame time', 'display refresh time'};
+if ~all(isfinite(rows(:, 1))) || ~all(ismember(channels, [1 2]))
+    report.stimulus_events_status = sprintf(['not placed: an event time is not ' ...
+        'a finite number, or a channel is not 1 or 2 (channels %s)'], mat2str(channels));
+    return;
+end
+if report.standalone || isempty(stimulatorId)
+    % the observations are about the stimulator and share the presentation
+    % manipulation's time: a standalone item has neither
+    report.stimulus_events_status = ['not placed: no manipulation and ' ...
+        'stimulator to place them on'];
+    return;
+end
+for c = channels
+    sel = rows(:, 2) == c;
+    report.stimulus_events(end+1) = struct('channel', c, ...
+        'variable', variables{c}, 'times', rows(sel, 1)', 'trials', rows(sel, 3)');
+end
+report.stimulus_events_status = 'planned: written by the second pass after the epoch fold';
+end
+
+function e = emptyEventPlan()
+e = struct('channel', {}, 'variable', {}, 'times', {}, 'trials', {});
 end
 
 function tf = declaresFile(v1Body, name)
@@ -777,25 +971,67 @@ end
 end
 
 function [b, report] = carryFiles(b, v1Body, report)
-%CARRYFILES The v1 document's `files` block stays on the v2 document: its
-%   presentation_time.bin is the presentation's raw source ([presentation
-%   times from the file]). Locations are settled later, with every other
-%   migrated document's, by ndi.migrate.internal.settleIngestedFiles.
+%CARRYFILES The v1 document's `files` block, on the v2 document while
+%   presentation_time.bin holds something no statement holds. Decided by
+%   Jess Haley, 2026-12-11 [presentation file decoded] (amending
+%   [presentation file declared] and [presentation times from the file]):
+%   "the fields of v1's `presentation_time.bin` that are not yet statements
+%   are decoded into statements, and the v1 binary is no longer carried on
+%   `manipulation` or `item`". So the file is dropped when it was read and
+%   every field of it is a statement (REPORT.timing_file_decoded true):
+%   onset and offset as covariates (offsets that are not all finite: only
+%   when none is), stimopen / stimclose as the setup and shutdown
+%   covariates or equal to onset / offset, one clock type, and no
+%   stimevents. It STAYS ATTACHED otherwise:
+%     - the file is not on this computer, unreadable, or not used (the
+%       corpora: the zips hold no binaries), so nothing was decoded;
+%     - a field could not be placed (REPORT.setup_shutdown or
+%       stimulus_events_status says which);
+%     - its stimevents wait for their observations: ndi.migrate.local
+%       writes them after the epoch fold and then removes the file
+%       (REPORT.stimulus_events).
+%   Proposed (not decided): keeping the file in those cases; the decision
+%   names no home for bytes that cannot be read here.
+%   Locations are settled later, with every other migrated document's, by
+%   ndi.migrate.internal.settleIngestedFiles.
+report.timing_file_decoded = timingFileDecoded(report);
 if isempty(b) || ~isstruct(v1Body) || ~isfield(v1Body, 'files') ...
         || ~isstruct(v1Body.files) || isempty(v1Body.files)
     return;
 end
-b.files = v1Body.files;
-if isfield(v1Body.files, 'file_list')
-    report.files_attached = numel(cellstr(v1Body.files.file_list));
+files = v1Body.files;
+if report.timing_file_decoded && isempty(report.stimulus_events)
+    [files, report.timing_file_dropped] = ...
+        ndi.migrate.internal.withoutAttachedFile(files, 'presentation_time.bin');
+    if isempty(files)
+        return;
+    end
 end
+b.files = files;
+if isfield(files, 'file_list')
+    report.files_attached = numel(cellstr(files.file_list));
+end
+end
+
+function tf = timingFileDecoded(report)
+% every field of a presentation_time.bin that was read is a statement, or
+% (stimevents) is planned for one
+tf = strcmp(report.timing_file, 'read') ...
+    && strcmp(report.timing_source, 'presentation_time.bin') ...
+    && report.timing_offsets_written_or_none ...
+    && any(strcmp(report.setup_shutdown, {'written', ...
+        'equal to the onsets and offsets: none recorded', 'none in the source'})) ...
+    && (~isempty(report.stimulus_events) ...
+        || strcmp(report.stimulus_events_status, 'none in the source')) ...
+    && isscalar(strsplit(report.timing_clocktype, ', ')) ...
+    && ~isempty(report.timing_clocktype);
 end
 
 % ===================== the manipulation ===================================
 
 function b = itemBody(standalone, presentationId, sessionId, datestamp, ...
         entityId, stimulatorId, itemIds, value, dims, covs, distributive, notes, ...
-        swIds, methodParams)
+        swIds, methodParams, pending)
 if nargin < 12
     notes = '';
 end
@@ -804,6 +1040,16 @@ if nargin < 13
 end
 if nargin < 14
     methodParams = [];
+end
+if nargin < 15
+    pending = false;
+end
+restore = onCleanup(@() []); %#ok<NASGU>
+if pending
+    % the covariates name a decided term still to be registered (the setup
+    % start and shutdown end times, [terms owed by today's decisions]): the
+    % T19 check is off while this document is built (VH-Lab/NDI-matlab#1399)
+    restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
 end
 if standalone
     b = standaloneItem(presentationId, sessionId, datestamp, itemIds, value, dims, covs);
@@ -886,13 +1132,21 @@ end
 if nargin < 13
     methodParams = [];
 end
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by
+% default): the method term is the registered OBI:0000807 and every other
+% term built here is registered (VH-Lab/NDI-matlab#1399); the covariates and
+% Hartley parameters are built before this, by their own builders.
 % did2.build insists on the interaction's time_reference_id min_count; the
 % reference is minted by the caller ("during the session"), so a stand-in
 % satisfies the builder and is swapped for the transient marker straight
 % after (the lightsheet migrator's pattern, DID-matlab lightsheet_zarr_pyramid).
 standIn = [presentationId '_time_reference_pending'];
-args = {'Method', 'visual stimulation', ...
+% Decided by Jess Haley, 2026-12-11 [presentation and control method terms]
+% (1): "a stimulus presentation manipulation's inline `method.term` is the
+% registered OBI:0000807 "presentation of stimulus", not "visual
+% stimulation" (which ... writes for every presentation, a sound included);
+% no term is minted"
+args = {'Method', presentationTerm(), ...
     'TimeReferenceIds', {standIn}, ...
     'Edges', struct('item_id', {itemIds}), ...
     'SessionId', sessionId, 'Id', presentationId, ...
@@ -935,17 +1189,23 @@ m = removeEdge(m, 'time_reference_id');
 m = addEdge(m, did2.convert.mintSessionDuring('marker'), presentationId);
 end
 
-function [dims, covs] = presentationAxes(n, onsets, offsets, control)
+function [dims, covs, pending] = presentationAxes(n, onsets, offsets, control, setups, shutdowns)
 %PRESENTATIONAXES The item value's one dimension (a presentation, N of them)
 %   and its covariates along it (did-schema data_body plan AMENDMENT 6): onset
-%   time and offset time (seconds) when known, and the control condition
-%   (logical) when a v1 control record was placed. Terms: Decided by Jess
-%   Haley, 2026-10-22 [presentation dimension term] (OBI:0000807) and [onset
-%   and offset terms] (EMPTY:0000368 / EMPTY:0000369), did-schema
-%   V_eta_data_body_model_plan.md. The unit is the registered om:second-Time,
-%   node and name, so the T19 TermRegistry check is left as the caller set it
-%   (VH-Lab/NDI-matlab#1399).
+%   time and offset time (seconds) when known, setup start time and shutdown
+%   end time (seconds) when written (SETUP, SHUTDOWN AND EVENTS in the
+%   help), and the control condition (logical) when a v1 control record was
+%   placed. Terms: Decided by Jess Haley, 2026-10-22 [presentation dimension
+%   term] (OBI:0000807) and [onset and offset terms] (EMPTY:0000368 /
+%   EMPTY:0000369), did-schema V_eta_data_body_model_plan.md. The unit is
+%   the registered om:second-Time, node and name, so the T19 TermRegistry
+%   check is left as the caller set it (VH-Lab/NDI-matlab#1399), except for
+%   the setup and shutdown covariates: their variables are decided ([terms
+%   owed by today's decisions] (2) and (3), Jess Haley, 2026-12-11) and not
+%   yet registered, so they are built by name with the check off, and
+%   PENDING is true so the document holding them is built the same way.
 dims = did2.build.list(did2.build.dimension(presentationTerm(), n));
+pending = false;
 c = {};
 if ~isempty(onsets)
     c{end+1} = did2.build.covariate(onsetTimeTerm(), 0, ...
@@ -955,6 +1215,15 @@ if ~isempty(offsets)
     c{end+1} = did2.build.covariate(offsetTimeTerm(), 0, ...
         'Value', double(offsets(:)'), 'Unit', secondTerm());
 end
+if ~isempty(setups) && ~isempty(shutdowns)
+    restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+    c{end+1} = did2.build.covariate(setupStartTimeTerm(), 0, ...
+        'Value', double(setups(:)'), 'Unit', secondTerm());
+    c{end+1} = did2.build.covariate(shutdownEndTimeTerm(), 0, ...
+        'Value', double(shutdowns(:)'), 'Unit', secondTerm());
+    clear restore
+    pending = true;
+end
 if ~isempty(control)
     c{end+1} = did2.build.covariate(controlConditionTerm(), 0, ...
         'Logical', logical(control(:)'));
@@ -963,6 +1232,18 @@ covs = [];
 if ~isempty(c)
     covs = did2.build.list(c{:});
 end
+end
+
+function t = setupStartTimeTerm()
+% [presentation setup and events placed] (a) and [terms owed by today's
+% decisions] (2) (Jess Haley, 2026-12-11): "setup start time", a new EMPTY
+% term under EMPTY:0000091 timepoint, still to be minted: its name only
+t = struct('node', '', 'name', 'setup start time');
+end
+
+function t = shutdownEndTimeTerm()
+% [terms owed by today's decisions] (3): "shutdown end time", likewise
+t = struct('node', '', 'name', 'shutdown end time');
 end
 
 function t = presentationTerm()
@@ -1282,22 +1563,39 @@ if isfield(env, 'interpreter')
         fieldOr(env, 'interpreter_version'), '', sid, ts);
     software = [software, d];
 end
+% the method term and its parameter are decided names still to be minted
+% ([presentation and control method terms], [terms owed by today's
+% decisions], Jess Haley, 2026-12-11), so the T19 check is off while this
+% calculation is built (VH-Lab/NDI-matlab#1399)
 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
 carried = struct('field', {}, 'value', {});
 blk = rec.control_stimulus_ids;
+rule = struct();
 if isfield(blk, 'control_stimulus_id_method') && isstruct(blk.control_stimulus_id_method)
     rule = blk.control_stimulus_id_method;
+end
+[methodTerm, methodParams] = controlRuleMethod(rule);
+if ~isempty(methodParams) && ~strcmp(char(rule.method), 'pseudorandom')
+    % the term says "pseudorandom"; a v1 spelling other than that exact
+    % word (B's "psuedorandom") is kept verbatim as a carried field
+    % (carry-202), so the v1 record is rebuilt exactly. Proposed (not
+    % decided): carrying the spelling
+    carried(end+1) = struct('field', 'method', 'value', {rule.method});
+end
+if isempty(methodParams)
+    % a rule other than the one [presentation and control method terms]
+    % names: its fields have no decided home, so each is carried with its v1
+    % value verbatim and no method parameter is written (carry-202), as
+    % before that decision
     fn = fieldnames(rule);
     for k = 1:numel(fn)
         if isempty(rule.(fn{k})); continue; end
-        % the rule's fields have no registered terms: each is carried with its
-        % v1 value verbatim, and no method parameter is written (carry-202)
         carried(end+1) = struct('field', fn{k}, 'value', {rule.(fn{k})}); %#ok<AGROW>
     end
 end
 ids = double(blk.control_stimulus_ids(:)');
 standIn = [recId '_time_reference_pending'];
-args = {'Method', 'control stimulus pairing', ...
+args = {'Method', methodTerm, ...
     'InputIds', {presentationId}, ...
     'TimeReferenceIds', {standIn}, ...
     'Dimensions', did2.build.list(did2.build.dimension(presentationTerm(), nTrials)), ...
@@ -1305,6 +1603,7 @@ args = {'Method', 'control stimulus pairing', ...
         'presentation of stimulus dimension) of the control trial NDI''s ' ...
         'tuning_response paired it with (v1 control_stimulus_ids).'], ...
     'SessionId', sid, 'Id', recId, 'CreationTimestamp', ts, 'Validate', false};
+if ~isempty(methodParams);  args = [args, {'MethodParameters', methodParams}]; end
 if ~isempty(swId);          args = [args, {'SoftwareId', swId}]; end
 if ~isempty(osId);          args = [args, {'OperatingSystemId', osId}]; end
 if ~isempty(interpreterId); args = [args, {'InterpreterId', interpreterId}]; end
@@ -1321,6 +1620,56 @@ c = removeEdge(c, 'time_reference_id');
 c = addEdge(c, did2.convert.mintSessionDuring('marker'), recId);
 % where membership is stated, did2.build stores no session: kept for this run
 ndi.migrate.internal.bodySessions('record', c, sid);
+end
+
+function [term, params] = controlRuleMethod(rule)
+%CONTROLRULEMETHOD The control pairing calculation's method for the v1 rule
+%   RULE (control_stimulus_id_method: method, controlid, controlid_value).
+%   Decided by Jess Haley, 2026-12-11 [presentation and control method
+%   terms] (2) (did-schema did_v2_go_forward_class_audit.md;
+%   Waltham-Data-Science/did-schema#89): "the control pairing calculation's
+%   `method.term` is a new EMPTY term "same-repetition control trial
+%   pairing" ... (NDI `+app/+stimulus/tuning_response.m` `control_stimulus`,
+%   method `pseudorandom`), replacing the drafted "control stimulus
+%   pairing"; its settings `controlid = isblank, controlid_value = 1` become
+%   one method parameter, control stimulus kind = "blank screen" ([stimulus
+%   kinds defined])". The variable is [terms owed by today's decisions] (6)
+%   "control stimulus kind". Every corpus record holds that rule (B's
+%   method spelled "psuedorandom"), so the method field is the term and the
+%   two settings the parameter (the caller carries a `method` spelled other
+%   than "pseudorandom" verbatim, carry-202).
+%   Any other rule (a `hasfield` method, another controlid or value) is not
+%   what the decision names: PARAMS is [] and the term the drafted label
+%   'control stimulus pairing', and the caller carries the rule's fields
+%   (carry-202), as before. Proposed (not decided): that fallback.
+%   The three terms are new EMPTY terms still to be minted, written by name.
+term = 'control stimulus pairing';
+params = [];
+method = lower(strtrim(textOf(rule, 'method')));
+controlid = textOf(rule, 'controlid');
+value = [];
+if isfield(rule, 'controlid_value') && (isnumeric(rule.controlid_value) ...
+        || islogical(rule.controlid_value)) && isscalar(rule.controlid_value)
+    value = double(rule.controlid_value);
+end
+fn = fieldnames(rule);
+others = setdiff(fn(cellfun(@(f) ~isempty(rule.(f)), fn)), ...
+    {'method', 'controlid', 'controlid_value'});
+if ~any(strcmp(method, {'pseudorandom', 'psuedorandom'})) ...
+        || ~strcmp(controlid, 'isblank') || ~isequal(value, 1) || ~isempty(others)
+    return;
+end
+term = 'same-repetition control trial pairing';
+params = did2.build.list(did2.build.parameter( ...
+    struct('node', '', 'name', 'control stimulus kind'), ...
+    'Term', struct('node', '', 'name', 'blank screen')));
+end
+
+function v = textOf(s, name)
+v = '';
+if isstruct(s) && isfield(s, name) && (ischar(s.(name)) || (isstring(s.(name)) && isscalar(s.(name))))
+    v = char(s.(name));
+end
 end
 
 function v = fieldOr(s, name)
@@ -1638,6 +1987,12 @@ r = struct( ...
     'timing_file_entries', 0, ...
     'timing_clocktype',    '', ...
     'files_attached',      0, ...
+    'timing_offsets_written_or_none', false, ...
+    'setup_shutdown',      'not read', ...
+    'stimulus_events',     {emptyEventPlan()}, ...
+    'stimulus_events_status', 'not read', ...
+    'timing_file_decoded', false, ...
+    'timing_file_dropped', false, ...
     'basis_source',        'the presentation''s own stimuli list', ...
     'shared_refs',         0, ...
     'frames',              0, ...
@@ -1849,9 +2204,14 @@ end
 function report = inlineTimingNotPlaced(block, report)
 %INLINETIMINGNOTPLACED The inline `presentation_time` fields the fold does
 %   not write (INLINE TIMING FIELDS NOT PLACED in the help): every field
-%   with a value in at least one trial, except `onset` and `offset` when the
-%   inline block was the timing source. REPORT.inline_timing_not_placed, a
-%   struct array {field, trials}, in the block's field order.
+%   with a value in at least one trial, except, when the inline block was
+%   the timing source, `onset` and `offset`, `stimopen` and `stimclose`
+%   when they are the setup and shutdown covariates or equal the onsets and
+%   offsets, `clocktype` when it names one clock, and `stimevents` when
+%   they are planned as the stimulator's event observations
+%   (VH-Lab/NDI-matlab#1400; [presentation setup and events placed], Jess
+%   Haley, 2026-12-11). REPORT.inline_timing_not_placed, a struct array
+%   {field, trials}, in the block's field order.
 report.inline_timing_not_placed = struct('field', {}, 'trials', {});
 if ~isstruct(block) || ~isfield(block, 'presentation_time')
     return;
@@ -1866,6 +2226,17 @@ end
 placed = {};
 if strcmp(report.timing_source, 'inline (deprecated writer form)')
     placed = {'onset', 'offset'};
+    if any(strcmp(report.setup_shutdown, {'written', ...
+            'equal to the onsets and offsets: none recorded'}))
+        placed = [placed, {'stimopen', 'stimclose'}];
+    end
+    if ~isempty(report.timing_clocktype) ...
+            && isscalar(strsplit(report.timing_clocktype, ', '))
+        placed = [placed, {'clocktype'}];
+    end
+    if ~isempty(report.stimulus_events)
+        placed = [placed, {'stimevents'}];
+    end
 end
 names = {};
 counts = [];

@@ -160,18 +160,18 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             testCase.verifyNumElements(d, 1);
             testCase.verifyEqual(char(ndi.v2.blockOf(d{1}, 'term', 'node')), 'OBI:0000807');
             testCase.verifyEqual(double(d{1}.n), 4);
-            % the rule, verbatim, CARRIED (INVERTED 2026-12-09: the three
-            % fields were pinned as name-only method parameters; decided
-            % 2026-12-09, option B on Waltham-Data-Science/did-schema#500,
-            % carry register row carry-202): no method parameter, each field
-            % a carried field of the calculation
-            testCase.verifyEqual(ndi.v2.blockOf(c, 'interaction', 'method').term.name, 'control stimulus pairing');
-            testCase.verifyEmpty(calcParam(c, 'method'));
-            testCase.verifyEmpty(calcParam(c, 'controlid'));
-            testCase.verifyEmpty(calcParam(c, 'controlid_value'));
-            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'method'), 'pseudorandom');
-            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid'), 'isblank');
-            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid_value'), 1);
+            % the rule (INVERTED 2026-12-11: its three fields were carried,
+            % carry-202, under the label 'control stimulus pairing'). Decided
+            % by Jess Haley, 2026-12-11 [presentation and control method
+            % terms] (2): the method term is "same-repetition control trial
+            % pairing" and controlid = isblank, controlid_value = 1 are one
+            % parameter, control stimulus kind = "blank screen" ([terms owed
+            % by today's decisions] (6)); nothing is carried
+            testCase.verifyEqual(ndi.v2.blockOf(c, 'interaction', 'method').term.name, ...
+                'same-repetition control trial pairing');
+            testCase.verifyEqual(calcParamTerm(c, 'control stimulus kind'), 'blank screen');
+            testCase.verifyNumElements(paramsOf(c), 1);
+            testCase.verifyEmpty(r.carried_fields);
             % the software, and the run environment on the calculation's edges
             ids = cellfun(@(x) ndi.document.idOf(x), sw, 'UniformOutput', false);
             names = cellfun(@entityName, sw, 'UniformOutput', false);
@@ -202,24 +202,47 @@ classdef TestControlCovariate < matlab.unittest.TestCase
         function testTheMisspellingIsKeptVerbatim(testCase)
             % INVERTED 2026-12-09 from testDabsSpellingIsKeptVerbatim, which
             % read the spelling from a name-only method parameter: it is now
-            % carried verbatim (carry-202)
+            % carried verbatim (carry-202). Since [presentation and control
+            % method terms] (Jess Haley, 2026-12-11) the term says
+            % pseudorandom, and only a spelling other than that is carried
             ctl = controlDoc('cs_1', [2 2]);
             ctl.control_stimulus_ids.control_stimulus_id_method.method = 'psuedorandom';
             [~, ~, r, ~, calcs] = emit(ctl, [1 2]);
             testCase.verifyEmpty(calcParam(calcs{1}, 'method'));
+            testCase.verifyEqual(ndi.v2.blockOf(calcs{1}, 'interaction', 'method').term.name, ...
+                'same-repetition control trial pairing');
             testCase.verifyEqual(ruleCarried(r, 'cs_1', 'method'), 'psuedorandom');
+            testCase.verifyNumElements(r.carried_fields, 1, 'only the spelling is carried');
         end
 
-        function testTheControlRuleIsCarriedAndRoundTrips(testCase)
-            % Decided 2026-12-09 (option B on Waltham-Data-Science/did-schema#500):
-            % the three control-rule fields of a v1 control_stimulus_ids
-            % (`method`, `controlid`, `controlid_value`) are carried, not given
-            % terms. B's shape, B's spelling: "psuedorandom", "isblank", 1
-            % (did-schema#500: all 1,428 control records of B, 20211116 and
-            % Soph hold these three). None is written name-only; the
-            % calculation's method is its term alone and validates; the round
-            % trip restores all three from the carried fields, as the run's
-            % migration report holds them.
+        function testAnotherControlRuleKeepsTheDraftedLabelAndIsCarried(testCase)
+            % a rule [presentation and control method terms] does not name
+            % (here NDI's `hasfield` method; no corpus record holds one): the
+            % drafted label, no parameter, and the three fields carried
+            % (carry-202), as before that decision. Proposed (not decided)
+            ctl = controlDoc('cs_1', [2 2]);
+            ctl.control_stimulus_ids.control_stimulus_id_method.method = 'hasfield';
+            [~, ~, r, ~, calcs] = emit(ctl, [1 2]);
+            testCase.assertNumElements(calcs, 1);
+            testCase.verifyEqual(ndi.v2.blockOf(calcs{1}, 'interaction', 'method').term.name, ...
+                'control stimulus pairing');
+            testCase.verifyEmpty(paramsOf(calcs{1}));
+            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'method'), 'hasfield');
+            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid'), 'isblank');
+            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid_value'), 1);
+        end
+
+        function testTheControlRuleIsTheMethodAndRoundTrips(testCase)
+            % INVERTED 2026-12-11 from testTheControlRuleIsCarriedAndRoundTrips
+            % (decided 2026-12-09, option B on did-schema#500: the three rule
+            % fields carried, the label 'control stimulus pairing'). Decided
+            % by Jess Haley, 2026-12-11 [presentation and control method
+            % terms] (2): B's rule ("psuedorandom", "isblank", 1; every
+            % corpus record) is the method term "same-repetition control
+            % trial pairing" with one parameter, control stimulus kind =
+            % "blank screen". The term says pseudorandom, so only B's
+            % spelling is carried (carry-202); the round trip rebuilds the
+            % rule from the term, the parameter and that carried field.
             ctl = withApp(controlDoc('cs_b', [4 4 2 4]));
             ctl.control_stimulus_ids.control_stimulus_id_method = struct( ...
                 'method', 'psuedorandom', 'controlid', 'isblank', 'controlid_value', 1);
@@ -230,18 +253,22 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             % DENOMINATOR: one record, three rule fields
             fprintf(['CONTROL RULE: %d calculation(s), %d carried field(s) on it, ' ...
                 '%d method parameter(s)\n'], numel(calcs), numel(cf), numel(paramsOf(c)));
-            testCase.verifyEmpty(paramsOf(c), 'a control rule field is written as a parameter');
-            testCase.verifyEqual(ndi.v2.blockOf(c, 'interaction', 'method').term.name, 'control stimulus pairing');
-            testCase.verifyNumElements(cf, 3);
+            testCase.verifyEqual(ndi.v2.blockOf(c, 'interaction', 'method').term.name, ...
+                'same-repetition control trial pairing');
+            testCase.verifyEqual(calcParamTerm(c, 'control stimulus kind'), 'blank screen');
+            testCase.verifyNumElements(cf, 1);
             testCase.verifyEqual(unique({cf.carry}), {'carry-202'});
-            testCase.verifyEqual(unique({cf.class}), {'control_stimulus_ids'});
-            % the round trip: through JSON (the stored report) and back
-            rule = ndi.migrate.internal.restoreCarriedFields(struct(), ...
+            testCase.verifyEqual({cf.field}, ...
+                {'control_stimulus_ids.control_stimulus_id_method.method'});
+            % the round trip: the decided rule from the term and the
+            % parameter, then the carried spelling over it (JSON, as stored)
+            rule = struct('method', 'pseudorandom', 'controlid', 'isblank', 'controlid_value', 1);
+            rule = ndi.migrate.internal.restoreCarriedFields(rule, ...
                 jsondecode(jsonencode(cf)), 'control_stimulus_ids.control_stimulus_id_method.');
             testCase.verifyEqual(rule, ctl.control_stimulus_ids.control_stimulus_id_method, ...
                 'the rule does not come back as v1 held it');
             % and the calculation still validates once its time reference is
-            % minted (a method with a term and no parameters)
+            % minted (its method terms are names until minted: check off)
             v = c;
             v.depends_on = v.depends_on(~strcmp({v.depends_on.name}, ...
                 did2.convert.mintSessionDuring('marker')));
@@ -251,7 +278,8 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             cache = did2.schema.cache.shared();
             restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
             testCase.verifyWarningFree(@() cache.validateDocument(v), ...
-                'the pairing calculation with no method parameters does not validate');
+                'the pairing calculation does not validate');
+            clear restore
             % through the run's migration report, as ndi.migrate.local lists it
             testCase.assumeTrue(~isempty(which('did2.convert.migrationReport')));
             % a fresh run (a migration earlier in the session leaves its run
@@ -263,7 +291,8 @@ classdef TestControlCovariate < matlab.unittest.TestCase
                     cf(k).field, cf(k).value, cf(k).carry, cf(k).reason);
             end
             got = did2.convert.migrationReport('carriedFields', 'cs_b');
-            rule = ndi.migrate.internal.restoreCarriedFields(struct(), ...
+            rule = struct('method', 'pseudorandom', 'controlid', 'isblank', 'controlid_value', 1);
+            rule = ndi.migrate.internal.restoreCarriedFields(rule, ...
                 jsondecode(jsonencode(got)), 'control_stimulus_ids.control_stimulus_id_method.');
             testCase.verifyEqual(rule, ctl.control_stimulus_ids.control_stimulus_id_method);
         end
@@ -406,6 +435,20 @@ for k = 1:numel(p)
     if isfield(e, 'text') && ~isempty(e.text); v = e.text;
     elseif isfield(e, 'numeric') && ~isempty(e.numeric); v = e.numeric;
     elseif isfield(e, 'count') && ~isempty(e.count); v = e.count; end
+    return;
+end
+end
+
+function v = calcParamTerm(c, variable)
+% the term name of the method parameter VARIABLE ('' when absent)
+v = '';
+p = paramsOf(c);
+if isstruct(p); p = num2cell(p); end
+for k = 1:numel(p)
+    if ~strcmp(p{k}.variable.name, variable); continue; end
+    if isfield(p{k}, 'term') && ~isempty(p{k}.term)
+        v = char(ndi.v2.blockOf(p{k}, 'term', 'name'));
+    end
     return;
 end
 end

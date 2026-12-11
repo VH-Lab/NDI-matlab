@@ -249,7 +249,9 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEmpty(methods, 'the shared basis is minted by the caller');
             testCase.verifyEqual(depValues(m, 'item_id'), {'g_a', 'g_b'});
             own = struct('method', ndi.v2.blockOf(m, 'interaction', 'method'));
-            testCase.verifyEqual(ndi.v2.blockOf(own, 'method', 'term').name, 'visual stimulation');
+            % [presentation and control method terms] (1) (Jess Haley,
+            % 2026-12-11): INVERTED, was 'visual stimulation'
+            testCase.verifyEqual(ndi.v2.blockOf(own, 'method', 'term').name, 'presentation of stimulus');
             % the generator spec's keys beyond M, K_absmax, L_absmax, sfmax,
             % contrast and fps: rect, windowShape, distance, chromhigh,
             % chromlow, background, backdrop, reps, randState, and dispprefs'
@@ -332,7 +334,11 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % 2026-12-09): INVERTED, was the label 'visual stimulus'
             testCase.verifyEqual(char(ndi.v2.blockOf(m, 'statement', 'variable').node), 'NCIT:C41210');
             testCase.verifyEqual(char(ndi.v2.blockOf(m, 'statement', 'variable').name), 'Stimulus');
-            testCase.verifyEqual(ndi.v2.blockOf(m, 'interaction', 'method').term.name, 'visual stimulation');
+            % [presentation and control method terms] (1) (Jess Haley,
+            % 2026-12-11): INVERTED, was 'visual stimulation' (also written
+            % for a sound): the registered OBI:0000807
+            testCase.verifyEqual(ndi.v2.blockOf(m, 'interaction', 'method').term.name, 'presentation of stimulus');
+            testCase.verifyEqual(char(ndi.v2.blockOf(m, 'interaction', 'method').term.node), 'OBI:0000807');
             % the time reference is minted by the pass ("during the session");
             % here the manipulation carries the transient marker on its own id
             testCase.verifyEmpty(depValues(m, 'time_reference_id'));
@@ -536,10 +542,75 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             off = covariateOf(m, 'offset time');
             testCase.verifyEqual(char(off.variable.node), 'EMPTY:0000369');
             testCase.verifyEqual(off.numeric(:)', [11.5 13.5 15.5]);
-            % the raw source stays attached
-            testCase.verifyTrue(isfield(m, 'files'), 'the files block was dropped');
+            % [presentation setup and events placed] (Jess Haley, 2026-12-11):
+            % this file's stimopen / stimclose are 0.5 s before and after the
+            % onset and offset, so they are the setup start and shutdown end
+            % covariates; its stimevents (channel 1 at each onset, channel 2
+            % at each offset) are planned as the stimulator's observations,
+            % and until ndi.migrate.local writes them the file stays attached
+            % (INVERTED: "the raw source stays attached" whatever it held)
+            testCase.verifyEqual(report.setup_shutdown, 'written');
+            testCase.verifyEqual(covariateOf(m, 'setup start time').numeric(:)', [10 12 14]);
+            testCase.verifyEqual(covariateOf(m, 'shutdown end time').numeric(:)', [12 14 16]);
+            testCase.verifyEqual(termName(covariateOf(m, 'setup start time').unit), 'second');
+            ev = report.stimulus_events;
+            testCase.verifyEqual([ev.channel], [1 2]);
+            testCase.verifyEqual({ev.variable}, {'display frame time', 'display refresh time'});
+            testCase.verifyEqual(ev(1).times, [10.5 12.5 14.5]);
+            testCase.verifyEqual(ev(1).trials, [0 1 2], 'the 0-based trial of each event');
+            testCase.verifyEqual(ev(2).times, [11.5 13.5 15.5]);
+            testCase.verifyTrue(report.timing_file_decoded);
+            testCase.verifyFalse(report.timing_file_dropped);
             testCase.verifyEqual(m.files, pres.files);
             testCase.verifyEqual(report.files_attached, 1);
+        end
+
+        function testAFileWithNothingBeyondItsTimesIsDropped(testCase)
+            % Decided by Jess Haley, 2026-12-11 [presentation file decoded]:
+            % "the v1 binary is no longer carried on `manipulation` or
+            % `item`" once its fields are statements. Here stimopen and
+            % stimclose equal each onset and offset ("no information about
+            % stimulus setup or shutdown", [presentation setup and events
+            % placed] (a): no covariate) and no trial has stimevents, so
+            % every field is a statement and the file is dropped.
+            pres = presentationBody('pres_bin_plain', [1 2], ...
+                { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
+            pt = struct('clocktype', {'dev_local_time', 'dev_local_time'}, ...
+                'stimopen', {1, 3}, 'onset', {1, 3}, 'offset', {2, 4}, ...
+                'stimclose', {2, 4}, 'stimevents', {zeros(0, 2), zeros(0, 2)});
+            f = [tempname '_presentation_time.bin'];
+            ndi.database.fun.write_presentation_time_structure(f, pt);
+            testCase.addTeardown(@() deleteIfThere(f));
+            [m, ~, report] = emit(testCase, pres, [], 'PresentationTimeFile', f);
+            testCase.verifyEqual(report.setup_shutdown, ...
+                'equal to the onsets and offsets: none recorded');
+            testCase.verifyEmpty(covariateOf(m, 'setup start time'));
+            testCase.verifyEmpty(covariateOf(m, 'shutdown end time'));
+            testCase.verifyEqual(report.stimulus_events_status, 'none in the source');
+            testCase.verifyTrue(report.timing_file_decoded);
+            testCase.verifyTrue(report.timing_file_dropped);
+            testCase.verifyFalse(isfield(m, 'files'), 'presentation_time.bin is still attached');
+            testCase.verifyEqual(report.files_attached, 0);
+        end
+
+        function testEventsOnAnotherChannelKeepTheFile(testCase)
+            % [terms owed by today's decisions] names channel 1 (display frame
+            % time) and channel 2 (display refresh time) only: an event on
+            % channel 3 has no variable, so no event is planned, nothing is
+            % lost, and the file stays attached
+            pres = presentationBody('pres_bin_ch3', [1 2], ...
+                { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
+            pt = struct('clocktype', {'dev_local_time', 'dev_local_time'}, ...
+                'stimopen', {1, 3}, 'onset', {1, 3}, 'offset', {2, 4}, ...
+                'stimclose', {2, 4}, 'stimevents', {[1.5 3], zeros(0, 2)});
+            f = [tempname '_presentation_time.bin'];
+            ndi.database.fun.write_presentation_time_structure(f, pt);
+            testCase.addTeardown(@() deleteIfThere(f));
+            [m, ~, report] = emit(testCase, pres, [], 'PresentationTimeFile', f);
+            testCase.verifyEmpty(report.stimulus_events);
+            testCase.verifySubstring(report.stimulus_events_status, 'not placed');
+            testCase.verifyFalse(report.timing_file_decoded);
+            testCase.verifyEqual(m.files, pres.files);
         end
 
         function testTheFileWinsOverTheInlineBlock(testCase)
@@ -639,10 +710,15 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
         function testInlineTimingFieldsTheFoldDoesNotWriteAreReported(testCase)
             % The deprecated inline presentation_time (decoder.m's old way)
             % holds stimopen, stimclose, stimevents and clocktype beside onset
-            % and offset. Only onset and offset are written (the onset and
-            % offset time covariates); the rest have no decided home, so they
-            % must be REPORTED, never dropped silently (INLINE TIMING FIELDS
-            % NOT PLACED in stimulusPresentationToItem's help).
+            % and offset. INVERTED 2026-12-11 (VH-Lab/NDI-matlab#1400;
+            % [presentation setup and events placed], Jess Haley): they were
+            % all reported not placed. Now stimopen / stimclose equal to the
+            % onsets and offsets record no setup or shutdown (placed), the one
+            % clocktype is the presentation's clock (placed), and only what
+            % still has no home is REPORTED: here trial 2's stimevents [6 7],
+            % one (time, channel) pair on channel 7, which no decided
+            % variable names (INLINE TIMING FIELDS NOT PLACED in
+            % stimulusPresentationToItem's help).
             pres = presentationBody('pres_inline_extra', [1 2 1], ...
                 { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
             t = [trialTime(0, 4) trialTime(5, 9) trialTime(10, 14)];
@@ -651,19 +727,57 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             [m, ~, report] = emit(testCase, pres);
             testCase.verifyEqual(report.timing_source, 'inline (deprecated writer form)');
             testCase.verifyEqual(covariateOf(m, 'onset time').numeric(:)', [0 5 10]);
+            testCase.verifyEqual(report.setup_shutdown, ...
+                'equal to the onsets and offsets: none recorded');
+            testCase.verifyEqual(report.timing_clocktype, 'dev_local_time');
             nt = report.inline_timing_not_placed;
             fprintf('  inline fields not placed: %s\n', strjoin(arrayfun(@(e) ...
                 sprintf('%s (%d)', e.field, e.trials), nt, 'UniformOutput', false), ', '));
-            testCase.verifyEqual(sort({nt.field}), sort({'presentation_time.clocktype', ...
-                'presentation_time.stimopen', 'presentation_time.stimclose', ...
-                'presentation_time.stimevents'}), ...
+            testCase.verifyEqual({nt.field}, {'presentation_time.stimevents'}, ...
                 'the inline fields the fold writes nowhere are not all reported');
-            trials = containers.Map({nt.field}, num2cell([nt.trials]));
-            testCase.verifyEqual(trials('presentation_time.clocktype'), 3);
-            testCase.verifyEqual(trials('presentation_time.stimopen'), 3);
-            testCase.verifyEqual(trials('presentation_time.stimclose'), 3);
-            testCase.verifyEqual(trials('presentation_time.stimevents'), 1, ...
-                'stimevents is given by one trial only');
+            testCase.verifyEqual(nt(1).trials, 1, 'stimevents is given by one trial only');
+        end
+
+        function testInlineSetupShutdownAndEventsArePlaced(testCase)
+            % VH-Lab/NDI-matlab#1400 and [presentation setup and events
+            % placed] (Jess Haley, 2026-12-11): the inline form is decoded as
+            % the file is. Setup 0.5 s before each onset and shutdown 0.5 s
+            % after each offset are the two covariates; the events (channel
+            % 1, channel 2) are planned per channel with their trial; nothing
+            % is reported not placed.
+            pres = presentationBody('pres_inline_full', [1 2], ...
+                { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
+            t = [trialTime(1, 2) trialTime(5, 6)];
+            t(1).stimopen = 0.5; t(1).stimclose = 2.5; t(1).stimevents = [1 1; 1.1 2; 1.2 2];
+            t(2).stimopen = 4.5; t(2).stimclose = 6.5; t(2).stimevents = [5 1];
+            pres.stimulus_presentation.presentation_time = t;
+            [m, ~, report] = emit(testCase, pres);
+            testCase.verifyEqual(report.setup_shutdown, 'written');
+            testCase.verifyEqual(covariateOf(m, 'setup start time').numeric(:)', [0.5 4.5]);
+            testCase.verifyEqual(covariateOf(m, 'shutdown end time').numeric(:)', [2.5 6.5]);
+            ev = report.stimulus_events;
+            testCase.verifyEqual([ev.channel], [1 2]);
+            testCase.verifyEqual(ev(1).times, [1 5]);
+            testCase.verifyEqual(ev(1).trials, [0 1]);
+            testCase.verifyEqual(ev(2).times, [1.1 1.2]);
+            testCase.verifyEqual(ev(2).trials, [0 0]);
+            testCase.verifyEmpty(report.inline_timing_not_placed);
+        end
+
+        function testASetupTimeThatIsNotANumberIsNotWritten(testCase)
+            % a stimopen that is NaN where the onset is a number: no
+            % covariate can hold it, so neither is written and the file
+            % (here the inline field) keeps it, reported
+            pres = presentationBody('pres_inline_nan', [1 2], ...
+                { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
+            t = [trialTime(1, 2) trialTime(5, 6)];
+            t(1).stimopen = NaN;
+            pres.stimulus_presentation.presentation_time = t;
+            [m, ~, report] = emit(testCase, pres);
+            testCase.verifySubstring(report.setup_shutdown, 'not placed');
+            testCase.verifyEmpty(covariateOf(m, 'setup start time'));
+            testCase.verifyTrue(any(strcmp({report.inline_timing_not_placed.field}, ...
+                'presentation_time.stimopen')));
         end
 
         function testWithTheFileTheWholeInlineBlockIsReportedNotPlaced(testCase)
@@ -829,14 +943,16 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.valueCell(m, 'item').item(:)', [0 1 2 0]);
         end
 
-        function testBlinkingstimFoldsAsSparseNoiseMethod(testCase)
+        function testBlinkingstimFoldsAsGridSquareFlashMethod(testCase)
+            % [stimulus kinds defined] (Jess Haley, 2026-12-11): the term was
+            % 'sparse noise'
             pres = presentationBody('pres_blink', 1, blinkingStim());
             [m, methods, report] = emit(testCase, pres);
             testCase.verifyTrue(isItemManipulation(m));
             testCase.verifyEqual(report.stimulus_kinds.blinkingstim, 1);
             testCase.verifyEqual(numel(methods), 1);
             d = methods{1};
-            testCase.verifyEqual(ndi.v2.blockOf(d, 'method', 'term').name, 'sparse noise');
+            testCase.verifyEqual(ndi.v2.blockOf(d, 'method', 'term').name, 'grid square flash');
             testCase.verifyEqual(methodParam(d, 'flashed square color'), [0 0 0]);
             testCase.verifyEqual(methodParam(d, 'presentation order'), 'Random');
             testCase.verifyEqual(ndi.v2.blockOf(paramEntry(d, 'presentation order'), 'term', 'node'), 'NCIT:C60702');
@@ -1390,6 +1506,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'distinct_stimuli'; 'blank_stimuli'; 'trials'; ...
                 'trials_out_of_range'; 'trials_with_timing'; 'timing_source'; ...
                 'timing_file'; 'timing_file_entries'; 'timing_clocktype'; 'files_attached'; ...
+                'timing_offsets_written_or_none'; 'setup_shutdown'; 'stimulus_events'; ...
+                'stimulus_events_status'; 'timing_file_decoded'; 'timing_file_dropped'; ...
                 'basis_source'; 'shared_refs'; 'frames'; ...
                 'subjects_resolved'; 'sibling_subjects'; 'stimulator_subjects'; ...
                 'several_animals'; 'animals'; 'distributive'; ...

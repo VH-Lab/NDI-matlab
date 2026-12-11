@@ -5,9 +5,15 @@ classdef TestSecondPassTermCheck < matlab.unittest.TestCase
 %
 %   ndi.migrate.internal.termRegistryOff stays only where a builder still
 %   writes a term the registry does not hold: the stimulus-kind method terms
-%   (stimulusMethod), the manipulation's inline method 'visual stimulation'
-%   and the control pairing's 'control stimulus pairing'
-%   (stimulusPresentationToItem itemManipulation, controlCalculation).
+%   (stimulusMethod), the control pairing's method and parameter
+%   (stimulusPresentationToItem controlCalculation), and, only when written,
+%   the setup start and shutdown end covariates of a presentation and the
+%   stimulator's event observations (itemBody, ndi.migrate.local
+%   resolveStimulatorEvents): decided terms still to be minted ([terms owed
+%   by today's decisions], Jess Haley, 2026-12-11). The manipulation's
+%   inline method is the registered OBI:0000807 since [presentation and
+%   control method terms] (2026-12-11), so itemManipulation builds with the
+%   check as the caller set it.
 %   The other re-armed builds are tested with the check armed in
 %   TestIngestedStimulusBodies, TestIngestedArchiveBodies and
 %   TestStimulusPresentationItem, beside their fixtures.
