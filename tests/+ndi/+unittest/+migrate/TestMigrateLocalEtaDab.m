@@ -1094,6 +1094,19 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % gap's length; sliceTetanus). Both shapes are read.
             win = struct('stim', {}, 'session', {}, 'epoch', {}, 'start', {}, ...
                 'duration', {}, 'fromEnd', {});
+            % an epoch's session: its session_id edge where the schema stores
+            % it; where membership is stated, the session it is included_in
+            % (T21: an epoch is part of its session; [membership is
+            % included_in on every schema], Jess Haley, 2026-12-10)
+            includedIn = containers.Map('KeyType', 'char', 'ValueType', 'char');
+            for k = 1:numel(migrated)
+                b = migrated{k};
+                if strcmp(b.document_class.class_name, 'directed_relation') ...
+                        && ndi.v2.vocabIs('relation', ndi.v2.blockOf(b, 'directed_relation', 'relation', []), 'included_in')
+                    c = edgeOf(b, 'child_id');
+                    if ~isempty(c); includedIn(char(c)) = char(edgeOf(b, 'parent_id')); end
+                end
+            end
             for k = 1:numel(tet)
                 m = tet{k};
                 ref = byId(edgeOf(m, 'time_reference_id'));
@@ -1112,8 +1125,12 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                     st = tr.value.start.seconds;
                     du = tr.value.('end').seconds - st; fromEnd = true;
                 end
+                epSession = edgeOf(ep, 'session_id');
+                if isempty(epSession) && isKey(includedIn, char(ndi.document.idOf(ep)))
+                    epSession = includedIn(char(ndi.document.idOf(ep)));
+                end
                 win(end+1) = struct('stim', edgeOf(m, 'instrument_id'), ...
-                    'session', edgeOf(ep, 'session_id'), 'epoch', ndi.v2.blockOf(ep, 'entity', 'local_identifier', ''), ...
+                    'session', epSession, 'epoch', ndi.v2.blockOf(ep, 'entity', 'local_identifier', ''), ...
                     'start', st, 'duration', du, 'fromEnd', fromEnd); %#ok<AGROW>
             end
 
