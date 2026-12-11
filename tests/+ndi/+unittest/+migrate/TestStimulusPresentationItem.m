@@ -62,12 +62,20 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % the grating: the five it read, and the keys it did not
             testCase.verifyEqual(methodParam(methods{1}, 'Orientation'), 0);
             testCase.verifyEqual(methodParam(methods{1}, 'pattern high color'), [255 255 255]);
-            % animType: row T25 is still open, so it is carried on the
-            % method, not written as a label (INVERTED 2026-12-09:
-            % [stimulus parameters by a closed mapping], Jess Haley,
-            % 2026-12-04; carry-201)
-            testCase.verifyEmpty(paramEntry(methods{1}, 'animation type'));
-            testCase.verifyEqual(carriedValue(report, methods{1}, 'animType'), 4);
+            % animType: carried on the method, not written as a label, while
+            % the term registry in use holds no node for "animation type"
+            % (INVERTED 2026-12-09: [stimulus parameters by a closed
+            % mapping], Jess Haley, 2026-12-04; carry-201); once it does
+            % ([animation and flicker definitions], Jess Haley, 2026-12-11)
+            % code 4 is written as "drifting motion"
+            if minted('animation type') && minted('drifting motion')
+                testCase.verifyEqual(ndi.v2.blockOf(paramEntry(methods{1}, 'animation type'), ...
+                    'term', 'node'), 'EMPTY:0000560');
+                testCase.verifyEmpty(carriedValue(report, methods{1}, 'animType'));
+            else
+                testCase.verifyEmpty(paramEntry(methods{1}, 'animation type'));
+                testCase.verifyEqual(carriedValue(report, methods{1}, 'animType'), 4);
+            end
             testCase.verifyEqual(methodParam(methods{1}, 'viewing distance'), 57);
             testCase.verifyEqual(methodParam(methods{1}, 'color depth'), 8);
             testCase.verifyNotEmpty(paramEntry(methods{1}, 'background duration after stimulus'));
@@ -266,11 +274,15 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(methodParam(own, 'pattern low color'), [0 0 0]);
             testCase.verifyEqual(methodParam(own, 'repetition count'), 1);
             testCase.verifyEqual(paramEntry(own, 'repetition count').variable.node, 'EMPTY:0000514');
-            % windowShape: row T27 is open, so it is carried on the
-            % presentation's manipulation (its id is the presentation's),
-            % not written as a label (INVERTED 2026-12-09; carry-201)
+            % windowShape: carried on the presentation's manipulation (its id
+            % is the presentation's), not written as a label, while the term
+            % registry in use holds no node for the alignment terms
+            % (INVERTED 2026-12-09; carry-201); once it does, code 0 is
+            % written as three values ([aperture shape split three ways],
+            % [aperture alignment definitions]): Rectangle, screen-aligned,
+            % central region not removed
             testCase.verifyEmpty(paramEntry(own, 'window shape'));
-            testCase.verifyEqual(carriedValue(report, m, 'windowShape'), 0);
+            verifyAperture(testCase, report, own, m, 0, 'NCIT:C48347', 'EMPTY:0000566', false);
             testCase.verifyEqual(methodParam(own, 'background duration after stimulus'), 3);
             seed = paramEntry(own, 'Random Seed');
             testCase.verifyNotEmpty(seed, 'randState is the registered Random Seed');
@@ -901,6 +913,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % INVERTED 2026-12-09: M and K_absmax were pinned as label
             % entries; [stimulus parameter terms batch 2] V4 and [stimulus
             % parameters by a closed mapping] carry them (carry-201).
+            % the kind here has no registered kind term; this test is of its
+            % recipe, so the T19 check is off ([unreadable presentation file
+            % stays attached; term check after nodes] (2): once it is on, an
+            % unregistered kind is refused, which
+            % testWithTheStimulusTermCheckOnAnUnregisteredKindIsRefused covers)
+            prev = ndi.migrate.internal.stimulusTermCheck('-force', false);
+            testCase.addTeardown(@() ndi.migrate.internal.stimulusTermCheck('-force', prev));
             pres = presentationBody('pres_hartley', 1, hartleyGeneratorStim());
             [m, methods, report] = emit(testCase, pres);
             testCase.verifyTrue(isItemManipulation(m));
@@ -954,16 +973,31 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').node, 'EMPTY:0000366');
             testCase.verifyEqual(report.flashed_bars, 2);
             testCase.verifyEqual(report.uniform_fields_kept, 0);
-            % lineoffset and windowShape are carried, each on its own method
+            % lineoffset and windowShape are carried, each on its own method,
+            % while the term registry in use holds no node for their terms
             % (INVERTED 2026-12-09: the labels 'line offset' and 'window
-            % shape' were pinned; carry-201)
+            % shape' were pinned; carry-201); once it does, lineoffset is
+            % written in pixels ([offset terms minted and color range unit],
+            % EMPTY:0000569) and windowShape as three values (below)
             testCase.verifyEmpty(paramEntry(methods{1}, 'line offset'));
-            testCase.verifyEqual(carriedValue(report, methods{1}, 'lineoffset'), -196);
-            testCase.verifyEqual(carriedValue(report, methods{2}, 'lineoffset'), -189);
+            if minted('line stimulus offset from receptive field center')
+                lo = 'line stimulus offset from receptive field center';
+                testCase.verifyEqual(methodParam(methods{1}, lo), -196);
+                testCase.verifyEqual(methodParam(methods{2}, lo), -189);
+                testCase.verifyEqual(paramEntry(methods{1}, lo).variable.node, 'EMPTY:0000569');
+                testCase.verifyEmpty(carriedValue(report, methods{1}, 'lineoffset'));
+            else
+                testCase.verifyEqual(carriedValue(report, methods{1}, 'lineoffset'), -196);
+                testCase.verifyEqual(carriedValue(report, methods{2}, 'lineoffset'), -189);
+            end
             testCase.verifyEqual(methodParam(methods{1}, 'spatial waveform'), 'Uniform');
             testCase.verifyEqual(ndi.v2.blockOf(paramEntry(methods{1}, 'spatial waveform'), 'term', 'node'), 'NCIT:C73944');
             testCase.verifyEqual(methodParam(methods{1}, 'Ordinal Position'), 1);
-            testCase.verifyEqual(carriedValue(report, methods{1}, 'windowShape'), 2);
+            % windowShape 2: Rectangle, orientation-aligned, central region
+            % not removed ([aperture shape split three ways], [aperture
+            % alignment definitions]), or carried (above)
+            verifyAperture(testCase, report, methods{1}, methods{1}, 2, ...
+                'NCIT:C48347', 'EMPTY:0000567', false);
             testCase.verifyEqual(methodParam(methods{1}, 'stimulus rectangle'), ...
                 [-57 336 743 343]);
             testCase.verifyEqual(ndi.v2.blockOf(methods{3}, 'method', 'term').name, 'blank screen');
@@ -975,6 +1009,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
 
         function testAWideImageType0FieldKeepsUniformLuminanceAndIsCounted(testCase)
             % [flashed bar]: short side > 50 px is not a bar
+            % the kind here has no registered kind term; this test is of its
+            % recipe, so the T19 check is off ([unreadable presentation file
+            % stays attached; term check after nodes] (2): once it is on, an
+            % unregistered kind is refused, which
+            % testWithTheStimulusTermCheckOnAnUnregisteredKindIsRefused covers)
+            prev = ndi.migrate.internal.stimulusTermCheck('-force', false);
+            testCase.addTeardown(@() ndi.migrate.internal.stimulusTermCheck('-force', prev));
             wide = barStim(-196);
             wide.parameters.rect = [0 0 800 600];
             pres = presentationBody('pres_field', [1 2], { wide, blankStim() });
@@ -1060,9 +1101,19 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             testCase.verifyEqual(numel(methods), 3);
             testCase.verifyEqual(ndi.v2.blockOf(methods{1}, 'method', 'term').name, 'shape movie');
             testCase.verifyEqual(methodParam(methods{1}, 'Orientation'), 0);
-            % disparity is carried (INVERTED 2026-12-09; row T73 is open)
+            % disparity is carried (INVERTED 2026-12-09; row T73 was open)
+            % while the term registry in use holds no node for it; once it
+            % does ([offset terms minted and color range unit],
+            % EMPTY:0000570) it is written in cm
             testCase.verifyEmpty(paramEntry(methods{2}, 'disparity'));
-            testCase.verifyEqual(carriedValue(report, methods{2}, 'disparity'), -40);
+            if minted('stereoscopic depth offset from screen plane')
+                dp = 'stereoscopic depth offset from screen plane';
+                testCase.verifyEqual(methodParam(methods{2}, dp), -40);
+                testCase.verifyEqual(paramEntry(methods{2}, dp).variable.node, 'EMPTY:0000570');
+                testCase.verifyEmpty(carriedValue(report, methods{2}, 'disparity'));
+            else
+                testCase.verifyEqual(carriedValue(report, methods{2}, 'disparity'), -40);
+            end
             testCase.verifyEmpty(paramEntry(methods{2}, 'Orientation'));
             testCase.verifyEqual(methodParam(methods{2}, 'Number of Frames'), 160);
             testCase.verifyEqual(methodParam(methods{2}, 'interstimulus interval'), 0.01);
@@ -1446,6 +1497,13 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             % without enumeration]: one method, the base grating's settings
             % and the three lists as entries; the presentation's notes says
             % the flashes are not listed in v1.
+            % the kind here has no registered kind term; this test is of its
+            % recipe, so the T19 check is off ([unreadable presentation file
+            % stays attached; term check after nodes] (2): once it is on, an
+            % unregistered kind is refused, which
+            % testWithTheStimulusTermCheckOnAnUnregisteredKindIsRefused covers)
+            prev = ndi.migrate.internal.stimulusTermCheck('-force', false);
+            testCase.addTeardown(@() ndi.migrate.internal.stimulusTermCheck('-force', prev));
             pres = presentationBody('pres_rcg', [1 1], {newStimDefault('rcgratingstim')});
             [m, methods, report] = emit(testCase, pres);
             testCase.verifyEmpty(report.reason);
@@ -2225,6 +2283,30 @@ n = '';
 if iscell(t) && ~isempty(t); t = t{1}; end
 if isstruct(t) && isfield(t, 'name'); n = char(t(1).name);
 elseif ischar(t) || isstring(t); n = char(t); end
+end
+
+function tf = minted(name)
+% the term registry in use holds a node for this decided stimulus setting
+% term (ndi.migrate.internal.stimulusSettingTerm reads it from there)
+t = ndi.migrate.internal.stimulusSettingTerm(name);
+tf = isstruct(t) && ~isempty(t.node);
+end
+
+function verifyAperture(testCase, report, doc, carrier, code, shape, alignment, removed)
+% windowShape CODE on DOC: written as {shape, alignment, central region
+% removed} ([aperture shape split three ways], [aperture alignment
+% definitions]) where the term registry in use holds the alignment terms'
+% nodes; else carried on CARRIER (carry-201)
+if minted('aperture alignment') && minted('central region removed')
+    testCase.verifyEqual(ndi.v2.blockOf(paramEntry(doc, 'stimulus aperture shape'), ...
+        'term', 'node'), shape);
+    testCase.verifyEqual(ndi.v2.blockOf(paramEntry(doc, 'aperture alignment'), ...
+        'term', 'node'), alignment);
+    testCase.verifyEqual(logical(methodParam(doc, 'central region removed')), removed);
+    testCase.verifyEmpty(carriedValue(report, carrier, 'windowShape'));
+else
+    testCase.verifyEqual(carriedValue(report, carrier, 'windowShape'), code);
+end
 end
 
 function tf = isItemManipulation(m)

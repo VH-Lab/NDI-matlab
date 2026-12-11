@@ -920,7 +920,12 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             % type'. [stimulus parameters by a closed mapping] (Jess Haley,
             % 2026-12-04): a key with no registered term (animType, row T25
             % open) is carried on the method, in the run's migration report's
-            % carried fields (carry-201), and counted
+            % carried fields (carry-201), and counted. Once the term registry
+            % in use holds the nodes of "animation type" and "drifting
+            % motion" ([animation and flicker definitions], Jess Haley,
+            % 2026-12-11), animType 4 is written as that term, not carried
+            % (ndi.migrate.internal.stimulusSettingTerm)
+            animWritten = settingMinted('animation type') && settingMinted('drifting motion');
             methods = findAllByClass(result.destination, 'method');
             carried = struct('document_id', {}, 'field', {}, 'carry', {});
             for k = 1:numel(result.migrationReport)
@@ -947,14 +952,19 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                     nameOnly = nameOnly + ~(isstruct(v) && isfield(v, 'node') && ~isempty(v.node));
                 end
                 mine = carried(strcmp({carried.document_id}, char(ndi.document.idOf(methods{k}))));
+                animCarried = any(strcmp({mine.field}, 'stimuli.parameters.animType'));
+                animOk = ~any(strcmp(names, 'animation type')) && animCarried;
+                if animWritten
+                    animOk = any(strcmp(names, 'animation type')) && ~animCarried;
+                end
                 if any(strcmp(names, 'Orientation')) && any(strcmp(names, 'pattern high color')) ...
-                        && ~any(strcmp(names, 'animation type')) ...
-                        && any(strcmp({mine.field}, 'stimuli.parameters.animType'))
+                        && animOk
                     withUnread = withUnread + 1;
                 end
             end
             verifyEqual(testCase, withUnread, 2, ['each grating''s method writes its ' ...
-                'mapped periodicstim keys and carries animType. ' resultDiag(result)]);
+                'mapped periodicstim keys and carries animType (or writes it, once ' ...
+                'its terms are registered). ' resultDiag(result)]);
             verifyEqual(testCase, nameOnly, 0, 'a method parameter is written name-only');
             verifyTrue(testCase, all(strcmp({carried.carry}, 'carry-201')), ...
                 'every carried stimulus key cites carry-201');
@@ -1798,6 +1808,13 @@ body.base = struct('id', presId, 'session_id', session(), ...
     'name', 'sp', 'datestamp', datestamp());
 body.stimulus_presentation = struct('presentation_order', [1 2], ...
     'presentation_time', [trialTime(0, 4) trialTime(5, 9)], 'stimuli', [s1 s2]);
+end
+
+function tf = settingMinted(name)
+% the term registry in use holds a node for this decided stimulus setting
+% term (ndi.migrate.internal.stimulusSettingTerm reads it from there)
+t = ndi.migrate.internal.stimulusSettingTerm(name);
+tf = isstruct(t) && ~isempty(t.node);
 end
 
 function body = makeGratingPresentation(presId, stimEl)

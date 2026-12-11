@@ -541,10 +541,17 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'File name').value, 'frame');
             testCase.verifyEqual(entryOf(r, 'Directory name').value, ...
                 '/Users/vhlab/Documents/depackaged');
-            % background keeps its number with no unit: the unit "fraction of
-            % the low-to-high color range" is still open
+            % background keeps its number with no unit while the term registry
+            % in use holds no node for the unit "fraction of the low-to-high
+            % color range"; once it does ([offset terms minted and color range
+            % unit], EMPTY:0000571) the number is written in that unit
             e = entryOf(r, 'stimulus background color');
-            testCase.verifyEqual([e.value, double(isempty(e.unit))], [0.5 1]);
+            if minted('fraction of the low-to-high color range')
+                testCase.verifyEqual(e.value, 0.5);
+                testCase.verifyEqual(e.unit.node, 'EMPTY:0000571');
+            else
+                testCase.verifyEqual([e.value, double(isempty(e.unit))], [0.5 1]);
+            end
             % 13 fields + color depth (dispprefs empty: no entry)
             testCase.verifyEqual(numel(r.parameters), 14);
             verifyUniqueVariables(testCase, r);
@@ -1484,6 +1491,18 @@ codes = {'imageType', {'NCIT:C73944', 'wikidata:Q1136640', 'wikidata:Q207527', .
          'order', {'EMPTY:0000544', 'NCIT:C60702'}, [0 1]; ...
          'correlator_sign', {'EMPTY:0000542', 'EMPTY:0000543'}, [-1 1]; ...
          'shape', {'NCIT:C48347', 'NCIT:C73492'}, [0 1]};
+% the rows written once the term registry in use holds the nodes of their
+% decided terms (stimulusSettingTerm '-pending'): animType and flickerType
+% by their codes ([animation and flicker values], [animation and flicker
+% definitions]), and windowShape's three values back to the one code
+% ([aperture shape split three ways]: rectangle, screen-aligned = 0; oval,
+% screen-aligned = 1; rectangle, orientation-aligned = 2; oval,
+% orientation-aligned = 3; the same with the central region removed = 6 and
+% 7, [aperture alignment definitions] renaming grating-aligned)
+pendingCodes = {'EMPTY:0000559', 'animType', {'NCIT:C73944', 'wikidata:Q1136640', ...
+        'wikidata:Q207527', 'wikidata:Q1742397', 'EMPTY:0000560'}, 0:4; ...
+    'EMPTY:0000561', 'flickerType', {'EMPTY:0000562', 'EMPTY:0000563', 'EMPTY:0000564'}, 0:2};
+aperture = struct('shape', '', 'alignment', '', 'removed', []);
 v1 = struct();
 flashSeconds = [];
 offsetUnit = [];
@@ -1492,7 +1511,27 @@ for k = 1:numel(r.parameters)
     e = r.parameters(k);
     assert(isstruct(e.variable), 'a name-only variable: %s', nameOf(e.variable));
     node = e.variable.node;
+    c = pendingCodes(strcmp(pendingCodes(:, 1), node), :);
+    if ~isempty(c)
+        v1.(c{2}) = c{4}(strcmp(c{3}, e.value.node));
+        continue;
+    end
     switch node
+        case 'EMPTY:0000503'
+            aperture.shape = e.value.node;   % stimulus aperture shape
+            continue;
+        case 'EMPTY:0000565'
+            aperture.alignment = e.value.node;   % aperture alignment
+            continue;
+        case 'EMPTY:0000568'
+            aperture.removed = logical(e.value);   % central region removed
+            continue;
+        case 'EMPTY:0000569'
+            v1.lineoffset = e.value;   % [offset terms minted and color range unit]
+            continue;
+        case 'EMPTY:0000570'
+            v1.disparity = e.value;   % [offset terms minted and color range unit]
+            continue;
         case 'wikidata:Q690110'
             continue;   % the colour depth (not a v1 field)
         case 'EMPTY:0000500'
@@ -1529,6 +1568,21 @@ for k = 1:numel(r.parameters)
         offsetUnit = e.unit;
     end
     v1.(f) = v;
+end
+if ~isempty(aperture.shape)
+    % [aperture shape split three ways]: {shape, alignment, removed} -> code
+    apertureCodes = {'NCIT:C48347', 'EMPTY:0000566', false, 0; ...
+        'NCIT:C48345', 'EMPTY:0000566', false, 1; ...
+        'NCIT:C48347', 'EMPTY:0000567', false, 2; ...
+        'NCIT:C48345', 'EMPTY:0000567', false, 3; ...
+        'NCIT:C48347', 'EMPTY:0000567', true, 6; ...
+        'NCIT:C48345', 'EMPTY:0000567', true, 7};
+    hit = strcmp(apertureCodes(:, 1), aperture.shape) & ...
+        strcmp(apertureCodes(:, 2), aperture.alignment) & ...
+        cellfun(@(x) isequal(x, aperture.removed), apertureCodes(:, 3));
+    assert(nnz(hit) == 1, 'windowShape: no code for %s, %s, %d', aperture.shape, ...
+        aperture.alignment, aperture.removed);
+    v1.windowShape = apertureCodes{hit, 4};
 end
 if ~isempty(flashSeconds)
     v1.bgpause = [flashSeconds, v1.bgpause];
