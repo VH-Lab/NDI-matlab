@@ -46,7 +46,12 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             P = ndi.v2.relationPasses();
             testCase.verifyNotEmpty(P.names, 'the registry binds relations');
             testCase.verifyEqual(P.distributive, {'member_of'});
-            testCase.verifyEqual(P.context, {'contained_in'});
+            % `connected to` (a probe's wiring to its rig) passes context
+            % since the session index walks context relations (did-schema
+            % did_v2_go_forward_class_audit.md [session index walks
+            % relations], Jess Haley, 2026-12-11; the row's change from
+            % `nothing` is proposed, not decided)
+            testCase.verifyEqual(sort(P.context), {'connected_to', 'contained_in'});
             for r = {'part_of', 'sample_of', 'instance_of'}
                 testCase.verifyTrue(ismember(r{1}, P.assertions), r{1});
             end
@@ -62,7 +67,7 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             % ndi.entity takes its distributive and context relations from
             % the same registry
             testCase.verifyEqual(ndi.entity.distributiveRelations(), {'member_of'});
-            testCase.verifyEqual(ndi.entity.contextRelations(), {'contained_in'});
+            testCase.verifyEqual(sort(ndi.entity.contextRelations()), {'connected_to', 'contained_in'});
             testCase.verifyTrue(P.declared, 'the registry declares passes');
             testCase.verifyTrue(ismember('included_in', P.nothing));
             testCase.verifyTrue(ismember('same_as', P.nothing));
