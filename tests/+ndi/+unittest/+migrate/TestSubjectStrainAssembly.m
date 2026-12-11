@@ -209,7 +209,11 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyFalse(isfield(sd, 'strain'));
             testCase.verifyFalse((isfield(sd, 'base') && isfield(sd.base, 'name')), ...
                 'V_eta documents never write base.name (#73 item 54)');
-            testCase.verifyNotEmpty(sessionOf(sd));
+            if ~ndi.v2.sessionIsStated()
+                testCase.verifyNotEmpty(sessionOf(sd));
+            else
+                testCase.verifyEmpty(sessionOf(sd), 'where membership is stated a v2 body stores no session');
+            end
         end
 
         function testSpeciesAndGeneticStrainTypeAreAssertedOfTheStrain(testCase)
@@ -635,7 +639,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(report.cross_session_groups, 1);
             testCase.verifyEqual(report.cross_session_collapsible, 1);
             sessions = sort(cellfun(@(b) sessionOf(b), e, 'UniformOutput', false));
-            testCase.verifyEqual(sessions, {'sess_A', 'sess_B'});
+            verifyStoredSession(testCase, sessions, {'sess_A', 'sess_B'});
         end
 
         function testInADatasetOneStrainIsOneEntityAtTheDatasetLevel(testCase)
@@ -653,16 +657,16 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(report.cross_session_merged, 1);
             e = strainEntities(minted);
             testCase.verifyEqual(numel(e), 1);
-            testCase.verifyEqual(sessionOf(e{1}), 'ds_1');
+            verifyStoredSession(testCase, sessionOf(e{1}), 'ds_1');
             % its assertions live with it
             g = assertionsAbout(minted, ndi.document.idOf(e{1}), 'species');
-            testCase.verifyEqual(sessionOf(g{1}), 'ds_1');
+            verifyStoredSession(testCase, sessionOf(g{1}), 'ds_1');
             % each worm, in its own session, is an instance_of the one strain
             for w = {'worm_sess_A', 'worm_sess_B'}
                 r = relations(minted, w{1}, 'instance_of');
                 testCase.verifyNumElements(r, 1);
                 testCase.verifyEqual(depValue(r{1}, 'parent_id'), ndi.document.idOf(e{1}));
-                testCase.verifyEqual(sessionOf(r{1}), strrep(w{1}, 'worm_', ''));
+                verifyStoredSession(testCase, sessionOf(r{1}), strrep(w{1}, 'worm_', ''));
             end
         end
 
@@ -1650,4 +1654,19 @@ function n = stampName(p)
 % the creation timestamp's field in a flat document
 n = 'creation_timestamp';
 if isfield(p, 'document_creation_timestamp'), n = 'document_creation_timestamp'; end
+end
+
+function verifyStoredSession(testCase, actual, expected, varargin)
+% the session a minted body STORES: EXPECTED on a schema that stores the
+% session; none where membership is stated (ndi.v2.sessionIsStated: a v2
+% body carries no session id, and the session index derives its sessions)
+if ndi.v2.sessionIsStated()
+    if iscell(actual)
+        testCase.verifyTrue(all(cellfun(@isempty, actual)), varargin{:});
+    else
+        testCase.verifyEmpty(actual, varargin{:});
+    end
+else
+    testCase.verifyEqual(actual, expected, varargin{:});
+end
 end
