@@ -166,7 +166,14 @@ classdef filefind < ndi.time.syncrule
                             return;
                         end
                     end
-                    error(['No file matched ' ndi_syncrule_filefind_obj.parameters.syncfilename '.']);
+                    % These two epochs have no synchronization file, so this rule
+                    % cannot link them. Other epochs are not affected.
+                    warning('ndi:time:syncrule:filefind:NoSyncFile', ...
+                        ['No file matched ' ndi_syncrule_filefind_obj.parameters.syncfilename ...
+                        ' for epochs ' epochnode_a.epoch_id ' and ' epochnode_b.epoch_id '; they are not synchronized by this rule.']);
+                    cost = [];
+                    mapping = [];
+                    return;
                 end
 
                 % here is b->a
@@ -184,7 +191,14 @@ classdef filefind < ndi.time.syncrule
                             return;
                         end
                     end
-                    error(['No file matched ' ndi_syncrule_filefind_obj.parameters.syncfilename '.']);
+                    % These two epochs have no synchronization file, so this rule
+                    % cannot link them. Other epochs are not affected.
+                    warning('ndi:time:syncrule:filefind:NoSyncFile', ...
+                        ['No file matched ' ndi_syncrule_filefind_obj.parameters.syncfilename ...
+                        ' for epochs ' epochnode_a.epoch_id ' and ' epochnode_b.epoch_id '; they are not synchronized by this rule.']);
+                    cost = [];
+                    mapping = [];
+                    return;
                 end
             end
         end % apply

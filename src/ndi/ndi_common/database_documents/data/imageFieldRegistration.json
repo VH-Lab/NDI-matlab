@@ -1,0 +1,35 @@
+{
+	"document_class": {
+		"definition": "$NDIDOCUMENTPATH\/data\/imageFieldRegistration.json",
+		"validation": "$NDISCHEMAPATH\/data\/imageFieldRegistration_schema.json",
+		"class_name": "imageFieldRegistration",
+		"property_list_name": "imageFieldRegistration",
+		"class_version": 1,
+		"superclasses": [
+			{
+				"definition": "$NDIDOCUMENTPATH\/base.json"
+			},
+			{
+				"definition": "$NDIDOCUMENTPATH\/epochid.json"
+			}
+		]
+	},
+	"depends_on": [
+		{
+			"name": "image_element_id",
+			"value": ""
+		}
+	],
+	"imageFieldRegistration": {
+		"group_name": "",
+		"reference_epochid": "",
+		"depth": 0,
+		"depth_units": "micrometer",
+		"offset_x": 0,
+		"offset_y": 0,
+		"initial_drift_x": 0,
+		"initial_drift_y": 0,
+		"has_drift_correction": 0,
+		"coord_units": "pixel"
+	}
+}

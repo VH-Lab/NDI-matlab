@@ -1,0 +1,16 @@
+{
+  "Name": "vhvis_spike2",
+  "DaqSystemClass": "ndi.daq.system.mfdaq",
+  "DaqReaderClass": "ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2nosmr",
+  "MetadataReaderClass": "ndi.daq.metadatareader.NewStimStims",
+  "EpochProbeMapClass": "ndi.setup.epoch.epochprobemap_daqsystem_vhlab",
+  "FileParameters": [
+    "reference.txt",
+    "stimtimes.txt",
+    "stims.mat"
+  ],
+  "DaqReaderFileParameters": [],
+  "MetadataReaderFileParameters": "stims.mat",
+  "EpochProbeMapFileParameters": "stimtimes.txt",
+  "HasEpochDirectories": true
+}

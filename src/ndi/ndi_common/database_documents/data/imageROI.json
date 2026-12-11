@@ -1,0 +1,31 @@
+{
+	"document_class": {
+		"definition":           "$NDIDOCUMENTPATH\/data\/imageROI.json",
+		"validation":           "$NDISCHEMAPATH\/data\/imageROI_schema.json",
+		"class_name":           "imageROI",
+		"property_list_name":   "imageROI",
+		"class_version":        1,
+		"superclasses": [
+			{ "definition":     "$NDIDOCUMENTPATH\/base.json" },
+			{ "definition":     "$NDIDOCUMENTPATH\/epochid.json" }
+		]
+	},
+	"depends_on": [
+		{ "name": "element_id",       "value": "" },
+		{ "name": "image_element_id", "value": "" }
+	],
+	"imageROI": {
+		"label": "",
+		"present": 1,
+		"n_vertices": 0,
+		"vertices_x": [],
+		"vertices_y": [],
+		"centroid_x": 0,
+		"centroid_y": 0,
+		"pixel_indexes": [],
+		"image_size": [],
+		"coord_space": "image_pixel",
+		"coord_units": "pixel",
+		"roi_format_version": 1
+	}
+}

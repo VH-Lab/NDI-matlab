@@ -1,0 +1,142 @@
+{
+	"classname": "imageROI",
+	"superclasses": [
+		"base",
+		"epochid"
+	],
+	"depends_on": [
+		{
+			"name": "element_id",
+			"mustbenotempty": 1
+		},
+		{
+			"name": "image_element_id",
+			"mustbenotempty": 0
+		}
+	],
+	"imageROI": [
+		{
+			"name": "label",
+			"type": "string",
+			"default_value": "",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "A human-readable label for this region of interest (e.g. 'cell 12 ref t00003')."
+		},
+		{
+			"name": "present",
+			"type": "integer",
+			"default_value": 1,
+			"parameters": [
+				0,
+				1,
+				0,
+				0
+			],
+			"queryable": 1,
+			"documentation": "1 if the object that the region of interest follows (for example, a cell) is visible in the images of this epoch, 0 if the investigator marked it as not present. When it is 0, the outline describes where the object was last seen."
+		},
+		{
+			"name": "n_vertices",
+			"type": "integer",
+			"default_value": 0,
+			"parameters": [
+				0,
+				1000000,
+				0,
+				0
+			],
+			"queryable": 1,
+			"documentation": "Number of vertices of the outline polygon. Zero if only pixel_indexes describes the region."
+		},
+		{
+			"name": "vertices_x",
+			"type": "matrix",
+			"default_value": [],
+			"parameters": [
+				NaN,
+				NaN
+			],
+			"queryable": 0,
+			"documentation": "Outline x coordinates (image columns) in COORD_SPACE as a column vector whose length equals n_vertices. Empty if there is no outline."
+		},
+		{
+			"name": "vertices_y",
+			"type": "matrix",
+			"default_value": [],
+			"parameters": [
+				NaN,
+				NaN
+			],
+			"queryable": 0,
+			"documentation": "Outline y coordinates (image rows) in COORD_SPACE as a column vector, same length as vertices_x."
+		},
+		{
+			"name": "centroid_x",
+			"type": "double",
+			"default_value": [0],
+			"parameters": [-10000000,10000000,1],
+			"queryable": 1,
+			"documentation": "The x coordinate of the center of the region in COORD_SPACE."
+		},
+		{
+			"name": "centroid_y",
+			"type": "double",
+			"default_value": [0],
+			"parameters": [-10000000,10000000,1],
+			"queryable": 1,
+			"documentation": "The y coordinate of the center of the region in COORD_SPACE."
+		},
+		{
+			"name": "pixel_indexes",
+			"type": "matrix",
+			"default_value": [],
+			"parameters": [
+				NaN,
+				NaN
+			],
+			"queryable": 0,
+			"documentation": "The pixels that belong to the region, as a column vector of 1-based, column-major linear indexes into a single image of size IMAGE_SIZE (as returned by the Matlab function sub2ind). Empty if only the outline describes the region or if the region has no pixels in the image."
+		},
+		{
+			"name": "image_size",
+			"type": "matrix",
+			"default_value": [],
+			"parameters": [
+				NaN,
+				NaN
+			],
+			"queryable": 0,
+			"documentation": "The size [rows columns] of the image that pixel_indexes refers to. Empty if it is not known."
+		},
+		{
+			"name": "coord_space",
+			"type": "string",
+			"default_value": "image_pixel",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "The coordinate system of the vertices and the centroid. 'image_pixel' is the pixel grid of the frames of the imaging element in this epoch, with x counting columns and y counting rows, starting at 1."
+		},
+		{
+			"name": "coord_units",
+			"type": "string",
+			"default_value": "pixel",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "The units of the vertices and the centroid."
+		},
+		{
+			"name": "roi_format_version",
+			"type": "integer",
+			"default_value": 1,
+			"parameters": [
+				1,
+				1000,
+				0,
+				0
+			],
+			"queryable": 1,
+			"documentation": "Version of the representation. 1 is a simple closed polygon (vertices_x, vertices_y) and/or a list of pixel indexes in a single two-dimensional image."
+		}
+	]
+}
