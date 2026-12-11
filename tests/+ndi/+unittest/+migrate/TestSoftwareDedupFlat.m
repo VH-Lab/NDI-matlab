@@ -164,7 +164,9 @@ s.document_class = struct('class_name', 'entity', 'class_version', '1.0.0', ...
 s.depends_on = struct('name', {}, 'value', {});
 s.id = id;
 s.creation_timestamp = '2024-01-01T00:00:00.000Z';
-s.entity_type = struct('node', 'IAO:0000010', 'name', 'software');
+% the entity type under the name the loaded schema declares (entity_type
+% after the switch; `type` on a flat copy of a schema that still declares it)
+s.(ndi.v2.flatFieldName('entity', 'type')) = struct('node', 'IAO:0000010', 'name', 'software');
 s.name = name;
 s.local_identifier = name;
 end
@@ -178,7 +180,7 @@ d.document_class = struct('class_name', 'entity', 'class_version', '1.0.0', ...
 d.depends_on = struct('name', {}, 'value', {});
 d.id = id;
 d.creation_timestamp = '2024-01-01T00:00:00.000Z';
-d.entity_type = struct('node', 'NCIT:C47824', 'name', 'dataset');
+d.(ndi.v2.flatFieldName('entity', 'type')) = struct('node', 'NCIT:C47824', 'name', 'dataset');
 d.name = 'ds';
 end
 
