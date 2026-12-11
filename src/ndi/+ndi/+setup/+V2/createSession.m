@@ -101,6 +101,11 @@ docs = sessionRecord(reference, sid, 'Name', options.Name, ...
     'StudyIds', options.StudyIds, 'Id', docId);
 
 docs = [docs, reshape(options.Documents, 1, [])];
+% each subject's and rig's "participates in" relation to this session, where
+% membership is stated and the documents do not hold it already ([every
+% subject states its session], [every rig states its session], Jess Haley,
+% 2026-12-11; ndi.setup.V2.sessionParticipation)
+docs = [docs, ndi.setup.V2.sessionParticipation(docs, sid)];
 stated = ndi.v2.sessionIsStated();
 for k = 1:numel(docs)
     if stated && isempty(ndi.v2.storedSessionId(docs{k})) && did2.schema.isV2Stamp(docs{k})
