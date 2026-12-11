@@ -117,6 +117,47 @@ classdef TestRigClasses < matlab.unittest.TestCase
                 'ndi:setup:V2:rigFileFormatAssertions:badPattern');
         end
 
+        function testThePredStimulusRigIsChosenByItsMarker(testCase)
+            % [stimulus marker signal terms], [PRED rigs settled] (2), (3):
+            % the PRED rigs' Intan RHD files and NDI epoch probe map file;
+            % the stimulus rig's active-low pulse marker chooses the Rayo
+            % lab reader through NDR 'intan'
+            f = {struct('node', 'EMPTY:0000549', 'name', 'Intan RHD format'), ...
+                struct('node', 'EMPTY:0000552', 'name', 'NDI epoch probe map format')};
+            C = ndi.daq.rigClasses(f);
+            testCase.verifyEqual(C.reader, 'ndi.daq.reader.mfdaq.intan', ...
+                'with no marker: NDI''s Intan reader, as for the other rigs');
+            testCase.verifyEqual(C.probeMap, 'ndi.epoch.epochprobemap_daqsystem');
+            testCase.verifyEmpty(C.metadataReaders);
+            m = {struct('node', 'EMPTY:0000587', 'name', 'active-low pulse')};
+            C = ndi.daq.rigClasses(f, m);
+            testCase.verifyEqual(C.reader, 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries');
+            testCase.verifyEqual(C.ndrReader, 'intan');
+            testCase.verifyEqual(C.probeMapFormat, 2);
+            testCase.verifyNumElements(C.metadataReaders, 1);
+            testCase.verifyEqual(C.metadataReaders(1).class, 'ndi.daq.metadatareader.RayoLabStims');
+            sys = ndi.daq.rigFromFormats([], 'rayo_stim', f, ...
+                {'([^/]+)_[0-9]{6}_[0-9]{6}\.rhd', '([^/]+)_[0-9]{6}_[0-9]{6}\._epochprobemap\.txt'}, m);
+            testCase.verifyClass(sys.daqreader, ?ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries);
+            testCase.verifyClass(sys.daqmetadatareader{1}, ?ndi.daq.metadatareader.RayoLabStims);
+        end
+
+        function testTheWriterStatesTheStimulusMarker(testCase)
+            testCase.assumeTrue(~isempty(which('did2.build.statement')), ...
+                'did2.build (DID-matlab V2) is not on the path');
+            schemaPath = getenv('DID_SCHEMA_PATH');
+            testCase.assumeTrue(~isempty(schemaPath) && ...
+                isfile(ndi.v2.schemaFile(schemaPath, 'assertion.json')), ...
+                'DID_SCHEMA_PATH does not hold a v2 schema with `assertion`');
+            docs = ndi.setup.V2.rigStimulusMarkerAssertion('dev_1', 'session_1');
+            testCase.verifyNumElements(docs, 1);
+            t = jsonencode(docs{1});
+            for want = {'"stimulus marker signal"', '"EMPTY:0000586"', '"active-low pulse"', ...
+                    '"EMPTY:0000587"', '"digital input channel"', '"count":1', '"dev_1"'}
+                testCase.verifyTrue(contains(t, want{1}), want{1});
+            end
+        end
+
         function testAMetadataFileIsFoundOnItsFullPath(testCase)
             rx = ndi.daq.fullPathRegexp('([^/]+)/stims\.mat');
             testCase.verifyNotEmpty(regexpi('/data/s/t00001/stims.mat', rx, 'once'));
