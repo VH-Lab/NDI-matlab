@@ -5,8 +5,9 @@ classdef TestSecondPassTermCheck < matlab.unittest.TestCase
 %
 %   ndi.migrate.internal.termRegistryOff stays only where a builder still
 %   writes a term the registry does not hold: the stimulus-kind method terms
-%   (stimulusMethod), the control pairing's method and parameter
-%   (stimulusPresentationToItem controlCalculation), and, only when written,
+%   (stimulusMethod), the control pairing's drafted label for a rule the
+%   decision does not name (stimulusPresentationToItem controlCalculation;
+%   the decided rule builds armed, TestControlCovariate), and, only when written,
 %   the setup start and shutdown end covariates of a presentation and the
 %   stimulator's event observations (itemBody, ndi.migrate.local
 %   resolveStimulatorEvents): decided terms still to be minted ([terms owed
