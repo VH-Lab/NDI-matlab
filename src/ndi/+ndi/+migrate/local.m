@@ -4375,6 +4375,12 @@ report = struct('plans', numel(plans), 'presentations_written', 0, ...
 if isempty(plans)
     return;
 end
+if isempty(ndiDir)
+    % no store to write the bodies into: nothing is written, counted
+    report.reverted = numel(plans);
+    report.reverted_reasons{end+1} = 'no NDI directory to write the event bodies into';
+    return;
+end
 storeDir = fullfile(ndiDir, 'files');
 docs = convertResult.migrated;
 idx = containers.Map('KeyType', 'char', 'ValueType', 'double');
@@ -4472,15 +4478,18 @@ for p = 1:numel(plans)
         report.reverted_reasons{end+1} = [plan.presentation_id ': ' ME.message];
         continue;
     end
-    if ~isempty(sub.quarantine) || numel(sub.migrated) ~= 1 + numel(made)
+    if ~isempty(sub.quarantine) || numel(sub.migrated) ~= 1 + numel(made) ...
+            || ~any(cellfun(@(d) strcmp(char(d.get('base.id')), plan.presentation_id), sub.migrated))
         deleteWritten(written);
         report.reverted = report.reverted + 1;
         report.reverted_reasons{end+1} = sprintf('%s: %d document(s) quarantined', ...
             plan.presentation_id, numel(sub.quarantine));
         continue;
     end
-    docs{idx(plan.presentation_id)} = sub.migrated{1};
-    added = [added, sub.migrated(2:end)]; %#ok<AGROW>
+    subIds = cellfun(@(d) char(d.get('base.id')), sub.migrated, 'UniformOutput', false);
+    isManip = strcmp(subIds, plan.presentation_id);
+    docs{idx(plan.presentation_id)} = sub.migrated{find(isManip, 1)};
+    added = [added, sub.migrated(~isManip)]; %#ok<AGROW>
     report.presentations_written = report.presentations_written + 1;
     report.observations_written = report.observations_written + numel(plan.channels);
     report.events_written = report.events_written + nEvents;
