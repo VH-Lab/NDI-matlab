@@ -1326,9 +1326,35 @@ end
 end
 
 function s = resultDiag(result)
-s = sprintf('[migrated %d, quarantined %d, edges %d] %s', ...
+s = sprintf('[migrated %d, quarantined %d, edges %d] %s; orphans: %s', ...
     result.summary.total, numel(result.quarantine), ...
-    result.references.edges_examined, quarantineDiag(result));
+    result.references.edges_examined, quarantineDiag(result), orphanDiag(result));
+end
+
+function s = orphanDiag(result)
+% each orphan by name (document, edge, missing target), as
+% TestMigrateLocalEta's resultDiag prints them: a bare count says only that
+% the graph does not close
+s = '(none)';
+if ~isfield(result, 'references') || ~isstruct(result.references) ...
+        || ~isfield(result.references, 'orphans')
+    return;
+end
+rows = {};
+for k = 1:numel(result.references.orphans)
+    o = result.references.orphans(k);
+    rows{end+1} = sprintf('%s(%s).%s -> %s', orphanField(o, 'doc_class'), ...
+        orphanField(o, 'doc_id'), orphanField(o, 'edge_name'), ...
+        orphanField(o, 'edge_document_id')); %#ok<AGROW>
+end
+if ~isempty(rows); s = strjoin(rows, ' | '); end
+end
+
+function v = orphanField(s, name)
+v = '';
+if isstruct(s) && isfield(s, name) && (ischar(s.(name)) || isstring(s.(name)))
+    v = char(s.(name));
+end
 end
 
 function doc = findSessionEntity(bodies)
