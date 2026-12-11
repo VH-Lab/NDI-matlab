@@ -23,7 +23,16 @@ classdef TestGratingRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(param(r, 'Orientation'), 45);
             testCase.verifyEqual(unit(r, 'Orientation'), struct('node', 'om:degree', 'name', 'degree'));
             testCase.verifyEqual(param(r, 'Spatial Frequency'), 0.5);
-            testCase.verifyEqual(unit(r, 'Spatial Frequency'), 'cycles per degree');
+            % [Hartley gratings and spatial frequency units] (2) (Jess Haley,
+            % 2026-12-11): "cycles per degree" is a new EMPTY unit; it was
+            % written by name, and carries its node where the registry in
+            % use holds one
+            u = unit(r, 'Spatial Frequency');
+            testCase.verifyEqual(ndi.v2.termName(u), 'cycles per degree');
+            node = ndi.migrate.internal.registryNode('cycles per degree');
+            if ~isempty(node)
+                testCase.verifyEqual(u.node, node);
+            end
             testCase.verifyEqual(param(r, 'Temporal Frequency'), 2);
             testCase.verifyEqual(unit(r, 'Temporal Frequency'), struct('node', 'om:hertz', 'name', 'hertz'));
             testCase.verifyEqual(param(r, 'Contrast'), 1);
