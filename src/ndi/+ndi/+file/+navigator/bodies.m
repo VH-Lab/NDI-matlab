@@ -44,6 +44,10 @@ classdef bodies < ndi.file.navigator
         found   % containers.Map: 'recordings' -> struct array (a cache)
     end
 
+    properties (SetAccess = protected)
+        device_id = ''   % the rig device whose recordings these are (ndi.daq.rigFromFormats)
+    end
+
     methods
         function obj = bodies(varargin)
             arguments (Repeating)
@@ -51,6 +55,22 @@ classdef bodies < ndi.file.navigator
             end
             obj = obj@ndi.file.navigator(varargin{:});
             obj.found = containers.Map();
+        end
+
+        function id = acquisitionSystemId(obj)
+            % ACQUISITIONSYSTEMID - the rig device whose recordings these are
+            id = char(obj.device_id);
+        end
+
+        function obj = withDevice(obj, deviceId)
+            % WITHDEVICE - the same navigator, for the rig device DEVICEID
+            %
+            % Once rigs are stated (ndi.v2.rigsAreStated; did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ
+            % setup is statements about the rig]) no `acquisition_configuration`
+            % names this navigator: the recording statements name the rig's
+            % device by `acquisition_system_id` (readRecordings).
+            obj.device_id = char(deviceId);
         end
 
         function id = epochid(obj, epoch_number, epochfiles)
@@ -131,18 +151,29 @@ classdef bodies < ndi.file.navigator
             if isempty(S)
                 return;
             end
-            inSession = ndi.query('base.session_id', 'exact_string', S.id(), '');
+            inSession = ndi.v2.sessionScopeQuery(S.id());   % none where membership is stated
             pattern = '';
             if ~isempty(obj.fileparameters) && ~isempty(obj.fileparameters.filematch)
                 pattern = obj.fileparameters.filematch{1};
             end
             missing = {};
-            systems = S.database_search(ndi.vintage.acquisitionConfigurationQuery() & ...
+            systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
                 ndi.query('', 'depends_on', 'epoch_file_pattern_id', obj.id()) & inSession);
+            stated = isempty(systems) && ~isempty(obj.device_id);
+            if stated
+                % a stated rig: its device is the system the statements name
+                systems = S.database_search(ndi.query('base.id', 'exact_string', obj.device_id, ''));
+                if ~isempty(pattern)
+                    pattern = ['^(?:' pattern ')$'];   % a rig file pattern is matched whole
+                end
+            end
             for a = 1:numel(systems)
                 % the class's own name field, under either class name
                 % ([acquisition configuration renamed]; ndi.vintage.objectName)
                 sysName = ndi.vintage.objectName(systems{a});
+                if stated
+                    sysName = char(ndi.v2.blockOf(systems{a}.document_properties, 'entity', 'name', ''));
+                end
                 found = ndi.vintage.systemStatements(S, systems{a}.id(), inSession);
                 for c = 1:numel(found)
                     statements = found{c};
@@ -186,7 +217,7 @@ classdef bodies < ndi.file.navigator
             S = obj.session;
             bodies = S.database_search(ndi.query('', 'isa', 'data_body', '') & ...
                 ndi.query('', 'depends_on', 'owner_id', st.id()) & ...
-                ndi.query('base.session_id', 'exact_string', S.id(), ''));
+                ndi.v2.sessionScopeQuery(S.id()));
             for b = 1:numel(bodies)
                 p = bodies{b}.document_properties;
                 name = char(ndi.v2.blockOf(p, 'data_body', 'filename', ''));   % either layout
@@ -208,21 +239,30 @@ classdef bodies < ndi.file.navigator
         end
 
         function id = statementEpoch(obj, st)
-            % The epoch a statement's relative time reference points at.
+            % The epoch a statement's relative time reference points at:
+            % its shared time's, or its inline time's own frame ([an
+            % interaction's time is shared or inline, and names its frame],
+            % Jess Haley, 2026-12-10; ndi.v2.timeClock reads either).
             arguments
                 obj (1,1) ndi.file.navigator.bodies
                 st (1,1) ndi.document
             end
             S = obj.session;
             refs = ndi.vintage.edge_n(st, 'time_reference_id');
+            times = cell(1, 0);
             for r = 1:numel(refs)
                 d = S.database_search(ndi.query('base.id', 'exact_string', refs{r}, ''));
-                if numel(d) ~= 1
-                    continue;
+                if numel(d) == 1
+                    times{end+1} = d{1}; %#ok<AGROW>
                 end
+            end
+            if isempty(refs)
+                times = {st};   % an inline time: the statement names its frame
+            end
+            for r = 1:numel(times)
                 % today's relative_time_reference (referent_id) or the time
                 % model's time_reference (frame_id; did-schema #449)
-                tr = ndi.v2.timeClock(d{1});
+                tr = ndi.v2.timeClock(times{r});
                 if isempty(tr.shape) || isempty(tr.onto)
                     continue;
                 end

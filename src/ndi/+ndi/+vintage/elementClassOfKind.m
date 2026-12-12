@@ -24,7 +24,10 @@ function objClass = elementClassOfKind(kind, elementType)
 %   2026-11-10 [element recognised by its links] and [ensemble has members]
 %   (did-schema docs/plans/did_v2_go_forward_class_audit.md). '' is the
 %   "cannot be rebuilt" answer: the caller falls back to the "ndi element
-%   class" assertion where one is present.
+%   class" assertion where one is present. Since [element class not rebuilt
+%   is carried] (Decided by Jess Haley, 2026-12-11) migration writes no such
+%   assertion: such an element is carried whole as v1, so the fallback reads
+%   only databases migrated before then.
 %
 %   See also ndi.vintage.elementFields, ndi.vintage.objectClass.
 

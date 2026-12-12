@@ -444,8 +444,11 @@ classdef syncgraph < ndi.ido
                                 ginfo.mapping{j_,i_} = mappinghere.reverse;
                             end
                             if match
-                                ginfo.syncRuleG(i_,j_) = K;
-                                ginfo.syncRuleG(j_,i_) = K;
+                                % the rule that made the mapping (the
+                                % cheapest), not the loop's last rule K
+                                % (VH-Lab/NDI-matlab#1398)
+                                ginfo.syncRuleG(i_,j_) = match;
+                                ginfo.syncRuleG(j_,i_) = match;
                             end
                         end
                     end
@@ -850,7 +853,15 @@ classdef syncgraph < ndi.ido
             % NEWDOCUMENTV2). Jess Haley 2026-11-03 [v2 line reads and writes
             % both] (did-schema did_v2_go_forward_class_audit.md): a v2
             % database is written as v2, a v1 database as v1.
-            if ~isempty(ndi_syncgraph_obj.session) && ndi_syncgraph_obj.session.writesV2()
+            % Once the schema retires `clock_alignment_policy` and
+            % `clock_alignment_configuration` (ndi.v2.rigsAreStated; [clock
+            % alignment setup is statements about the rigs], Jess Haley,
+            % 2026-12-10) the syncgraph and its rules are written as their v1
+            % documents, which ndi.session.dir reads as before; writing the
+            % rules as device relations is not built here (Proposed, not
+            % decided: see ndi.time.deviceAlignmentRules for the reader).
+            if ~isempty(ndi_syncgraph_obj.session) && ndi_syncgraph_obj.session.writesV2() ...
+                    && ~ndi.v2.rigsAreStated()
                 ndi_document_obj_set = ndi_syncgraph_obj.newdocumentV2();
                 return;
             end
@@ -920,8 +931,12 @@ classdef syncgraph < ndi.ido
             %
             % Creates a search query for the ndi.time.syncgraph object.
             %
-            sq = ndi.query({'base.id', ndi_syncgraph_obj.id() , ...
-                'base.session_id', ndi_syncgraph_obj.session.id() });
+            sq = ndi.query({'base.id', ndi_syncgraph_obj.id()});
+            if ~ndi.v2.sessionIsStated()
+                % a stated-membership v2 document has no base.session_id;
+                % the session's database_search scopes it
+                sq = sq & ndi.query({'base.session_id', ndi_syncgraph_obj.session.id()});
+            end
         end % searchquery()
     end % methods
 

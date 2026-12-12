@@ -78,14 +78,34 @@ testCase.verifyEqual(r.carried_recorded, r.carried, ...
 if isfield(result, 'migrationReport') && isstruct(result.migrationReport) ...
         && ~isempty(result.migrationReport) && isfield(result.migrationReport, 'counts')
     n = 0;
+    whole = {};
     for k = 1:numel(result.migrationReport)
         c = result.migrationReport(k).counts;
         if isfield(c, 'carried_fields')
             n = n + double(c.carried_fields);
         end
+        if isfield(result.migrationReport(k), 'carried_as_v1') ...
+                && ~isempty(result.migrationReport(k).carried_as_v1)
+            whole = [whole, {result.migrationReport(k).carried_as_v1.document_id}]; %#ok<AGROW>
+        end
     end
-    fprintf('    migration report: %d carried field(s)\n', n);
-    testCase.verifyGreaterThanOrEqual(n, r.carried, ...
-        'the migration report holds fewer carried fields than the subjects carried');
+    % an element whose subject is carried, and that a later step carries
+    % whole as v1, holds no carried field: a carried field is of a document
+    % that converts. That happens to an element no interaction names in the
+    % end ([an entity no interaction names is carried for mapping], Jess
+    % Haley, 2026-12-01), e.g. a stimulator named only by the responses,
+    % which name it no more ([a response reaches its stimulator through its
+    % presentation], Jess Haley, 2026-12-11) when its presentations are
+    % themselves carried
+    expected = r.carried;
+    laterWhole = 0;
+    if isfield(r, 'carried_element_ids')
+        laterWhole = sum(ismember(r.carried_element_ids, whole));
+        expected = r.carried - laterWhole;
+    end
+    fprintf('    migration report: %d carried field(s); %d element(s) carried whole later\n', ...
+        n, laterWhole);
+    testCase.verifyGreaterThanOrEqual(n, expected, ...
+        'the migration report holds fewer carried fields than the subjects carried (less those carried whole later)');
 end
 end

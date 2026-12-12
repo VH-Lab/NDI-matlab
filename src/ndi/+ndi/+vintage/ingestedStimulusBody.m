@@ -57,7 +57,7 @@ catch
     % to its own session anyway (ndi.session/database_search)
 end
 if ~isempty(sid)
-    q = q & ndi.query('base.session_id', 'exact_string', sid, '');
+    q = q & ndi.v2.sessionScopeQuery(sid);   % none where membership is stated
 end
 hits = session.database_search(q);
 keep = {};
@@ -68,7 +68,7 @@ for k = 1:numel(hits)
         continue;
     end
     desc = ndi.v2.notesOf(db);
-    if ~startsWith(desc, [key ' ']) || ~strcmp(textOf(db, 'filename'), 'data.bin')
+    if ~startsWith(desc, [key ' ']) || ~strcmp(textOf(db, ndi.v2.fieldName('filename')), 'data.bin')
         continue;
     end
     keep{end+1} = hits{k}; %#ok<AGROW>

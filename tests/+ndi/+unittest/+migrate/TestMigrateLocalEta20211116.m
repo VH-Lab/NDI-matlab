@@ -395,6 +395,19 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                      'no number) state no reading by themselves -- not a term that ' ...
                      'states its number''s kind, not a ChEBI substance -- so DID-matlab ' ...
                      '+migrators_j/treatment.m carries them with a needs_mapping note']};
+            if ndi.v2.rigsAreStated()
+                % once rigs are stated ([clock alignment setup is statements
+                % about the rigs], Jess Haley, 2026-12-10) a sync rule
+                % converts in pass 1 to its rig relations, and the syncgraph
+                % is the one handed back
+                declared(strcmp(declared(:, 1), 'syncrule'), :) = [];
+                declared(end+1, :) = {'syncgraph', ...
+                    ['handed back by pass 1 and listed in result.not_migrated once rigs ' ...
+                     'are stated: [rig v1 ids by own file; syncgraph rebuilt] (2) (Jess ' ...
+                     'Haley, 2026-12-11), a v1 syncgraph keeps no id and NDI rebuilds it ' ...
+                     'from the session''s rig relations (DID-matlab +migrators_j/syncgraph.m, ' ...
+                     'did2.convert.resolveClockAlignment)']};
+            end
             % `tuningcurve_calc` left on 2026-10-28: DID-matlab #272 ([tuning best
             % value is a condition], Jess Haley) rebuilds the stimids from the
             % conditions, so all 84 here convert (the deferral no longer fired).
@@ -610,7 +623,7 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
                 b = migrated{k};
                 if ~isstruct(b) || ~isfield(b, 'document_class'); continue; end
                 cn = char(b.document_class.class_name);
-                if strcmp(cn, 'entity') && ndi.v2.hasBlock(b, 'entity') && isfield(ndi.v2.blockStruct(b, 'entity'), 'type') ...
+                if strcmp(cn, 'entity') && ndi.v2.hasBlock(b, 'entity') && ~isempty(ndi.v2.blockOf(b, 'entity', 'type', [])) ...
                         && strcmp(char(ndi.v2.vocabHandle('entity_type', ndi.v2.blockOf(b, 'entity', 'type'))), 'device')
                     devices{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
                     nm = '';
@@ -1006,8 +1019,12 @@ classdef TestMigrateLocalEta20211116 < matlab.unittest.TestCase
             methods = findAllByClass(migrated, 'method');
             nBasis = 0;
             for k = 1:numel(methods)
-                if ndi.v2.hasBlock(methods{k}, 'method') && isfield(ndi.v2.blockStruct(methods{k}, 'method'), 'term') ...
-                        && strcmp(ndi.v2.blockOf(methods{k}, 'method', 'term').name, 'Hartley basis grating')
+                % [Hartley gratings and spatial frequency units] (Jess Haley,
+                % 2026-12-11): a basis function's term is "grating" (it was
+                % 'Hartley basis grating', which this matched), so a basis
+                % method is a grating whose spatial frequency is in cycles
+                % per pixel, a unit no other grating writes
+                if isHartleyBasisMethod(methods{k})
                     nBasis = nBasis + 1;
                 end
             end
@@ -1322,9 +1339,35 @@ end
 end
 
 function s = resultDiag(result)
-s = sprintf('[migrated %d, quarantined %d, edges %d] %s', ...
+s = sprintf('[migrated %d, quarantined %d, edges %d] %s; orphans: %s', ...
     result.summary.total, numel(result.quarantine), ...
-    result.references.edges_examined, quarantineDiag(result));
+    result.references.edges_examined, quarantineDiag(result), orphanDiag(result));
+end
+
+function s = orphanDiag(result)
+% each orphan by name (document, edge, missing target), as
+% TestMigrateLocalEta's resultDiag prints them: a bare count says only that
+% the graph does not close
+s = '(none)';
+if ~isfield(result, 'references') || ~isstruct(result.references) ...
+        || ~isfield(result.references, 'orphans')
+    return;
+end
+rows = {};
+for k = 1:numel(result.references.orphans)
+    o = result.references.orphans(k);
+    rows{end+1} = sprintf('%s(%s).%s -> %s', orphanField(o, 'doc_class'), ...
+        orphanField(o, 'doc_id'), orphanField(o, 'edge_name'), ...
+        orphanField(o, 'edge_document_id')); %#ok<AGROW>
+end
+if ~isempty(rows); s = strjoin(rows, ' | '); end
+end
+
+function v = orphanField(s, name)
+v = '';
+if isstruct(s) && isfield(s, name) && (ischar(s.(name)) || isstring(s.(name)))
+    v = char(s.(name));
+end
 end
 
 function doc = findSessionEntity(bodies)
@@ -1334,7 +1377,7 @@ for k = 1:numel(bodies)
     d = bodies{k};
     if isstruct(d) && isfield(d, 'document_class') ...
             && strcmp(d.document_class.class_name, 'entity') ...
-            && ndi.v2.hasBlock(d, 'entity') && isfield(ndi.v2.blockStruct(d, 'entity'), 'type') ...
+            && ndi.v2.hasBlock(d, 'entity') && ~isempty(ndi.v2.blockOf(d, 'entity', 'type', [])) ...
             && isfield(ndi.v2.blockOf(d, 'entity', 'type'), 'name') && ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(d, 'entity', 'type'), 'session')
         doc = d;
         return;
@@ -1367,5 +1410,27 @@ for k = 1:numel(deps)
     if ~isstruct(d) || ~strcmp(char(d.name), name); continue; end
     if isfield(d, 'value') && ~isempty(d.value); v{end+1} = char(d.value); %#ok<AGROW>
     elseif isfield(d, 'document_id') && ~isempty(d.document_id); v{end+1} = char(d.document_id); end %#ok<AGROW>
+end
+end
+
+function tf = isHartleyBasisMethod(m)
+% a `method` whose term is "grating" and whose Spatial Frequency is in
+% cycles per pixel (ndi.migrate.internal.hartleyBasisGratings basisRecipe)
+tf = false;
+if ~ndi.v2.hasBlock(m, 'method') || ~isfield(ndi.v2.blockStruct(m, 'method'), 'term') ...
+        || ~strcmp(ndi.v2.blockOf(m, 'method', 'term').name, 'grating') ...
+        || ~isfield(ndi.v2.blockStruct(m, 'method'), 'parameters')
+    return;
+end
+p = ndi.v2.blockOf(m, 'method', 'parameters');
+if isstruct(p); p = num2cell(p); end
+for k = 1:numel(p)
+    e = p{k};
+    if isstruct(e.variable) && strcmp(char(e.variable.name), 'Spatial Frequency') ...
+            && isfield(e, 'unit') && isstruct(e.unit) && ~isempty(e.unit) ...
+            && strcmp(char(e.unit.name), 'cycles per pixel')
+        tf = true;
+        return;
+    end
 end
 end

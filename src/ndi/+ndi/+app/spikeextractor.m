@@ -136,7 +136,7 @@ classdef spikeextractor < ndi.app & ndi.app.appdoc
             search = [];
             if ~isempty(ndi_app_spikeextractor_obj.session) && ...
                     ismethod(ndi_app_spikeextractor_obj.session, 'database_search')
-                search = @(q) ndi_app_spikeextractor_obj.session.database_search(q);
+                search = @(q) ndi.v2.supportingSearch(ndi_app_spikeextractor_obj.session, q);
             end
             [group, steps, at] = ndi.vintage.methodPipeline(search, extraction_doc);
             if ~isempty(group)
@@ -526,7 +526,7 @@ classdef spikeextractor < ndi.app & ndi.app.appdoc
                     % database: a `method` named by method.name whose
                     % parameters are a valid extraction set (#1053)
                     doc = ndi.vintage.appParameterDocs( ...
-                        @(q) ndi_app_spikeextractor_obj.session.database_search(q), ...
+                        @(q) ndi.v2.supportingSearch(ndi_app_spikeextractor_obj.session, q), ...
                         extraction_parameters_name, 'spike_extraction_parameters', ...
                         @(d) ndi_app_spikeextractor_obj.extraction_parameters(d), ...
                         @(p) ndi_app_spikeextractor_obj.isvalid_appdoc_struct('extraction_parameters', p));
@@ -536,7 +536,7 @@ classdef spikeextractor < ndi.app & ndi.app.appdoc
                     % name) is the pipeline group's ([the pipeline carries
                     % the v1 id], Decided by Jess Haley, 2026-12-02): return
                     % the group, which extraction_parameters also reads
-                    search = @(q) ndi_app_spikeextractor_obj.session.database_search(q);
+                    search = @(q) ndi.v2.supportingSearch(ndi_app_spikeextractor_obj.session, q);
                     ids = {};
                     keep = true(1, numel(doc));
                     for k = 1:numel(doc)

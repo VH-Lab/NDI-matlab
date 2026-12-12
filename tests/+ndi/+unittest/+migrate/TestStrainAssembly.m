@@ -67,7 +67,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(op50.document_class.class_name, 'entity');
             testCase.verifyEqual(op50.document_class.schema_version, 'did_v2');
             supers = {op50.document_class.superclasses.class_name};
-            testCase.verifyEqual(supers, {'base'});
+            testCase.verifyEqual(supers, {ndi.v2.rootClassName()});
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(op50, 'entity', 'type'), 'strain'));
             testCase.verifyEqual(ndi.v2.blockOf(op50, 'entity', 'name'), 'Escherichia coli OP50');
             testCase.verifyEqual(ndi.v2.notesOf(ndi.v2.blockStruct(op50, 'entity')), 'as the source gives it');   % [one free-text field: notes]
@@ -84,7 +84,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             a = a{1};
             testCase.verifyEqual(a.document_class.class_name, 'assertion');
             supers = {a.document_class.superclasses.class_name};
-            testCase.verifyEqual(supers, {'statement', 'base', 'term', 'value', 'data'});
+            testCase.verifyEqual(supers, {'statement', ndi.v2.rootClassName(), 'term', 'value', 'data'});
             testCase.verifyEqual(ndi.v2.blockOf(a, 'statement', 'variable').node, 'NCIT:C45293');
             testCase.verifyEqual(ndi.v2.valueCell(a, 'term').node, 'NCBITaxon:562');
             testCase.verifyEqual(ndi.v2.valueCell(a, 'term').name, 'Escherichia coli');
@@ -224,7 +224,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [kept, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             testCase.verifyEqual(report.strains_assembled, 1);
             e = strainWithId(minted, 's_doc');
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), ndi.v2.fieldName('global_identifier')));
             a = assertionAbout(minted, 's_doc', 'Catalog Number');
             testCase.verifyNumElements(a, 1);
             testCase.verifyEqual(ndi.v2.blockOf(a{1}, 'statement', 'variable').node, 'NCIT:C99286');
@@ -367,7 +367,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             [~, minted, report] = ndi.migrate.internal.strainAssembly(structs);
             testCase.verifyEqual(report.strains_assembled, 1);
             e = strainWithId(minted, 'bare_doc');
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(e, 'entity'), ndi.v2.fieldName('global_identifier')));
         end
 
         function testFragmentsAreConsumedAndSourcesReplaced(testCase)
@@ -510,7 +510,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEmpty(relationsFrom(minted, 'op50gfp_doc_2'));
             % stored with the dataset
             for k = 1:numel(minted)
-                testCase.verifyEqual(ndi.v2.sessionIdOf(minted{k}), 'ds_1');
+                verifyStoredSession(testCase, ndi.v2.sessionIdOf(minted{k}), 'ds_1');
             end
             % the remap: the edge AND the table cell
             out = kept{cellfun(@(b) strcmp(ndi.document.idOf(b), 'row_2'), kept)};
@@ -527,7 +527,7 @@ classdef TestStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(report.strains_merged_away, 0);
             testCase.verifyEqual(report.cross_session_collapsible, 2);
             testCase.verifyNotEmpty(strainWithId(minted, 'op50_doc_2'));
-            testCase.verifyEqual(ndi.v2.sessionIdOf(strainWithId(minted, 'op50_doc_2')), 'sess_2');
+            verifyStoredSession(testCase, ndi.v2.sessionIdOf(strainWithId(minted, 'op50_doc_2')), 'sess_2');
         end
 
         function testReportStatesItsDenominator(testCase)
@@ -778,5 +778,20 @@ for k = 1:numel(s.depends_on)
     if strcmp(s.depends_on(k).name, name)
         v = s.depends_on(k).value; return;
     end
+end
+end
+
+function verifyStoredSession(testCase, actual, expected, varargin)
+% the session a minted body STORES: EXPECTED on a schema that stores the
+% session; none where membership is stated (ndi.v2.sessionIsStated: a v2
+% body carries no session id, and the session index derives its sessions)
+if ndi.v2.sessionIsStated()
+    if iscell(actual)
+        testCase.verifyTrue(all(cellfun(@isempty, actual)), varargin{:});
+    else
+        testCase.verifyEmpty(actual, varargin{:});
+    end
+else
+    testCase.verifyEqual(actual, expected, varargin{:});
 end
 end

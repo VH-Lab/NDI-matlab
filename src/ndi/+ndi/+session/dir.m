@@ -262,10 +262,25 @@ classdef dir < ndi.session
             % one sat in the database. Silently: a session that opened fine
             % and had lost its synchronisation.
             syncgraph_doc = ndi_session_dir_obj.database_search( ndi.vintage.isaQuery('syncgraph') & ...
-                ndi.query('base.session_id', 'exact_string', ndi_session_dir_obj.id(), ''));
+                ndi.v2.sessionScopeQuery(ndi_session_dir_obj.id()));
 
             if isempty(syncgraph_doc)
                 ndi_session_dir_obj.syncgraph = ndi.time.syncgraph(ndi_session_dir_obj);
+                % A session whose rigs' clock alignment is stated as
+                % "temporally aligned with" relations between their devices
+                % has no syncgraph document: a v1 syncgraph keeps no id, and
+                % its rules are built in code from the relations
+                % (ndi.time.deviceAlignmentRules; did-schema
+                % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10/11
+                % [clock alignment setup is statements about the rigs], [rig
+                % v1 ids by own file; syncgraph rebuilt] (2)). The rules are
+                % the object's; nothing is written.
+                if ndi.daq.reader.isv2database(ndi_session_dir_obj)
+                    rules = ndi.time.deviceAlignmentRules(ndi_session_dir_obj);
+                    for i = 1:numel(rules)
+                        ndi_session_dir_obj.syncgraph = ndi_session_dir_obj.syncgraph.addrule(rules{i});
+                    end
+                end
             else
                 if numel(syncgraph_doc)~=1
                     error(['Too many syncgraph documents found. Confused. There should be only 1.']);

@@ -208,7 +208,7 @@ for k = 1:nOut
 end
 report.strain_entities_seen = numel(strainIds);
 report.carried_documents_seen = double(carriedIds.Count);
-strainSession = cellfun(@(i) char(ndi.v2.sessionIdOf(entityById(i))), strainIds, ...
+strainSession = cellfun(@(i) char(ndi.migrate.internal.sessionOf(entityById(i))), strainIds, ...
     'UniformOutput', false);
 strainName = cellfun(@(i) entityName(entityById(i)), strainIds, 'UniformOutput', false);
 
@@ -228,7 +228,7 @@ for k = strains
         continue;
     end
     nm = textField(fieldsOf(b), {'name'});
-    scope = [{char(ndi.v2.sessionIdOf(b))}, datasetIds];
+    scope = [{char(ndi.migrate.internal.sessionOf(b))}, datasetIds];
     hit = find(strcmp(strainName, nm) & ismember(strainSession, scope));
     if (isempty(nm) || isempty(hit)) && isKey(carriedIds, id)
         % [Dab Cre subjects carried until the import] (Decided by Jess Haley,

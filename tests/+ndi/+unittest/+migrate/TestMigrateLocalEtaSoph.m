@@ -280,7 +280,7 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
             migrated = destinationBodies(testCase.Result.destination);
             % did-schema #88: the session (or, for a dataset's own session,
             % the dataset) entity; its base.id is the session id
-            [sessionDoc, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated);
+            [sessionDoc, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated, testCase.Result.destination);
             assertNotEmpty(testCase, sessionDoc, ...
                 'no session or dataset record in the migrated database');
             vlt.file.str2text( ...

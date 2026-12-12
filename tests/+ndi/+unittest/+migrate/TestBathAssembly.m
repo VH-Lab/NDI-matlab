@@ -93,7 +93,7 @@ classdef TestBathAssembly < matlab.unittest.TestCase
 
             testCase.verifyEqual(dose.document_class.class_name, 'manipulation');
             testCase.verifyEqual({dose.document_class.superclasses.class_name}, ...
-                {'interaction', 'statement', 'base', 'formulation', 'value', 'data'});
+                {'interaction', 'statement', ndi.v2.rootClassName(), 'formulation', 'value', 'data'});
             testCase.verifyEqual(ndi.document.idOf(dose), 'bath_1');          % source id preserved
             testCase.verifyEqual(depValue(dose, 'entity_id'), 'animal_1');
             testCase.verifyEmpty(depValue(dose, 'subject_id'));

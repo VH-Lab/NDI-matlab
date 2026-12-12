@@ -131,6 +131,11 @@ function [plan, report] = ontologyLabelSubjects(migratedStructs)
 %     unresolved_no_ontology_node
 %     unresolved_unplaced_fields
 %     carried_target_has_subject_and_time
+%     image_labels_consumed      labels on an image that took them as its
+%                                variable ([an image's label is its variable],
+%                                [labelled masks migrate; maps wait for the
+%                                dataset map]); no carry row
+%     consumed_ids               their ids, for ndi.migrate.local to remove
 %     carry_rows                 struct {id, row, dependency}, one per label
 %     changed                    true iff PLAN is non-empty (false since 2026-11-26)
 %
@@ -159,6 +164,8 @@ report = struct( ...
     'unresolved_no_ontology_node',         0, ...
     'unresolved_unplaced_fields',          0, ...
     'carried_target_has_subject_and_time', 0, ...
+    'image_labels_consumed',               0, ...
+    'consumed_ids',                        {{}}, ...
     'carry_rows',                          struct('id', {}, 'row', {}, 'dependency', {}), ...
     'changed',                             false);
 
@@ -195,7 +202,9 @@ for k = 1:numel(migratedStructs)
     if ~isempty(docId)
         byId(docId) = struct('class_name', cn, ...
             'subject_id', subjectId, ...
-            'time_reference_id', firstTimeReference(b));
+            'time_reference_id', firstTimeReference(b), ...
+            'variable_node', variableNode(b), ...
+            'is_v1', isV1(b));
     end
     if ~isempty(subjectId)
         report.statements_indexed = report.statements_indexed + 1;
@@ -234,6 +243,27 @@ for i = 1:numel(labelIdx)
         continue;
     end
     target = byId(targetId);
+
+    % AN IMAGE'S LABEL IS CONSUMED WHERE ITS IMAGE TOOK IT. Decided by Jess
+    % Haley, 2026-12-11 [an image's label is its variable] ("The label
+    % document is consumed") and 2026-12-12 [labelled masks migrate; maps
+    % wait for the dataset map] (did-schema did_v2_go_forward_class_audit.md;
+    % did-schema #535): "'The label document is consumed' applies only where
+    % its image migrates"; build pending "NDI-matlab (`ontologyLabelSubjects`)".
+    % DID-matlab's migrators_j.image_stack writes the label's node (its
+    % replacement, did2.convert.imageLabelTerm; NDI's copy of that table is
+    % ndi.migrate.internal.imageLabelTerm) as the image's variable; a label whose image is a v2 statement
+    % with that variable is consumed (REPORT.consumed_ids; ndi.migrate.local
+    % removes it) and given no carry row. A map's label, and the label of an
+    % image carried as v1, go on to the rows below as before ([dependents of
+    % a carried document carry]).
+    t = ndi.migrate.internal.imageLabelTerm(labelNode(b));
+    if any(strcmp(t.role, {'image', 'mask'})) && ~target.is_v1 ...
+            && strcmp(target.variable_node, char(t.variable.node)) && ~labelHasUnplaced(b)
+        report.image_labels_consumed = report.image_labels_consumed + 1;
+        report.consumed_ids{end+1} = labelId;
+        continue;
+    end
 
     if isempty(target.subject_id)
         % [labels are a field on what they label] (Jess Haley, 2026-10-27):
@@ -327,6 +357,23 @@ report.changed = ~isempty(plan);
 end
 
 % ===================== readers =========================================
+
+function v = variableNode(b)
+% the statement's variable node, in either layout ('' when none)
+v = '';
+st = ndi.v2.blockStruct(b, 'statement');
+if isstruct(st) && isscalar(st) && isfield(st, 'variable') && isstruct(st.variable) ...
+        && isscalar(st.variable) && isfield(st.variable, 'node')
+    v = char(st.variable.node);
+end
+end
+
+function tf = isV1(b)
+% stamped did_v1 (carried whole as v1)
+tf = isfield(b, 'document_class') && isstruct(b.document_class) ...
+    && isfield(b.document_class, 'schema_version') ...
+    && strcmp(char(b.document_class.schema_version), 'did_v1');
+end
 
 function tf = labelHasUnplaced(b)
 %LABELHASUNPLACED A non-empty `ontologyLabel` field other than ontologyNode, or

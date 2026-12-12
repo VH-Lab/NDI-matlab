@@ -31,7 +31,9 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
 %       the flat documents and the did_v1 document, and the nested string
 %       they replace also finds the flat document while the switch window
 %       is open ([class-prefixed reads through the switch window], Jess
-%       Haley, 2026-12-03; DID-matlab #599).
+%       Haley, 2026-12-03; DID-matlab #599);
+%     - ndi.vintage.docsById reads flat entities by key, as their
+%       top-level fields, with no whole-document search.
 %
 %   Filtered (never passed) without did2.build, DID-matlab's isFlat
 %   (VH-Lab/DID-matlab#576), a v2 DID_SCHEMA_PATH, or (for the database
@@ -236,6 +238,44 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             % [base.id read through the switch window]: base.id finds both shapes
             testCase.verifyEqual(find_(ndi.query('base.id', 'exact_string', ids{2}, '')), ids(2));
             testCase.verifyEqual(find_(ndi.query('base.id', 'exact_string', v1Id, '')), {v1Id});
+        end
+
+        function testDocsByIdReadsFlatEntitiesByKey(testCase)
+            % ndi.vintage.docsById 'RawBlocks' reads a flat entity by key as
+            % its top-level fields; it does not fall through to a whole-
+            % document search of an `or` of base.id tests, which put Dab's
+            % v2 getelements over [read speed margin] (Jess Haley,
+            % 2026-11-06; NDI-matlab run 48839090281: elements v2 2.1 s
+            % against v1 0.6 s, limit 1.7 s)
+            testCase.assumeFalse(isempty(which('mksqlite')), 'mksqlite is not on the path');
+            file = [tempname '.sqlite'];
+            db = did2.database.sqlitedb(file);
+            testCase.addTeardown(@() deleteDb(db, file));
+            testCase.assumeTrue(ismethod(db, 'jsonById'), 'DID-matlab has no jsonById');
+            flat = cellfun(@flatten, testCase.Entities, 'UniformOutput', false);
+            db.add(cellfun(@(s) did2.document(s), flat, 'UniformOutput', false));
+            ids = cellfun(@(s) s.id, flat, 'UniformOutput', false);
+            S = ndi.unittest.v2.JsonReadStub(db);
+            m = ndi.vintage.docsById(S, ids, 'RawBlocks', {'base', 'depends_on', 'entity'}, ...
+                'LightClass', 'entity');
+            fprintf('docsById on the flat schema: %d entit(ies) asked, %d whole-document search(es)\n', ...
+                numel(ids), S.Searches);
+            testCase.assertEqual(numel(ids), 2, 'the denominator');
+            testCase.verifyEqual(S.Searches, 0, ...
+                'flat entities are read by key, with no whole-document search');
+            want = {'mouse 7@flat.lab', 'mouse 8@flat.lab'};
+            for k = 1:numel(ids)
+                d = m(ids{k});
+                testCase.assertNotEmpty(d, sprintf('entity %s was not read', ids{k}));
+                testCase.verifyTrue(ndi.v2.isFlatDocument(d), 'read in its flat shape');
+                testCase.verifyEqual(d.id(), ids{k});
+                % ndi.v2.blockOf reads document properties (a struct)
+                p = d.document_properties;
+                testCase.verifyEqual(ndi.v2.blockOf(p, 'entity', 'local_identifier'), want{k});
+                testCase.verifyEqual(ndi.v2.blockOf(p, 'entity', 'type'), ...
+                    testCase.Entities{k}.entity.type);
+                testCase.verifyTrue(isfield(d.document_properties, 'depends_on'));
+            end
         end
     end
 

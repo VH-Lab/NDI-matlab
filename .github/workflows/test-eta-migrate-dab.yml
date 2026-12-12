@@ -250,7 +250,10 @@ jobs:
             % (never fails) when the corpus download is impossible.
             % 'tests' input (workflow_dispatch): only the named methods
             procs = strtrim(split(string(getenv("NDI_TEST_PROCEDURES")), ","));
-            procs = procs(procs ~= "");
+            % a row: split gives a column, and runtests wants ProcedureName
+            % as a row vector (run 48979605251: "Expected ProcedureName to be
+            % a row vector" for two names)
+            procs = reshape(procs(procs ~= ""), 1, []);
             if isempty(procs)
                 results = runtests('ndi.unittest.migrate.TestMigrateLocalEtaDab');
             else

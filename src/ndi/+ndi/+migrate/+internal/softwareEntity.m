@@ -20,14 +20,16 @@ sessionId = char(sessionId);
 if isempty(name) || isempty(sessionId)
     return;
 end
-restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-ent = struct('type', did2.build.term('', 'software'), 'name', name, ...
+% The T19 TermRegistry check is left as the caller set it (armed by default):
+% every term built here is registered (VH-Lab/NDI-matlab#1399).
+% `entity_type` on a flat schema (ndi.v2.flatFieldName)
+ent = struct(ndi.v2.flatFieldName('entity', 'type'), did2.build.term('', 'software'), 'name', name, ...
     'local_identifier', name);
 if ~isempty(version)
     ent.local_identifier = [name '@' version];
 end
 if ~isempty(url)
-    ent.global_identifier = {url};
+    ent.(ndi.v2.fieldName('global_identifier')) = {url};   % global_identifiers on a flat schema
 end
 opts = {'SessionId', sessionId, 'CreationTimestamp', char(datestamp), 'Validate', false};
 e = did2.build.document('entity', ent, opts{:});
@@ -40,4 +42,6 @@ if ~isempty(version)
         did2.build.valueCell('text', {version}, 'Canonical', 'text'), ...
         'ValueKind', 'text', opts{:});
 end
+% where membership is stated, did2.build stores no session: kept for this run
+ndi.migrate.internal.bodySessions('record', docs, sessionId);
 end

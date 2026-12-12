@@ -44,6 +44,16 @@ function r = timeClock(p, handles)
 %   times have no v1 clock]). Neither shape's clock_tolerance changes the
 %   clock read, as today.
 %
+%   AN INTERACTION'S INLINE TIME ([an interaction's time is shared or
+%   inline, and names its frame], Jess Haley, 2026-12-10): P may also be an
+%   interaction whose time is inline, its own `time_reference` block, the
+%   frame, origin and clock owner being the interaction's own edges. It is
+%   read as a time_reference document would be (shape 'new', ONTO its
+%   `frame_id`), so a reader that finds a document's frame (an epoch's
+%   statements, a series' epoch) reads an inline frame as it reads a shared
+%   time's. An interaction with a shared time (`time_reference_id`) is not
+%   a time: read the time document it names.
+%
 %   R = ndi.v2.timeClock(P, HANDLES), HANDLES a containers.Map, keeps each
 %   stored clock term's handle (today's shape), so many references on few
 %   clocks look each up once.
@@ -69,14 +79,18 @@ if isstruct(old) && ~isempty(old)
     r = readOld(r, old, handles);
     return;
 end
-if ~isNewTime(p)
-    return;
+if isNewTime(p)
+    blk = ndi.v2.blockStruct(p, 'time_reference');
+else
+    blk = inlineTime(p);
+    if isempty(blk)
+        return;
+    end
 end
 r.shape = 'new';
 r.onto = ndi.v2.edgeIds(p, 'frame_id');
 owner = ndi.v2.edgeIds(p, 'clock_owner_id');
 if ~isempty(owner), r.owner = owner{1}; end
-blk = ndi.v2.blockStruct(p, 'time_reference');
 r = readNew(r, blk, ndi.v2.edgeIds(p, 'origin_id'));
 end
 
@@ -87,6 +101,20 @@ tf = false;
 if isfield(p, 'document_class') && isstruct(p.document_class) ...
         && isfield(p.document_class, 'class_name')
     tf = strcmp(char(p.document_class.class_name), 'time_reference');
+end
+end
+
+function blk = inlineTime(p)
+% an interaction's own `time_reference` block, when its time is inline (no
+% shared time named), else []
+blk = [];
+if ~any(strcmp(ndi.v2.classChain(p), 'interaction')) ...
+        || ~isempty(ndi.v2.edgeIds(p, 'time_reference_id'))
+    return;
+end
+b = ndi.v2.blockOf(p, 'interaction', 'time_reference', []);   % either layout
+if isstruct(b) && ~isempty(b)
+    blk = b(1);
 end
 end
 

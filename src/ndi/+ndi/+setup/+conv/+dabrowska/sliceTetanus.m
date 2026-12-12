@@ -1147,7 +1147,14 @@ end
 end
 
 function v = baseField(s, name)
-v = charField(blockOf(s, 'base'), name);
+% a root-class field (id, session_id, ...) in either layout: a nested body's
+% `base` block, a flat body's top level (ndi.v2.rootField; on the flat schema
+% the root class is `document`, so a flat body's chain holds no `base` and
+% blockOf(s, 'base') would read nothing)
+v = '';
+if ~isstruct(s) || ~isscalar(s); return; end
+x = ndi.v2.rootField(s, name, '');
+if ischar(x) || isstring(x); v = char(x); end
 end
 
 function v = depValue(s, name)

@@ -29,7 +29,7 @@ function parts = regionPartBodies(parentId, siteTerm, sideTerm, source, ids)
 %   See also: ndi.migrate.internal.pathSPromotion, did2.convert.regionPartIds.
 
 S = ndi.migrate.internal.etaShape;
-sessionId = ndi.v2.sessionIdOf(source);
+sessionId = ndi.migrate.internal.sessionOf(source);
 ds = baseField(source, 'creation_timestamp', '');
 if isempty(ds)
     ds = baseField(source, 'datestamp', '');

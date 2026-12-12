@@ -253,6 +253,21 @@ function result = local(path, options)
     % lack a required field only when it lists the gap. A database already
     % migrated is re-checked against the report its migration record holds.
     did2.convert.migrationReport('begin');
+    % Where membership is stated (ndi.v2.sessionIsStated) a v2 body carries no
+    % session id; the second pass still groups by session, so this run keeps
+    % each body's session from its v1 source (ndi.migrate.internal.bodySessions,
+    % read by ndi.migrate.internal.sessionOf). Nothing is recorded otherwise.
+    % DID-matlab's own ledger of those sessions (did2.convert.sessionLedger,
+    % read by sessionOf after this run's map) starts empty for this run, so
+    % an earlier run in the same process is never read; only the outermost
+    % run clears it, and only where membership is stated (elsewhere it
+    % stays empty).
+    if ~ndi.migrate.internal.bodySessions('active') && ndi.v2.sessionIsStated() ...
+            && ~isempty(which('did2.convert.sessionLedger'))
+        did2.convert.sessionLedger('clear');
+    end
+    ndi.migrate.internal.bodySessions('begin');
+    bodySessionsGuard = onCleanup(@() ndi.migrate.internal.bodySessions('end')); %#ok<NASGU>
     % while this call runs, NDI's readers may read the carried fields from
     % the run's report before the record is written; after it returns, only
     % from the stored record (ndi.vintage.carriedSubjects 'running')
@@ -331,6 +346,8 @@ function result = local(path, options)
     if isfield(convertResult, 'source_outputs') && isstruct(convertResult.source_outputs)
         passOneSourceOutputs = convertResult.source_outputs;
     end
+    % each pass-1 output's session: its v1 source's base.session_id (stated only)
+    ndi.migrate.internal.bodySessions('recordSources', convertInput, passOneSourceOutputs);
     printMigrationNoteCounts(convertResult);
 
     % --- software dedup, right after pass 1 ----------------------------------
@@ -358,6 +375,7 @@ function result = local(path, options)
         %       retargeted (CHANGES); the end-of-run merge takes the software
         %       later steps mint
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, softwareDedupEarlyReport] = ...
                 resolveSoftwareDedup(convertResult);
         catch ME
@@ -392,6 +410,10 @@ function result = local(path, options)
     % resolveStimulusPresentations -> resolveEpochAnchorFold ([presentation
     % anchored to its epoch], Jess Haley, 2026-10-27)
     presentationAnchors = [];
+    % resolveStimulusPresentations -> resolveStimulatorEvents ([presentation
+    % setup and events placed], Jess Haley, 2026-12-11)
+    stimulusEventPlans = emptyStimulusEventPlans();
+    stimulatorEventsReport = [];
     strainReport = [];
     subjectStrainReport = [];
     openmindsCitationsReport = [];
@@ -409,6 +431,7 @@ function result = local(path, options)
     dimensionTermReport = [];   % [] = not measured
     ontologyRowReport = [];
     ontologyLabelReport = [];
+    hartleyFrameReport = [];
     stimulusSequenceReport = [];
     regionPartReport = [];
     regionSitesReport = [];
@@ -862,9 +885,13 @@ function result = local(path, options)
         %       batch 2 (a), 2026-11-26); no observation is written
         %   BATCH-PASS-CHANGES: NONE -- every label is left as pass 1 wrote
         %       it, for the final v1 stamp, with its carry register row
-        %   BATCH-PASS-REMOVES: NONE -- every label is left for a later
-        %       reader
+        %   A label on an image that took it as its variable is consumed
+        %   (Jess Haley, 2026-12-11 and 2026-12-12: an image's label is its
+        %   variable; labelled masks migrate, maps wait for the dataset
+        %   map); every other label is left for a later reader.
+        %   BATCH-PASS-REMOVES: ontologyLabel(of an image)
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, ontologyLabelReport] = ...
                 resolveOntologyLabelSubjects(convertResult, options);
             if isstruct(ontologyLabelReport) && isfield(ontologyLabelReport, 'labels_passthrough')
@@ -872,12 +899,14 @@ function result = local(path, options)
                 fprintf(['[migrate step]   ontology labels: %d of %d document(s) read are ' ...
                     'labels; carried with a row: %d (target with a subject and a time %d, ' ...
                     'target with no subject %d, no time reference %d, no edge %d, target ' ...
-                    'absent %d, no node %d, outside the template %d); converted %d\n'], ...
+                    'absent %d, no node %d, outside the template %d); converted %d; ' ...
+                    'consumed by their image %d\n'], ...
                     olr.labels_passthrough, olr.documents_inspected, numel(olr.carry_rows), ...
                     olr.carried_target_has_subject_and_time, olr.blocked_target_has_no_subject, ...
                     olr.unresolved_target_no_time_reference, olr.unresolved_no_document_edge, ...
                     olr.unresolved_target_not_in_batch, olr.unresolved_no_ontology_node, ...
-                    olr.unresolved_unplaced_fields, olr.labels_replaced);
+                    olr.unresolved_unplaced_fields, olr.labels_replaced, ...
+                    olr.image_labels_consumed);
             end
         catch ME
             stepErrors(end+1) = struct('step', 'ontologyLabelSubjectsFailed', 'message', ME.message); %#ok<AGROW>
@@ -902,7 +931,8 @@ function result = local(path, options)
         %       presentation data)
         %   BATCH-PASS-REMOVES: stimulus_presentation
         try
-            [convertResult, stimulusSequenceReport, presentationAnchors] = ...
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
+            [convertResult, stimulusSequenceReport, presentationAnchors, stimulusEventPlans] = ...
                 resolveStimulusPresentations(convertResult, bodies, options, resolver, ndiDir);
             % the presentations' clocks (Jess Haley, 2026-11-26, "Build it
             % that way"): from a clock record, from presentation_time.bin,
@@ -924,6 +954,21 @@ function result = local(path, options)
                 ndi.migrate.internal.classCountsText( ...
                     stimulusSequenceReport.carried_fields_by_row, 'row'), ...
                 strjoin(stimulusSequenceReport.carried_field_names, ', '));
+            % the inline presentation_time fields written nowhere (their home
+            % is not decided), denominators first, then each document
+            fprintf(['[migrate step]   stimulus inline presentation_time fields not placed: ' ...
+                'of %d presentation(s) read, %d decomposed; %d field(s) on %d document(s) ' ...
+                '(distinct fields: %s)\n'], stimulusSequenceReport.presentations_read, ...
+                stimulusSequenceReport.presentations_decomposed, ...
+                stimulusSequenceReport.inline_timing_not_placed, ...
+                stimulusSequenceReport.documents_with_inline_timing_not_placed, ...
+                strjoin(stimulusSequenceReport.inline_timing_not_placed_names, ', '));
+            byDoc = stimulusSequenceReport.inline_timing_not_placed_by_document;
+            for k = 1:numel(byDoc)
+                fprintf('[migrate step]     %s: %s\n', byDoc(k).id, strjoin(arrayfun( ...
+                    @(j) sprintf('%s (%d trial(s))', byDoc(k).fields{j}, byDoc(k).trials(j)), ...
+                    1:numel(byDoc(k).fields), 'UniformOutput', false), ', '));
+            end
         catch ME
             stepErrors(end+1) = struct('step', 'presentationResolveFailed', 'message', ME.message); %#ok<AGROW>
             warning('NDI:migrate:presentationResolveFailed', ...
@@ -944,6 +989,7 @@ function result = local(path, options)
         %       site)
         %   BATCH-PASS-REMOVES: observation(anatomical site)
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, regionSitesReport] = ...
                 resolvePathS(convertResult, options, 'sites');
         catch ME
@@ -964,6 +1010,7 @@ function result = local(path, options)
         %       assembles are replaced (CHANGES); other openminds documents are
         %       left for later readers
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, strainReport] = ...
                 resolveStrainAssembly(convertResult, options);
         catch ME
@@ -1011,6 +1058,7 @@ function result = local(path, options)
         %   BATCH-PASS-REMOVES: NONE -- the assertions it moves or drops are
         %       CHANGES
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, subjectStrainReport] = ...
                 resolveSubjectStrainAssembly(convertResult, bodies, options);
         catch ME
@@ -1054,6 +1102,7 @@ function result = local(path, options)
         %       membership is minted
         %   BATCH-PASS-REMOVES: ensemble
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, ensembleReport] = resolveEnsembleMembership( ...
                 convertResult, epochMintReport, options);
         catch ME
@@ -1076,6 +1125,7 @@ function result = local(path, options)
             % the bath anchors and, [presentation anchored to its epoch]
             % (Jess Haley, 2026-10-27), each presentation manipulation's
             % session anchor: one fold re-points both at the minted epoch
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, epochAnchorReport] = ...
                 resolveEpochAnchorFold(convertResult, epochMintReport, options, ...
                     [anchorRows(bathAnchors), anchorRows(presentationAnchors)]);
@@ -1101,6 +1151,89 @@ function result = local(path, options)
                  'documents.'], ME.message);
         end
         tStep = migrateStepMark('resolveEpochAnchorFold', tStart, tStep, convertResult);
+        %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
+        %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
+        %   second pass's order from these and checks it.
+        %   BATCH-PASS-READS: manipulation(stimulus presentation),
+        %       ndi.stimulus_event_plans
+        %   BATCH-PASS-ADDS: observation(stimulator events),
+        %       sampled_body(stimulator events)
+        %   BATCH-PASS-CHANGES: manipulation(stimulus presentation)
+        %   BATCH-PASS-REMOVES: NONE -- the presentation keeps its id; only its
+        %       presentation_time.bin is dropped once its events are statements
+        % [presentation setup and events placed] (b) and [presentation file
+        % decoded] (Jess Haley, 2026-12-11): each presentation's v1 stimevents,
+        % planned by resolveStimulusPresentations, become the stimulator's
+        % event observations, one per event channel, on the manipulation's
+        % time now that the epoch fold has given it (and shifted its onsets)
+        try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
+            [convertResult, stimulatorEventsReport] = resolveStimulatorEvents( ...
+                convertResult, stimulusEventPlans, ndiDir, options);
+            fprintf(['[migrate step]   stimulator events: %d presentation(s) with events ' ...
+                'planned; written %d (%d observation(s), %d event(s)), presentation ' ...
+                'not in the batch %d, its onsets not shifted by one amount %d, ' ...
+                'not valid (reverted) %d\n'], stimulatorEventsReport.plans, ...
+                stimulatorEventsReport.presentations_written, ...
+                stimulatorEventsReport.observations_written, ...
+                stimulatorEventsReport.events_written, ...
+                stimulatorEventsReport.presentation_not_in_batch, ...
+                stimulatorEventsReport.shift_not_one_amount, ...
+                stimulatorEventsReport.reverted);
+        catch ME
+            stepErrors(end+1) = struct('step', 'stimulatorEventsFailed', 'message', ME.message); %#ok<AGROW>
+            warning('NDI:migrate:stimulatorEventsFailed', ...
+                ['Second-pass stimulator events failed (%s); leaving ' ...
+                 'presentation_time.bin attached to its presentations.'], ME.message);
+        end
+        tStep = migrateStepMark('resolveStimulatorEvents', tStart, tStep, convertResult);
+        %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c).
+        %   BATCH-PASS-READS: calculation(hartley receptive field),
+        %       ndi.stimulus_event_plans
+        %   BATCH-PASS-ADDS: NONE -- it builds no document
+        %   BATCH-PASS-CHANGES: calculation(hartley receptive field)
+        %   BATCH-PASS-REMOVES: calculation(hartley receptive field),
+        %       sampled_body(hartley receptive field)
+        % [hartley frame times rebuilt once the file is readable] (Jess Haley,
+        % 2026-12-12, did-schema did_v2_go_forward_class_audit.md): a Hartley
+        % calculation's frame-time copy is dropped where the presentation's
+        % file was read and its channel-1 frame events rebuild it; a
+        % calculation whose copy does not match is carried whole as v1
+        % (carry-212); a presentation whose file was not read keeps every
+        % copy ([hartley copies kept while files absent])
+        try
+            written = {};
+            if exist('stimulatorEventsReport', 'var') && isstruct(stimulatorEventsReport) ...
+                    && isfield(stimulatorEventsReport, 'written_ids')
+                written = stimulatorEventsReport.written_ids;
+            end
+            structs = cellfun(@(d) d.toStruct(), convertResult.migrated, 'UniformOutput', false);
+            [structs, hartleyFrameReport] = ndi.migrate.internal.hartleyFrameTimes( ...
+                structs, stimulusEventPlans, written);
+            for k = 1:numel(convertResult.migrated)
+                if any(strcmp(char(ndi.document.idOf(structs{k})), hartleyFrameReport.dropped_ids))
+                    convertResult.migrated{k} = did2.document(structs{k});
+                end
+            end
+            [convertResult, hartleyFrameReport] = carryHartleyMismatches( ...
+                convertResult, hartleyFrameReport, bodies);
+            fprintf(['[migrate step]   hartley frame times: %d calculation(s) hold a copy; ' ...
+                'dropped (rebuilt from the frame events) %d, kept: file not read %d, ' ...
+                'rebuild does not match %d (carried as v1, carry-212: %d), copy unreadable %d\n'], ...
+                hartleyFrameReport.calculations_with_copy, hartleyFrameReport.dropped, ...
+                hartleyFrameReport.kept_file_not_read, hartleyFrameReport.mismatch, ...
+                numel(hartleyFrameReport.carry_rows), hartleyFrameReport.kept_copy_unreadable);
+            if ~isempty(hartleyFrameReport.mismatch_ids)
+                fprintf('[migrate step]     rebuild does not match: %s\n', ...
+                    strjoin(hartleyFrameReport.mismatch_ids, ', '));
+            end
+        catch ME
+            stepErrors(end+1) = struct('step', 'hartleyFrameTimesFailed', 'message', ME.message); %#ok<AGROW>
+            warning('NDI:migrate:hartleyFrameTimesFailed', ...
+                ['Second-pass hartley frame times failed (%s); every frame-time ' ...
+                 'copy is kept.'], ME.message);
+        end
+        tStep = migrateStepMark('hartleyFrameTimes', tStart, tStep, convertResult);
         %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
         %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
         %   second pass's order from these and checks it.
@@ -1140,6 +1273,7 @@ function result = local(path, options)
             v1ElementSubjectsReport.no_subject, v1ElementSubjectsReport.with_underlying, ...
             v1ElementSubjectsReport.conflicting);
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, recordingAttributionReport] = ...
                 resolveRecordingAttribution(convertResult, options, v1ElementSubjects);
         catch ME
@@ -1222,6 +1356,7 @@ function result = local(path, options)
         %   BATCH-PASS-CHANGES: NONE -- it only removes
         %   BATCH-PASS-REMOVES: directed_relation(observes no observation states again)
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, observesRetirementReport] = ...
                 resolveObservesRetirement(convertResult, options, recordingAttributionReport, ...
                 v1ElementSubjects);
@@ -1300,6 +1435,7 @@ function result = local(path, options)
             % sampled_body with complete extents, when the bytes are on this
             % computer. AFTER resolveEpochProbemap (it makes those bodies).
             % A document-only corpus has no bytes: nothing changes, counted.
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, epochSeriesBodiesReport] = ...
                 describeEpochSeriesBodies(convertResult, ndiDir, options);
         catch ME
@@ -1331,6 +1467,7 @@ function result = local(path, options)
             % covariates, when the bytes are on this computer. AFTER
             % resolveEpochProbemap (it makes those bodies). A document-only
             % corpus has no bytes: nothing changes, counted.
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, ingestedArchiveReport] = ...
                 describeIngestedArchiveBodies(convertResult, ndiDir, bodies, options);
             fprintf(['[migrate step]   ingested archives: %d document(s) inspected; ' ...
@@ -1485,6 +1622,7 @@ function result = local(path, options)
             % fold (it makes the recording observations whose probe is
             % located). Finds the parts the 'sites' pass made, so
             % an injection into a region and a recording from it share one.
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, regionLocatedReport] = ...
                 resolvePathS(convertResult, options, 'located');
         catch ME
@@ -1594,6 +1732,7 @@ function result = local(path, options)
         %   BATCH-PASS-REMOVES: NONE -- a merged duplicate's edges are
         %       retargeted (CHANGES)
         try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, softwareDedupReport] = ...
                 resolveSoftwareDedup(convertResult);
         catch ME
@@ -1643,7 +1782,7 @@ function result = local(path, options)
         % cites, so the stamp counts second-pass carries by row
         secondPassRows = secondPassCarryRows({stimulusSequenceReport, ...
             strainReport, ontologyLabelReport, ensembleReport, deferredReport, ...
-            epochAnchorReport});
+            epochAnchorReport, hartleyFrameReport});
         reportCarries(secondPassRows, 'NDI''s second pass declined to convert it');
         [convertResult.migrated, carriedAsV1Report] = ...
             ndi.migrate.internal.carryUnchangedAsV1(convertResult.migrated, ...
@@ -1682,6 +1821,56 @@ function result = local(path, options)
         end
     end
     tStep = migrateStepMark('carryUnchangedAsV1', tStart, tStep, convertResult);
+
+    % --- entities no interaction names: carried for mapping -----------------
+    % Decided by Jess Haley, 2026-12-01 [an entity no interaction names is
+    % carried for mapping] (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+    % under [session membership is stated, not stored]), and Jess Haley's
+    % 2026-12-10 [unnamed-entity carry runs after the second pass] (as
+    % relayed to this build; its line is not yet in the audit): generic migration
+    % carries whole as v1, carry kind `needs_mapping`, any entity that no
+    % interaction in its session names, together with the assertions about
+    % it, so v1's session membership is kept. It runs here, after the second
+    % pass (which mints interactions, e.g. stimulus presentations, that name
+    % entities) and before the final sweep below, which carries any document
+    % still naming a carried one. Where membership is stated only: on a
+    % schema that stores the session id every document keeps its session and
+    % nothing is carried (ndi.migrate.internal.bodySessions('stated')).
+    % DID-matlab performs the carry; each v2 body's session comes from this
+    % run's map (a stated body names none).
+    unnamedEntitiesReport = struct('not_measured', ...
+        'membership is not stated (the schema stores the session id)');
+    if isstruct(passOneRecord) && iscell(convertResult.migrated) ...
+            && ndi.migrate.internal.bodySessions('stated')
+        if isempty(which('did2.convert.carryUnnamedEntities'))
+            unnamedEntitiesReport = struct('not_measured', ...
+                'DID-matlab has no did2.convert.carryUnnamedEntities');
+            warning('NDI:migrate:noUnnamedEntityCarry', ['NOT MEASURED: membership ' ...
+                'is stated but DID-matlab has no did2.convert.carryUnnamedEntities; ' ...
+                'entities no interaction names are not carried.']);
+        else
+            noteSessions(convertResult);
+            % DID-matlab records each carry in the run's migration report
+            % (kind needs_mapping, under 'CarryRow'); a body's session is
+            % read by this run's sessionOf (its map, then DID's ledger)
+            [convertResult, unnamedEntitiesReport] = ...
+                did2.convert.carryUnnamedEntities(convertResult, convertInput, ...
+                'CarryRow', unnamedEntityCarryRow(), ...
+                'SessionOf', @ndi.migrate.internal.sessionOf, ...
+                'SourceOutputs', passOneSourceOutputs);
+            r = unnamedEntitiesReport;
+            fprintf(['[migrate step]   entities no interaction in their session names ' ...
+                '(needs_mapping): %d document(s) seen, %d entit(ies), %d interaction(s); ' ...
+                '%d unnamed; carried as v1: %d entit(ies), %d assertion(s) (%d v1 ' ...
+                'source(s), %d v2 document(s) removed); refused: %d pointed at, %d no v1 ' ...
+                'source, %d source shared\n'], ...
+                r.documents_seen, r.entities_seen, r.interactions_seen, ...
+                r.entities_unnamed, r.entities_carried, r.assertions_carried, ...
+                r.v1_sources_carried, r.v2_documents_removed, r.refused_pointed_at, ...
+                r.refused_no_v1_source, r.refused_source_shared);
+        end
+    end
+    tStep = migrateStepMark('carryUnnamedEntities', tStart, tStep, convertResult);
 
     % --- the final sweep: dependents of a final carry carry too --------------
     % Decided by Jess Haley, 2026-10-26 [dependents of a carried document
@@ -1825,10 +2014,21 @@ function result = local(path, options)
     % dataset, each with its own report; migration_id / report_id are the
     % first pair's, migration_ids / report_ids every pair's
     migrationRecordIds = struct('migration_id', '', 'report_id', '', ...
-        'migration_ids', {{}}, 'report_ids', {{}});
+        'migration_ids', {{}}, 'report_ids', {{}}, 'tool_ids', {{}});
     if ~alreadyMigrated && iscell(convertResult.migrated)
         counts = struct('source_documents', numel(bodies), ...
             'quarantined', numel(convertResult.quarantine));
+        if isstruct(stimulusSequenceReport) && isfield(stimulusSequenceReport, ...
+                'inline_timing_not_placed')
+            % the inline presentation_time fields written nowhere (their home
+            % is not decided; recordInlineTimingNotPlaced): the counts go in
+            % the run's report, the per-document list in
+            % result.stimulusSequence
+            counts.stimulus_inline_timing_fields_not_placed = ...
+                stimulusSequenceReport.inline_timing_not_placed;
+            counts.stimulus_documents_with_inline_timing_not_placed = ...
+                stimulusSequenceReport.documents_with_inline_timing_not_placed;
+        end
         if options.DryRun
             migrationReport = did2.convert.migrationReport('collect', convertResult.migrated);
             f = fieldnames(counts);
@@ -1836,7 +2036,7 @@ function result = local(path, options)
                 migrationReport.counts.(f{k}) = counts.(f{k});
             end
         else
-            [records, migrationReport] = did2.convert.migrationRecord( ...
+            [records, migrationReport, recordTools] = did2.convert.migrationRecord( ...
                 convertResult.migrated, 'Counts', counts, ...
                 'Validate', options.Validate, 'SchemaCache', options.SchemaCache);
             if ~isempty(records)
@@ -1846,7 +2046,13 @@ function result = local(path, options)
                     records(2:2:end), 'UniformOutput', false);
                 migrationRecordIds.migration_id = migrationRecordIds.migration_ids{1};
                 migrationRecordIds.report_id = migrationRecordIds.report_ids{1};
-                convertResult.migrated = [reshape(convertResult.migrated, 1, []), records];
+                % recordTools: the software entity the record names by
+                % software_id where the schema declares it ([migration record
+                % restored], did-schema, Jess Haley, 2026-12-11); {} otherwise
+                migrationRecordIds.tool_ids = cellfun(@(d) char(did2.document.idOf(d)), ...
+                    recordTools, 'UniformOutput', false);
+                convertResult.migrated = [reshape(convertResult.migrated, 1, []), records, ...
+                    reshape(recordTools, 1, [])];
             end
         end
         for r = 1:numel(migrationReport)
@@ -1869,6 +2075,16 @@ function result = local(path, options)
                 'class (%d document(s), %d class(es)): %s\n'], ...
                 rr.counts.carried_as_v1 - rr.counts.carried_citing_a_row, ...
                 numel(uncited), ndi.migrate.internal.classCountsText(uncited, 'class'));
+            % [corpora first] and [table rows need a dataset map] (did-schema,
+            % Jess Haley, 2026-12-11): the documents not migrated, by why
+            % (needs a dataset map, waits for its v2 home, malformed, ...),
+            % of the report's documents; listed by id in the report's
+            % `not_migrated` (DID-matlab did2.convert.migrationReport)
+            if isfield(rr.counts, 'not_migrated')
+                fprintf(['[migrate step]     not migrated: %d of %d document(s), ' ...
+                    'by why: %s\n'], rr.counts.not_migrated, rr.counts.documents, ...
+                    ndi.migrate.internal.classCountsText(rr.counts.not_migrated_by_why, 'why'));
+            end
         end
     end
     tStep = migrateStepMark('migration record', tStart, tStep, convertResult);
@@ -1961,6 +2177,8 @@ function result = local(path, options)
     result.carriedAsV1 = carriedAsV1Report;
     % the final sweep's carries (carry-064), apart from carried_as_v1 above
     result.carriedDependents = carriedDependentsReport;
+    % entities no interaction names, carried for mapping (stated membership)
+    result.unnamedEntities = unnamedEntitiesReport;
     % [pipeline defects are not carries] (Jess Haley, 2026-10-26): the
     % documents left as v1 because of the pipeline, not the data, reported
     % as ERRORS apart from the carries: a second-pass step that threw, and
@@ -1997,6 +2215,7 @@ function result = local(path, options)
         'ontologyRowsCarried', ontologyRowReport, ...
         'ontologyLabelSubjects', ontologyLabelReport, ...
         'stimulusSequence',    stimulusSequenceReport, ...
+        'stimulatorEvents',    stimulatorEventsReport, ...
         'openmindsCitations',  openmindsCitationsReport, ...
         'datasetEntities',     datasetEntitiesReport, ...
         'epochMint',           epochMintReport, ...
@@ -2037,6 +2256,31 @@ function result = local(path, options)
 end
 
 % ---- instrumentation: one line per top-level step --------------------------
+
+function row = unnamedEntityCarryRow()
+%UNNAMEDENTITYCARRYROW The carry register row of [an entity no interaction
+%   names is carried for mapping] (carry kind needs_mapping): carry-206 in
+%   did-schema's carry register (DID-matlab's did2.convert.carryUnnamedEntities
+%   default).
+%   carry-register: carry-206
+    row = 'carry-206';
+end
+
+function noteSessions(convertResult)
+%NOTESESSIONS Before a second-pass step: the session of every body not yet
+%   recorded, where membership is stated (ndi.migrate.internal.bodySessions:
+%   a DID batch pass's re-migrated sources, then the session a body names or
+%   its stated links give). Does nothing on a schema that stores the session.
+    if ~ndi.migrate.internal.bodySessions('stated') || ~isstruct(convertResult)
+        return;
+    end
+    if isfield(convertResult, 'batch_pass_outputs')
+        ndi.migrate.internal.bodySessions('recordBatchPass', convertResult.batch_pass_outputs);
+    end
+    if isfield(convertResult, 'migrated')
+        ndi.migrate.internal.bodySessions('sweep', convertResult.migrated);
+    end
+end
 
 function tNext = migrateStepMark(label, tStart, tStep, convertResult)
 %MIGRATESTEPMARK Print one "[migrate step]" line and start the next step clock.
@@ -2659,6 +2903,66 @@ if isstruct(r) && isscalar(r)
 end
 end
 
+function [convertResult, report] = carryHartleyMismatches(convertResult, report, bodies)
+%CARRYHARTLEYMISMATCHES The Hartley calculations whose frame-time copy their
+%   presentation's frame events do not rebuild, carried whole as v1.
+%   Decided by Jess Haley, 2026-12-12 [hartley frame times rebuilt once the
+%   file is readable] (did-schema did_v2_go_forward_class_audit.md): "a
+%   calculation whose rebuild does not match is carried as v1"; carry
+%   register row carry-212. Each REPORT.carry group (the statement pair and
+%   the bodies they own, ndi.migrate.internal.hartleyFrameTimes) gives way to
+%   the v1 hartley_calc whose id one of the pair keeps, stamped did_v1, with
+%   a REPORT.carry_rows record. A group with no v1 source in BODIES is left
+%   converted and counted (REPORT.carry_no_v1_source; Proposed (not
+%   decided): nothing to carry it as).
+%   carry-register: carry-212
+    report.carry_no_v1_source = 0;
+    if isempty(report.carry)
+        return;
+    end
+    v1 = decodeBodies(bodies);
+    v1ById = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    for k = 1:numel(v1)
+        b = v1{k};
+        if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
+            v1ById(char(b.base.id)) = b;
+        end
+    end
+    drop = {};
+    add = {};
+    for g = 1:numel(report.carry)
+        ids = report.carry(g).calc_ids;
+        src = ids(cellfun(@(i) isKey(v1ById, i), ids));
+        if isempty(src)
+            report.carry_no_v1_source = report.carry_no_v1_source + 1;
+            continue;
+        end
+        b = v1ById(src{1});
+        if isfield(b, 'document_class') && isstruct(b.document_class)
+            b.document_class.schema_version = 'did_v1';
+        end
+        drop = [drop, report.carry(g).remove_ids]; %#ok<AGROW>
+        add{end+1} = did2.document(b); %#ok<AGROW>
+        report.carry_rows(end+1) = struct('id', src{1}, 'row', 'carry-212', 'dependency', '');
+        did2.convert.migrationReport('carried', src{1}, 'hartley_calc', 'carry-212', ...
+            ['its frameTimes copy is not rebuilt by its presentation''s frame events ' ...
+             '([hartley frame times rebuilt once the file is readable])']);
+    end
+    if isempty(add)
+        return;
+    end
+    kept = {};
+    for k = 1:numel(convertResult.migrated)
+        d = convertResult.migrated{k};
+        if any(strcmp(char(did2.document.idOf(d.toStruct())), drop))
+            continue;
+        end
+        kept{end+1} = d; %#ok<AGROW>
+    end
+    convertResult.migrated = [kept, add];
+    convertResult.summary = recountSummary(convertResult);
+end
+
 function rows = secondPassCarryRows(reports)
 %SECONDPASSCARRYROWS The {id, row} records of every document a second-pass
 %   step left as v1 (each step's REPORT.carry_rows), concatenated. A step that
@@ -2998,6 +3302,24 @@ function [convertResult, report] = resolveOntologyLabelSubjects(convertResult, o
     report.labels_replaced     = 0;
     report.refold_quarantined  = 0;
     report.changed             = false;
+    % [an image's label is its variable] (Jess Haley, 2026-12-11) and
+    % [labelled masks migrate; maps wait for the dataset map] (2026-12-12): a
+    % label whose image took it as its variable is consumed
+    % (ontologyLabelSubjects REPORT.consumed_ids)
+    if ~isempty(report.consumed_ids)
+        kept = {};
+        for k = 1:numel(convertResult.migrated)
+            d = convertResult.migrated{k};
+            if ndi.migrate.internal.isOntologyLabelClass(d.className()) ...
+                    && any(strcmp(char(did2.document.idOf(d.toStruct())), report.consumed_ids))
+                continue;
+            end
+            kept{end+1} = d; %#ok<AGROW>
+        end
+        convertResult.migrated = kept;
+        convertResult.summary = recountSummary(convertResult);
+        report.changed = true;
+    end
     if isempty(plan)
         return;
     end
@@ -3588,7 +3910,7 @@ function [convertResult, report] = resolveSoftwareDedup(convertResult)
     convertResult.summary = recountSummary(convertResult);
 end
 
-function [convertResult, report, presentationAnchors] = resolveStimulusPresentations(convertResult, bodies, options, resolver, ndiDir)
+function [convertResult, report, presentationAnchors, eventPlans] = resolveStimulusPresentations(convertResult, bodies, options, resolver, ndiDir)
 %RESOLVESTIMULUSPRESENTATIONS V_eta second pass: DECOMPOSE each legacy
 %   stimulus_presentation into the did-schema #88 stimulus shape -- one
 %   standalone `method` document per distinct stimulus (a recipe:
@@ -3669,6 +3991,9 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
 %   `visual_grating`, `visual_grating_manipulation`, `timed_sequence` and
 %   `timed_sequence_manipulation` are gone from #88; nothing here emits them.
     report = newStimulusSequenceReport();
+    % [presentation setup and events placed] (b): the stimevents of each
+    % manipulation, for resolveStimulatorEvents after the epoch fold
+    eventPlans = emptyStimulusEventPlans();
     presentationAnchors = struct('anchor_id', {}, 'session_id', {}, ...
         'epoch_string', {}, 'epoch_clock', {});
     manipEpochs = struct('session_id', {}, 'epoch_string', {}, 'epoch_clock', {}, ...
@@ -3809,7 +4134,7 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
             else
                 report.epoch_clock_from_record = report.epoch_clock_from_record + 1;
             end
-            why = epochCarryReason(expectedPairs, char(ndi.v2.sessionIdOf(b)), ...
+            why = epochCarryReason(expectedPairs, char(ndi.migrate.internal.sessionOf(b)), ...
                 char(rep.epoch_id), char(epochClock));
             if ~isempty(why)
                 report.epoch_carried.(why) = report.epoch_carried.(why) + 1;
@@ -3905,6 +4230,15 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
         % report]) of the document it belongs to, now that the presentation
         % folds
         report = recordStimulusCarries(report, rep);
+        % [unreadable presentation file stays attached] (Jess Haley,
+        % 2026-12-11): a presentation_time.bin that cannot be read here is
+        % kept attached and the presentation is listed by id
+        report.timing = ndi.migrate.internal.presentationFileNotAvailable(report.timing, rep, manip, presId);
+        % the inline presentation_time fields the fold writes nowhere (their
+        % home is not decided): counted and listed per document, never
+        % dropped silently (stimulusPresentationToItem, INLINE TIMING FIELDS
+        % NOT PLACED)
+        report = recordInlineTimingNotPlaced(report, rep, presId);
         if rep.standalone
             % No subject resolves (Jess Haley, 2026-10-21, "a"): a standalone
             % `item`, no manipulation, so no time-reference marker either.
@@ -3933,7 +4267,7 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
                 report.decomposed_via_response = report.decomposed_via_response + 1;
         end
         if rep.distributive
-            sid = ndi.v2.sessionIdOf(b);
+            sid = ndi.migrate.internal.sessionOf(b);
             members = {};
             if isKey(cohortMembers, sid)
                 members = cohortMembers(sid);
@@ -3957,13 +4291,20 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
             report.distributive_manipulations = report.distributive_manipulations + 1;
         end
         manips{end+1} = manip; %#ok<AGROW>
-        presentationKeys(end+1) = struct('session_id', char(ndi.v2.sessionIdOf(b)), ...
+        if isfield(rep, 'stimulus_events') && ~isempty(rep.stimulus_events)
+            eventPlans(end+1) = struct('presentation_id', char(presId), ...
+                'session_id', char(ndi.migrate.internal.sessionOf(b)), ...
+                'datestamp', char(b.base.datestamp), ...
+                'raw_onsets', onsetValues(manip), ...
+                'channels', rep.stimulus_events); %#ok<AGROW>
+        end
+        presentationKeys(end+1) = struct('session_id', char(ndi.migrate.internal.sessionOf(b)), ...
             'epoch_id', char(rep.epoch_id), 'id', presId); %#ok<AGROW>
         % [presentation anchored to its epoch]: epochClock is the
         % stimulator's for that epoch, read above
         % v1_body: the v1 presentation, which the time model carries as v1
         % when its epoch holds no time on its clock (carry-196, epochAnchorFold)
-        manipEpochs(end+1) = struct('session_id', char(ndi.v2.sessionIdOf(b)), ...
+        manipEpochs(end+1) = struct('session_id', char(ndi.migrate.internal.sessionOf(b)), ...
             'epoch_string', char(rep.epoch_id), 'epoch_clock', char(epochClock), ...
             'v1_body', b); %#ok<AGROW>
         for g = 1:numel(methods)
@@ -4118,6 +4459,233 @@ function [convertResult, report, presentationAnchors] = resolveStimulusPresentat
     convertResult.summary = recountSummary(convertResult);
 end
 
+function [convertResult, report] = resolveStimulatorEvents(convertResult, plans, ndiDir, options)
+%RESOLVESTIMULATOREVENTS The stimulator's event observations of each
+%   presentation whose v1 `stimevents` resolveStimulusPresentations planned.
+%
+%   Decided by Jess Haley, 2026-12-11 [presentation setup and events placed]
+%   (b) (did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#535):
+%   "`stimevents` become observations about the stimulator (the
+%   presentation's `instrument_id` device entity), one per event channel,
+%   holding the event times in a data body with the trial each event was
+%   collected for as a covariate (kept because overlapping trial windows
+%   would put one event in two trials)"; and [presentation file decoded]:
+%   "the v1 binary is no longer carried on `manipulation` or `item`". The
+%   variables are [terms owed by today's decisions] (4) "display frame time"
+%   (channel 1) and (5) "display refresh time" (channel 2), new EMPTY terms
+%   written by name until minted, so the T19 check is off while they are
+%   built.
+%
+%   For each plan (stimulusPresentationToItem REPORT.stimulus_events) whose
+%   manipulation is in the batch:
+%     observation  entity_id the manipulation's instrument_id (the
+%                  stimulator), value kind `time`, data_body true, float64,
+%                  time_reference_id the manipulation's (the epoch's time
+%                  the fold gave it, or its session time), notes naming the
+%                  channel and the presentation
+%     sampled_body one dimension of the events (om:Time 'time', as an
+%                  unpacked event channel's), member body_data_0 the event
+%                  times, little-endian float64, EDAM:format_2333; a
+%                  covariate along it, 'presentation of stimulus'
+%                  (OBI:0000807), `count`: the 0-based position along the
+%                  presentation's dimension of the trial each event was
+%                  collected for
+%   The times are v1's raw readings of the stimulator's clock, as the
+%   onsets were: each is shifted by the amount the fold shifted the
+%   presentation's onsets ([many onsets are data]), so both are offsets from
+%   the start of the same time. Then the manipulation's
+%   presentation_time.bin is dropped, and the documents are validated
+%   together (did2.convert.v1_to_v2); a presentation whose set does not
+%   validate is left as it was (the file stays attached) and counted.
+%   Proposed (not decided): the event dimension term, the trial
+%   covariate's variable and form, the shared time and the shift.
+%
+%   REPORT, denominators first: plans, presentations_written,
+%   observations_written, events_written, presentation_not_in_batch,
+%   shift_not_one_amount, reverted, written_ids.
+report = struct('plans', numel(plans), 'presentations_written', 0, ...
+    'observations_written', 0, 'events_written', 0, ...
+    'presentation_not_in_batch', 0, 'shift_not_one_amount', 0, ...
+    'reverted', 0, 'reverted_reasons', {{}}, 'written_ids', {{}});
+if isempty(plans)
+    return;
+end
+if isempty(ndiDir)
+    % no store to write the bodies into: nothing is written, counted
+    report.reverted = numel(plans);
+    report.reverted_reasons{end+1} = 'no NDI directory to write the event bodies into';
+    return;
+end
+storeDir = fullfile(ndiDir, 'files');
+docs = convertResult.migrated;
+idx = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = 1:numel(docs)
+    idx(char(docs{k}.get('base.id'))) = k;
+end
+timeTerm = struct('node', 'om:Time', 'name', 'time');
+binary = struct('node', 'EDAM:format_2333', 'name', 'Binary format');
+trialTerm = struct('node', 'OBI:0000807', 'name', 'presentation of stimulus');
+added = {};
+for p = 1:numel(plans)
+    plan = plans(p);
+    if ~isKey(idx, plan.presentation_id) ...
+            || ~strcmp(docs{idx(plan.presentation_id)}.className(), 'manipulation')
+        % carried as v1 after the fold (carry-196), or not written: the v1
+        % presentation keeps its file
+        report.presentation_not_in_batch = report.presentation_not_in_batch + 1;
+        continue;
+    end
+    m = docs{idx(plan.presentation_id)}.toStruct();
+    folded = onsetValues(m);
+    raw = double(plan.raw_onsets(:)');
+    if isempty(folded) || numel(folded) ~= numel(raw)
+        report.shift_not_one_amount = report.shift_not_one_amount + 1;
+        continue;
+    end
+    shift = raw(1) - folded(1);
+    if any(abs((raw - folded) - shift) > 1e-9 * max(1, max(abs(raw))))
+        report.shift_not_one_amount = report.shift_not_one_amount + 1;
+        continue;
+    end
+    timeRefs = ndi.vintage.edgeTargets(m, 'time_reference_id');
+    stimulator = ndi.vintage.edgeTargets(m, 'instrument_id');
+    if isempty(timeRefs) || isempty(stimulator)
+        report.shift_not_one_amount = report.shift_not_one_amount + 1;
+        continue;
+    end
+    sid = char(plan.session_id);
+    tsArg = {};
+    if ~isempty(plan.datestamp)
+        tsArg = {'CreationTimestamp', char(plan.datestamp)};
+    end
+    made = {};
+    written = {};
+    nEvents = 0;
+    try
+        restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+        for c = 1:numel(plan.channels)
+            ch = plan.channels(c);
+            key = sprintf('%s|%d', plan.presentation_id, ch.channel);
+            obsId = did2.convert.mintId('stimulator event channel', key);
+            n = numel(ch.times);
+            note = sprintf(['The stimulator''s %s events (v1 stimevents channel %d) ' ...
+                'during the stimulus presentation %s: %d event(s), times in seconds ' ...
+                'on the presentation''s time, each with the trial it was collected for.'], ...
+                ch.variable, ch.channel, plan.presentation_id, n);
+            % [terms owed by today's decisions] (4), (5): "display frame
+            % time" / "display refresh time", with the node the registry in
+            % use holds (EMPTY:0000581 / 0000582 on the switch branch); a
+            % name-only variable fails the curie node_form and the
+            % observation is reverted
+            obs = did2.build.statement('observation', stimulator{1}, ...
+                struct('node', ndi.migrate.internal.registryNode(ch.variable), ...
+                    'name', ch.variable), [], 'ValueKind', 'time', ...
+                'DataBody', true, 'DatumType', 'float64', ...
+                'TimeReferenceIds', timeRefs(1), 'Notes', note, 'Id', obsId, ...
+                'SessionId', sid, 'Validate', false, tsArg{:});
+            [fi, w] = writeEventTimes(double(ch.times(:)') - shift, storeDir, key);
+            written{end+1} = w; %#ok<AGROW>
+            body = did2.build.sampledBody(obsId, did2.build.dimension(timeTerm, n), ...
+                'Covariates', did2.build.covariate(trialTerm, 0, ...
+                    'Count', double(ch.trials(:)')), ...
+                'ByteOrder', 'little', 'Format', binary, ...
+                'Id', did2.convert.mintId('stimulator event channel body', key), ...
+                'SessionId', sid, 'Validate', false, tsArg{:});
+            body.files = struct('file_list', {{'body_data_0'}}, 'file_info', fi);
+            made = [made, {obs, body}]; %#ok<AGROW>
+            nEvents = nEvents + n;
+        end
+        clear restore
+        ndi.migrate.internal.bodySessions('record', made, sid);
+        if isfield(m, 'files')
+            files = ndi.migrate.internal.withoutAttachedFile(m.files, 'presentation_time.bin');
+            if isempty(files)
+                m = rmfield(m, 'files');
+            else
+                m.files = files;
+            end
+        end
+        restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+        sub = did2.convert.v1_to_v2([{m}, made], ...
+            'Validate', options.Validate, ...
+            'SchemaCache', options.SchemaCache, ...
+            'TargetVersion', options.TargetVersion, ...
+            'Verbose', false);
+        clear restore
+    catch ME
+        clear restore
+        deleteWritten(written);
+        report.reverted = report.reverted + 1;
+        report.reverted_reasons{end+1} = [plan.presentation_id ': ' ME.message];
+        continue;
+    end
+    if ~isempty(sub.quarantine) || numel(sub.migrated) ~= 1 + numel(made) ...
+            || ~any(cellfun(@(d) strcmp(char(d.get('base.id')), plan.presentation_id), sub.migrated))
+        deleteWritten(written);
+        report.reverted = report.reverted + 1;
+        report.reverted_reasons{end+1} = sprintf('%s: %d document(s) quarantined', ...
+            plan.presentation_id, numel(sub.quarantine));
+        continue;
+    end
+    subIds = cellfun(@(d) char(d.get('base.id')), sub.migrated, 'UniformOutput', false);
+    isManip = strcmp(subIds, plan.presentation_id);
+    docs{idx(plan.presentation_id)} = sub.migrated{find(isManip, 1)};
+    added = [added, sub.migrated(~isManip)]; %#ok<AGROW>
+    report.presentations_written = report.presentations_written + 1;
+    report.observations_written = report.observations_written + numel(plan.channels);
+    report.events_written = report.events_written + nEvents;
+    report.written_ids{end+1} = plan.presentation_id;
+end
+convertResult.migrated = [docs, added];
+convertResult.summary = recountSummary(convertResult);
+end
+
+function v = onsetValues(m)
+% the manipulation's `onset time` covariate values (EMPTY:0000368), [] when none
+v = [];
+covs = ndi.v2.blockOf(m, 'data', 'covariates', []);   % either layout
+if isempty(covs); return; end
+if ~iscell(covs); covs = num2cell(covs); end
+for k = 1:numel(covs)
+    c = covs{k};
+    if ~isstruct(c) || ~isfield(c, 'variable'); continue; end
+    var = c.variable;
+    if iscell(var); var = var{1}; end
+    if isstruct(var) && isfield(var, 'node') && strcmp(char(var.node), 'EMPTY:0000368')
+        if isfield(c, 'numeric') && ~isempty(c.numeric)
+            v = double(c.numeric(:)');
+        elseif isfield(c, 'quantity') && isstruct(c.quantity) && isfield(c.quantity, 'value')
+            v = double(c.quantity.value(:)');
+        end
+        return;
+    end
+end
+end
+
+function [fi, dest] = writeEventTimes(t, storeDir, key)
+% the event times as one uncompressed little-endian float64 member, into
+% the store under a uid derived from KEY (as an unpacked event channel's,
+% [unpacked event bodies are uncompressed])
+if ~isfolder(storeDir)
+    mkdir(storeDir);
+end
+uid = char(did2.convert.mintId('stimulator event file', key));
+dest = fullfile(storeDir, uid);
+fid = fopen(dest, 'w', 'ieee-le');
+if fid < 0
+    error('NDI:migrate:resolveStimulatorEvents:write', 'Cannot write %s.', dest);
+end
+fwrite(fid, t, 'float64');
+fclose(fid);
+fi = struct('name', 'body_data_0', 'locations', struct('delete_original', 0, 'uid', uid, ...
+    'location', dest, 'parameters', '', 'location_type', 'file', 'ingest', 1));
+end
+
+function p = emptyStimulusEventPlans()
+p = struct('presentation_id', {}, 'session_id', {}, 'datestamp', {}, ...
+    'raw_onsets', {}, 'channels', {});
+end
+
 function t = newTimingCensus()
 %NEWTIMINGCENSUS Where each folded presentation's trial times came from
 %   ([presentation times from the file]); `presentations_folded` is the
@@ -4133,7 +4701,16 @@ function t = newTimingCensus()
         'file_not_on_this_computer', 0, ...
         'file_unusable',             0, ...
         'file_unusable_reasons',     {{}}, ...
-        'files_attached',            0);
+        'files_attached',            0, ...
+        'setup_shutdown_written',    0, ...
+        'setup_shutdown_none_recorded', 0, ...
+        'setup_shutdown_not_placed', 0, ...
+        'events_planned',            0, ...
+        'events_not_placed',         0, ...
+        'file_decoded',              0, ...
+        'file_dropped',              0, ...
+        'file_not_available',        0, ...
+        'file_not_available_ids',    {{}});
 end
 
 function t = tallyTiming(t, rep)
@@ -4168,6 +4745,25 @@ function t = tallyTiming(t, rep)
         end
     end
     t.files_attached = t.files_attached + (rep.files_attached > 0);
+    % [presentation setup and events placed], [presentation file decoded]
+    % (Jess Haley, 2026-12-11): the setup and shutdown covariates, the
+    % stimulator's events, and the file once every field of it is a statement
+    if isfield(rep, 'setup_shutdown')
+        switch rep.setup_shutdown
+            case 'written'
+                t.setup_shutdown_written = t.setup_shutdown_written + 1;
+            case 'equal to the onsets and offsets: none recorded'
+                t.setup_shutdown_none_recorded = t.setup_shutdown_none_recorded + 1;
+            otherwise
+                t.setup_shutdown_not_placed = t.setup_shutdown_not_placed + ...
+                    strncmp(rep.setup_shutdown, 'not placed', 10);
+        end
+        t.events_planned = t.events_planned + ~isempty(rep.stimulus_events);
+        t.events_not_placed = t.events_not_placed + ...
+            strncmp(rep.stimulus_events_status, 'not placed', 10);
+        t.file_decoded = t.file_decoded + rep.timing_file_decoded;
+        t.file_dropped = t.file_dropped + rep.timing_file_dropped;
+    end
 end
 
 function [report, folded] = tallyControl(report, rep, controls, folded)
@@ -4471,7 +5067,36 @@ function r = newStimulusSequenceReport()
         'documents_with_carried_fields', 0, ...
         'carried_fields_by_row',      struct('row', {}, 'count', {}), ...
         'carried_field_names',        {{}}, ...
-        'carried_document_ids',       {{}});
+        'carried_document_ids',       {{}}, ...
+        'inline_timing_not_placed',   0, ...
+        'documents_with_inline_timing_not_placed', 0, ...
+        'inline_timing_not_placed_names', {{}}, ...
+        'inline_timing_not_placed_by_document', struct('id', {}, 'fields', {}, 'trials', {}));
+end
+
+function report = recordInlineTimingNotPlaced(report, rep, presId)
+%RECORDINLINETIMINGNOTPLACED A folded presentation's inline
+%   `presentation_time` fields that no v2 document holds
+%   (stimulusPresentationToItem's REPORT.inline_timing_not_placed: stimopen,
+%   stimclose, stimevents, clocktype, and onset / offset when the inline
+%   block was not the timing source). Where they belong is not decided; they
+%   are counted (every field of every document, and the documents) and
+%   listed by document id, so the loss is never silent.
+    if ~isfield(rep, 'inline_timing_not_placed') || isempty(rep.inline_timing_not_placed)
+        return;
+    end
+    nt = rep.inline_timing_not_placed;
+    fields = reshape({nt.field}, 1, []);
+    report.inline_timing_not_placed = report.inline_timing_not_placed + numel(fields);
+    report.documents_with_inline_timing_not_placed = ...
+        report.documents_with_inline_timing_not_placed + 1;
+    report.inline_timing_not_placed_by_document(end+1) = struct('id', char(presId), ...
+        'fields', {fields}, 'trials', [nt.trials]);
+    for k = 1:numel(fields)
+        if ~any(strcmp(report.inline_timing_not_placed_names, fields{k}))
+            report.inline_timing_not_placed_names{end+1} = fields{k};
+        end
+    end
 end
 
 function report = recordStimulusCarries(report, rep)

@@ -727,6 +727,13 @@ if options.SessionFolders
     [Tw, result.sessionObjects] = ndi.setup.V2.makeSessions(Tw, 'Overwrite', options.Overwrite, ...
         'Validate', options.ValidateOnWrite, 'Progress', true, 'BatchSize', options.WriteBatchSize);
     T.session_id = Tw.session_id;
+    if linked && isfield(result, 'dataset') && ndi.v2.sessionIsStated()
+        % the import's own census counts the folders just written: their
+        % subjects' and rigs' participates_in relations and their session
+        % index (ndi.setup.V2.linkedSessionCensus)
+        result.dataset.report.documents = ndi.setup.V2.linkedSessionCensus( ...
+            result.dataset.report.documents, Tw);
+    end
 end
 if linked
     result.dataset = listDataset(result.dataset);

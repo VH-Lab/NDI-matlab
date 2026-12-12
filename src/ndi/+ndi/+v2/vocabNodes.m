@@ -179,6 +179,10 @@ switch kind
             % 86628b10): the clock_alignment relation's node. Documents written
             % before carry no node and still match by name (alias below)
             'temporally_aligned_with', {'EMPTY:0000440'}
+            % [every subject states its session], [every rig states its
+            % session] (Jess Haley, 2026-12-11): a subject's or a rig's
+            % relation to each session it belongs to
+            'participates_in',    {'RO:0000056'}
             % retired, read only: v1 lineage the migrator wrote before #30
             % retired it (ndi.vintage.elementFields)
             'observes',           {}
@@ -189,6 +193,7 @@ switch kind
             'orthologous gene mapping', 'orthologous_gene_mapping'
             'gene alias mapping',       'gene_alias_mapping'
             'temporally aligned with',  'temporally_aligned_with'
+            'participates in',          'participates_in'
             };
     case 'entity_type'
         % node per did-schema binding_registry_meta entity_type_bindings at

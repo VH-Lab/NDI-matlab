@@ -138,7 +138,7 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             for k = 1:numel(ms)
                 m = ms{k};
                 verifyEqual(testCase, {m.document_class.superclasses.class_name}, ...
-                    {'interaction', 'statement', 'base', 'term', 'value', 'data'});
+                    {'interaction', 'statement', ndi.v2.rootClassName(), 'term', 'value', 'data'});
                 verifyEqual(testCase, ndi.v2.blockOf(m, 'interaction', 'method').term.name, 'optogenetic tetanus stimulation');
                 verifyEqual(testCase, ndi.v2.blockOf(m, 'interaction', 'method').term.node, 'EMPTY:0000358');
                 verifyEqual(testCase, ndi.v2.valueCell(m, 'term').node, 'EMPTY:0000358');
@@ -691,7 +691,10 @@ for k = 1:numel(v1)
                     r = body('directed_relation', uid(), s, ...
                         [struct('name', CHILD, 'value', v1dep(b, 'subject_id')), ...
                          struct('name', PARENT, 'value', 'strainentity')]);
-                    r.directed_relation = struct('relation', struct('node', '', 'name', 'instance_of'));
+                    % the term as the migration writes it (did2.build.vocabulary
+                    % 'instance_of'): its node, which the relation binding,
+                    % required since [relation binding required], checks
+                    r.directed_relation = struct('relation', struct('node', 'EMPTY:0000382', 'name', 'instance of'));
                     M{end+1} = asMigrated(r); %#ok<AGROW>
                 end
             end

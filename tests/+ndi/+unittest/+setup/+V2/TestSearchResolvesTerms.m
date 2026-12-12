@@ -271,7 +271,8 @@ classdef TestSearchResolvesTerms < matlab.unittest.TestCase
             testCase.verifyEqual(info.not_searched_total, 3);
             testCase.verifyEqual({info.not_searched.class}, {'sorting_parameters', 'projectvar'});
             testCase.verifyEqual([info.not_searched.count], [2 1]);
-            testCase.verifySubstring(info.coverage, sprintf('searched %d v2 documents', nV2));
+            plural = repmat('s', 1, nV2 ~= 1);   % carriedV1Census: '1 v2 document', 'N v2 documents'
+            testCase.verifySubstring(info.coverage, sprintf('searched %d v2 document%s', nV2, plural));
             testCase.verifySubstring(info.coverage, ...
                 'not searched: 2 carried v1 sorting_parameters, 1 carried v1 projectvar');
             testCase.verifyEqual(info.report{1}, info.coverage, 'the coverage line comes first');

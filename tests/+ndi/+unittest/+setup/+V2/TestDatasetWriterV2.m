@@ -83,7 +83,13 @@ classdef TestDatasetWriterV2 < matlab.unittest.TestCase
             testCase.verifyEqual(e.document_class.class_name, 'entity');
             testCase.verifyEqual(ndi.v2.kindOf(e), 'dataset');
             testCase.verifyEqual(ndi.document.idOf(e), D.id(), 'the dataset entity''s id is the dataset id');
-            testCase.verifyEqual(ndi.v2.edgeIds(e, 'session_id'), {D.id()});
+            if ndi.v2.sessionIsStated()
+                % the dataset entity belongs to no session ([dataset-level
+                % documents have no session membership]) and stores none
+                testCase.verifyEmpty(ndi.v2.edgeIds(e, 'session_id'));
+            else
+                testCase.verifyEqual(ndi.v2.edgeIds(e, 'session_id'), {D.id()});
+            end
             testCase.verifyTrue(did2.schema.isV2Stamp(e), 'the dataset entity is stamped v2');
             testCase.verifyTrue(isfield(ndi.v2.blockStruct(e, 'entity'), 'local_identifier'), ...
                 'the dataset entity has no local_identifier');

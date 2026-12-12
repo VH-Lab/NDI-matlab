@@ -46,7 +46,14 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             P = ndi.v2.relationPasses();
             testCase.verifyNotEmpty(P.names, 'the registry binds relations');
             testCase.verifyEqual(P.distributive, {'member_of'});
-            testCase.verifyEqual(P.context, {'contained_in'});
+            % `connected to` (a probe's wiring to its rig) passes nothing
+            % again: the session index no longer reads `passes`; it places a
+            % wired probe in its rig's sessions through the registry's
+            % `places_child_in_parent_sessions` column (did-schema
+            % did_v2_go_forward_class_audit.md [session placement is its own
+            % column], [relations place by link and by containment], Jess
+            % Haley, 2026-12-11)
+            testCase.verifyEqual(sort(P.context), {'contained_in'});
             for r = {'part_of', 'sample_of', 'instance_of'}
                 testCase.verifyTrue(ismember(r{1}, P.assertions), r{1});
             end
@@ -62,7 +69,7 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             % ndi.entity takes its distributive and context relations from
             % the same registry
             testCase.verifyEqual(ndi.entity.distributiveRelations(), {'member_of'});
-            testCase.verifyEqual(ndi.entity.contextRelations(), {'contained_in'});
+            testCase.verifyEqual(sort(ndi.entity.contextRelations()), {'contained_in'});
             testCase.verifyTrue(P.declared, 'the registry declares passes');
             testCase.verifyTrue(ismember('included_in', P.nothing));
             testCase.verifyTrue(ismember('same_as', P.nothing));
@@ -91,7 +98,17 @@ classdef TestRelationPasses < matlab.unittest.TestCase
                  termAssertion(id.st, 'short name', 'ST', sid), ...
                  did2.build.statement('assertion', id.org, did2.build.term('NCIT:C45293', 'Species'), ...
                     did2.build.term('NCBITaxon:6239', 'Caenorhabditis elegans'), c{:}, 'ValueKind', 'term')}];
-            S = ndi.setup.V2.createSession(testCase.Dir, 'passes', 'SessionId', sid, 'Documents', docs);
+            % the session is filed under the study ('StudyIds': the session
+            % `included_in` the study), so the study is in the session's
+            % sessions by that link: did-schema did_v2_go_forward_class_audit.md,
+            % Jess Haley, 2026-12-11 [relations place by link and by
+            % containment] (1) ("studies (`isPartOf`) ... take sessions this
+            % way") and (3) ("strains, products and studies stay off it, so
+            % one that nothing uses is reported as an orphan"); a study filed
+            % only under the dataset is in no session ([dataset-level
+            % documents have no session membership], 2026-12-10)
+            S = ndi.setup.V2.createSession(testCase.Dir, 'passes', 'SessionId', sid, 'Documents', docs, ...
+                'StudyIds', {id.st});
 
             % physical part_of passes assertions
             slice = ndi.entity.fromDocument(S, id.slice);
@@ -157,10 +174,18 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.sessionIdOf(p), sid, 'a struct reads the same');
             other = ndi.ido.unique_id();
             d2 = d.set_session_id(other);
-            testCase.verifyEqual(d2.session_id(), other);
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(d2.document_properties, 'base'), 'session_id'), ...
-                'set_session_id moves the edge, adding no field');
-            testCase.verifyEqual(ndi.v2.edgeIds(d2.document_properties, 'session_id'), {other});
+            if ndi.v2.sessionIsStated()
+                % where membership is stated, a v2 document stores no
+                % session: set_session_id returns it unchanged (did-schema
+                % [session membership is stated, not stored])
+                testCase.verifyEqual(d2.document_properties, d.document_properties, ...
+                    'where membership is stated, set_session_id changes no v2 document');
+            else
+                testCase.verifyEqual(d2.session_id(), other);
+                testCase.verifyFalse(isfield(ndi.v2.blockStruct(d2.document_properties, 'base'), 'session_id'), ...
+                    'set_session_id moves the edge, adding no field');
+                testCase.verifyEqual(ndi.v2.edgeIds(d2.document_properties, 'session_id'), {other});
+            end
 
             % the field, where a document has one (v1, and migrated V_eta)
             q = p;
@@ -169,25 +194,44 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             e = ndi.document(q);
             testCase.verifyEqual(e.session_id(), sid);
             e2 = e.set_session_id(other);
-            testCase.verifyEqual(e2.document_properties.base.session_id, other);
+            if ndi.v2.sessionIsStated()
+                testCase.verifyEqual(e2.document_properties, e.document_properties, ...
+                    'where membership is stated, set_session_id changes no v2 document');
+            else
+                testCase.verifyEqual(e2.document_properties.base.session_id, other);
+            end
             testCase.verifyEmpty(ndi.v2.edgeIds(e2.document_properties, 'session_id'));
 
             % neither: a V_eta document gets the edge
             r = q;
             r.base = rmfield(ndi.v2.blockStruct(r, 'base'), 'session_id');
             f = ndi.document(r).set_session_id(sid);
-            testCase.verifyEqual(f.session_id(), sid);
             testCase.verifyFalse(isfield(ndi.v2.blockStruct(f.document_properties, 'base'), 'session_id'));
-            testCase.verifyEqual(ndi.v2.edgeIds(f.document_properties, 'session_id'), {sid});
+            if ndi.v2.sessionIsStated()
+                % neither field nor edge is added: the document's sessions
+                % are the session index's
+                testCase.verifyEmpty(f.session_id());
+                testCase.verifyEmpty(ndi.v2.edgeIds(f.document_properties, 'session_id'));
+            else
+                testCase.verifyEqual(f.session_id(), sid);
+                testCase.verifyEqual(ndi.v2.edgeIds(f.document_properties, 'session_id'), {sid});
+            end
         end
 
         function testBuiltDocumentsCarryTheSessionEdge(testCase)
             % did2.build with 'SessionId' writes the edge (DID-matlab #218)
             sid = ndi.ido.unique_id();
             d = termAssertion(ndi.ido.unique_id(), 'short name', 'X', sid);
-            testCase.verifyEqual(ndi.v2.sessionIdOf(d), sid);
             testCase.verifyFalse(isfield(ndi.v2.blockStruct(d, 'base'), 'session_id'));
-            testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), {sid});
+            if ndi.v2.sessionIsStated()
+                % where membership is stated the root declares no
+                % session_id: did2.build writes neither field nor edge
+                testCase.verifyEmpty(ndi.v2.sessionIdOf(d));
+                testCase.verifyEmpty(ndi.v2.edgeIds(d, 'session_id'));
+            else
+                testCase.verifyEqual(ndi.v2.sessionIdOf(d), sid);
+                testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), {sid});
+            end
         end
     end
 end

@@ -102,6 +102,11 @@ function series = epochSeries(observations, docById, options)
 %   clock_problem, as DID-matlab's round trip reads it
 %   (+roundtrip/element_epoch framedClocks, VH-Lab/DID-matlab#587).
 %
+%   AN INLINE TIME ([an interaction's time is shared or inline, and names
+%   its frame], Jess Haley, 2026-12-10): an observation with no
+%   `time_reference_id` whose own inline time is framed by the epoch is a
+%   series of that epoch too, read as a shared time (ndi.v2.timeClock).
+%
 %   SERIES = ndi.vintage.epochSeries(..., 'FramedBy', H) reads the time
 %   model's times framed by epochs: H(EPOCHIDS) is a containers.Map, epoch
 %   id -> cell of the properties structs of the time_references framed by
@@ -138,8 +143,19 @@ for i = 1:numel(observations)
         continue;
     end
     trIds = edgeValues(props, 'time_reference_id');
+    inline = isempty(trIds);
+    if inline
+        % an inline time names its frame on the observation itself ([an
+        % interaction's time is shared or inline, and names its frame], Jess
+        % Haley, 2026-12-10): read it as a shared time (ndi.v2.timeClock)
+        trIds = {char(ndi.document.idOf(props))};
+    end
     for t = 1:numel(trIds)
-        tr = docById(trIds{t});
+        if inline
+            tr = props;
+        else
+            tr = docById(trIds{t});
+        end
         [ok, clockName, t0, t1, referentId, owner, isNew] = readRelative(tr);
         if ~ok
             continue;
@@ -422,12 +438,13 @@ end
 if ~isstruct(e)
     return;
 end
-if ~isfield(e, 'type') || ~isstruct(e.type)
+t = ndi.v2.blockOf(ep, 'entity', 'type', []);   % `type`, or `entity_type` flat (ndi.v2.flatFieldName)
+if ~isstruct(t)
     return;
 end
 name = ''; node = '';
-if isfield(e.type, 'name'); name = char(e.type.name); end
-if isfield(e.type, 'node'); node = char(e.type.node); end
+if isfield(t, 'name'); name = char(t.name); end
+if isfield(t, 'node'); node = char(t.node); end
 if ~(strcmpi(name, 'epoch') || strcmpi(name, 'recording epoch') ...
         || strcmp(node, 'EMPTY:0000383'))
     return;

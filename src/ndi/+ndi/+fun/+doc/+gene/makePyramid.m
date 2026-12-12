@@ -590,7 +590,17 @@ if isfield(p, 'geneList')
     n = p.geneList.n_genes;
     return;
 end
-bodies = session.database_search(ndi.query('', 'depends_on', 'owner_id', geneListDoc.id()));
+% The body is found by its owner edge to this one gene list, in the whole
+% database: where membership is stated ([session membership is stated, not
+% stored]) a gene list's term is in the sessions of what names it, and the
+% pyramid that will name it is not written yet, so a session-scoped search
+% misses the body. The owner id already says which body.
+q = ndi.query('', 'depends_on', 'owner_id', geneListDoc.id());
+if ismethod(session, 'database_search_with_dataset')
+    bodies = session.database_search_with_dataset(q);
+else
+    bodies = session.database_search(q);
+end
 for k = 1:numel(bodies)
     q = bodies{k}.document_properties;
     if ~isempty(ndi.v2.blockOf(q, 'data', 'dimensions', []))   % either layout
@@ -602,7 +612,16 @@ for k = 1:numel(bodies)
         return;
     end
 end
+% what was found, so a failure says where the count was lost
+seen = cell(1, numel(bodies));
+for k = 1:numel(bodies)
+    q = bodies{k}.document_properties;
+    seen{k} = sprintf('%s (class %s; chain %s; top-level fields %s)', ...
+        char(bodies{k}.id()), char(q.document_class.class_name), ...
+        strjoin(ndi.v2.classChain(q), '/'), strjoin(fieldnames(q), ','));
+end
 error('NDI:gene:makePyramid:noGeneCount', ...
     ['The gene list %s is neither a v1 geneList nor a v2 gene list term with ' ...
-     'a body that states its number of genes.'], geneListDoc.id());
+     'a body that states its number of genes. Documents whose owner_id edge ' ...
+     'names it: %d [%s].'], geneListDoc.id(), numel(bodies), strjoin(seen, '; '));
 end % localGeneCount

@@ -56,8 +56,19 @@ function [kept, report] = softwareDedup(structs)
 %   dataset, and every software entity (with its version assertions) is then
 %   stored at the dataset level -- its `session_id` names the dataset entity,
 %   as the native import writes dataset-level documents
-%   (REPORT.moved_to_dataset_level). Otherwise the scope is the entity's
-%   session, as before. REPORT.cross_session_groups /
+%   (REPORT.moved_to_dataset_level). Where membership is stated
+%   (ndi.v2.sessionIsStated) a v2 document is NOT moved: Decided by Jess
+%   Haley, 2026-12-10 [dataset-level documents have no session membership]
+%   (did-schema docs/plans/did_v2_go_forward_class_audit.md): software is a
+%   dataset-level kind with no session membership of its own, so the merge
+%   keeps ONE entity per (dataset, name, version) and writes no session id
+%   for it; the session index finds it in every session whose documents use
+%   it (DID-matlab did2.database.deriveSessionMembership). Those v2 entities
+%   and version assertions are counted in REPORT.dataset_level_not_moved,
+%   not in moved_to_dataset_level, and REPORT.dataset_level_move reads
+%   'stated: not moved'. A did_v1 body keeps base.session_id and is moved
+%   as before (ndi.migrate.internal.withSessionId writes the field on every
+%   schema). Otherwise the scope is the entity's session, as before. REPORT.cross_session_groups /
 %   REPORT.cross_session_collapsible measure, in both modes, how many entities
 %   a session-scoped key would leave beyond a dataset-scoped one;
 %   REPORT.scope / REPORT.dataset_id say which this run used.
@@ -76,6 +87,17 @@ function [kept, report] = softwareDedup(structs)
 %   at it by `reader_id` (the reader object a daq system builds). Object
 %   software is keyed on (session, name, version) and never moved, in either
 %   scope; REPORT.object_software counts it.
+%   SUPERSEDED WHERE MEMBERSHIP IS STATED: [dataset-level documents have no
+%   session membership] (Jess Haley, 2026-12-10) supersedes [software
+%   location] (H1 (a)): under [DAQ setup is statements about the rig] and
+%   [clock alignment setup is statements about the rigs] no software is an
+%   object-rebuild key, every software entity is a real program shared
+%   across the dataset, and this pass merges copies into one entity without
+%   moving it. Where membership is stated (ndi.v2.sessionIsStated, the
+%   flat switch those decisions are built on) object software is still
+%   counted in REPORT.object_software but merges like any other
+%   (REPORT.object_software_rule says which rule ran); on a schema that
+%   stores the session it stays in each session, as above.
 %
 %   ---------------------------------------------------------------------
 %   RETARGETING IS BY TARGET ID, NOT BY EDGE NAME
@@ -171,7 +193,12 @@ report.cross_session_collapsible = 0;   % extra entities a dataset-scoped key re
 report.scope                     = 'session';
 report.dataset_id                = '';
 report.moved_to_dataset_level    = 0;   % entities + version assertions
+report.dataset_level_move        = 'measured';   % 'stated: not moved' where membership is stated
+report.dataset_level_not_moved   = 0;   % stated: one entity, no session written (decided)
 report.object_software           = 0;   % H1 (a): kept in its session
+report.object_software_rule      = 'kept in each session';   % 'merged (stated)' where membership is stated
+report.part_of_relations_seen    = 0;   % component "part of" program relations
+report.part_of_relations_dropped = 0;   % duplicates once their ends merged
 report.changed                   = false;
 
 n = numel(structs);
@@ -212,12 +239,12 @@ for i = 1:n
     idOf{i} = baseField(structs{i}, 'id', '');
     if strcmp(classNameOf(structs{i}), 'software')
         isSoftware(i)  = true;
-        sessOf{i} = ndi.v2.sessionIdOf(structs{i});
+        sessOf{i} = ndi.migrate.internal.sessionOf(structs{i});
         nameOf{i} = blockField(structs{i}, 'software', 'name', '');
         versOf{i} = blockField(structs{i}, 'software', 'version', '');
     elseif S.isEntity(structs{i}, {'software'})
         isSoftware(i)  = true;
-        sessOf{i} = ndi.v2.sessionIdOf(structs{i});
+        sessOf{i} = ndi.migrate.internal.sessionOf(structs{i});
         nameOf{i} = blockField(structs{i}, 'entity', 'name', '');
         versOf{i} = '';
         if isKey(versionAssertion, idOf{i})
@@ -227,6 +254,54 @@ for i = 1:n
     end
 end
 report.software_seen = sum(isSoftware);
+
+% [software components are named as their repo calls them] (Decided by Jess
+% Haley, 2026-12-11, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+% a component is a software entity "part of" (BFO:0000050) its program's
+% software entity, which carries the version. The relation's two ends are
+% references, retargeted like software_id (not pins), and a component's
+% version is its program's: two copies of one component at one program
+% version merge, at two versions they stay apart. Once the ends merge, the
+% copies of the relation are one fact, kept once.
+isPartOf = false(1, n);
+partChild = cell(1, n);
+partParent = cell(1, n);
+for j = 1:n
+    if ~strcmp(classNameOf(structs{j}), 'directed_relation')
+        continue;
+    end
+    rel = ndi.v2.blockOf(structs{j}, 'directed_relation', 'relation', []);
+    rnode = ''; rname = '';
+    if isstruct(rel) && isscalar(rel)
+        if isfield(rel, 'node') && ~isempty(rel.node), rnode = char(rel.node); end
+        if isfield(rel, 'name') && ~isempty(rel.name), rname = char(rel.name); end
+    elseif ischar(rel) || (isstring(rel) && isscalar(rel))
+        rname = char(rel);
+    end
+    if ~(strcmpi(rnode, 'BFO:0000050') || any(strcmpi(rname, {'part of', 'part_of'})))
+        continue;
+    end
+    deps = depsOf(structs{j});
+    c = ''; p = '';
+    for k = 1:numel(deps)
+        switch depName(deps(k))
+            case 'child_id', c = depTarget(deps(k));
+            case 'parent_id', p = depTarget(deps(k));
+        end
+    end
+    ci = find(isSoftware & strcmp(idOf, c), 1);
+    pi_ = find(isSoftware & strcmp(idOf, p), 1);
+    if isempty(c) || isempty(p) || isempty(ci) || isempty(pi_)
+        continue;
+    end
+    isPartOf(j) = true;
+    partChild{j} = c;
+    partParent{j} = p;
+    if isempty(versOf{ci})
+        versOf{ci} = versOf{pi_};
+    end
+end
+report.part_of_relations_seen = sum(isPartOf);
 
 softwareIdx = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for i = find(isSoftware)
@@ -259,6 +334,9 @@ for j = 1:n
         if strcmp(depName(deps(k)), 'session_id')
             continue;   % #88: a record's session edge is not a reference to it
         end
+        if isPartOf(j) && any(strcmp(depName(deps(k)), {'child_id', 'parent_id'}))
+            continue;   % a component's "part of" its program: retargeted, not a pin
+        end
         if ~any(strcmp(depName(deps(k)), referenceEdges))
             pinned(softwareIdx(tgt)) = true;
         end
@@ -288,6 +366,14 @@ for j = 1:n
     end
 end
 report.object_software = sum(objectSoftware);
+% [dataset-level documents have no session membership] (Jess Haley,
+% 2026-12-10) supersedes H1 (a) where membership is stated: no software is
+% an object-rebuild key there, so object software merges like any other
+stated = ndi.v2.sessionIsStated();
+if stated
+    objectSoftware(:) = false;
+    report.object_software_rule = 'merged (stated)';
+end
 
 if report.software_seen == 0
     return;     % denominators are populated; there is simply nothing to merge
@@ -401,6 +487,7 @@ report.software_surviving = report.software_seen - report.software_merged_away;
 % ------------------------------------------- the dataset level, when there is one
 % Every surviving software entity and its version assertions are stored with
 % the dataset (their `session_id` names the dataset entity).
+% (`stated` was read above, with the object-software rule)
 if scope.is_dataset
     for i = find(isSoftware | isVersionAssertion)
         if removeMask(i)
@@ -415,10 +502,23 @@ if scope.is_dataset
         if isVersionAssertion(i) && objectSoftware(softwareIdx(S.aboutId(structs{i})))
             continue;   % ... and so does its version
         end
-        if ~strcmp(ndi.v2.sessionIdOf(structs{i}), scope.dataset_id)
+        if stated && did2.schema.isV2Stamp(structs{i})
+            % [dataset-level documents have no session membership] (Jess
+            % Haley, 2026-12-10): where membership is stated a v2 software
+            % entity (and its version) has none of its own. It is not moved
+            % and no session id is written or recorded: the one merged
+            % entity is in every session whose documents use it.
+            report.dataset_level_not_moved = report.dataset_level_not_moved + 1;
+            continue;
+        end
+        if ~strcmp(ndi.migrate.internal.sessionOf(structs{i}), scope.dataset_id)
+            % a did_v1 body gets base.session_id on every schema (withSessionId)
             structs{i} = ndi.migrate.internal.withSessionId(structs{i}, scope.dataset_id);
             report.moved_to_dataset_level = report.moved_to_dataset_level + 1;
         end
+    end
+    if stated
+        report.dataset_level_move = 'stated: not moved';
     end
 end
 
@@ -436,6 +536,22 @@ for j = 1:n
     end
     [structs{j}, nFixed] = retargetDeps(structs{j}, survivorOf);
     report.edges_retargeted = report.edges_retargeted + nFixed;
+end
+
+% the component "part of" program relations whose ends merged: one kept
+seenPart = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for j = find(isPartOf & ~removeMask)
+    c = partChild{j};
+    p = partParent{j};
+    if isKey(survivorOf, c), c = survivorOf(c); end
+    if isKey(survivorOf, p), p = survivorOf(p); end
+    key = [c '|' p];
+    if isKey(seenPart, key)
+        removeMask(j) = true;
+        report.part_of_relations_dropped = report.part_of_relations_dropped + 1;
+    else
+        seenPart(key) = true;
+    end
 end
 
 kept = structs(~removeMask);
@@ -599,15 +715,40 @@ end
 
 function c = contentBlock(s)
 %CONTENTBLOCK The software entity's own fields, without global_identifier.
+%   On the flat layout ndi.v2.blockStruct is the whole document (its id,
+%   creation timestamp and edges are top-level beside the entity's fields),
+%   so only the fields the class itself declares are kept: what the nested
+%   block holds. Two mints of one program always differ in their ids, so
+%   comparing the whole flat document would never merge any.
 c = struct();
 for blk = {'software', 'entity'}
     if ndi.v2.hasBlock(s, blk{1}) && isscalar(ndi.v2.blockStruct(s, blk{1}))
         c = ndi.v2.blockStruct(s, blk{1});
+        if ndi.v2.isFlatDocument(s)
+            c = declaredFields(c, blk{1});
+        end
         break;
     end
 end
-if isfield(c, 'global_identifier')
-    c = rmfield(c, 'global_identifier');
+% under either name (global_identifiers on a flat schema, ndi.v2.fieldName)
+gidNames = intersect(fieldnames(c), {'global_identifier', 'global_identifiers'});
+if ~isempty(gidNames)
+    c = rmfield(c, gidNames);
+end
+end
+
+function c = declaredFields(p, className)
+%DECLAREDFIELDS The fields of the flat document P that CLASSNAME declares
+%   itself (did2.schema.cache/ownFields), as its nested block held them.
+c = struct();
+own = did2.schema.cache.shared().ownFields(className);
+for k = 1:numel(own)
+    if isstruct(own{k}) && isfield(own{k}, 'name')
+        f = char(own{k}.name);
+        if isfield(p, f)
+            c.(f) = p.(f);
+        end
+    end
 end
 end
 

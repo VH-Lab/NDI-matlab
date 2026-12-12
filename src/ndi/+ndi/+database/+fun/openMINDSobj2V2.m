@@ -144,7 +144,9 @@ function d = openMINDSobj2V2(openmindsObj, session, subjectId, varargin)
             parents{end+1} = strainEntity(bg{j}); %#ok<AGROW>
         end
         parentKeys = cellfun(@(p) strainKeys(s(p).ndi_id), bg, 'UniformOutput', false);
-        ent = struct('type', ndi.v2.vocabTerm('entity_type', 'strain'), 'name', name);
+        % `entity_type` on a flat schema (ndi.v2.flatFieldName)
+        ent = struct(ndi.v2.flatFieldName('entity', 'type'), ...
+            ndi.v2.vocabTerm('entity_type', 'strain'), 'name', name);
         notes = textOf(getOr(f, 'description'));
         if ~isempty(notes), ent.notes = notes; end
         gid = {};
@@ -160,7 +162,7 @@ function d = openMINDSobj2V2(openmindsObj, session, subjectId, varargin)
                 if ~any(strcmp(gid, g)), gid{end+1} = g; end %#ok<AGROW>
             end
         end
-        if ~isempty(gid), ent.global_identifier = gid; end
+        if ~isempty(gid), ent.(ndi.v2.fieldName('global_identifier')) = gid; end   % global_identifiers on a flat schema
 
         stmts = cell(0, 3);   % {variable, value, kind}
         sp = refs(getOr(f, 'species'));

@@ -79,7 +79,15 @@ classdef TestCreateSession < matlab.unittest.TestCase
                 'the accessor reads the edge');
             testCase.verifyEqual(ndi.document.idOf(own), sid);
             testCase.verifyFalse(isfield(ndi.v2.blockStruct(own, 'base'), 'session_id'), 'no base.session_id field');
-            testCase.verifyEqual(ndi.v2.edgeIds(own, 'session_id'), {sid}, 'it points at itself');
+            if ndi.v2.sessionIsStated()
+                % a schema whose root declares no session_id (did-schema
+                % [session membership is stated, not stored]): no edge is
+                % stored; the entity names itself by its id
+                testCase.verifyEmpty(ndi.v2.edgeIds(own, 'session_id'), ...
+                    'membership is stated: no session_id edge is stored');
+            else
+                testCase.verifyEqual(ndi.v2.edgeIds(own, 'session_id'), {sid}, 'it points at itself');
+            end
             testCase.verifyEqual(found{1}.id(), sid);
             % a session document id other than the session id cannot be honoured
             other = fullfile(testCase.Dir, 'other');

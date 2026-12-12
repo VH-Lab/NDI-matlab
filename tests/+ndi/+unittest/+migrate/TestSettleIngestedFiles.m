@@ -115,7 +115,10 @@ function s = baseStruct(id)
 s = struct();
 s.base = struct('id', id, 'session_id', 'sess', ...
     'creation_timestamp', '2026-10-21T00:00:00Z');
-s.document_class = struct('class_name', 'demo', 'class_version', '1', ...
+% the class is a stand-in for any document carrying files: `opaque_body`, not
+% `demo`, which [demo class retires; v1 demo deferred] (Decided by Jess Haley,
+% 2026-12-11, did-schema docs/plans/did_v2_go_forward_class_audit.md) retires
+s.document_class = struct('class_name', 'opaque_body', 'class_version', '1', ...
     'superclasses', {{}});
 s.depends_on = struct('name', {}, 'value', {});
 end

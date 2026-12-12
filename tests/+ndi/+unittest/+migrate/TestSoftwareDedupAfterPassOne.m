@@ -90,8 +90,18 @@ fprintf(['\n  [%s] software merge after pass 1: %d documents inspected, %d softw
     rEarly.secondPass.softwareDedup.software_merged_away, ...
     rEnd.secondPass.softwareDedup.software_seen, ...
     rEnd.secondPass.softwareDedup.software_merged_away);
-verifyGreaterThan(testCase, e.software_seen, 0, ...
-    'no software entity after pass 1: this corpus cannot test the early merge');
+if strcmp(name, 'PRED') && ndi.v2.rigsAreStated()
+    % PRED's software entities were its rig's (daqreader, daqsystem, file
+    % navigator). Once rigs are stated a rig has no relation to the software
+    % that reads its files ([PRED rigs settled] (2), Jess Haley, 2026-12-11),
+    % so PRED mints none: the early merge is tested on 20211116, and here
+    % the two runs must still agree
+    verifyEqual(testCase, e.software_seen, 0, ...
+        'a stated PRED rig minted a software entity after pass 1');
+else
+    verifyGreaterThan(testCase, e.software_seen, 0, ...
+        'no software entity after pass 1: this corpus cannot test the early merge');
+end
 
 % the same outcome counts
 verifyEqual(testCase, numel(early), numel(endOnly), sprintf( ...

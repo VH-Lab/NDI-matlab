@@ -438,7 +438,7 @@ for k = 1:numel(migratedStructs)
         report.refused_no_epoch_string = report.refused_no_epoch_string + 1;
         continue;
     end
-    sessionId = ndi.v2.sessionIdOf(b);
+    sessionId = ndi.migrate.internal.sessionOf(b);
     if isempty(sessionId)
         report.refused_no_session_id = report.refused_no_session_id + 1;
         continue;
@@ -853,13 +853,23 @@ end
 
 function tf = isOnsetCovariate(c)
 % EMPTY:0000368 'onset time' / EMPTY:0000369 'offset time' ([onset and offset
-% terms]), by node, else by name
+% terms]), by node, else by name; and 'setup start time' / 'shutdown end
+% time', by name, node or not ([presentation setup and events placed] and
+% [terms owed by today's decisions] (2), (3), Jess Haley, 2026-12-11: the
+% presentation's v1 stimopen / stimclose, raw readings of the same clock as
+% its onsets, so they are shifted with them; their nodes are still to be
+% minted)
 tf = false;
+setupNames = {'setup start time', 'shutdown end time'};
 if ~isstruct(c) || ~isscalar(c) || ~isfield(c, 'variable'); return; end
 v = c.variable;
 if iscell(v) && ~isempty(v); v = v{1}; end
 if isstruct(v) && ~isempty(v)
     v = v(1);
+    if isfield(v, 'name') && ~isempty(v.name) && any(strcmp(char(v.name), setupNames))
+        tf = true;
+        return;
+    end
     if isfield(v, 'node') && ~isempty(v.node)
         tf = any(strcmp(char(v.node), {'EMPTY:0000368', 'EMPTY:0000369'}));
         return;
@@ -868,7 +878,7 @@ if isstruct(v) && ~isempty(v)
         tf = any(strcmp(char(v.name), {'onset time', 'offset time'}));
     end
 elseif ischar(v) || (isstring(v) && isscalar(v))
-    tf = any(strcmp(char(v), {'onset time', 'offset time'}));
+    tf = any(strcmp(char(v), [{'onset time', 'offset time'}, setupNames]));
 end
 end
 
@@ -934,7 +944,7 @@ b.document_class = ndi.migrate.internal.etaShape.docClass('relative_time_referen
 % running.
 % The session id is put back where the schema in use keeps it: on a schema
 % where it is a `session_id` edge, replacing depends_on would drop it.
-sessionId = ndi.v2.sessionIdOf(b);
+sessionId = ndi.migrate.internal.sessionOf(b);
 b.depends_on = struct('name', 'referent_id', 'value', epochDocId);
 b = ndi.migrate.internal.withSessionId(b, sessionId);
 
@@ -1022,7 +1032,7 @@ function [b, hadClock] = reanchor(b, epochDocId, clockName, toleranceSeconds)
 %   names the epoch entity: `referent_id` -> the epoch, the clock and its
 %   tolerance set the same way as for a placeholder. base.id and the relation
 %   are untouched.
-sessionId = ndi.v2.sessionIdOf(b);
+sessionId = ndi.migrate.internal.sessionOf(b);
 b.depends_on = struct('name', 'referent_id', 'value', epochDocId);
 b = ndi.migrate.internal.withSessionId(b, sessionId);
 value = struct();

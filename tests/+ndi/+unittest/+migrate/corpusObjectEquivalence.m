@@ -355,8 +355,9 @@ sids = {};
 for k = 1:numel(structs)
     b = structs{k};
     cn = className(b);
-    if strcmp(cn, 'entity') && isfield(b, 'entity') && isfield(b.entity, 'type') ...
-            && any(ndi.v2.vocabIs('entity_type', b.entity.type, {'session', 'dataset'}))
+    t = ndi.v2.blockOf(b, 'entity', 'type', []);   % either layout
+    if strcmp(cn, 'entity') && ~isempty(t) ...
+            && any(ndi.v2.vocabIs('entity_type', t, {'session', 'dataset'}))
         sids{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
     elseif strcmp(cn, 'session') && isfield(b, 'base') && isfield(b.base, 'session_id')
         sids{end+1} = char(b.base.session_id); %#ok<AGROW>
@@ -500,7 +501,7 @@ try
     for d = 1:numel(devs)
         dev = devs{d};
         nav = dev.filenavigator;
-        docs = S.database_search(ndi.vintage.ingestedQuery(nav.id(), S.id()));
+        docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), nav.acquisitionSystemId()));
         if isempty(docs); continue; end
         cls = nav.epochprobemap_class;
         E = ndi.vintage.ingestedEpochs(S, docs, cls);
@@ -1035,9 +1036,9 @@ for k = 1:numel(v2Structs)
         continue;
     end
     tname = '';
-    if isfield(b, 'entity') && isfield(b.entity, 'type') && isstruct(b.entity.type) ...
-            && isfield(b.entity.type, 'name')
-        tname = char(b.entity.type.name);
+    t = ndi.v2.blockOf(b, 'entity', 'type', []);   % either layout
+    if isstruct(t) && isscalar(t) && isfield(t, 'name')
+        tname = char(t.name);
     end
     if ismember(id, v1Elements)
         was = 'a v1 element';

@@ -45,13 +45,18 @@ classdef ndr < ndi.daq.reader.mfdaq
                 % daqreader.reader_string"). So the block this used to
                 % index by name is absent on a migrated document and the
                 % read failed with a bare "Unrecognized field name".
-                [v, found] = ndi.vintage.field(varargin{2}, 'ndr_reader_string');
+                % On a flat schema the reader string is the
+                % file-format term `acquisition_reader.format`
+                % (ndi.daq.readerStringOf; did-schema [field renames for
+                % consistency], Jess Haley, 2026-12-01).
+                [v, found] = ndi.daq.readerStringOf(varargin{2});
                 if ~found
                     error('NDI:daqreaderndr:noReaderString', ...
                         ['document %s carries no reader string under ' ...
-                         'either spelling (v1 ' ...
+                         'any spelling (v1 ' ...
                          'daqreader_ndr.ndr_reader_string, V_eta ' ...
-                         'acquisition_reader.reader_string)'], ...
+                         'acquisition_reader.reader_string, flat v2 ' ...
+                         'acquisition_reader.format)'], ...
                         ndi.document.idOf(varargin{2}.document_properties));
                 end
                 obj.ndr_reader_string = v;
@@ -258,7 +263,10 @@ classdef ndr < ndi.daq.reader.mfdaq
             % the v2 record instead: an `acquisition_reader` whose
             % `reader_string` is the NDR reader string, and its `software`
             % entity (ndi.daq.reader/newdocumentV2).
-            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2()
+            % once the schema retires `acquisition_reader` (ndi.v2.rigsAreStated;
+            % [DAQ setup is statements about the rig]) the v1 document
+            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2() ...
+                    && ~ndi.v2.rigsAreStated()
                 ndi_document_obj = ndi_daqreader_obj.newdocumentV2(ndi_session_obj, ...
                     ndi_daqreader_obj.ndr_reader_string);
                 return;

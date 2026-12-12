@@ -297,6 +297,11 @@ classdef subjectMaker < handle
                         v2 = ndi.setup.V2.entityDocuments('subject', ...
                             struct('local_identifier', sName, 'name', sName), struct(), ...
                             'Type', 'organism', 'SessionId', current_session_id_for_doc);
+                        % where membership is stated, the subject states its
+                        % session by "participates in" ([every subject states
+                        % its session], Jess Haley, 2026-12-11); {} otherwise.
+                        % addSubjectsToSessions reads the session from it.
+                        v2 = [reshape(v2, 1, []), ndi.setup.V2.sessionParticipation(v2, current_session_id_for_doc)];
                         v2 = cellfun(@(x) ndi.document(x), v2, 'UniformOutput', false);
                         main_subject_doc = v2{1};
                         all_docs_for_this_subject = [all_docs_for_this_subject, v2];
@@ -377,6 +382,11 @@ classdef subjectMaker < handle
                 if isempty(current_doc_set) || ~iscell(current_doc_set) || ~isa(current_doc_set{1}, 'ndi.document'), continue; end
                 
                 target_session_id = current_doc_set{1}.session_id();
+                if isempty(target_session_id)
+                    % a v2 subject where membership is stated stores no
+                    % session: its "participates in" relation names it
+                    target_session_id = ndi.setup.NDIMaker.subjectMaker.statedSession(current_doc_set);
+                end
                 
                 if isKey(session_id_map, target_session_id)
                     session_idx_in_array = session_id_map(target_session_id);
@@ -471,6 +481,28 @@ classdef subjectMaker < handle
     end % methods block
 
     methods (Static)
+        function sid = statedSession(docSet)
+            % the session the "participates in" relation in DOCSET gives its
+            % first document ('' when there is none)
+            sid = '';
+            if isempty(docSet), return; end
+            me = docSet{1}.id();
+            for k = 2:numel(docSet)
+                p = docSet{k}.document_properties;
+                if ~strcmp(p.document_class.class_name, 'directed_relation') || ...
+                        ~isequal(ndi.v2.edgeIds(p, 'child_id'), {me})
+                    continue;
+                end
+                if ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'directed_relation', 'relation'), 'participates_in')
+                    parent = ndi.v2.edgeIds(p, 'parent_id');
+                    if ~isempty(parent)
+                        sid = char(parent{1});
+                        return;
+                    end
+                end
+            end
+        end
+
         function lid = subjectLocalIdentifier(doc)
             %SUBJECTLOCALIDENTIFIER The local identifier of a subject document, v1 or v2.
             %

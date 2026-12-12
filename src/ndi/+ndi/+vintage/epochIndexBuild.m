@@ -58,7 +58,14 @@ try
         end
         docs = db.search(q);
         for i = 1:numel(docs)
-            sids{end+1} = char(did2.schema.cache.sessionIdOf(docs{i}.toStruct())); %#ok<AGROW>
+            sids = [sids, configurationSessions(db, docs{i}.toStruct())]; %#ok<AGROW>
+        end
+        if ndi.v2.rigsAreStated()
+            % a stated rig is its device and its "epoch file format"
+            % assertions ([DAQ setup is statements about the rig], Jess
+            % Haley, 2026-12-10; ndi.daq.rigFileFormats): its sessions are
+            % the device's
+            sids = [sids, statedRigSessions(db)]; %#ok<AGROW>
         end
         clear c;
     end
@@ -95,7 +102,8 @@ for i = 1:numel(sids)
         % as videos)
         nav = dev.filenavigator;
         cls = nav.epochprobemap_class;
-        docs = S.database_search(ndi.vintage.ingestedQuery(nav.id(), S.id()));
+        docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), ...
+            nav.acquisitionSystemId()));   % a stated rig's manifests name its device
         E = ndi.vintage.ingestedEpochs(S, docs, cls);
         if isa(dev, 'ndi.daq.system.mfdaq') || isa(dev, 'ndi.daq.system.image')
             ids = {};
@@ -173,5 +181,62 @@ for i = 1:numel(sids)
     else
         st.addtableentry(sids{i}, t0(was).path);
     end
+end
+end
+
+function sids = statedRigSessions(db)
+%STATEDRIGSESSIONS The sessions of the rigs stated in the did2 database DB.
+%   Each "epoch file format" assertion (EMPTY:0000548) is about a rig device;
+%   its session is the assertion's stored one where the schema stores one,
+%   else the device's sessions from the session index ([every rig states its
+%   session]; did2.database.sqlitedb/sessionsOf).
+sids = {};
+field = 'statement.variable.node';
+if ndi.v2.isFlat()
+    field = ndi.v2.flatFieldName('statement', 'variable.node');
+end
+docs = db.search(did2.query('', 'isa', 'assertion') & ...
+    did2.query(field, 'exact_string', 'EMPTY:0000548'));
+seen = {};
+for i = 1:numel(docs)
+    a = docs{i}.toStruct();
+    sid = char(did2.schema.cache.sessionIdOf(a));
+    if ~isempty(sid)
+        sids{end+1} = sid; %#ok<AGROW>
+        continue;
+    end
+    if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionsOf')
+        continue;
+    end
+    dev = ndi.v2.edgeIds(a, 'entity_id');
+    for d = reshape(dev, 1, [])
+        if any(strcmp(seen, d{1})); continue; end
+        seen{end+1} = d{1}; %#ok<AGROW>
+        sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
+    end
+end
+end
+
+function sids = configurationSessions(db, c)
+%CONFIGURATIONSESSIONS The sessions of an acquisition configuration C (a struct) in the did2 database DB.
+%   Its stored session id where the schema stores one. Where membership is
+%   stated a configuration stores none and is in no session itself; it is the
+%   setup of its rig, whose device states the sessions it was used in by its
+%   "participates in" relation (did-schema did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-11 [every rig states its session]), so it is read
+%   from the session index for the device the configuration names by
+%   `device_id` (did2.database.sqlitedb/sessionsOf).
+sids = {};
+sid = char(did2.schema.cache.sessionIdOf(c));
+if ~isempty(sid)
+    sids = {sid};
+    return;
+end
+if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionsOf')
+    return;
+end
+devices = ndi.v2.edgeIds(c, 'device_id');
+for d = reshape(devices, 1, [])
+    sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
 end
 end

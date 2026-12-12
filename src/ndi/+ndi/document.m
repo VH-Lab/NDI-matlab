@@ -132,8 +132,20 @@ classdef document < did.document
             % entity, whose base.id is the session id). A V_eta document with
             % neither gets the edge; any other document gets the field.
             %
-            % See also ndi.document/session_id, ndi.v2.sessionIdOf.
+            % Where session membership is stated (ndi.v2.sessionIsStated: a
+            % flat schema whose root declares no session_id field or edge;
+            % did-schema [session membership is stated, not stored], Jess
+            % Haley, 2026-11-30), a v2 document is returned unchanged: its
+            % session comes from what it states (its time's frame, its
+            % relations, the documents that use it), never from a stored id.
+            % A did_v1 document still gets base.session_id.
+            %
+            % See also ndi.document/session_id, ndi.v2.sessionIdOf,
+            % ndi.v2.sessionIsStated.
             p = ndi_document_obj.document_properties;
+            if did2.schema.isV2Stamp(p) && ndi.v2.sessionIsStated()
+                return;
+            end
             hasField = isfield(p, 'base') && isstruct(p.base) && isfield(p.base, 'session_id');
             useEdge = false;
             if ~hasField
@@ -655,10 +667,23 @@ classdef document < did.document
             % Find the newest document among an array of ndi.document objects.
             %
             % The newest document is returned in D, along with the index I.
-            % T is the datestamp of each document as a datetime object.
+            % T is the datestamp of each document as a datetime object: its
+            % creation timestamp in either layout and under any of its names
+            % (v1 base.datestamp, base.creation_timestamp, and a flat v2
+            % document's top-level document_creation_timestamp; did-schema
+            % [document_creation_timestamp], 2026-12-01; ndi.v2.rootField).
+            % A document with no stamp under any name errors as before
+            % (reading its base.datestamp), never a datetime('').
             %
             for i=1:numel(docArray)
-                t(i) = datetime(docArray{i}.document_properties.base.datestamp,'timezone','UTCLeapSeconds');
+                stamp = ndi.v2.rootField(docArray{i}.document_properties, ...
+                    'document_creation_timestamp', []);
+                if isempty(stamp)
+                    % no stamp found: the read that errored before the flat
+                    % layout (base.datestamp), so the error is unchanged
+                    stamp = docArray{i}.document_properties.base.datestamp;
+                end
+                t(i) = datetime(char(stamp),'timezone','UTCLeapSeconds');
             end
 
             [tsort,tsortindex] = sort(t);

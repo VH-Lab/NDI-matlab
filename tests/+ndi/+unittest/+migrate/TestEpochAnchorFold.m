@@ -141,7 +141,7 @@ classdef TestEpochAnchorFold < matlab.unittest.TestCase
             testCase.verifyEqual(b.document_class.class_name, ...
                 'relative_time_reference');
             testCase.verifyEqual({b.document_class.superclasses.class_name}, ...
-                {'time_reference', 'base'});
+                {'time_reference', ndi.v2.rootClassName()});
             testCase.verifyEqual(b.document_class.schema_version, 'did_v2');
             testCase.verifyEqual(report.anchors_planned, 1);
             testCase.verifyTrue(report.changed);

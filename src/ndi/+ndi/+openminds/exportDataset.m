@@ -469,7 +469,7 @@ for k = 1:numel(names)
             end
             markStatements(ctx, s);
             exportAssertion(ctx, obj, typeName, prop, row, s, id);
-        case 'global_identifier'
+        case {'global_identifier', 'global_identifiers'}   % the field's name, either layout
             target = lower(char(row.ndi_target));
             if strcmpi(target, 'IRI') || ~any(strcmp(target, {'doi', 'orcid', 'ror'}))
                 % an IRI is not told apart from other addresses, and an

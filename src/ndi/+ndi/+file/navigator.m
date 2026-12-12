@@ -308,8 +308,16 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             if any(ask)
                 probemapClass = ndi_filenavigator_obj.epochprobemap_class;
                 ndi.validators.mustBeClassnameOfType(probemapClass, 'ndi.epoch.epochprobemap');
+                % the id a manifest's rows are owned by: a stated rig's
+                % device (its manifests name it by `acquisition_system_id`,
+                % which ndi.vintage.ingestedEpochs compares to PatternId),
+                % else this navigator's own id
+                ownerId = ndi_filenavigator_obj.acquisitionSystemId();
+                if isempty(ownerId)
+                    ownerId = ndi_filenavigator_obj.id();
+                end
                 got = ndi.vintage.folderEpochs(ndi_filenavigator_obj.session, ...
-                    ndi_filenavigator_obj.id(), epochfiles(ask), probemapClass);
+                    ownerId, epochfiles(ask), probemapClass);
                 idx = find(ask);
                 for k = 1:numel(idx)
                     cache(keys{idx(k)}) = got(k);
@@ -349,10 +357,10 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                         ndi.v2.classFieldQuery('entity','local_identifier','exact_string',epochid,''));
                 end
                 epoch_query = ndi.vintage.ingestedQuery(ndi_filenavigator_obj.id(), ...
-                    ndi_filenavigator_obj.session.id()) & ...
+                    ndi_filenavigator_obj.session.id(), ndi_filenavigator_obj.acquisitionSystemId()) & ...
                     (ndi.query('epochfiles_ingested.epoch_id','exact_string',epochid) | ...
                      manifests);
-                d = ndi_filenavigator_obj.session.database_search(epoch_query);
+                d = ndi.vintage.ingestedSearch(ndi_filenavigator_obj.session, epoch_query);
                 if ~isempty(d)
                     e = ndi.vintage.ingestedEpochs(ndi_filenavigator_obj.session, d, ...
                         ndi_filenavigator_obj.epochprobemap_class);
@@ -628,8 +636,8 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                 % navigator's own id) -- Jess Haley 2026-10-22 [ingested
                 % epochs found], ndi.vintage.ingestedQuery
                 epoch_query = ndi.vintage.ingestedQuery(ndi_filenavigator_obj.id(), ...
-                    ndi_filenavigator_obj.session.id());
-                d_ingested = ndi_filenavigator_obj.session.database_search(epoch_query);
+                    ndi_filenavigator_obj.session.id(), ndi_filenavigator_obj.acquisitionSystemId());
+                d_ingested = ndi.vintage.ingestedSearch(ndi_filenavigator_obj.session, epoch_query);
 
                 ndi_filenavigator_obj.add_cached_value('has_ingested_epoch', 'logical', ~isempty(d_ingested));
             end
@@ -863,8 +871,25 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             %
             % both vintages (ndi.vintage.ingestedQuery)
             epoch_query = ndi.vintage.ingestedQuery(ndi_filenavigator_obj.id(), ...
-                ndi_filenavigator_obj.session.id());
-            d_ingested = ndi_filenavigator_obj.session.database_search(epoch_query);
+                ndi_filenavigator_obj.session.id(), ndi_filenavigator_obj.acquisitionSystemId());
+            d_ingested = ndi.vintage.ingestedSearch(ndi_filenavigator_obj.session, epoch_query);
+        end
+
+        function id = acquisitionSystemId(ndi_filenavigator_obj)
+            % ACQUISITIONSYSTEMID - the rig device whose epoch files this navigator finds
+            %
+            % ID = ACQUISITIONSYSTEMID(NDI_FILENAVIGATOR_OBJ)
+            %
+            % '' for a navigator NDI built from a v1 `filenavigator` or a
+            % migrated `epoch_file_pattern`: its ingestion manifests name it
+            % by its own id. A navigator built in code for a rig stated by
+            % its device (ndi.file.navigator.stems, made by
+            % ndi.daq.rigFromFormats) returns that device's id: its
+            % migrated ingestion manifests name the device by
+            % `acquisition_system_id` (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11
+            % [clock alignment edge names] (2)).
+            id = '';
         end
 
         %% functions that override ndi.documentservice
@@ -880,7 +905,8 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % of the v2 record: an `epoch_file_pattern` whose id is the
             % navigator's id (`file_pattern` and `epoch_map_pattern` the
             % file-match lists, `epoch_map_format` the epoch probe map
-            % class), and the `software` entity its `software_id` names, whose
+            % class; on a flat schema file_patterns, probe_map_patterns and
+            % probe_map_class), and the `software` entity its `software_id` names, whose
             % `name` is the navigator's class -- the shape DID-matlab's
             % +migrators_j/filenavigator.m writes for a v1 `filenavigator`,
             % and the one this constructor already reads. Decided by Jess
@@ -888,7 +914,13 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % did_v2_go_forward_class_audit.md): "the end state is that every
             % NDI writer writes V2 documents".
             %
-            if ~isempty(ndi_filenavigator_obj.session) && ndi_filenavigator_obj.session.writesV2()
+            % Once the schema retires `epoch_file_pattern` (ndi.v2.rigsAreStated;
+            % [DAQ setup is statements about the rig], Jess Haley, 2026-12-10) the
+            % navigator writes no v2 record of its own: a rig built from its
+            % formats is stated by its device (ndi.daq.system/newdocument), and
+            % any other navigator writes its v1 document.
+            if ~isempty(ndi_filenavigator_obj.session) && ndi_filenavigator_obj.session.writesV2() ...
+                    && ~ndi.v2.rigsAreStated()
                 ndi_document_obj = ndi_filenavigator_obj.newdocumentV2();
                 return;
             end
@@ -924,16 +956,21 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             cls = class(ndi_filenavigator_obj);
             sw = ndi.setup.V2.entityDocuments('software', ...
                 struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
+            % the field names the loaded schema gives (ndi.v2.fieldName: on
+            % a flat schema file_patterns, probe_map_patterns and
+            % probe_map_class; did-schema [field renames for consistency],
+            % Jess Haley, 2026-12-01)
             efp = struct();
             if ~isempty(ndi_filenavigator_obj.fileparameters)
-                efp.file_pattern = cellstr(ndi_filenavigator_obj.fileparameters.filematch);
+                efp.(ndi.v2.fieldName('file_pattern')) = ...
+                    cellstr(ndi_filenavigator_obj.fileparameters.filematch);
             end
             if ~isempty(ndi_filenavigator_obj.epochprobemap_fileparameters)
-                efp.epoch_map_pattern = ...
+                efp.(ndi.v2.fieldName('epoch_map_pattern')) = ...
                     cellstr(ndi_filenavigator_obj.epochprobemap_fileparameters.filematch);
             end
             if ~isempty(ndi_filenavigator_obj.epochprobemap_class)
-                efp.epoch_map_format = ndi_filenavigator_obj.epochprobemap_class;
+                efp.(ndi.v2.fieldName('epoch_map_format')) = ndi_filenavigator_obj.epochprobemap_class;
             end
             efpDoc = did2.build.document('epoch_file_pattern', efp, ...
                 'Edges', struct('software_id', ndi.document.idOf(sw{1})), ...
@@ -950,7 +987,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % Returns a database search query for this ndi.file.navigator object.
             %
             sq = ndi.query('base.id','exact_string',ndi_filenavigator_obj.id(),'') & ...
-                ndi.query('base.session_id', 'exact_string', ndi_filenavigator_obj.session.id(), '');
+                ndi.v2.sessionScopeQuery(ndi_filenavigator_obj.session.id());
         end %
     end % methods
 

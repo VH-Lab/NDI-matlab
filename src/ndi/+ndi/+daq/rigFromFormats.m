@@ -1,0 +1,125 @@
+function [sys, C] = rigFromFormats(session, name, formats, patterns, markers, ids)
+%RIGFROMFORMATS Build a rig's NDI objects in code from its epoch file formats and patterns.
+%
+%   [SYS, C] = ndi.daq.rigFromFormats(SESSION, NAME, FORMATS, PATTERNS)
+%   builds the ndi.daq.system SYS that reads the rig NAME in SESSION from
+%   what v2 states about the rig: FORMATS, a cell array of format terms (a
+%   struct with `node` and `name`, or a name), and PATTERNS, a cell array of
+%   the same size holding each file kind's pattern (an I-Regexp matched
+%   against the file's path relative to the session folder). These are the
+%   `term` and the pattern condition of the rig device's "epoch file format"
+%   assertions (did-schema did_v2_go_forward_class_audit.md, Decided by Jess
+%   Haley, 2026-12-11 [rig output file format assertions], [epoch file
+%   format variable]). C is the class choice of ndi.daq.rigClasses.
+%
+%   The classes come from NDI's lookup in code (ndi.daq.rigFormats;
+%   [reader lookup in NDI code]); the navigator is
+%   ndi.file.navigator.stems over all the patterns ([epochs are equal
+%   stems]); the probe map is read from the probe-map format's file kind, and
+%   each metadata reader from its format's file kind. Nothing is written to
+%   the database; when the rig is added to a session, ndi.daq.system's
+%   newdocumentV2 writes the formats and patterns as the rig device's epoch
+%   file format assertions (ndi.setup.V2.rigFileFormatAssertions). The
+%   objects take new identifiers, unless IDS says otherwise (below).
+%
+%   ndi.daq.rigFromFormats(..., MARKERS, IDS) gives the objects the ids of
+%   the documents that state them (ndi.daq.statedRigs): IDS is a struct with
+%   fields `system` (the rig device's id) and `assertions` (a cell of the
+%   same size as FORMATS: each epoch file format assertion's id). Then
+%   (did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11 [rig
+%   v1 ids go to their assertions], [rig v1 ids by own file; syncgraph
+%   rebuilt] (1)) the system takes the device's id, the navigator its
+%   probe-map file kind's assertion id, the reader the id of the first kind
+%   in a recorded-data format (Intan RHD, Spike2, Dabrowska MAT; else its own
+%   format's kind), and each metadata reader its file kind's assertion id,
+%   as DID-matlab's did2.convert.rigPlan places the v1 ids. A RayoLabStims
+%   reader, which keeps no id ([PRED rigs settled] (1)), takes a new one.
+%
+%   ndi.daq.rigFromFormats(..., MARKERS) passes the rig's stimulus marker
+%   signal values to ndi.daq.rigClasses ([stimulus marker signal terms]).
+%
+%   It is an error when no format names a reader (C.reader is ''), e.g. a
+%   format with no row in ndi.daq.rigFormats.
+%
+%   See also ndi.daq.rigClasses, ndi.daq.rigFormats, ndi.file.navigator.stems.
+
+arguments
+    session
+    name {mustBeTextScalar}
+    formats cell
+    patterns cell
+    markers cell = {}
+    ids = struct()
+end
+
+if numel(formats) ~= numel(patterns)
+    error('ndi:daq:rigFromFormats:sizes', '%d formats but %d patterns.', numel(formats), numel(patterns));
+end
+C = ndi.daq.rigClasses(formats, markers);
+if isempty(C.reader)
+    error('ndi:daq:rigFromFormats:noReader', ...
+        'No format of rig %s names a reader in ndi.daq.rigFormats (unknown formats: %s).', ...
+        char(name), mat2str(C.unknown));
+end
+probemapPattern = '';
+if ~isempty(C.probeMapFormat)
+    probemapPattern = patterns{C.probeMapFormat};
+end
+if strcmp(C.navigator, 'ndi.file.navigator.bodies')
+    % the rig's epochs are its recording statements' data bodies
+    % (ndi.daq.rigFormats' navigator column)
+    pmClass = C.probeMap;
+    if isempty(pmClass); pmClass = 'ndi.epoch.epochprobemap_daqsystem'; end
+    nav = ndi.file.navigator.bodies(session, patterns, pmClass);
+else
+    nav = ndi.file.navigator.stems(session, patterns, C.probeMap, probemapPattern, formats);
+end
+if ~isempty(C.ndrReader)
+    reader = feval(C.reader, C.ndrReader);
+else
+    reader = feval(C.reader);
+end
+mdrs = {};
+for k = 1:numel(C.metadataReaders)
+    mdrs{end+1} = feval(C.metadataReaders(k).class, ...
+        ndi.daq.fullPathRegexp(patterns{C.metadataReaders(k).format})); %#ok<AGROW>
+end
+if isfield(ids, 'system') && ~isempty(ids.system)
+    nav = nav.withDevice(ids.system);
+end
+if isfield(ids, 'assertions') && numel(ids.assertions) == numel(formats)
+    a = ids.assertions;
+    if ~isempty(C.probeMapFormat) && ~isempty(a{C.probeMapFormat})
+        nav = nav.withIdentifier(a{C.probeMapFormat});
+    end
+    k = recordedData(formats);
+    if isempty(k); k = C.readerFormat; end
+    if ~isempty(k) && ~isempty(a{k})
+        reader = reader.withIdentifier(a{k});
+    end
+    for j = 1:numel(mdrs)
+        f = C.metadataReaders(j).format;
+        if ~strcmp(C.metadataReaders(j).class, 'ndi.daq.metadatareader.RayoLabStims') ...
+                && ~isempty(a{f})
+            mdrs{j} = mdrs{j}.withIdentifier(a{f});
+        end
+    end
+end
+sys = feval(C.system, char(name), nav, reader, mdrs);
+if isfield(ids, 'system') && ~isempty(ids.system)
+    sys = sys.withIdentifier(ids.system);
+end
+end
+
+function k = recordedData(formats)
+% the first file kind in a recorded-data format ([] when none)
+k = [];
+rec = {'EMPTY:0000549', 'openminds:contentTypes/application_vnd.spike2.sonpy.son', 'EMPTY:0000556'};
+for j = 1:numel(formats)
+    f = formats{j};
+    if isstruct(f) && isfield(f, 'node') && any(strcmp(char(f.node), rec))
+        k = j;
+        return;
+    end
+end
+end

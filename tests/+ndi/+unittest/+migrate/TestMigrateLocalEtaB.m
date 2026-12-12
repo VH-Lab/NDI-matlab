@@ -264,7 +264,7 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             migrated = destinationBodies(testCase.Result.destination);
             % did-schema #88: the session (or, for a dataset's own session,
             % the dataset) entity; its base.id is the session id
-            [sessionDoc, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated);
+            [sessionDoc, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated, testCase.Result.destination);
             assertNotEmpty(testCase, sessionDoc, ...
                 'no session or dataset record in the migrated database');
             vlt.file.str2text( ...
@@ -484,26 +484,41 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             verifyEqual(testCase, numel(manifests) + numel(passthrough), numel(src), ...
                 'an ingested epoch neither became a manifest nor passed through');
 
-            [~, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated);
+            [~, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated, testCase.Result.destination);
             vlt.file.str2text( ...
                 fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), sessionId);
             s = ndi.session.dir(testCase.SessionRoot);
             devs = s.daqsystem_load();
             if isempty(devs); devs = {}; elseif ~iscell(devs); devs = {devs}; end
+            % a manifest's session: its stored one, or, where membership is
+            % stated, the session index's (a v2 document stores none:
+            % [session membership is stated, not stored], Jess Haley,
+            % 2026-11-30; did-schema docs/did_v2_tenets.md T21)
+            isMine = @(b) strcmp(ndi.v2.sessionIdOf(b), s.id());
+            if ndi.v2.sessionIsStated()
+                memberDb = did2.database.sqlitedb(testCase.Result.destination);
+                memberDbCleanup = onCleanup(@() memberDb.close()); %#ok<NASGU>
+                isMine = @(b) manifestInSession(b, s.id(), memberDb);
+            end
             totalFound = 0;
             for k = 1:numel(devs)
                 nav = devs{k}.filenavigator;
                 navId = nav.id();
+                % a stated rig's manifests name its device by
+                % acquisition_system_id ([rig v1 ids by own file; syncgraph
+                % rebuilt] (1), Jess Haley, 2026-12-11)
+                rigId = nav.acquisitionSystemId();
                 expected = 0;
                 for m = [manifests, passthrough]
                     b = m{1};
-                    if strcmp(ndi.v2.sessionIdOf(b), s.id()) && ...
+                    if isMine(b) && ...
                             (any(strcmp(ndi.v2.edgeIds(b, 'epoch_file_pattern_id'), navId)) || ...
-                             any(strcmp(ndi.v2.edgeIds(b, 'filenavigator_id'), navId)))
+                             any(strcmp(ndi.v2.edgeIds(b, 'filenavigator_id'), navId)) || ...
+                             (~isempty(rigId) && any(strcmp(ndi.v2.edgeIds(b, 'acquisition_system_id'), rigId))))
                         expected = expected + 1;
                     end
                 end
-                found = s.database_search(ndi.vintage.ingestedQuery(navId, s.id()));
+                found = ndi.vintage.ingestedSearch(s, ndi.vintage.ingestedQuery(navId, s.id(), rigId));
                 E = ndi.vintage.ingestedEpochs(s, found, nav.epochprobemap_class);
                 withId = sum(~cellfun(@isempty, {E.epoch_id}));
                 withMap = sum(~cellfun(@isempty, {E.probemap}));
@@ -755,6 +770,28 @@ for k = 1:numel(bodies)
         docId, k, bodies{k}, 0);
 end
 mksqlite(dbid, 'COMMIT');
+end
+
+function tf = manifestInSession(b, sid, db)
+%MANIFESTINSESSION B can be in session SID: its stored session id when it has
+%   one (a passthrough v1 document), else the session index of DB when it
+%   gives B any session. An `ingestion_manifest` states no session of its
+%   own: the index gives it none (DID-matlab
+%   did2.database.deriveSessionMembership: a kind outside its steps has no
+%   session), and NDI finds a session's manifests through the session's
+%   rig, by the manifest's `acquisition_system_id` (ndi.vintage.ingestedSearch;
+%   [every rig states its session], Jess Haley, 2026-12-11). Such a manifest
+%   is left to the edge test of the caller, which names this session's rig
+%   or navigator. NDI-matlab B run 48968881081: "vhspike2: 0 expected, 142
+%   found" when a manifest with no indexed session counted as in none.
+stored = char(ndi.v2.sessionIdOf(b));
+if ~isempty(stored)
+    tf = strcmp(stored, sid);
+    return;
+end
+sessions = cellstr(db.sessionsOf(char(ndi.document.idOf(b))));
+sessions = sessions(~cellfun(@isempty, sessions));
+tf = isempty(sessions) || any(strcmp(sessions, sid));
 end
 
 function bodies = destinationBodies(dstPath)

@@ -144,7 +144,13 @@ classdef TestLinkedSessions < matlab.unittest.TestCase
             testCase.verifyEmpty(testCase.Dataset.database_search( ...
                 ndi.query('', 'isa', 'linked_session', '')), 'no linked_session is written');
             % its documents are found through the dataset
-            found = testCase.Dataset.database_search(ndi.query('base.session_id', 'exact_string', S2.id(), ''));
+            if ndi.v2.sessionIsStated()
+                % no document stores its session: the session's own entity,
+                % in its folder, is found by its id
+                found = testCase.Dataset.database_search(ndi.query('base.id', 'exact_string', S2.id(), ''));
+            else
+                found = testCase.Dataset.database_search(ndi.query('base.session_id', 'exact_string', S2.id(), ''));
+            end
             testCase.verifyNotEmpty(found);
             % and the dataset opened again from disk still has it
             ds = ndi.dataset.dir(testCase.Path);
