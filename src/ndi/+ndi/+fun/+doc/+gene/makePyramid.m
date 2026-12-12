@@ -590,7 +590,17 @@ if isfield(p, 'geneList')
     n = p.geneList.n_genes;
     return;
 end
-bodies = session.database_search(ndi.query('', 'depends_on', 'owner_id', geneListDoc.id()));
+% The body is found by its owner edge to this one gene list, in the whole
+% database: where membership is stated ([session membership is stated, not
+% stored]) a gene list's term is in the sessions of what names it, and the
+% pyramid that will name it is not written yet, so a session-scoped search
+% misses the body. The owner id already says which body.
+q = ndi.query('', 'depends_on', 'owner_id', geneListDoc.id());
+if ismethod(session, 'database_search_with_dataset')
+    bodies = session.database_search_with_dataset(q);
+else
+    bodies = session.database_search(q);
+end
 for k = 1:numel(bodies)
     q = bodies{k}.document_properties;
     if ~isempty(ndi.v2.blockOf(q, 'data', 'dimensions', []))   % either layout
