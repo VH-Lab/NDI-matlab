@@ -67,8 +67,13 @@ for i = 1:numel(devices)
         if ~isempty(markers)
             myMarkers = {markers(strcmp({markers.device_id}, devices{i})).marker};
         end
+        % the objects take the ids of the documents that state them: the
+        % device's, and the assertions' the v1 navigator, reader and metadata
+        % readers' ids went to ([rig v1 ids go to their assertions], [rig v1
+        % ids by own file; syncgraph rebuilt], Jess Haley, 2026-12-11)
+        ids = struct('system', devices{i}, 'assertions', {{mine.assertion_id}});
         rigs{end+1} = ndi.daq.rigFromFormats(session, name, {mine.format}, {mine.pattern}, ...
-            myMarkers); %#ok<AGROW>
+            myMarkers, ids); %#ok<AGROW>
     catch err
         if strcmp(err.identifier, 'ndi:daq:rigFromFormats:noReader')
             warning('ndi:daq:statedRigs:noReader', '%s', err.message);

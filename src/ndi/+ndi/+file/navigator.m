@@ -349,7 +349,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                         ndi.v2.classFieldQuery('entity','local_identifier','exact_string',epochid,''));
                 end
                 epoch_query = ndi.vintage.ingestedQuery(ndi_filenavigator_obj.id(), ...
-                    ndi_filenavigator_obj.session.id()) & ...
+                    ndi_filenavigator_obj.session.id(), ndi_filenavigator_obj.acquisitionSystemId()) & ...
                     (ndi.query('epochfiles_ingested.epoch_id','exact_string',epochid) | ...
                      manifests);
                 d = ndi.vintage.ingestedSearch(ndi_filenavigator_obj.session, epoch_query);
@@ -628,7 +628,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                 % navigator's own id) -- Jess Haley 2026-10-22 [ingested
                 % epochs found], ndi.vintage.ingestedQuery
                 epoch_query = ndi.vintage.ingestedQuery(ndi_filenavigator_obj.id(), ...
-                    ndi_filenavigator_obj.session.id());
+                    ndi_filenavigator_obj.session.id(), ndi_filenavigator_obj.acquisitionSystemId());
                 d_ingested = ndi.vintage.ingestedSearch(ndi_filenavigator_obj.session, epoch_query);
 
                 ndi_filenavigator_obj.add_cached_value('has_ingested_epoch', 'logical', ~isempty(d_ingested));
@@ -863,8 +863,25 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             %
             % both vintages (ndi.vintage.ingestedQuery)
             epoch_query = ndi.vintage.ingestedQuery(ndi_filenavigator_obj.id(), ...
-                ndi_filenavigator_obj.session.id());
+                ndi_filenavigator_obj.session.id(), ndi_filenavigator_obj.acquisitionSystemId());
             d_ingested = ndi.vintage.ingestedSearch(ndi_filenavigator_obj.session, epoch_query);
+        end
+
+        function id = acquisitionSystemId(ndi_filenavigator_obj)
+            % ACQUISITIONSYSTEMID - the rig device whose epoch files this navigator finds
+            %
+            % ID = ACQUISITIONSYSTEMID(NDI_FILENAVIGATOR_OBJ)
+            %
+            % '' for a navigator NDI built from a v1 `filenavigator` or a
+            % migrated `epoch_file_pattern`: its ingestion manifests name it
+            % by its own id. A navigator built in code for a rig stated by
+            % its device (ndi.file.navigator.stems, made by
+            % ndi.daq.rigFromFormats) returns that device's id: its
+            % migrated ingestion manifests name the device by
+            % `acquisition_system_id` (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11
+            % [clock alignment edge names] (2)).
+            id = '';
         end
 
         %% functions that override ndi.documentservice
@@ -889,7 +906,13 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % did_v2_go_forward_class_audit.md): "the end state is that every
             % NDI writer writes V2 documents".
             %
-            if ~isempty(ndi_filenavigator_obj.session) && ndi_filenavigator_obj.session.writesV2()
+            % Once the schema retires `epoch_file_pattern` (ndi.v2.rigsAreStated;
+            % [DAQ setup is statements about the rig], Jess Haley, 2026-12-10) the
+            % navigator writes no v2 record of its own: a rig built from its
+            % formats is stated by its device (ndi.daq.system/newdocument), and
+            % any other navigator writes its v1 document.
+            if ~isempty(ndi_filenavigator_obj.session) && ndi_filenavigator_obj.session.writesV2() ...
+                    && ~ndi.v2.rigsAreStated()
                 ndi_document_obj = ndi_filenavigator_obj.newdocumentV2();
                 return;
             end

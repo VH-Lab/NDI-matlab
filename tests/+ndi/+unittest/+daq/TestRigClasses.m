@@ -158,6 +158,53 @@ classdef TestRigClasses < matlab.unittest.TestCase
             end
         end
 
+        function testAStatedRigTakesTheIdsOfTheDocumentsThatStateIt(testCase)
+            % [rig v1 ids go to their assertions], [rig v1 ids by own file;
+            % syncgraph rebuilt] (1) (did-schema did_v2_go_forward_class_audit.md,
+            % Jess Haley, 2026-12-11): the system takes the device's id, the
+            % navigator its probe-map file kind's assertion id, the reader the
+            % recorded-data kind's, a metadata reader its file kind's; the
+            % navigator names the device its ingestion manifests point at
+            % ([clock alignment edge names] (2))
+            f = [names('VH-Lab reference list format', 'VH-Lab stimulus trigger times format', ...
+                'VH-Lab vertical blanking times format', 'NewStim stimulus record MAT layout'), {spike2()}];
+            p = {'([^/]+)/reference\.txt', '([^/]+)/stimtimes\.txt', '([^/]+)/verticalblanking\.txt', ...
+                '([^/]+)/stims\.mat', '([^/]+)/spike2data\.smr'};
+            ids = struct('system', 'dev_1', 'assertions', {{'a_ref', 'a_stimtimes', 'a_vb', 'a_stims', 'a_smr'}});
+            sys = ndi.daq.rigFromFormats([], 'vhvis_spike2', f, p, {}, ids);
+            testCase.verifyEqual(sys.id(), 'dev_1');
+            testCase.verifyEqual(sys.filenavigator.id(), 'a_stimtimes');
+            testCase.verifyEqual(sys.daqreader.id(), 'a_smr');
+            testCase.verifyEqual(sys.daqmetadatareader{1}.id(), 'a_stims');
+            testCase.verifyEqual(sys.filenavigator.acquisitionSystemId(), 'dev_1');
+        end
+
+        function testARigBuiltWithoutIdsTakesNewOnes(testCase)
+            % with no ids (a rig built in code before it is added), the objects
+            % take new ids and the navigator names no device
+            f = names('VH-Lab reference list format', 'Intan RHD format', 'VH-Lab channel grouping format');
+            p = {'([^/]+)/reference\.txt', '([^/]+)/[^/]*\.rhd', '([^/]+)/vhintan_channelgrouping\.txt'};
+            sys = ndi.daq.rigFromFormats([], 'vhintan', f, p);
+            testCase.verifyNotEmpty(sys.id());
+            testCase.verifyEqual(sys.filenavigator.acquisitionSystemId(), '');
+        end
+
+        function testTheHaleyImageFormatsAreReadThroughNdrImage(testCase)
+            % [image formats are the EDAM rows; Dab MAT layout] (1): MPEG-4 and
+            % TIFF are the EDAM rows; a stated Haley rig is read by NDR's 'video'
+            % or 'tiffstack' through the bodies navigator (Proposed, not decided:
+            % the navigator choice, see ndi.daq.rigFormats)
+            C = ndi.daq.rigClasses({struct('node', 'EDAM:format_3997', 'name', 'MPEG-4')});
+            testCase.verifyEqual(C.reader, 'ndi.daq.reader.image.ndr');
+            testCase.verifyEqual(C.ndrReader, 'video');
+            testCase.verifyEqual(C.system, 'ndi.daq.system.image');
+            testCase.verifyEqual(C.navigator, 'ndi.file.navigator.bodies');
+            C = ndi.daq.rigClasses({struct('node', 'EDAM:format_3591', 'name', 'TIFF')});
+            testCase.verifyEqual(C.ndrReader, 'tiffstack');
+            C = ndi.daq.rigClasses({struct('node', 'EMPTY:0000549', 'name', 'Intan RHD format')});
+            testCase.verifyEqual(C.navigator, '', 'a rig whose files are in the session folder uses stems');
+        end
+
         function testAMetadataFileIsFoundOnItsFullPath(testCase)
             rx = ndi.daq.fullPathRegexp('([^/]+)/stims\.mat');
             testCase.verifyNotEmpty(regexpi('/data/s/t00001/stims.mat', rx, 'once'));

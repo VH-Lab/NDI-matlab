@@ -47,7 +47,7 @@ arguments
 end
 
 T = ndi.daq.rigFormats();
-C = struct('system', '', 'reader', '', 'ndrReader', '', 'readerFormat', [], 'probeMap', '', ...
+C = struct('system', '', 'reader', '', 'ndrReader', '', 'navigator', '', 'readerFormat', [], 'probeMap', '', ...
     'probeMapFormat', [], 'metadataReaders', struct('class', {}, 'format', {}), 'unknown', []);
 rowOf = zeros(1, numel(formats));
 for k = 1:numel(formats)
@@ -75,6 +75,7 @@ for k = find(rowOf)
         C.reader = r.reader;
         C.ndrReader = r.ndrReader;
         C.system = r.system;
+        if isfield(r, 'navigator'); C.navigator = r.navigator; end
         C.readerFormat = k;
     elseif r.precedence == best && ~strcmp(r.reader, C.reader)
         error('ndi:daq:rigClasses:ambiguousReader', ...

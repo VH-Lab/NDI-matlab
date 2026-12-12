@@ -19,6 +19,8 @@ function T = rigFormats()
 %                   this row, or ''
 %     ndrReader     for an NDR-read format, the NDR reader string the reader
 %                   is built with, else ''
+%     navigator     the ndi.file.navigator class that finds the rig's
+%                   epochs, '' for ndi.file.navigator.stems
 %
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md:
 %   Decided by Jess Haley, 2026-12-11 [reader lookup in NDI code]: "the
@@ -73,4 +75,23 @@ T = [ ...
     row('linear clock mapping text format', 'EMPTY:0000555', '', 0, '', '', '', ''), ...
     row('Dabrowska lab MAT layout', 'EMPTY:0000556', 'ndi.daq.reader.mfdaq.ndr', 1, '', '', mfdaq, 'dabrowska') ...
     ];
+% the navigator NDI reads a rig's epochs with: '' is ndi.file.navigator.stems
+% (the rig's epoch files laid out in the session folder, [epochs are equal
+% stems]); ndi.file.navigator.bodies reads them from the data bodies of the
+% recording statements that name the rig's device (the Haley import's
+% cameras and microscope). Proposed (not decided): [epochs are equal stems]
+% left NDI's bodies navigator "not yet checked".
+[T.navigator] = deal('');
+bodies = 'ndi.file.navigator.bodies';
+image = 'ndi.daq.system.image';
+imageNdr = 'ndi.daq.reader.image.ndr';
+% [image formats are the EDAM rows; Dab MAT layout] (1) (Jess Haley,
+% 2026-12-11): MPEG-4 is EDAM:format_3997, TIFF EDAM:format_3591; NDR reads
+% the Haley cameras' MPEG-4 files with 'video' and the microscope's TIFF
+% stacks with 'tiffstack' (ndi.setup.conv.haley.sessionDocuments)
+mp4 = row('MPEG-4', 'EDAM:format_3997', imageNdr, 1, '', '', image, 'video');
+mp4.navigator = bodies;
+tif = row('TIFF', 'EDAM:format_3591', imageNdr, 1, '', '', image, 'tiffstack');
+tif.navigator = bodies;
+T = [T, mp4, tif];
 end

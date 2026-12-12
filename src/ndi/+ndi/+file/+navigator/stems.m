@@ -34,6 +34,7 @@ classdef stems < ndi.file.navigator
     properties (SetAccess = protected)
         probemap_pattern = ''   % the I-Regexp of the probe-map file kind
         formats = {}            % each file kind's format term, in pattern order
+        device_id = ''          % the rig device whose epoch files these are (ndi.daq.rigFromFormats)
     end
 
     methods
@@ -50,6 +51,20 @@ classdef stems < ndi.file.navigator
             obj = obj@ndi.file.navigator(session_, cellstr(patterns), probemapClass, {});
             obj.probemap_pattern = char(probemapPattern);
             obj.formats = formats;
+        end
+
+        function id = acquisitionSystemId(obj)
+            % ACQUISITIONSYSTEMID - the rig device these epoch files are of
+            %
+            % The device ndi.daq.rigFromFormats built the navigator for: a
+            % migrated ingestion manifest names it by `acquisition_system_id`
+            % ([clock alignment edge names] (2), Jess Haley, 2026-12-11).
+            id = char(obj.device_id);
+        end
+
+        function obj = withDevice(obj, deviceId)
+            % WITHDEVICE - the same navigator, for the rig device DEVICEID
+            obj.device_id = char(deviceId);
         end
 
         function epochfiles_disk = selectfilegroups_disk(obj)
