@@ -1186,6 +1186,51 @@ function result = local(path, options)
                  'presentation_time.bin attached to its presentations.'], ME.message);
         end
         tStep = migrateStepMark('resolveStimulatorEvents', tStart, tStep, convertResult);
+        %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c).
+        %   BATCH-PASS-READS: calculation(hartley receptive field),
+        %       ndi.stimulus_event_plans
+        %   BATCH-PASS-ADDS: NONE -- it builds no document
+        %   BATCH-PASS-CHANGES: calculation(hartley receptive field)
+        %   BATCH-PASS-REMOVES: NONE -- it removes one method parameter
+        % [hartley frame times rebuilt once the file is readable] (Jess Haley,
+        % 2026-12-12, did-schema did_v2_go_forward_class_audit.md): a Hartley
+        % calculation's frame-time copy is dropped where the presentation's
+        % file was read and its channel-1 frame events rebuild it; a copy
+        % that does not match is kept and listed by id (the carry the
+        % decision names has no register row yet); a presentation whose file
+        % was not read keeps every copy ([hartley copies kept while files
+        % absent])
+        try
+            written = {};
+            if exist('stimulatorEventsReport', 'var') && isstruct(stimulatorEventsReport) ...
+                    && isfield(stimulatorEventsReport, 'written_ids')
+                written = stimulatorEventsReport.written_ids;
+            end
+            structs = cellfun(@(d) d.toStruct(), convertResult.migrated, 'UniformOutput', false);
+            [structs, hartleyFrameReport] = ndi.migrate.internal.hartleyFrameTimes( ...
+                structs, stimulusEventPlans, written);
+            for k = 1:numel(convertResult.migrated)
+                if any(strcmp(char(ndi.document.idOf(structs{k})), hartleyFrameReport.dropped_ids))
+                    convertResult.migrated{k} = did2.document(structs{k});
+                end
+            end
+            fprintf(['[migrate step]   hartley frame times: %d calculation(s) hold a copy; ' ...
+                'dropped (rebuilt from the frame events) %d, kept: file not read %d, ' ...
+                'rebuild does not match %d, copy unreadable %d\n'], ...
+                hartleyFrameReport.calculations_with_copy, hartleyFrameReport.dropped, ...
+                hartleyFrameReport.kept_file_not_read, hartleyFrameReport.mismatch, ...
+                hartleyFrameReport.kept_copy_unreadable);
+            if ~isempty(hartleyFrameReport.mismatch_ids)
+                fprintf('[migrate step]     rebuild does not match: %s\n', ...
+                    strjoin(hartleyFrameReport.mismatch_ids, ', '));
+            end
+        catch ME
+            stepErrors(end+1) = struct('step', 'hartleyFrameTimesFailed', 'message', ME.message); %#ok<AGROW>
+            warning('NDI:migrate:hartleyFrameTimesFailed', ...
+                ['Second-pass hartley frame times failed (%s); every frame-time ' ...
+                 'copy is kept.'], ME.message);
+        end
+        tStep = migrateStepMark('hartleyFrameTimes', tStart, tStep, convertResult);
         %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
         %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
         %   second pass's order from these and checks it.
