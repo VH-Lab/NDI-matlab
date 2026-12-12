@@ -251,13 +251,13 @@ for i = 1:numel(labelIdx)
     % did-schema #535): "'The label document is consumed' applies only where
     % its image migrates"; build pending "NDI-matlab (`ontologyLabelSubjects`)".
     % DID-matlab's migrators_j.image_stack writes the label's node (its
-    % replacement, did2.convert.imageLabelTerm, the one table both sides
-    % read) as the image's variable; a label whose image is a v2 statement
+    % replacement, did2.convert.imageLabelTerm; NDI's copy of that table is
+    % ndi.migrate.internal.imageLabelTerm) as the image's variable; a label whose image is a v2 statement
     % with that variable is consumed (REPORT.consumed_ids; ndi.migrate.local
     % removes it) and given no carry row. A map's label, and the label of an
     % image carried as v1, go on to the rows below as before ([dependents of
     % a carried document carry]).
-    t = did2.convert.imageLabelTerm(labelNode(b));
+    t = ndi.migrate.internal.imageLabelTerm(labelNode(b));
     if any(strcmp(t.role, {'image', 'mask'})) && ~target.is_v1 ...
             && strcmp(target.variable_node, char(t.variable.node)) && ~labelHasUnplaced(b)
         report.image_labels_consumed = report.image_labels_consumed + 1;

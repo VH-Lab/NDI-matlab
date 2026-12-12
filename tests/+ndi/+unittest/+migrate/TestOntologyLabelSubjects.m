@@ -129,6 +129,21 @@ classdef TestOntologyLabelSubjects < matlab.unittest.TestCase
             tc.verifyEqual(rep.consumed_ids, {'lab_m'});
         end
 
+        function testNdisLabelTableIsDidMatlabs(tc)
+            % ndi.migrate.internal.imageLabelTerm is a copy of DID-matlab's
+            % did2.convert.imageLabelTerm (the table image_stack writes from)
+            tc.assumeTrue(~isempty(which('did2.convert.imageLabelTerm')), ...
+                'did2.convert.imageLabelTerm is not on the path (DID-matlab V2 before the build)');
+            for n = {'EMPTY:0000129', 'EMPTY:0000130', 'EMPTY:0000131', ...
+                    'EMPTY:0000132', 'EMPTY:0000133', 'EDAM:data_1286'}
+                a = ndi.migrate.internal.imageLabelTerm(n{1});
+                b = did2.convert.imageLabelTerm(n{1});
+                tc.verifyEqual(a.role, b.role, n{1});
+                tc.verifyEqual(nodeOf(a.variable), nodeOf(b.variable), n{1});
+                tc.verifyEqual(nodeOf(a.location), nodeOf(b.location), n{1});
+            end
+        end
+
         function testAMapsLabelAndAMismatchAreNotConsumed(tc)
             % CONTROLS: a closest identifier map's label (EMPTY:0000132) waits
             % for the dataset map; a label whose image's variable is not the
@@ -384,6 +399,11 @@ classdef TestOntologyLabelSubjects < matlab.unittest.TestCase
 end
 
 % ===================== fixtures ========================================
+
+function n = nodeOf(t)
+n = '';
+if isstruct(t) && isfield(t, 'node'); n = char(t.node); end
+end
 
 function b = labelBody(docId, sessionId, targetId, node)
 %LABELBODY A label as pass 1 hands it on: RAW v1, the NDI template's own
