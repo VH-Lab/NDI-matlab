@@ -884,8 +884,11 @@ function result = local(path, options)
         %       batch 2 (a), 2026-11-26); no observation is written
         %   BATCH-PASS-CHANGES: NONE -- every label is left as pass 1 wrote
         %       it, for the final v1 stamp, with its carry register row
-        %   BATCH-PASS-REMOVES: NONE -- every label is left for a later
-        %       reader
+        %   A label on an image that took it as its variable is consumed
+        %   (Jess Haley, 2026-12-11 and 2026-12-12: an image's label is its
+        %   variable; labelled masks migrate, maps wait for the dataset
+        %   map); every other label is left for a later reader.
+        %   BATCH-PASS-REMOVES: ontologyLabel(of an image)
         try
             noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, ontologyLabelReport] = ...
@@ -895,12 +898,14 @@ function result = local(path, options)
                 fprintf(['[migrate step]   ontology labels: %d of %d document(s) read are ' ...
                     'labels; carried with a row: %d (target with a subject and a time %d, ' ...
                     'target with no subject %d, no time reference %d, no edge %d, target ' ...
-                    'absent %d, no node %d, outside the template %d); converted %d\n'], ...
+                    'absent %d, no node %d, outside the template %d); converted %d; ' ...
+                    'consumed by their image %d\n'], ...
                     olr.labels_passthrough, olr.documents_inspected, numel(olr.carry_rows), ...
                     olr.carried_target_has_subject_and_time, olr.blocked_target_has_no_subject, ...
                     olr.unresolved_target_no_time_reference, olr.unresolved_no_document_edge, ...
                     olr.unresolved_target_not_in_batch, olr.unresolved_no_ontology_node, ...
-                    olr.unresolved_unplaced_fields, olr.labels_replaced);
+                    olr.unresolved_unplaced_fields, olr.labels_replaced, ...
+                    olr.image_labels_consumed);
             end
         catch ME
             stepErrors(end+1) = struct('step', 'ontologyLabelSubjectsFailed', 'message', ME.message); %#ok<AGROW>
@@ -1181,6 +1186,51 @@ function result = local(path, options)
                  'presentation_time.bin attached to its presentations.'], ME.message);
         end
         tStep = migrateStepMark('resolveStimulatorEvents', tStart, tStep, convertResult);
+        %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c).
+        %   BATCH-PASS-READS: calculation(hartley receptive field),
+        %       ndi.stimulus_event_plans
+        %   BATCH-PASS-ADDS: NONE -- it builds no document
+        %   BATCH-PASS-CHANGES: calculation(hartley receptive field)
+        %   BATCH-PASS-REMOVES: NONE -- it removes one method parameter
+        % [hartley frame times rebuilt once the file is readable] (Jess Haley,
+        % 2026-12-12, did-schema did_v2_go_forward_class_audit.md): a Hartley
+        % calculation's frame-time copy is dropped where the presentation's
+        % file was read and its channel-1 frame events rebuild it; a copy
+        % that does not match is kept and listed by id (the carry the
+        % decision names has no register row yet); a presentation whose file
+        % was not read keeps every copy ([hartley copies kept while files
+        % absent])
+        try
+            written = {};
+            if exist('stimulatorEventsReport', 'var') && isstruct(stimulatorEventsReport) ...
+                    && isfield(stimulatorEventsReport, 'written_ids')
+                written = stimulatorEventsReport.written_ids;
+            end
+            structs = cellfun(@(d) d.toStruct(), convertResult.migrated, 'UniformOutput', false);
+            [structs, hartleyFrameReport] = ndi.migrate.internal.hartleyFrameTimes( ...
+                structs, stimulusEventPlans, written);
+            for k = 1:numel(convertResult.migrated)
+                if any(strcmp(char(ndi.document.idOf(structs{k})), hartleyFrameReport.dropped_ids))
+                    convertResult.migrated{k} = did2.document(structs{k});
+                end
+            end
+            fprintf(['[migrate step]   hartley frame times: %d calculation(s) hold a copy; ' ...
+                'dropped (rebuilt from the frame events) %d, kept: file not read %d, ' ...
+                'rebuild does not match %d, copy unreadable %d\n'], ...
+                hartleyFrameReport.calculations_with_copy, hartleyFrameReport.dropped, ...
+                hartleyFrameReport.kept_file_not_read, hartleyFrameReport.mismatch, ...
+                hartleyFrameReport.kept_copy_unreadable);
+            if ~isempty(hartleyFrameReport.mismatch_ids)
+                fprintf('[migrate step]     rebuild does not match: %s\n', ...
+                    strjoin(hartleyFrameReport.mismatch_ids, ', '));
+            end
+        catch ME
+            stepErrors(end+1) = struct('step', 'hartleyFrameTimesFailed', 'message', ME.message); %#ok<AGROW>
+            warning('NDI:migrate:hartleyFrameTimesFailed', ...
+                ['Second-pass hartley frame times failed (%s); every frame-time ' ...
+                 'copy is kept.'], ME.message);
+        end
+        tStep = migrateStepMark('hartleyFrameTimes', tStart, tStep, convertResult);
         %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
         %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
         %   second pass's order from these and checks it.
@@ -3189,6 +3239,24 @@ function [convertResult, report] = resolveOntologyLabelSubjects(convertResult, o
     report.labels_replaced     = 0;
     report.refold_quarantined  = 0;
     report.changed             = false;
+    % [an image's label is its variable] (Jess Haley, 2026-12-11) and
+    % [labelled masks migrate; maps wait for the dataset map] (2026-12-12): a
+    % label whose image took it as its variable is consumed
+    % (ontologyLabelSubjects REPORT.consumed_ids)
+    if ~isempty(report.consumed_ids)
+        kept = {};
+        for k = 1:numel(convertResult.migrated)
+            d = convertResult.migrated{k};
+            if ndi.migrate.internal.isOntologyLabelClass(d.className()) ...
+                    && any(strcmp(char(did2.document.idOf(d.toStruct())), report.consumed_ids))
+                continue;
+            end
+            kept{end+1} = d; %#ok<AGROW>
+        end
+        convertResult.migrated = kept;
+        convertResult.summary = recountSummary(convertResult);
+        report.changed = true;
+    end
     if isempty(plan)
         return;
     end
