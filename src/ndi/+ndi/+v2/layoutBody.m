@@ -4,7 +4,7 @@ function body = layoutBody(body)
 %   BODY = ndi.v2.layoutBody(BODY) returns BODY unchanged on a nested schema
 %   (did-schema `main` today), for a body that is already flat, and for a
 %   body whose class the v2 schema does not hold (a did_v1 document stays
-%   nested on either layout). On a flat schema (ndi.v2.isFlat) a body built
+%   nested on either layout). On a flat schema a body built
 %   with class blocks (`base`, `entity`, `statement`, ...) is rewritten flat
 %   (did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
 %   Haley, 2026-11-30 [flat document layout is the target]; 2026-12-01 [no
@@ -42,13 +42,13 @@ function body = layoutBody(body)
 %   each calls it last, so it writes the layout the schema says. A body
 %   built with did2.build is already in that layout.
 %
-%   See also ndi.v2.isFlat, ndi.v2.isFlatDocument, ndi.v2.valueCellName,
+%   See also ndi.v2.isFlatDocument, ndi.v2.valueCellName,
 %   ndi.v2.blockOf.
 arguments
     body
 end
 if ~isstruct(body) || ~isscalar(body) || ~isfield(body, 'base') ...
-        || ~isfield(body, 'document_class') || ~ndi.v2.isFlat()
+        || ~isfield(body, 'document_class')
     return;
 end
 c = did2.schema.cache.shared();

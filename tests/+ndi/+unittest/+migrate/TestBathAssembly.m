@@ -15,34 +15,6 @@ classdef TestBathAssembly < matlab.unittest.TestCase
 
     methods (Test)
 
-        function testEveryDocumentIsCompleteAsBuilt(testCase)
-            % [early migration pieces fixed] (2) (Jess Haley, 2026-10-26):
-            % "`ensureClassBlocks` padding goes: the builder produces a
-            % complete document". Nothing after the bath assembler adds a
-            % block, so every document it writes carries a block for its class
-            % and for each class its superclass list names.
-            % The premise is the nested layout (a flat document has no blocks,
-            % did-schema #414): on a flat run the nested set at
-            % DID_NESTED_SCHEMA_PATH is loaded for this test
-            ndi.unittest.flat.useNestedSchema(testCase);
-            v1 = stimulusBathDoc('stim_1', 't00001');
-            r  = mockResolver('animal_1', 'dev_local_time');
-            [dose, timeRef, extra] = ...
-                ndi.migrate.internal.stimulusBathToBath(v1, r, 'did_v2');
-            docs = [{dose, timeRef}, extra];
-            testCase.verifyGreaterThan(numel(extra), 0, 'the denominator');
-            for k = 1:numel(docs)
-                d = docs{k};
-                if isempty(d); continue; end
-                dc = d.document_class;
-                names = [{dc.class_name}, {dc.superclasses.class_name}];
-                for j = 1:numel(names)
-                    testCase.verifyTrue(isfield(d, names{j}) && isstruct(d.(names{j})), ...
-                        sprintf('%s lacks the "%s" block', dc.class_name, names{j}));
-                end
-            end
-        end
-
         function testABathWithNoClockRecordIsNotAssembled(testCase)
             % [one-reading quick answers] Q2 / [no invented values] (Jess
             % Haley, 2026-10-26; built 2026-11-26, audit batch 2 (b)): a bath

@@ -261,14 +261,10 @@ classdef metadatareader < ndi.ido & ndi.documentservice
                     struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
                 f = struct();
                 if ~isempty(ndi_daqmetadatareader_obj.tab_separated_file_parameter)
-                    if ndi.v2.isFlat()
-                        % a one-entry list on a flat schema (did-schema
-                        % [field renames for consistency], Jess Haley,
-                        % 2026-12-01: file_regex -> file_patterns)
-                        f.file_patterns = {char(ndi_daqmetadatareader_obj.tab_separated_file_parameter)};
-                    else
-                        f.file_regex = char(ndi_daqmetadatareader_obj.tab_separated_file_parameter);
-                    end
+                    % a one-entry list (did-schema [field renames for
+                    % consistency], Jess Haley, 2026-12-01: file_regex ->
+                    % file_patterns); every v2 document is flat
+                    f.file_patterns = {char(ndi_daqmetadatareader_obj.tab_separated_file_parameter)};
                 end
                 r = did2.build.document('epoch_parameter_reader', f, ...
                     'Edges', struct('software_id', ndi.document.idOf(sw{1})), ...

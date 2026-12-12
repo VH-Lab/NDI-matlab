@@ -21,10 +21,6 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
 
     methods (TestMethodSetup)
         function scratchSchema(testCase)
-            % the premise is the nested layout (the `base.session_id` field
-            % shape beside the edge shape): on a flat run the nested set at
-            % DID_NESTED_SCHEMA_PATH is loaded (did-schema #414)
-            ndi.unittest.flat.useNestedSchema(testCase);
             testCase.Dir = tempname;
             mkdir(testCase.Dir);
             testCase.addTeardown(@() rmdir(testCase.Dir, 's'));

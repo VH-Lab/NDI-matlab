@@ -9,33 +9,31 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
 %   document_creation_timestamp); 2026-11-30 [flat document layout is the
 %   target].
 %
-%   did-schema `main` has no "layout" key and keeps the old names, so the
-%   class setup makes two copies of a nested schema set (the loaded one, or
-%   on a flat run the did-schema main set at DID_NESTED_SCHEMA_PATH):
-%     FLAT     "layout": "flat" added, the old names kept (did-schema #469's
-%              state: the key before the renames);
-%     RENAMED  "layout": "flat" added AND, in the copy only, the three
-%              declarations renamed (entity.json `type`, value.json
-%              `data_body`, base.json `creation_timestamp`), as the switch
-%              declares them.
+%   did-schema `main` declares the flat names. The class setup makes two
+%   copies of the loaded set:
+%     FLAT     the three declarations renamed BACK to the old names, in the
+%              copy only (entity.json `entity_type`, value.json `external`,
+%              the root's `document_creation_timestamp`): a flat schema
+%              that has not renamed them;
+%     RENAMED  the loaded set as it is.
 %   The tests check that
-%     - on the NESTED schema ndi.v2.flatFieldName, layoutPath and
-%       classFieldQuery are exactly today's (old names, class prefix);
 %     - on FLAT the old names are kept (the schema declares them);
 %     - on RENAMED the flat names are used: by ndi.v2.flatFieldName, by the
 %       query paths (layoutPath, classFieldQuery, vocabQuery), by
 %       ndi.v2.layoutBody when it writes a hand-built body flat, and
 %       ndi.v2.blockOf and ndi.v2.isExternal read either name;
 %     - a field of another class with the same name is not renamed.
+%   Until 2026-12-12 the class also checked the old names on a nested
+%   schema set; that layout's code is removed ([no nested v2; layout switch
+%   is temporary]).
 %
-%   Filtered (never passed) without did2.build, DID-matlab's isFlat or a v2
-%   DID_SCHEMA_PATH.
+%   Filtered (never passed) without did2.build or a v2 DID_SCHEMA_PATH.
 
     properties
-        Src = ''          % the nested schema set
-        Flat = ''         % its copy with "layout": "flat", old names
-        Renamed = ''      % its copy with "layout": "flat" and the renames
-        Entity = struct() % a nested entity body, built on the nested schema
+        Src = ''          % the loaded schema set
+        Flat = ''         % its copy with the old names
+        Renamed = ''      % its copy as it is (the flat names)
+        Entity = struct() % a hand-built entity body in blocks, as layoutBody takes it
     end
 
     methods (TestClassSetup)
@@ -46,24 +44,24 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-            nested = ndi.unittest.flat.useNestedSchema(testCase);
-            testCase.assumeTrue(ismethod(nested, 'isFlat'), ...
-                'DID-matlab has no isFlat (VH-Lab/DID-matlab#576)');
-            testCase.Src = nested.schemaPath;
+            testCase.Src = did2.schema.cache.shared().schemaPath;
             prev = did2.schema.cache.strictMode('TermRegistry', false);
             testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-            testCase.Entity = did2.build.document('entity', struct( ...
+            f = did2.build.document('entity', struct( ...
                 'type', did2.build.term('', 'organism'), ...
                 'local_identifier', 'mouse 7@flat.lab'), 'SessionId', char(did.ido.unique_id()));
+            % the same entity as a hand-built body in blocks (ndi.v2.layoutBody's input)
+            testCase.Entity = struct('document_class', f.document_class, ...
+                'depends_on', f.depends_on, ...
+                'base', struct('id', f.id, 'creation_timestamp', f.document_creation_timestamp), ...
+                'entity', struct('type', f.entity_type, 'local_identifier', f.local_identifier));
 
             testCase.Flat = copyOf(testCase, testCase.Src);
-            setFlat(fullfile(testCase.Flat, 'did_schema_meta.json'));
+            renameDeclared(ndi.v2.schemaFile(testCase.Flat, 'entity.json'), 'entity_type', 'type');
+            renameDeclared(ndi.v2.schemaFile(testCase.Flat, 'value.json'), 'external', 'data_body');
+            renameDeclared(ndi.v2.schemaFile(testCase.Flat, 'document.json'), ...
+                'document_creation_timestamp', 'creation_timestamp');
             testCase.Renamed = copyOf(testCase, testCase.Src);
-            setFlat(fullfile(testCase.Renamed, 'did_schema_meta.json'));
-            renameDeclared(ndi.v2.schemaFile(testCase.Renamed, 'entity.json'), 'type', 'entity_type');
-            renameDeclared(ndi.v2.schemaFile(testCase.Renamed, 'value.json'), 'data_body', 'external');
-            renameDeclared(ndi.v2.schemaFile(testCase.Renamed, 'base.json'), ...
-                'creation_timestamp', 'document_creation_timestamp');
             src = testCase.Src;
             testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
         end
@@ -71,25 +69,8 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
 
     methods (Test)
 
-        function testTheNestedSchemaKeepsTodaysNames(testCase)
-            testCase.onSchema(testCase.Src);
-            testCase.assertFalse(ndi.v2.isFlat());
-            names = renamedFields();
-            fprintf('nested schema: %d renamed fields checked\n', size(names, 1));
-            for k = 1:size(names, 1)
-                testCase.verifyEqual(ndi.v2.flatFieldName(names{k, 1}, names{k, 2}), names{k, 2}, ...
-                    sprintf('%s.%s is renamed on a nested schema', names{k, 1}, names{k, 2}));
-            end
-            testCase.verifyEqual(ndi.v2.layoutPath('entity', 'type.node'), 'entity.type.node');
-            q = ndi.v2.classFieldQuery('entity', 'type.node', 'exact_string', 'x', '');
-            testCase.verifyEqual({q.searchstructure.field}, {'entity.type.node'});
-            testCase.verifyEqual(ndi.v2.blockOf(testCase.Entity, 'entity', 'type'), ...
-                testCase.Entity.entity.type);
-        end
-
         function testAFlatSchemaThatStillDeclaresTheOldNamesKeepsThem(testCase)
             testCase.onSchema(testCase.Flat);
-            testCase.assertTrue(ndi.v2.isFlat());
             names = renamedFields();
             for k = 1:size(names, 1)
                 testCase.verifyEqual(ndi.v2.flatFieldName(names{k, 1}, names{k, 2}), names{k, 2}, ...
@@ -102,7 +83,6 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
 
         function testTheRenamedSchemaUsesTheFlatNames(testCase)
             testCase.onSchema(testCase.Renamed);
-            testCase.assertTrue(ndi.v2.isFlat());
             names = renamedFields();
             fprintf('renamed flat schema: %d renamed fields checked\n', size(names, 1));
             testCase.assertGreaterThan(size(names, 1), 0, 'the denominator');
@@ -223,23 +203,6 @@ if n ~= 1
 end
 txt = strrep(txt, pat, ['"name": "' newName '"']);
 writeText(file, txt);
-end
-
-function setFlat(file)
-% add "layout": "flat" as the first key of did_schema_meta.json
-if ~isfile(file)
-    error('TestFlatFieldNames:anchor', ...
-        'the copied schema set has no did_schema_meta.json (%s)', file);
-end
-txt = fileread(file);
-if contains(txt, '"layout"')
-    error('TestFlatFieldNames:anchor', '%s already has a "layout" key', file);
-end
-[s, e] = regexp(txt, '^\s*\{', 'once');
-if isempty(s)
-    error('TestFlatFieldNames:anchor', '%s does not start with {', file);
-end
-writeText(file, [txt(1:e) newline '    "layout": "flat",' txt(e+1:end)]);
 end
 
 function writeText(file, txt)

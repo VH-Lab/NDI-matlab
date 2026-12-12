@@ -221,28 +221,18 @@ jobs:
           ref: ${{ env.DID_SCHEMA_SHA }}
           path: did-schema
 
-      # The nested schema set for the tests whose premise is a nested schema
-      # (ndi.unittest.flat.useNestedSchema): did-schema main, nested until the
-      # flat-layout switch (did-schema #414), whichever did-schema this job
-      # loads, so those tests run (and are not filtered) on either schema.
-      # did-schema main is flat since the switch merged (did-schema #539,
-      # 2c6cc40e, 2026-12-12), so the nested set is read at the last main
-      # commit before it, 8f79be1d (nested layout, keeps the configuration
-      # classes). The assemble step below fails if the set it gets is flat.
-      - name: Check out did-schema's last nested main as the nested schema set
-        uses: actions/checkout@v4
-        with:
-          repository: Waltham-Data-Science/did-schema
-          ref: 8f79be1d89607dc2fad7d185f39eeab88784b45d
-          path: did-schema-nested
-
-      - name: Assemble the nested schema set (DID_NESTED_SCHEMA_PATH)
+      # The configuration classes for the tests written in the configuration
+      # shape (ndi.unittest.flat.useConfigurationSchema): the assembled set
+      # leaves did-schema's retire classes (schemas/did_v2/retiring/) out, so
+      # the helper adds those it needs to its temporary copy from here. Until
+      # the nested-v2 code was removed (did-schema #414, [no nested v2; layout
+      # switch is temporary]) this was a nested schema set
+      # (DID_NESTED_SCHEMA_PATH) read at did-schema 8f79be1d.
+      - name: Point at did-schema's retire classes (DID_RETIRING_SCHEMA_PATH)
         run: |
-          mkdir -p "${GITHUB_WORKSPACE}/eta-schemas-nested"
-          bash .github/scripts/assemble_did_schema_set.sh did-schema-nested "${GITHUB_WORKSPACE}/eta-schemas-nested"
-          bash .github/scripts/check_nested_schema_set.sh "${GITHUB_WORKSPACE}/eta-schemas-nested"
-          echo "DENOMINATOR: $(ls "${GITHUB_WORKSPACE}/eta-schemas-nested" | wc -l) nested schema file(s) from did-schema@$(git -C did-schema-nested rev-parse --short HEAD)"
-          echo "DID_NESTED_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas-nested" >> "$GITHUB_ENV"
+          d="${GITHUB_WORKSPACE}/did-schema/schemas/did_v2/retiring"
+          echo "DENOMINATOR: $(ls "$d"/*.json | wc -l) retire class file(s) in $d from did-schema@$(git -C did-schema rev-parse --short HEAD)"
+          echo "DID_RETIRING_SCHEMA_PATH=$d" >> "$GITHUB_ENV"
 
       - name: Assemble the did_v2 schema set (did-schema main, final classes only)
         run: |

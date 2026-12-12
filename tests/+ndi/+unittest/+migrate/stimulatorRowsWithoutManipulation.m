@@ -420,10 +420,7 @@ sids = {};
 if ~ndi.v2.rigsAreStated()
     return;
 end
-field = 'statement.variable.node';
-if ndi.v2.isFlat()
-    field = ndi.v2.flatFieldName('statement', 'variable.node');
-end
+field = ndi.v2.flatFieldName('statement', 'variable.node');   % every v2 document is flat
 docs = db.search(did2.query('', 'isa', 'assertion') & ...
     did2.query(field, 'exact_string', 'EMPTY:0000548'));
 seen = {};

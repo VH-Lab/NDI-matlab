@@ -6,7 +6,7 @@ function q = classFieldQuery(className, fieldPath, op, param1, param2)
 %     nested schema (did-schema `main` today), or CLASSNAME not a V_eta class
 %     (a did_v1 class, stored nested on either layout):
 %         ndi.query([CLASSNAME '.' FIELDPATH], OP, PARAM1, PARAM2)
-%     flat schema (ndi.v2.isFlat) and CLASSNAME a V_eta class:
+%     flat schema and CLASSNAME a V_eta class:
 %         ndi.query('', 'isa', CLASSNAME, '') & ndi.query(FIELDPATH, OP, PARAM1, PARAM2)
 %
 %   FIELDPATH is the field's FLAT path: the field and anything inside it
@@ -39,7 +39,7 @@ function q = classFieldQuery(className, fieldPath, op, param1, param2)
 %   'data_body') is 'external' ([data_body flag is external]). The class is
 %   the one the caller names, never guessed from the path.
 %
-%   See also ndi.v2.isFlat, ndi.v2.fieldQuery, ndi.v2.blockQuery,
+%   See also ndi.v2.fieldQuery, ndi.v2.blockQuery,
 %   ndi.v2.termQuery, ndi.v2.vocabQuery.
 
 arguments
@@ -52,7 +52,7 @@ end
 
 className = char(className);
 fieldPath = char(fieldPath);
-if ndi.v2.isFlat() && isVetaClass(className)
+if isVetaClass(className)
     % a field renamed with the flat layout is asked for by its flat name
     % (ndi.v2.flatFieldName)
     q = ndi.query('', 'isa', className, '') & ...

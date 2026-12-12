@@ -968,9 +968,9 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % jsonById). Read by key, with no query to compile. ROWS is []
             % when the session's database cannot answer this way.
             %
-            % "In this session": the row's documents.session_id is this
-            % session's id (a v1 document, and a v2 one on a schema that
-            % stores the session); on a schema where membership is stated
+            % "In this session": the row's stored session id
+            % (base.session_id) is this session's id (a v1 document, and a
+            % v2 one on a schema that stores the session); on a schema where membership is stated
             % (ndi.v2.sessionIsStated) a v2 document has none, and the row
             % is kept when the document is a stated member of this session
             % (the session index; did-schema [session membership is stated,

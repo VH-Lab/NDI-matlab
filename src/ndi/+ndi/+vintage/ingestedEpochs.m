@@ -1223,19 +1223,13 @@ for k = 1:numel(rows)
     dr = struct();
     if ~isempty(v{3}); dr.relation = v{3}; end
     dr.conditions = v{4};
-    if ndi.v2.isFlat()
-        % a flat relation: its fields at the top level, its id at `id`
-        p = struct('id', rows(k).doc_id, ...
-            'document_class', struct('class_name', char(v{1})), 'depends_on', {dep});
-        for fn = fieldnames(dr)'
-            p.(fn{1}) = dr.(fn{1});
-        end
-        rels{k} = ndi.document(p);
-        continue;
+    % a flat relation: its fields at the top level, its id at `id`
+    p = struct('id', rows(k).doc_id, ...
+        'document_class', struct('class_name', char(v{1})), 'depends_on', {dep});
+    for fn = fieldnames(dr)'
+        p.(fn{1}) = dr.(fn{1});
     end
-    rels{k} = ndi.document(struct('base', struct('id', rows(k).doc_id), ...
-        'document_class', struct('class_name', char(v{1})), ...
-        'depends_on', {dep}, 'directed_relation', dr));
+    rels{k} = ndi.document(p);
 end
 end
 

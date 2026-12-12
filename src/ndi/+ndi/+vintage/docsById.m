@@ -163,7 +163,7 @@ end
 
 function [paths, flat] = rawPaths(blocks)
 % The stored paths the top-level BLOCKS are read from. On a nested schema,
-% the blocks themselves. On a flat schema (ndi.v2.isFlat) a v2 document has
+% the blocks themselves. On a flat schema a v2 document has
 % no blocks: its fields are top-level (did-schema #414, Decided by Jess
 % Haley, 2026-11-30 [flat document layout is the target]), so reading
 % `base` and `entity` as blocks found nothing, every document fell through
@@ -174,11 +174,6 @@ function [paths, flat] = rawPaths(blocks)
 % as the root class's, ndi.v2.rootClassName), and `depends_on` / `files`
 % as themselves. {} when a class cannot be read from the loaded schema
 % (the caller then reads the documents whole, as before).
-flat = ndi.v2.isFlat();
-paths = reshape(cellstr(blocks), 1, []);
-if ~flat
-    return;
-end
 paths = {};
 try
     c = did2.schema.cache.shared();

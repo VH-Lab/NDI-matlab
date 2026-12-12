@@ -191,10 +191,7 @@ function sids = statedRigSessions(db)
 %   else the device's sessions from the session index ([every rig states its
 %   session]; did2.database.sqlitedb/sessionsOf).
 sids = {};
-field = 'statement.variable.node';
-if ndi.v2.isFlat()
-    field = ndi.v2.flatFieldName('statement', 'variable.node');
-end
+field = ndi.v2.flatFieldName('statement', 'variable.node');   % every v2 document is flat
 docs = db.search(did2.query('', 'isa', 'assertion') & ...
     did2.query(field, 'exact_string', 'EMPTY:0000548'));
 seen = {};

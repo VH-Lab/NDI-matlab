@@ -2,7 +2,7 @@ function name = fieldName(name, className)
 %FIELDNAME The name the loaded v2 schema gives a field renamed by name.
 %
 %   NAME = ndi.v2.fieldName(NAME) is ndi.v2.flatFieldName('', NAME): the
-%   field's name on a flat schema (ndi.v2.isFlat) and its name before the
+%   field's name on a flat schema and its name before the
 %   renames on a nested one (did-schema `main`, no layout key); NAME may be
 %   either spelling, and may be a field path ('filename', 'dimensions[*].n';
 %   its first segment is the field). A name that was not renamed is
@@ -27,7 +27,7 @@ function name = fieldName(name, className)
 %   READERS go through ndi.v2.blockOf, which reads a flat document under
 %   either spelling.
 %
-%   See also ndi.v2.flatFieldName, ndi.v2.isFlat, ndi.v2.blockOf,
+%   See also ndi.v2.flatFieldName, ndi.v2.blockOf,
 %   ndi.v2.setBlockField.
 
 arguments

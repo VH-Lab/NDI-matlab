@@ -12,31 +12,19 @@ classdef TestStatedSessionMembership < matlab.unittest.TestCase
 %   (ndi.v2.sessionScopeQuery) leave the scoping to database_search's
 %   `member_of_session`.
 %
-%   The stated schema is the loaded one when it already is (the switch
-%   branch); otherwise a copy of the loaded set made flat, with `session_id`
-%   taken off its root. The nested half runs on the nested set
-%   (ndi.unittest.flat.useNestedSchema), where nothing changes.
+%   The stated schema is the loaded one when it already is (did-schema
+%   `main`); otherwise a copy of the loaded set with `session_id` taken off
+%   its root. Until 2026-12-12 a nested half ran on a nested schema set; that
+%   layout's code is removed ([no nested v2; layout switch is temporary]).
 %
-%   Filtered (never passed) without DID-matlab's isFlat
-%   (VH-Lab/DID-matlab#576) or a v2 DID_SCHEMA_PATH.
+%   Filtered (never passed) without a v2 DID_SCHEMA_PATH.
 %
 %   UNVERIFIED: written without MATLAB; CI is the first run.
 
     methods (Test)
 
-        function testNestedSchemaIsNotStated(testCase)
-            requireV2(testCase);
-            ndi.unittest.flat.useNestedSchema(testCase);
-            testCase.verifyFalse(ndi.v2.sessionIsStated());
-            q = ndi.v2.sessionScopeQuery('sess_1');
-            testCase.verifyEqual(numel(q.searchstructure), 1);
-            testCase.verifyEqual(char(q.searchstructure(1).field), 'base.session_id');
-            testCase.verifyEqual(char(q.searchstructure(1).param1), 'sess_1');
-        end
-
         function testStatedSchemaIsStated(testCase)
             useStatedSchema(testCase);
-            testCase.verifyTrue(ndi.v2.isFlat());
             testCase.verifyTrue(ndi.v2.sessionIsStated());
             q = ndi.v2.sessionScopeQuery('sess_1');
             testCase.verifyEmpty(q.searchstructure, ...
@@ -188,12 +176,10 @@ schemaPath = getenv('DID_SCHEMA_PATH');
 testCase.assumeTrue(~isempty(schemaPath) && ...
     isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
     'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-testCase.assumeTrue(ismethod(did2.schema.cache.shared(), 'isFlat'), ...
-    'DID-matlab has no isFlat (VH-Lab/DID-matlab#576)');
 end
 
 function useStatedSchema(testCase)
-% the loaded schema when it is stated; else a flat copy with no root session_id
+% the loaded schema when it is stated; else a copy with no root session_id
 requireV2(testCase);
 if ndi.v2.sessionIsStated()
     return;
@@ -204,9 +190,6 @@ tmp = tempname;
 mkdir(tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 did2.schema.cache.copySchemaSet(src, tmp);
-if ~loaded.isFlat()
-    setFlat(fullfile(tmp, 'did_schema_meta.json'));
-end
 roots = {'base.json', 'document.json'};
 stripped = 0;
 for k = 1:numel(roots)
@@ -255,26 +238,3 @@ fwrite(fid, jsonencode(d, 'PrettyPrint', true));
 fclose(fid);
 end
 
-function setFlat(file)
-% add "layout": "flat" as the first key of did_schema_meta.json (as
-% TestSoftwareDedupFlat makes it)
-if ~isfile(file)
-    error('TestStatedSessionMembership:anchor', ...
-        'the copied schema set has no did_schema_meta.json (%s)', file);
-end
-txt = fileread(file);
-if contains(txt, '"layout"')
-    error('TestStatedSessionMembership:anchor', '%s already has a "layout" key', file);
-end
-[s, e] = regexp(txt, '^\s*\{', 'once');
-if isempty(s)
-    error('TestStatedSessionMembership:anchor', '%s does not start with {', file);
-end
-txt = [txt(1:e) newline '    "layout": "flat",' txt(e+1:end)];
-fid = fopen(file, 'w');
-if fid < 0
-    error('TestStatedSessionMembership:write', 'cannot write %s', file);
-end
-fwrite(fid, txt);
-fclose(fid);
-end
