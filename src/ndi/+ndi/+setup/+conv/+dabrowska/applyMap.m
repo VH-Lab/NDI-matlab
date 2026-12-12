@@ -77,10 +77,13 @@ for k = 1:numel(ids)
     structs{k} = db.get(ids{k}).toStruct();
 end
 tRead = toc(tStart);
+phase(options.Verbose, tStart, sprintf('read %d document(s)', numel(ids)));
 
 epochIndex = epochIndexOf(structs);
+phase(options.Verbose, tStart, 'epoch index');
 v1 = decodeBodies(v1Bodies);
 [plan, report] = ndi.setup.conv.dabrowska.sliceTetanus(v1, structs, epochIndex);
+phase(options.Verbose, tStart, 'sliceTetanus plan');
 report.database = dstPath;
 report.database_documents_before = numel(ids);
 report.minted_folded = 0;
@@ -114,6 +117,7 @@ if ~isempty(plan.minted)
         minted(sub.migrated{k}.get('base.id')) = true;
     end
     mintedDocs = reshape(sub.migrated, 1, []);
+    phase(options.Verbose, tStart, sprintf('v1_to_v2 of %d minted document(s)', numel(plan.minted)));
 end
 
 % A document is dropped only when nothing minted failed (a failed mint keeps
@@ -338,5 +342,13 @@ fprintf(['SLICE / TETANUS (Dabrowska map, ndi.setup.conv.dabrowska.applyMap)\n' 
 cls = fieldnames(r.reattributed_by_class);
 for k = 1:numel(cls)
     fprintf('    re-attributed %-28s %d\n', cls{k}, r.reattributed_by_class.(cls{k}));
+end
+end
+
+function phase(verbose, tStart, what)
+% one line per phase, so a run that stops inside the map says where
+% (a Dab end-to-end run timed out with no line after the migration)
+if verbose
+    fprintf('  [applyMap] %-45s elapsed %8.1f s\n', what, toc(tStart));
 end
 end
