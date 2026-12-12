@@ -150,7 +150,7 @@ classdef TestSubjectWalksToOrganism < matlab.unittest.TestCase
             % culture", or `culture` before the rename); its cells and a
             % group of them are not returned
             c = entityOf('culture', 'hela_dish');
-            typeField = c.entity.type;
+            typeField = ndi.v2.blockOf(c, 'entity', 'type', []);   % either layout (entity_type flat)
             S = ndi.unittest.vintage.evaluatingSession({c, ...
                 entityOf('cell', 'hela_cell_1'), partOf('po_hc', 'hela_cell_1', 'hela_dish'), ...
                 entityOf('group', 'hela_cells'), memberOf('mo_hc', 'hela_cell_1', 'hela_cells')});

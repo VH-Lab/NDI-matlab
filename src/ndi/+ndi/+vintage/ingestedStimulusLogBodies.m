@@ -59,7 +59,7 @@ catch
     % to its own session anyway (ndi.session/database_search)
 end
 if ~isempty(sid)
-    q = q & ndi.query('base.session_id', 'exact_string', sid, '');
+    q = q & ndi.v2.sessionScopeQuery(sid);   % none where membership is stated
 end
 hits = S.database_search(q);
 prefix = 'The stimulus log of epoch ';
@@ -104,8 +104,9 @@ end
 
 function s = filenameOf(blk)
 s = '';
-if isfield(blk, 'filename') && ~isempty(blk.filename) && ...
-        (ischar(blk.filename) || isstring(blk.filename))
-    s = char(blk.filename);
+f = ndi.v2.fieldName('filename');   % `file_name` on a flat schema
+if isfield(blk, f) && ~isempty(blk.(f)) && ...
+        (ischar(blk.(f)) || isstring(blk.(f)))
+    s = char(blk.(f));
 end
 end

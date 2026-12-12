@@ -176,6 +176,9 @@ end
 [Tw, out.sessionObjects] = ndi.setup.V2.makeSessions(Tw, 'Overwrite', options.Overwrite, ...
     'Validate', options.Validate, 'Progress', options.Progress, 'BatchSize', options.BatchSize);
 out.sessions.session_id = Tw.session_id;
+if ndi.v2.sessionIsStated()
+    out.report.documents = ndi.setup.V2.linkedSessionCensus(out.report.documents, Tw);
+end
 ds = ndi.dataset.dir(path);
 [out.sessionReferences, out.sessionIds] = ds.session_list();
 end

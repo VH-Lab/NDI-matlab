@@ -56,8 +56,19 @@ classdef TestSubjectWriterV2 < matlab.unittest.TestCase
             testCase.verifyEqual(char(ndi.v2.blockOf(ent, 'entity', 'local_identifier')), 'mouse23@nosuchlab.org');
             testCase.verifyEqual(char(ndi.v2.blockOf(ent, 'entity', 'name')), 'mouse23@nosuchlab.org');
             testCase.verifyEqual(char(ndi.v2.blockOf(ent, 'entity', 'notes')), 'a test mouse');
-            testCase.verifyEqual(char(ndi.v2.sessionIdOf(ent)), S.id(), ...
-                'the subject is in the session it was written for');
+            if ndi.v2.sessionIsStated()
+                % the entity stores no session; it is the session's member
+                % through its "participates in" relation ([every subject
+                % states its session], Jess Haley, 2026-12-11)
+                testCase.verifyEmpty(char(ndi.v2.sessionIdOf(ent)), 'a v2 subject stores no session');
+                if did2.convert.writesParticipation()
+                    testCase.verifyTrue(ismember(sub.id(), ndi.vintage.sessionParticipants(S)), ...
+                        'the subject is in the session it was written for');
+                end
+            else
+                testCase.verifyEqual(char(ndi.v2.sessionIdOf(ent)), S.id(), ...
+                    'the subject is in the session it was written for');
+            end
         end
 
         function testMadeByNameOnAV2DatabaseAndFoundAgain(testCase)

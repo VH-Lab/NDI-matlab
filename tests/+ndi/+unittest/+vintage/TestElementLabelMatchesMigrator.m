@@ -31,8 +31,16 @@ classdef TestElementLabelMatchesMigrator < matlab.unittest.TestCase
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md) the class
 %   variable is the node EMPTY:0000401 "software class", which DID-matlab
 %   writes through did2.convert.registeredTerm. NDI reads the node first and
-%   the old phrase too, so the migrator may write either; the tests fail when
-%   it writes neither, or writes the class variable at more than one site.
+%   the old phrase too.
+%
+%   SINCE [element class not rebuilt is carried] (Decided by Jess Haley,
+%   2026-12-11, did-schema docs/plans/did_v2_go_forward_class_audit.md) "the
+%   migrator never writes the 'software class' (EMPTY:0000401) assertion on
+%   an element (T22)": an element whose class does not rebuild is carried
+%   whole as v1. The class-variable checks are INVERTED: until then they
+%   asserted the migrator wrote the class variable at exactly one site; now
+%   they assert it writes it at none, in either spelling. NDI keeps reading
+%   it for databases migrated before then.
 %
 %   See also: ndi.vintage.elementLabel, ndi.vintage.elementSubjectDocs,
 %             ndi.vintage.elementClassVariable.
@@ -58,38 +66,31 @@ classdef TestElementLabelMatchesMigrator < matlab.unittest.TestCase
                  '-- so this test is the only thing that notices.'], ...
                 typeLabel));
 
-            % The class variable: Decided by Jess Haley, 2026-11-19
-            % [variable terms batch 1] (did-schema
-            % docs/plans/did_v2_go_forward_class_audit.md) moves it to the
-            % node EMPTY:0000401 "software class". NDI reads both
-            % (ndi.vintage.elementClassQuery), so the migrator may write
-            % either the node lookup or the old phrase; it must write one.
+            % The class variable: [element class not rebuilt is carried]
+            % (Decided by Jess Haley, 2026-12-11): the migrator writes it at
+            % no site, by node or as the old phrase (INVERTED: it asserted
+            % at least one site, [variable terms batch 1]).
             [nNode, nPhrase] = ndi.unittest.vintage.TestElementLabelMatchesMigrator.classSites(src);
-            testCase.verifyGreaterThan(nNode + nPhrase, 0, sprintf( ...
-                ['NDI reads the element class variable by node %s or by the ' ...
-                 'phrase "%s", and DID-matlab''s element migrator writes ' ...
-                 'neither (no did2.convert.registeredTerm with that node, and ' ...
-                 'not the phrase). Nothing errors when these drift -- ' ...
-                 'getprobes simply returns nothing -- so this test is the ' ...
-                 'only thing that notices.'], classVar.node, classLabel));
+            testCase.verifyEqual(nNode + nPhrase, 0, sprintf( ...
+                ['DID-matlab''s element migrator writes the element class ' ...
+                 'variable (%d site(s) by node %s, %d as "%s"); [element ' ...
+                 'class not rebuilt is carried] says it never does.'], ...
+                nNode, classVar.node, nPhrase, classLabel));
         end
 
-        function testTheLabelIsWrittenInExactlyOnePlace(testCase)
-            % A second writer would mean a second spelling could appear
-            % without this test failing: the first site would still match
-            % while documents from the second carried something else. The
-            % single-site property is what makes a substring check
-            % sufficient, so it is asserted rather than assumed. The node
-            % lookup and the old phrase are counted together: one site
-            % writes the class variable, in one of its two spellings.
+        function testTheClassVariableIsWrittenNowhere(testCase)
+            % INVERTED (was testTheLabelIsWrittenInExactlyOnePlace, which
+            % asserted exactly one site): [element class not rebuilt is
+            % carried] (Decided by Jess Haley, 2026-12-11) -- the migrator
+            % never writes the class variable. The node lookup and the old
+            % phrase are counted together: zero sites in either spelling.
             src = ndi.unittest.vintage.TestElementLabelMatchesMigrator.migratorSource(testCase);
             [nNode, nPhrase] = ndi.unittest.vintage.TestElementLabelMatchesMigrator.classSites(src);
             classVar = ndi.vintage.elementClassVariable();
-            testCase.verifyEqual(nNode + nPhrase, 1, sprintf( ...
+            testCase.verifyEqual(nNode + nPhrase, 0, sprintf( ...
                 ['the element class variable is written at %d site(s) in the ' ...
-                 'element migrator (%d by node %s, %d as "%s"); this test ' ...
-                 'assumes exactly 1. More than one means a second spelling ' ...
-                 'could be introduced at a site this check still passes over.'], ...
+                 'element migrator (%d by node %s, %d as "%s"); [element class ' ...
+                 'not rebuilt is carried] says none.'], ...
                 nNode + nPhrase, nNode, classVar.node, nPhrase, ...
                 ndi.vintage.elementLabel('class')));
         end

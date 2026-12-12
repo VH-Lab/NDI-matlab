@@ -57,7 +57,7 @@ for k = 1:numel(docs)
         datasets{end+1} = id; %#ok<AGROW>
     end
     sid = ndi.v2.sessionIdOf(p);
-    if ~isempty(sid)
+    if ~isempty(sid) && ~namesOnlyItself(p, sid, id)
         anchored{end+1} = sid; %#ok<AGROW>
     end
     r = [];
@@ -80,6 +80,22 @@ for k = 1:numel(docs)
 end
 ids = setdiff(intersect(unique(datasets), unique(derivedFrom)), unique(anchored));
 ids = reshape(ids, 1, []);
+end
+
+function tf = namesOnlyItself(p, sid, id)
+% true when SID is P's own id read only because P is a session or dataset
+% entity that stores no session (ndi.v2.sessionIdOf names such an entity
+% itself, as it does for every one where membership is stated): that is not
+% a document stored with the Data Set, so it anchors nothing. A stored
+% base.session_id field or session_id edge still anchors, even its own id.
+tf = false;
+if ~strcmp(sid, id)
+    return;
+end
+if isfield(p, 'base') && isstruct(p.base) && isfield(p.base, 'session_id')
+    return;
+end
+tf = isempty(ndi.v2.edgeIds(p, 'session_id'));
 end
 
 function tf = isDataset(p, cls)

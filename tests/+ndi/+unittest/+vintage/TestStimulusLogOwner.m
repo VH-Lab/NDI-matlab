@@ -57,6 +57,13 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function writeSession(testCase)
+            % the fixture's rigs are written as acquisition configurations:
+            % the configuration shape, which did-schema retires on the
+            % flat-switch branch ([DAQ setup is statements about the rig],
+            % [clock alignment setup is statements about the rigs], Jess
+            % Haley, 2026-12-10); tested on a schema that keeps it, as the
+            % other configuration-shape fixtures are (08b7778dd)
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.assumeTrue(~isempty(which('did2.build.timeReference')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             testCase.assumeTrue(~isempty(which('did2.convert.registeredTerm')), ...
@@ -109,7 +116,7 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
             for e = {'epoch_s1', 'epoch_s10'}
                 lid = e{1};
                 epoch = did2.build.document('entity', ...
-                    struct('type', epochType, 'local_identifier', lid), S{:});
+                    struct(ndi.v2.flatFieldName('entity', 'type'), epochType, 'local_identifier', lid), S{:});   % entity_type flat
                 % THE TIME MODEL (did-schema #449): the epoch's during
                 % time and one time per (clock, system), each owned by
                 % its system's device (T7 [every epoch clock time names
@@ -127,11 +134,14 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
                     'TimeReferenceIds', named(intanClock), S{:}, ...
                     'ValueKind', 'velocity');
                 ai = did2.build.opaqueBody(ndi.document.idOf(rec), T('EDAM:format_2333'), ...
-                    'Fields', struct('filename', 'ai_group1_seg.nbf_#'), S{:});
+                    'Fields', struct(ndi.v2.fieldName('filename'), 'ai_group1_seg.nbf_#'), S{:});
                 ai = ndi.setup.V2.attachFile(ai, 'body_data_0', bytes);
                 % intanClock is written first, so a read that took the first
                 % reference onto the epoch would take the Intan extent
                 docs = [docs, {epoch, during, intanClock, stimClock, rec, ai}]; %#ok<AGROW>
+                % the epoch's session, as the writers state it where membership
+                % is stated (ndi.setup.V2.epochSessionLink; nothing otherwise)
+                docs = [docs, ndi.setup.V2.epochSessionLink(epoch, sid)]; %#ok<AGROW>
                 if strcmp(lid, 'epoch_s1')
                     % the presentation: a manipulation timed onto the epoch,
                     % naming no acquisition system
@@ -323,7 +333,7 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
                 ' The ingested recording of epoch ' lid ': v1 attached file series ' ...
                 series ', carried as attached (1 member(s)).'];
             body = did2.build.opaqueBody(ndi.document.idOf(owner), T('EDAM:format_2333'), ...
-                'Fields', struct('filename', series), 'Notes', notes, S{:});
+                'Fields', struct(ndi.v2.fieldName('filename'), series), 'Notes', notes, S{:});
             body = ndi.setup.V2.attachFile(body, 'body_data_0', file);
         end
 

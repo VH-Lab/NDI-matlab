@@ -438,8 +438,8 @@ if isempty(name)
     why = 'no daq system is named';
     return;
 end
-docs = ndi_session_obj.database_search(ndi.vintage.isaQuery('daqsystem') & ...
-    ndi.query('base.session_id', 'exact_string', ndi_session_obj.id(), ''));
+docs = ndi.vintage.sessionConfigurations(ndi_session_obj, ndi.vintage.isaQuery('daqsystem') & ...
+    ndi.v2.sessionScopeQuery(ndi_session_obj.id()));
 hit = cellfun(@(d) strcmp(ndi.vintage.objectName(d), name), docs);
 switch nnz(hit)
     case 1

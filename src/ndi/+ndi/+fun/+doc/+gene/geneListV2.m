@@ -58,7 +58,9 @@ arguments
 end
 
 sid = char(session.id());
-term = did2.build.document('term', struct('data_body', true), 'SessionId', sid);
+% the data-body flag: `external` on a flat schema ([data_body flag is
+% external], 2026-12-01; ndi.v2.flatFieldName), `data_body` on a nested one
+term = did2.build.document('term', struct(ndi.v2.flatFieldName('value', 'data_body'), true), 'SessionId', sid);
 id = ndi.document.idOf(term);
 
 bodyOpts = {'SessionId', sid, 'Dimensions', ...
@@ -101,8 +103,8 @@ for k = 1:size(steps, 1)
     if isempty(v)
         continue;
     end
-    ent = did2.build.document('entity', struct( ...
-        'type', ndi.setup.V2.registeredTerm('NCIT:C47824', 'Data Set'), 'name', v), ...
+    ent = did2.build.document('entity', struct( ...   % `entity_type` flat (ndi.v2.flatFieldName)
+        ndi.v2.flatFieldName('entity', 'type'), ndi.setup.V2.registeredTerm('NCIT:C47824', 'Data Set'), 'name', v), ...
         'SessionId', sid);
     param = did2.build.parameter(ndi.setup.V2.registeredTerm(steps{k, 2}, steps{k, 3}), ...
         'Text', v);

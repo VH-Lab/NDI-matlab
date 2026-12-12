@@ -42,8 +42,9 @@ for k = 1:numel(dbs)
     end
     docs = db.search(did2.query('', 'isa', 'acquisition_configuration') | did2.query('', 'isa', 'acquisition_system'));
     for i = 1:numel(docs)
-        sids{end+1} = char(did2.schema.cache.sessionIdOf(docs{i}.toStruct())); %#ok<AGROW>
+        sids = [sids, configurationSessions(db, docs{i}.toStruct())]; %#ok<AGROW>
     end
+    sids = [sids, statedRigSessions(db)]; %#ok<AGROW>   % rigs stated by their devices
     v2file = fullfile(dbs(k).folder, dbs(k).name);
     db.close();
 end
@@ -82,6 +83,7 @@ for i = 1:numel(sids)
     for k = 1:numel(devs)
         dev = devs{k};
         sys = struct('id', char(dev.id()), 'nav', char(dev.filenavigator.id()), ...
+            'rig', char(dev.filenavigator.acquisitionSystemId()), ...
             'cls', char(dev.filenavigator.epochprobemap_class), 'reader', char(dev.daqreader.id()));
         R = compareOnce(R, S, sys, 'as stored');
         targets = pickTargets(S, sys, raw);
@@ -111,7 +113,7 @@ function R = compareOnce(R, S, sys, when)
 % Each side's answer, or the error it raises: a change can leave the
 % documents in a state the reader refuses (a removed system leaves a probe
 % map row without a devicestring), and then the index must refuse it too.
-docs = S.database_search(ndi.vintage.ingestedQuery(sys.nav, S.id()));
+docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(sys.nav, S.id(), sys.rig));
 [fresh, freshErr] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls, 'UseIndex', false));
 for pass = 1:2
     [viaIndex, err] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls));
@@ -175,10 +177,10 @@ function T = pickTargets(S, sys, db)
 T = struct('manifest', '', 'epoch', '', 'anchor', '', 'statement', '', 'wiring', '', ...
     'body', '', 'probe', '', 'subject', '', 'assertion', '', 'system', sys.id, ...
     'reader', sys.reader, 'pattern', sys.nav);
-docs = S.database_search(ndi.vintage.ingestedQuery(sys.nav, S.id()));
+docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(sys.nav, S.id(), sys.rig));
 for k = 1:numel(docs)
     p = docs{k}.document_properties;
-    if ~isfield(p, 'ingestion_manifest'); continue; end
+    if ~ndi.v2.hasBlock(p, 'ingestion_manifest'); continue; end   % either layout
     T.manifest = char(ndi.document.idOf(p));
     T.epoch = char(docs{k}.dependency_value('epoch_id', 'ErrorIfNotFound', 0));
     break;
@@ -281,8 +283,9 @@ for k = 1:numel(docs)
         % the class variable by node EMPTY:0000401 or by its old name
         % (ndi.vintage.isElementClassVariable, [variable terms batch 1])
         isClass = false;
-        if isfield(s, 'statement') && isfield(s.statement, 'variable')
-            isClass = ndi.vintage.isElementClassVariable(s.statement.variable);
+        v = ndi.v2.blockOf(s, 'statement', 'variable', []);   % either layout
+        if ~isempty(v)
+            isClass = ndi.vintage.isElementClassVariable(v);
         end
         if isClass && isempty(T.class_assertion)
             T.class_assertion = char(ndi.document.idOf(s));
@@ -293,9 +296,9 @@ for k = 1:numel(docs)
     for r = 1:numel(rel)
         s = rel{r}.toStruct();
         n = '';
-        if isfield(s, 'directed_relation') && isfield(s.directed_relation, 'relation') ...
-                && isfield(s.directed_relation.relation, 'name')
-            n = char(s.directed_relation.relation.name);
+        rl = ndi.v2.blockOf(s, 'directed_relation', 'relation', []);   % either layout
+        if isstruct(rl) && isfield(rl, 'name')
+            n = char(rl.name);
         end
         if contains(lower(n), 'derived') && isempty(T.derived_relation)
             T.derived_relation = char(ndi.document.idOf(s));
@@ -308,6 +311,67 @@ for k = 1:numel(docs)
     end
     if all(cellfun(@(f) ~isempty(T.(f)), fieldnames(T)))
         break;
+    end
+end
+end
+
+function sids = configurationSessions(db, c)
+%CONFIGURATIONSESSIONS The sessions of an acquisition configuration C (a struct) in the did2 database DB.
+%   Its stored session id where the schema stores one. Where membership is
+%   stated a configuration stores none and is in no session itself; it is the
+%   setup of its rig, whose device states the sessions it was used in by its
+%   "participates in" relation (did-schema did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-11 [every rig states its session]), so it is read
+%   from the session index for the device the configuration names by
+%   `device_id` (did2.database.sqlitedb/sessionsOf).
+sids = {};
+sid = char(did2.schema.cache.sessionIdOf(c));
+if ~isempty(sid)
+    sids = {sid};
+    return;
+end
+if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionsOf')
+    return;
+end
+devices = ndi.v2.edgeIds(c, 'device_id');
+for d = reshape(devices, 1, [])
+    sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
+end
+end
+
+function sids = statedRigSessions(db)
+%STATEDRIGSESSIONS The sessions of the rigs stated in the did2 database DB.
+%   Once did-schema retires the configuration classes ([DAQ setup is
+%   statements about the rig], Jess Haley, 2026-12-10) a rig is its device
+%   and its "epoch file format" assertions (EMPTY:0000548); its sessions are
+%   the assertion's stored one where the schema stores one, else the
+%   device's from the session index ([every rig states its session]). The
+%   same reading as ndi.vintage.epochIndexBuild's local statedRigSessions.
+sids = {};
+if ~ndi.v2.rigsAreStated()
+    return;
+end
+field = 'statement.variable.node';
+if ndi.v2.isFlat()
+    field = ndi.v2.flatFieldName('statement', 'variable.node');
+end
+docs = db.search(did2.query('', 'isa', 'assertion') & ...
+    did2.query(field, 'exact_string', 'EMPTY:0000548'));
+seen = {};
+for i = 1:numel(docs)
+    a = docs{i}.toStruct();
+    sid = char(did2.schema.cache.sessionIdOf(a));
+    if ~isempty(sid)
+        sids{end+1} = sid; %#ok<AGROW>
+        continue;
+    end
+    if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionsOf')
+        continue;
+    end
+    for d = reshape(ndi.v2.edgeIds(a, 'entity_id'), 1, [])
+        if any(strcmp(seen, d{1})); continue; end
+        seen{end+1} = d{1}; %#ok<AGROW>
+        sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
     end
 end
 end

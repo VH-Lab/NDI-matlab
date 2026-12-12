@@ -86,7 +86,7 @@ for k = 1:numel(structs)
     end
     report.ingested_seen = report.ingested_seen + 1;
     id = baseField(s, 'id');
-    sid = char(ndi.v2.sessionIdOf(s));
+    sid = char(ndi.migrate.internal.sessionOf(s));
     epochId = '';
     if isfield(s, 'epochid') && isstruct(s.epochid) && isfield(s.epochid, 'epochid')
         epochId = char(s.epochid.epochid);
@@ -127,13 +127,14 @@ for k = 1:numel(structs)
     % 'gzip' as the codec name: the builder writes it as the schema declares
     % `compression`, the char or the {term, parameters} block ([compression
     % block and empty levels], Jess Haley, 2026-10-26; did2.build.compression)
-    args = {'Fields', struct('filename', 'data.bin'), 'Compression', 'gzip', ...
+    args = {'Fields', struct(ndi.v2.fieldName('filename'), 'data.bin'), 'Compression', 'gzip', ...
         'Notes', desc, 'Id', id, 'SessionId', sid, 'Validate', false};
     if ~isempty(ts); args = [args, {'CreationTimestamp', ts}]; end %#ok<AGROW>
-    restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
+    % the T19 TermRegistry check is left as the caller set it (armed by
+    % default): the format and the gzip codec are registered terms
+    % (VH-Lab/NDI-matlab#1399)
     body = did2.build.opaqueBody(owners(1), ...
         struct('node', 'EMPTY:0000367', 'name', 'NDI binary format'), args{:});
-    clear restore
     body.files.file_info = struct('name', 'body_data_0', 'locations', {dataBinLocations(s)});
     bodies{end+1} = body; %#ok<AGROW>
     consumed{end+1} = id; %#ok<AGROW>

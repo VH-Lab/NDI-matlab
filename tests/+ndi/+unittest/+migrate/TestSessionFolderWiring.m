@@ -297,8 +297,9 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                         ndi.vintage.anchorTargets(an));   % referent_id, or frame_id (the time model)
                     if isempty(ep) || ~ndi.v2.hasBlock(ep.document_properties, 'entity'); continue; end
                     e = ndi.v2.blockStruct(ep.document_properties, 'entity');
-                    isGroup = isfield(e, 'type') && isstruct(e.type) && isfield(e.type, 'node') ...
-                            && strcmpi(char(e.type.node), 'NCIT:C43359');
+                    t = ndi.v2.blockOf(ep.document_properties, 'entity', 'type', []);   % entity_type flat
+                    isGroup = isstruct(t) && isfield(t, 'node') ...
+                            && strcmpi(char(t.node), 'NCIT:C43359');
                     if ~isGroup && isfield(e, 'local_identifier') && ~isempty(e.local_identifier)
                         epochs = {char(e.local_identifier)};
                     elseif isGroup
@@ -325,8 +326,9 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
             epochIds = {};
             for k = 1:numel(ents)
                 e = ndi.v2.blockStruct(ents{k}.document_properties, 'entity');
-                if isfield(e, 'type') && isstruct(e.type) && isfield(e.type, 'node') ...
-                        && strcmp(char(e.type.node), 'EMPTY:0000383')
+                t = ndi.v2.blockOf(ents{k}.document_properties, 'entity', 'type', []);   % entity_type flat
+                if isstruct(t) && isfield(t, 'node') ...
+                        && strcmp(char(t.node), 'EMPTY:0000383')
                     epochIds{end+1} = char(e.local_identifier); %#ok<AGROW>
                 end
             end

@@ -40,6 +40,15 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function writeSession(testCase)
+            % the fixture's rigs are in the configuration shape (written as
+            % acquisition configurations, or v1 daqsystems whose file kinds
+            % have no decided format term, so they are not stated), which
+            % did-schema retires on the flat-switch branch ([DAQ setup is
+            % statements about the rig], [clock alignment setup is statements
+            % about the rigs], Jess Haley, 2026-12-10); tested on a schema
+            % that keeps it, as the other configuration-shape fixtures are
+            % (NDI 08b7778dd, DID-matlab 5283210a)
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.assumeTrue(~isempty(which('did2.convert.epochTime')) ...
                 && ~isempty(which('did2.convert.timeModel')), ...
                 'did2.convert.epochTime (DID-matlab V2, #580) is not on the path');
@@ -75,7 +84,7 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
             epochType = did2.convert.registeredTerm( ...
                 did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch');
             epoch = did2.build.document('entity', ...
-                struct('type', epochType, 'local_identifier', 'epoch_a'), ...
+                struct(ndi.v2.flatFieldName('entity', 'type'), epochType, 'local_identifier', 'epoch_a'), ...   % entity_type flat
                 'SessionId', sid, 'Validate', false);
             eid = ndi.document.idOf(epoch);
             dev = ndi.document.idOf(rig{1});
@@ -95,10 +104,13 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
                 'DataBody', true, 'AcquisitionSystemId', ndi.document.idOf(sys), ...
                 'TimeReferenceIds', {ndi.document.idOf(during)}, S{:}, 'ValueKind', 'velocity');
             body = did2.build.opaqueBody(ndi.document.idOf(obs), T('EDAM:format_2333'), ...
-                'Fields', struct('filename', 'ai_group1_seg.nbf_#'), S{:});
+                'Fields', struct(ndi.v2.fieldName('filename'), 'ai_group1_seg.nbf_#'), S{:});
             body = ndi.setup.V2.attachFile(body, 'body_data_0', bytes);
 
             docs = [{sys, rig{1}, other, otherRig{1}, epoch, during, oth, exp, loc}, {obs, body}];
+            % the epoch's session, as the writers state it where membership is
+            % stated (ndi.setup.V2.epochSessionLink; nothing otherwise)
+            docs = [docs, ndi.setup.V2.epochSessionLink(epoch, sid)];
             sessionDir = fullfile(testCase.Dir, 'session');
             mkdir(sessionDir);
             testCase.Session = ndi.setup.V2.createSession(sessionDir, 'time model epoch clocks', ...

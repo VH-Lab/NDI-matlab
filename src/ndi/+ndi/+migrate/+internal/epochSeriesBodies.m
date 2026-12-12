@@ -121,7 +121,7 @@ for k = 1:numel(structs)
         continue;
     end
 
-    sid = char(did2.schema.cache.sessionIdOf(b));
+    sid = char(ndi.migrate.internal.sessionOf(b, did2.schema.cache.sessionIdOf(b)));
     ts = '';
     ts = char(ndi.v2.rootField(b, 'creation_timestamp', ''));   % either layout, any name
     dims = did2.build.dimension(struct('node', 'GO:0001508', ...
@@ -130,7 +130,7 @@ for k = 1:numel(structs)
     fmt = ndi.v2.blockOf(b, 'data_body', 'format', fmt);   % either layout
     args = {'ByteOrder', 'little', 'Id', baseId(b), 'SessionId', sid, ...
         'Validate', false, ...
-        'Fields', struct('filename', 'epoch_binary_data.vhsb')};
+        'Fields', struct(ndi.v2.fieldName('filename'), 'epoch_binary_data.vhsb')};
     if ~isempty(ts); args = [args, {'CreationTimestamp', ts}]; end %#ok<AGROW>
     if ~isempty(fmt) && isstruct(fmt) && isfield(fmt, 'node') && ~isempty(fmt.node)
         args = [args, {'Format', fmt}]; %#ok<AGROW>

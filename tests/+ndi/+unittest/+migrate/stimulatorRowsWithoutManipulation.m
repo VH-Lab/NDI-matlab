@@ -65,9 +65,19 @@ for k = 1:numel(dbs)
     end
     docs = db.search(did2.query('', 'isa', 'acquisition_configuration') | did2.query('', 'isa', 'acquisition_system'));
     for i = 1:numel(docs)
-        sids{end+1} = char(did2.schema.cache.sessionIdOf(docs{i}.toStruct())); %#ok<AGROW>
+        c = docs{i}.toStruct();
+        sid = char(did2.schema.cache.sessionIdOf(c));
+        if isempty(sid) && ndi.v2.sessionIsStated()
+            % where membership is stated a configuration stores no session:
+            % its rig states it ("participates in" from the device_id)
+            sids = [sids, rigSessions(db, ndi.v2.edgeIds(c, 'device_id'))]; %#ok<AGROW>
+            continue;
+        end
+        sids{end+1} = sid; %#ok<AGROW>
     end
-    if ~isempty(docs); v2file = fullfile(dbs(k).folder, dbs(k).name); end
+    stated = statedRigSessions(db);   % rigs stated by their devices
+    sids = [sids, stated]; %#ok<AGROW>
+    if ~isempty(docs) || ~isempty(stated); v2file = fullfile(dbs(k).folder, dbs(k).name); end
     db.close();
 end
 sids = unique(sids(~cellfun(@isempty, sids)), 'stable');
@@ -175,7 +185,7 @@ for k = 1:numel(devs)
     dev = devs{k};
     nav = dev.filenavigator;
     cls = nav.epochprobemap_class;
-    docs = S.database_search(ndi.vintage.ingestedQuery(nav.id(), S.id()));
+    docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), nav.acquisitionSystemId()));
     [E, err] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, cls, 'UseIndex', false));
     [EI, ~] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, cls));
     epochs = epochRows(E);
@@ -357,8 +367,7 @@ function tf = isWiring(d)
 % a directed_relation `connected to` (RO:0002170)
 tf = false;
 p = d.document_properties;
-if ~isfield(p, 'directed_relation') || ~isfield(p.directed_relation, 'relation'); return; end
-r = p.directed_relation.relation;
+r = ndi.v2.blockOf(p, 'directed_relation', 'relation', []);   % either layout
 tf = isstruct(r) && isfield(r, 'node') && strcmpi(char(r.node), 'RO:0002170');
 end
 
@@ -380,5 +389,58 @@ function R = record(R, ok, what)
 R.checks{end+1} = what;
 if ~ok
     R.mismatches{end+1} = what;
+end
+end
+
+function sids = rigSessions(db, devices)
+% the sessions the rig devices DEVICES "participate in" (RO:0000056), read
+% from the did2 database DB ([every rig states its session])
+sids = {};
+for d = reshape(devices, 1, [])
+    rels = db.search(did2.query('', 'isa', 'directed_relation') & ...
+        did2.query('', 'depends_on', 'child_id', d{1}));
+    for r = 1:numel(rels)
+        p = rels{r}.toStruct();
+        if ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'directed_relation', 'relation'), 'participates_in')
+            sids = [sids, ndi.v2.edgeIds(p, 'parent_id')]; %#ok<AGROW>
+        end
+    end
+end
+end
+
+function sids = statedRigSessions(db)
+%STATEDRIGSESSIONS The sessions of the rigs stated in the did2 database DB.
+%   Once did-schema retires the configuration classes ([DAQ setup is
+%   statements about the rig], Jess Haley, 2026-12-10) a rig is its device
+%   and its "epoch file format" assertions (EMPTY:0000548); its sessions are
+%   the assertion's stored one where the schema stores one, else the
+%   device's from the session index ([every rig states its session]). The
+%   same reading as ndi.vintage.epochIndexBuild's local statedRigSessions.
+sids = {};
+if ~ndi.v2.rigsAreStated()
+    return;
+end
+field = 'statement.variable.node';
+if ndi.v2.isFlat()
+    field = ndi.v2.flatFieldName('statement', 'variable.node');
+end
+docs = db.search(did2.query('', 'isa', 'assertion') & ...
+    did2.query(field, 'exact_string', 'EMPTY:0000548'));
+seen = {};
+for i = 1:numel(docs)
+    a = docs{i}.toStruct();
+    sid = char(did2.schema.cache.sessionIdOf(a));
+    if ~isempty(sid)
+        sids{end+1} = sid; %#ok<AGROW>
+        continue;
+    end
+    if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionsOf')
+        continue;
+    end
+    for d = reshape(ndi.v2.edgeIds(a, 'entity_id'), 1, [])
+        if any(strcmp(seen, d{1})); continue; end
+        seen{end+1} = d{1}; %#ok<AGROW>
+        sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
+    end
 end
 end

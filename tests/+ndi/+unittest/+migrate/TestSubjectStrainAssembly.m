@@ -160,9 +160,9 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
                 'the fixture no longer gives one strain two lab-made openminds ids');
             creA = strainNamed(a, 'OTR-IRES-Cre');
             creR = strainNamed(r, 'OTR-IRES-Cre');
-            testCase.verifyEqual(isfield(ndi.v2.blockStruct(creR, 'entity'), 'global_identifier'), ...
-                isfield(ndi.v2.blockStruct(creA, 'entity'), 'global_identifier'));
-            if isfield(ndi.v2.blockStruct(creA, 'entity'), 'global_identifier')
+            testCase.verifyEqual(isfield(ndi.v2.blockStruct(creR, 'entity'), ndi.v2.fieldName('global_identifier')), ...
+                isfield(ndi.v2.blockStruct(creA, 'entity'), ndi.v2.fieldName('global_identifier')));
+            if isfield(ndi.v2.blockStruct(creA, 'entity'), ndi.v2.fieldName('global_identifier'))
                 testCase.verifyEqual(ndi.v2.blockOf(creR, 'entity', 'global_identifier'), ...
                     ndi.v2.blockOf(creA, 'entity', 'global_identifier'), ...
                     ['the reversed input ordered the strain''s ' ...
@@ -201,13 +201,19 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             sd = strainNamed(minted, 'SD');
             testCase.verifyEqual(sd.document_class.class_name, 'entity');
             testCase.verifyEqual(sd.document_class.schema_version, 'did_v2');
-            testCase.verifyEqual({sd.document_class.superclasses.class_name}, {'base'});
+            % the root as the schema names it: `base`, `document` after the flat
+            % switch (ndi.v2.rootClassName; did-schema #414)
+            testCase.verifyEqual({sd.document_class.superclasses.class_name}, {ndi.v2.rootClassName()});
             testCase.verifyTrue(ndi.v2.vocabIs('entity_type', ndi.v2.blockOf(sd, 'entity', 'type'), 'strain'));
             testCase.verifyEqual(ndi.v2.blockOf(sd, 'entity', 'name'), 'SD');
             testCase.verifyFalse(isfield(sd, 'strain'));
             testCase.verifyFalse((isfield(sd, 'base') && isfield(sd.base, 'name')), ...
                 'V_eta documents never write base.name (#73 item 54)');
-            testCase.verifyNotEmpty(sessionOf(sd));
+            if ~ndi.v2.sessionIsStated()
+                testCase.verifyNotEmpty(sessionOf(sd));
+            else
+                testCase.verifyEmpty(sessionOf(sd), 'where membership is stated a v2 body stores no session');
+            end
         end
 
         function testSpeciesAndGeneticStrainTypeAreAssertedOfTheStrain(testCase)
@@ -217,7 +223,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyNumElements(sp, 1);
             testCase.verifyEqual(ndi.v2.blockOf(sp{1}, 'statement', 'variable').node, 'NCIT:C45293');
             testCase.verifyEqual({sp{1}.document_class.superclasses.class_name}, ...
-                {'statement', 'base', 'term', 'value', 'data'});
+                {'statement', ndi.v2.rootClassName(), 'term', 'value', 'data'});
             testCase.verifyEqual(ndi.v2.valueCell(sp{1}, 'term').node, 'NCBITaxon:10116');
             testCase.verifyEqual(ndi.v2.valueCell(sp{1}, 'term').name, 'Rattus norvegicus');
             g = assertionsAbout(minted, ndi.document.idOf(sd), 'genetic strain type');
@@ -633,7 +639,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(report.cross_session_groups, 1);
             testCase.verifyEqual(report.cross_session_collapsible, 1);
             sessions = sort(cellfun(@(b) sessionOf(b), e, 'UniformOutput', false));
-            testCase.verifyEqual(sessions, {'sess_A', 'sess_B'});
+            verifyStoredSession(testCase, sessions, {'sess_A', 'sess_B'});
         end
 
         function testInADatasetOneStrainIsOneEntityAtTheDatasetLevel(testCase)
@@ -651,16 +657,16 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             testCase.verifyEqual(report.cross_session_merged, 1);
             e = strainEntities(minted);
             testCase.verifyEqual(numel(e), 1);
-            testCase.verifyEqual(sessionOf(e{1}), 'ds_1');
+            verifyStoredSession(testCase, sessionOf(e{1}), 'ds_1');
             % its assertions live with it
             g = assertionsAbout(minted, ndi.document.idOf(e{1}), 'species');
-            testCase.verifyEqual(sessionOf(g{1}), 'ds_1');
+            verifyStoredSession(testCase, sessionOf(g{1}), 'ds_1');
             % each worm, in its own session, is an instance_of the one strain
             for w = {'worm_sess_A', 'worm_sess_B'}
                 r = relations(minted, w{1}, 'instance_of');
                 testCase.verifyNumElements(r, 1);
                 testCase.verifyEqual(depValue(r{1}, 'parent_id'), ndi.document.idOf(e{1}));
-                testCase.verifyEqual(sessionOf(r{1}), strrep(w{1}, 'worm_', ''));
+                verifyStoredSession(testCase, sessionOf(r{1}), strrep(w{1}, 'worm_', ''));
             end
         end
 
@@ -726,7 +732,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             v1 = clearOpenmindsIds(v1);
             [~, minted, report] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             cre = strainNamed(minted, 'OTR-IRES-Cre');
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(cre, 'entity'), 'global_identifier'));
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(cre, 'entity'), ndi.v2.fieldName('global_identifier')));
             testCase.verifyEqual(report.openminds_ids_not_kept, 0);
         end
 
@@ -740,7 +746,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             % counted as not kept, and the entity has no identifier at all.
             [~, minted, report] = runOn(@twoRatsSameGenotype);
             cre = strainNamed(minted, 'OTR-IRES-Cre');
-            testCase.verifyFalse(isfield(ndi.v2.blockStruct(cre, 'entity'), 'global_identifier'), ...
+            testCase.verifyFalse(isfield(ndi.v2.blockStruct(cre, 'entity'), ndi.v2.fieldName('global_identifier')), ...
                 'a lab-made strain entity was given a global_identifier');
             testCase.verifyEqual(report.openminds_ids_not_kept, 2, ...
                 'the two lab-made openminds ids were not counted as the loss');
@@ -774,7 +780,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
             end
             [~, minted, report] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             cre = strainNamed(minted, 'OTR-IRES-Cre');
-            if isfield(ndi.v2.blockStruct(cre, 'entity'), 'global_identifier')
+            if isfield(ndi.v2.blockStruct(cre, 'entity'), ndi.v2.fieldName('global_identifier'))
                 testCase.verifyFalse(any(startsWith(ndi.v2.blockOf(cre, 'entity', 'global_identifier'), 'openminds:')));
             end
             testCase.verifyEqual(report.openminds_ids_not_kept, 0);
@@ -788,6 +794,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
         % checks them after it (ndi.migrate.internal.strainFieldsAfterSecondPass).
 
         function testStrainFieldsAfterTheSecondPassMatchV1(testCase)
+            inMigrationRun(testCase);
             [v1, mig] = twoRatsSameGenotype();
             v1 = describeStrain(v1, 'rat1_strain', 'a Cre line');
             v1 = describeStrain(v1, 'rat2_strain', 'a Cre line');
@@ -840,6 +847,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
         end
 
         function testStrainFieldCheckFindsAWrongSpecies(testCase)
+            inMigrationRun(testCase);
             [v1, mig] = twoRatsSameGenotype();
             [kept, minted] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             cre = strainNamed(minted, 'OTR-IRES-Cre');
@@ -864,6 +872,7 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
         end
 
         function testStrainFieldCheckFindsALostBackground(testCase)
+            inMigrationRun(testCase);
             [v1, mig] = twoRatsSameGenotype();
             [kept, minted] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
             S = ndi.migrate.internal.etaShape;
@@ -1482,8 +1491,9 @@ strains = strainEntities(minted);
 testCase.verifyNotEmpty(strains, 'no strain entity to inspect');
 for k = 1:numel(strains)
     e = ndi.v2.blockStruct(strains{k}, 'entity');
-    if ~isfield(e, 'global_identifier'); continue; end
-    g = e.global_identifier;
+    gf = ndi.v2.fieldName('global_identifier');   % global_identifiers on a flat schema
+    if ~isfield(e, gf); continue; end
+    g = e.(gf);
     if ischar(g); g = {g}; end
     testCase.verifyFalse(any(startsWith(g, 'openminds:', 'IgnoreCase', true)), ...
         sprintf('strain entity %s carries an openminds id', char(ndi.document.idOf(strains{k}))));
@@ -1596,6 +1606,19 @@ for k = 1:numel(list)
 end
 end
 
+function inMigrationRun(testCase)
+% The assembly and the check run here as ndi.migrate.local runs them: inside
+% one migration run (ndi.migrate.internal.bodySessions 'begin' ... 'end').
+% Where membership is stated a minted body stores no session (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-11-30
+% [session membership is stated, not stored]); the run keeps the session each
+% body was built for, and ndi.migrate.internal.sessionOf reads it there, so an
+% ancestor strain is found by its name in its session. On a schema that
+% stores the session nothing is recorded and nothing changes.
+ndi.migrate.internal.bodySessions('begin');
+testCase.addTeardown(@() ndi.migrate.internal.bodySessions('end'));
+end
+
 function sid = sessionOf(b)
 if isfield(ndi.v2.blockStruct(b, 'base'), 'session_id')
     sid = b.base.session_id;
@@ -1647,4 +1670,19 @@ function n = stampName(p)
 % the creation timestamp's field in a flat document
 n = 'creation_timestamp';
 if isfield(p, 'document_creation_timestamp'), n = 'document_creation_timestamp'; end
+end
+
+function verifyStoredSession(testCase, actual, expected, varargin)
+% the session a minted body STORES: EXPECTED on a schema that stores the
+% session; none where membership is stated (ndi.v2.sessionIsStated: a v2
+% body carries no session id, and the session index derives its sessions)
+if ndi.v2.sessionIsStated()
+    if iscell(actual)
+        testCase.verifyTrue(all(cellfun(@isempty, actual)), varargin{:});
+    else
+        testCase.verifyEmpty(actual, varargin{:});
+    end
+else
+    testCase.verifyEqual(actual, expected, varargin{:});
+end
 end

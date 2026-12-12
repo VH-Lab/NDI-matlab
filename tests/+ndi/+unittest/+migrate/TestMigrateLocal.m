@@ -156,7 +156,9 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             % the 3 documents, the run's `migration` document and its report
             % (Decided by Jess Haley, 2026-11-01 [migration record writer]:
             % NDI writes one record per run)
-            verifyEqual(testCase, db.count(), 3 + 2);
+            % + the tool's software documents the record names by software_id where
+            % the schema declares it ([migration record restored], did-schema)
+            verifyEqual(testCase, db.count(), 3 + 2 + numel(result.migrationRecord.tool_ids));
             m = db.get(result.migrationRecord.migration_id);
             verifyEqual(testCase, m.className(), 'migration');
             verifyEqual(testCase, char(ndi.v2.blockOf(m.get('migration.method'), 'term', 'node')), ...
@@ -191,17 +193,26 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             verifyNumElements(testCase, result.migrationReport, 2);
             db = did2.database.sqlitedb(result.destination);
             cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-            verifyEqual(testCase, db.count(), 3 + 2 * 2, ...
-                'three documents, two migration records and two reports');
+            verifyEqual(testCase, db.count(), 3 + 2 * 2 + numel(result.migrationRecord.tool_ids), ...
+                'three documents, two migration records and two reports (and the one tool both name)');
             anchors = cell(1, 2);
             for k = 1:2
                 m = db.get(ids{k});
                 verifyEqual(testCase, m.className(), 'migration');
                 ms = m.toStruct();
-                anchors{k} = char(ms.depends_on(strcmp({ms.depends_on.name}, 'session_id')).document_id);
                 report = jsondecode(fileread(db.filePath( ...
                     result.migrationRecord.report_ids{k}, 'body_data_0')));
-                verifyEqual(testCase, report.anchor, anchors{k});
+                if ndi.v2.sessionIsStated()
+                    % membership is stated (did-schema [session membership
+                    % is stated, not stored]): the record stores no session
+                    % edge, and its report names the session it anchors
+                    verifyEmpty(testCase, ndi.v2.edgeIds(ms, 'session_id'), ...
+                        'a stated-membership migration record stores no session_id edge');
+                    anchors{k} = char(report.anchor);
+                else
+                    anchors{k} = char(ms.depends_on(strcmp({ms.depends_on.name}, 'session_id')).document_id);
+                    verifyEqual(testCase, report.anchor, anchors{k});
+                end
                 verifyEqual(testCase, report.counts.run.source_documents, 3);
             end
             verifyEqual(testCase, sort(anchors), sort({'aabb1122ccdd3344_9900aabbccddeeff', ...
@@ -226,7 +237,7 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             verifyEqual(testCase, result.summary.migrated_count, 2);
             db = did2.database.sqlitedb(result.destination);
             cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-            verifyEqual(testCase, db.count(), 2 + 2);   % + the migration record
+            verifyEqual(testCase, db.count(), 2 + 2 + numel(result.migrationRecord.tool_ids));   % + the migration record (and its tool)
         end
 
         function testBackupCreatedByDefault(testCase)
@@ -288,7 +299,9 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             verifyFalse(testCase, second.wroteDestination);
             verifyFalse(testCase, second.backup.created);
             % the document and the first run's migration record and report
-            verifyEqual(testCase, second.summary.migrated_count, 1 + 2);
+            % (and its tool's documents, [migration record restored])
+            verifyEqual(testCase, second.summary.migrated_count, ...
+                1 + 2 + numel(first.migrationRecord.tool_ids));
         end
 
         function testQuarantineWrittenForMalformedDoc(testCase)
@@ -416,8 +429,15 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             end
             % + the migration record's own edges: its report's owner_id, and
             % the session_id of the record and of its report
+            % [migration record restored] (did-schema, Jess Haley, 2026-12-11):
+            % where the record names its tool, the record's entity_id and
+            % software_id edges and the version assertion's entity_id edge
+            toolEdges = 0;
+            if ~isempty(result.migrationRecord.tool_ids)
+                toolEdges = 2 + numel(result.migrationRecord.tool_ids) - 1;
+            end
             verifyEqual(testCase, result.references.edges_examined, ...
-                1 + sessionEdges + 1 + 2 * sessionEdges);
+                1 + sessionEdges + 1 + 2 * sessionEdges + toolEdges);
         end
 
         % ---- the final v1 stamp ([passthrough stays v1: how]) --------------
@@ -436,11 +456,15 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
 
             result = ndi.migrate.local(testCase.SessionRoot, 'Validate', false);
 
+            % where the migration states a subject's session, the subject
+            % migrator also writes its "participates in" relation ([every
+            % subject states its session], Jess Haley, 2026-12-11)
+            pin = double(ndi.v2.sessionIsStated() && did2.convert.writesParticipation());
             verifyEqual(testCase, result.summary.quarantine_count, 0);
-            verifyEqual(testCase, result.summary.migrated_count, 2);
+            verifyEqual(testCase, result.summary.migrated_count, 2 + pin);
             % the summary reports the count carried as v1, denominator first
             verifyEqual(testCase, result.summary.carried_as_v1, 1);
-            verifyEqual(testCase, result.carriedAsV1.documents_inspected, 2);
+            verifyEqual(testCase, result.carriedAsV1.documents_inspected, 2 + pin);
             verifyEqual(testCase, result.carriedAsV1.passed_through_pass_one, 1);
             verifyEqual(testCase, result.carriedAsV1.carried_as_v1, 1);
             verifyEqual(testCase, {result.carriedAsV1.carried_by_class.class_name}, {'projectvar'});
@@ -448,7 +472,8 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             db = did2.database.sqlitedb(result.destination);
             cleanup = onCleanup(@() db.close()); %#ok<NASGU>
             [nV1, nTotal] = db.countV1();
-            verifyEqual(testCase, [nV1, nTotal], [1, 2 + 2]);   % + the migration record
+            verifyEqual(testCase, [nV1, nTotal], ...
+                [1, 2 + pin + 2 + numel(result.migrationRecord.tool_ids)]);   % + the migration record (and its tool)
 
             % the unchanged document IS its v1 source, plus the stamp
             expected = jsondecode(jsonencode(alpha));

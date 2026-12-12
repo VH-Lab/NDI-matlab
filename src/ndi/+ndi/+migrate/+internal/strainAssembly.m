@@ -374,7 +374,7 @@ for k = 1:numel(strainIdx)
     did2.convert.mintId('-popto', mintDepth);
     did2.convert.mintId('-push', [char(strainKey) '|strainAssembly']);
     f = openmindsFields(s);
-    sid = ndi.v2.sessionIdOf(s);
+    sid = ndi.migrate.internal.sessionOf(s);
     ds  = baseField(s, 'datestamp', '');
     if isempty(ds)
         ds = baseField(s, 'creation_timestamp', '');
@@ -520,7 +520,7 @@ for k = 1:numel(idx)
         char(g.node), char(g.name), ...
         charField(f, {'ontologyIdentifier', 'ontology_identifier'}), ...
         charField(f, {'description'}), leftoverOf{i}.key}, char(31));
-    sess{k} = ndi.v2.sessionIdOf(structs{i});
+    sess{k} = ndi.migrate.internal.sessionOf(structs{i});
     ps = ndiRefs(getAny(f, {'backgroundStrain', 'background_strain'}));
     keepP = false(1, numel(ps));
     for p = 1:numel(ps)

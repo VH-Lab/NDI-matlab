@@ -37,7 +37,14 @@ classdef TestRigDevice < matlab.unittest.TestCase
             testCase.verifyEqual(char(ndi.v2.blockOf(d, 'entity', 'name')), 'intan1');
             testCase.verifyFalse(isfield(ndi.v2.blockStruct(d, 'entity'), 'local_identifier') && ...
                 ~isempty(ndi.v2.blockOf(d, 'entity', 'local_identifier')), 'the rig device writes name only');
-            testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), {sid}, 'in the session given');
+            if ndi.v2.sessionIsStated()
+                % the device stores no session; its "participates in"
+                % relation is written with it into the session ([every rig
+                % states its session], ndi.setup.V2.sessionParticipation)
+                testCase.verifyEmpty(ndi.v2.edgeIds(d, 'session_id'), 'a v2 rig device stores no session');
+            else
+                testCase.verifyEqual(ndi.v2.edgeIds(d, 'session_id'), {sid}, 'in the session given');
+            end
         end
 
         function testTheIdIsTheMigrationsId(testCase)

@@ -237,6 +237,49 @@ classdef TestTimeModelRead < matlab.unittest.TestCase
                 {'dev_local_time'});
         end
 
+        function testAnInlineTimeIsReadAsASharedTime(testCase)
+            % [an interaction's time is shared or inline, and names its
+            % frame] (Jess Haley, 2026-12-10): an interaction's inline time
+            % names its frame by the interaction's own frame_id, and reads
+            % as the shared time it could have been
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            obs = inlineObservation(newTime('t_dev', 'ep', 'Seconds', P.DevT, ...
+                'Origin', 'ep', 'Owner', 'dev'));
+            r = ndi.v2.timeClock(obs);
+            testCase.verifyTrue(r.ok);
+            testCase.verifyEqual(r.shape, 'new');
+            testCase.verifyEqual(r.onto, {'ep'}, 'the interaction''s own frame');
+            testCase.verifyEqual(r.clock, 'dev_local_time');
+            testCase.verifyEqual([r.t0 r.t1], P.DevT);
+            testCase.verifyEqual(r.owner, 'dev');
+        end
+
+        function testAnInteractionWithASharedTimeIsNotATime(testCase)
+            % its time is the document it names, read on its own
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            own = newTime('t_dev', 'ep', 'Seconds', P.DevT, 'Origin', 'ep', 'Owner', 'dev');
+            obs = seriesFixture(own);
+            obs.document_class.superclasses = struct('class_name', {'interaction', 'statement'});
+            r = ndi.v2.timeClock(obs);
+            testCase.verifyFalse(r.ok);
+            testCase.verifyEmpty(r.shape);
+        end
+
+        function testASeriesWithAnInlineTimeIsFoundByItsEpoch(testCase)
+            % an epoch search reads an inline frame as it reads a shared
+            % time's: the observation is a series of the epoch it frames
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            own = newTime('t_dev', 'ep', 'Seconds', P.DevT, 'Origin', 'ep', 'Owner', 'dev');
+            [~, lookup] = seriesFixture(own);
+            obs = inlineObservation(own);
+            s = ndi.vintage.epochSeries({obs}, lookup);
+            testCase.assertNumElements(s, 1);
+            testCase.verifyEqual(s.epoch_id, 't00001');
+            testCase.verifyEqual(s.epoch_doc_id, 'ep');
+            testCase.verifyEqual(s.epoch_clock{1}.type, 'dev_local_time');
+            testCase.verifyEqual(s.t0_t1{1}, P.DevT);
+        end
+
         function testWithoutFramedByASeriesReadsItsOwnClock(testCase)
             P = ndi.unittest.vintage.TestTimeModelRead;
             own = newTime('t_dev', 'ep', 'Seconds', P.DevT, 'Origin', 'ep', 'Owner', 'dev');
@@ -311,6 +354,18 @@ ep.entity = struct('type', struct('node', 'EMPTY:0000383', 'name', 'recording ep
 ep.depends_on = struct('name', 'session_id', 'value', 'sess');
 docs = containers.Map({ndi.document.idOf(own), 'ep'}, {own, ep});
 lookup = @(id) lookupIn(docs, id);
+end
+
+function obs = inlineObservation(t)
+% an observation whose time is INLINE: the time T's block as the
+% interaction's own `time_reference`, T's frame, origin and owner edges on
+% the observation, no time_reference_id
+obs = struct();
+obs.document_class = struct('class_name', 'observation', 'superclasses', ...
+    struct('class_name', {'interaction', 'statement'}));
+obs.base = struct('id', 'ee_inline', 'session_id', 'sess');
+obs.depends_on = [struct('name', 'entity_id', 'value', 'el_neuron'), t.depends_on];
+obs.interaction = struct('time_reference', t.time_reference);
 end
 
 function d = lookupIn(m, id)

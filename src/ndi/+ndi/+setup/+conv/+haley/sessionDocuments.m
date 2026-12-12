@@ -177,6 +177,40 @@ end
 
 % ---- acquisition systems ----------------------------------------------------
 systems = unique(R.system, 'stable');
+readers = containers.Map();
+systemIds = containers.Map();
+deviceIds = containers.Map();     % system -> the device whose clock counts its epochs
+statedRigs = ndi.v2.rigsAreStated();
+if statedRigs
+    % Once the schema retires the configuration classes (ndi.v2.rigsAreStated;
+    % did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ
+    % setup is statements about the rig]) a system is its device (the
+    % instrument stage 2 made, else a rig device named by the system) and one
+    % "epoch file format" assertion about it ([rig output file format
+    % assertions]): MPEG-4 (EDAM:format_3997) for a camera, TIFF
+    % (EDAM:format_3591) for the microscope ([image formats are the EDAM rows;
+    % Dab MAT layout] (1)), the file pattern its condition. NDI builds the
+    % reader in code from the format (ndi.daq.rigFormats). The recordings
+    % name the device by acquisition_system_id ([clock alignment edge names]
+    % (3)). Proposed (not decided): this importer's rigs as stated rigs.
+    for k = 1:numel(systems)
+        sys = systems{k};
+        [~, ~, format, statedPattern] = systemFiles(sys);
+        rig = {};
+        if isKey(options.InstrumentIds, instrumentFor(sys))
+            devId = options.InstrumentIds(instrumentFor(sys));
+        else
+            rig = ndi.setup.V2.entityDocuments('device', struct('name', sys), struct(), ...
+                'SessionId', sid);
+            devId = ndi.document.idOf(rig{1});
+        end
+        fa = ndi.setup.V2.rigFileFormatAssertions(devId, {format}, {statedPattern}, sid);
+        systemIds(sys) = devId;
+        deviceIds(sys) = devId;
+        docs = [docs, rig, fa]; %#ok<AGROW>
+    end
+    systems = {};
+end
 if ~isempty(systems)
     sw = struct();
     sw.system = softwareDoc('ndi.daq.system.image', sid);
@@ -184,9 +218,6 @@ if ~isempty(systems)
     sw.reader = softwareDoc('ndi.daq.reader.image.ndr', sid);
     docs = [docs, {sw.system, sw.navigator, sw.reader}];
 end
-readers = containers.Map();
-systemIds = containers.Map();
-deviceIds = containers.Map();     % system -> the device whose clock counts its epochs
 for k = 1:numel(systems)
     sys = systems{k};
     [readerString, filePattern] = systemFiles(sys);
@@ -197,8 +228,8 @@ for k = 1:numel(systems)
         docs{end+1} = d; %#ok<AGROW>
     end
     pat = did2.build.document('epoch_file_pattern', struct( ...
-        'file_pattern', {{filePattern}}, ...
-        'epoch_map_format', 'ndi.epoch.epochprobemap_daqsystem'), ...
+        ndi.v2.fieldName('file_pattern'), {{filePattern}}, ...
+        ndi.v2.fieldName('epoch_map_format'), 'ndi.epoch.epochprobemap_daqsystem'), ...
         'SessionId', sid, 'Edges', struct('software_id', ndi.document.idOf(sw.navigator)));
     % reader_id and epoch_file_pattern_id are REQUIRED (did-schema [required
     % acquisition edges], Jess Haley 2026-10-22); device_id is the camera or
@@ -290,9 +321,11 @@ for k = 1:height(R)
         'Notes', noteOf(r), 'ValueKind', 'intensity');
 
     info = dir(src);
-    f = struct('format', mediaType(ext), 'filename', [base ext], ...
+    % field names as the loaded schema gives them (ndi.v2.fieldName: on a
+    % flat schema file_name and file_modification_timestamp)
+    f = struct('format', mediaType(ext), ndi.v2.fieldName('filename'), [base ext], ...
         'size_bytes', info.bytes, ...
-        'file_modified', isoUtc(datetime(info.datenum, 'ConvertFrom', 'datenum', 'TimeZone', 'local')), ...
+        ndi.v2.fieldName('file_modified'), isoUtc(datetime(info.datenum, 'ConvertFrom', 'datenum', 'TimeZone', 'local')), ...
         'notes', sprintf('The recording; the source table names it %s.', r.source_name{1}));
     if options.Checksums
         f.content_hash = ndi.fun.file.MD5(src);
@@ -305,6 +338,9 @@ for k = 1:height(R)
         'delete_original', 0, 'uid', ndi.ido.unique_id(), 'location', src, ...
         'parameters', '', 'location_type', 'file', 'ingest', 0));
     docs = [docs, {absRef, ep, relEpoch, st, body}]; %#ok<AGROW>
+    % where membership is stated, the epoch's `included_in` its session
+    % (ndi.setup.V2.epochSessionLink); nothing on a schema that stores it
+    docs = [docs, ndi.setup.V2.epochSessionLink(ep, sid)]; %#ok<AGROW>
     out.recordingRefs(r.epoch{1}) = ndi.document.idOf(absRef);
     out.recordingStatements(r.epoch{1}) = ndi.document.idOf(st);
 
@@ -314,17 +350,25 @@ out.subjectIds = subjectIds;
 end
 
 % -----------------------------------------------------------------------------
-function [readerString, filePattern] = systemFiles(sys)
+function [readerString, filePattern, format, statedPattern] = systemFiles(sys)
+% the system's NDR reader string and v1 file pattern; once rigs are stated,
+% its files' format term and their rig file pattern (an I-Regexp matched
+% whole: [file patterns are I-Regexp], Jess Haley, 2026-12-11)
 arguments
     sys {mustBeText}
 end
+mp4 = struct('node', 'EDAM:format_3997', 'name', 'MPEG-4');
+tif = struct('node', 'EDAM:format_3591', 'name', 'TIFF');
 switch sys
     case 'camera1'
         readerString = 'video'; filePattern = '.*_1\.mp4\>';
+        format = mp4; statedPattern = '.*_1\.mp4';
     case 'camera2'
         readerString = 'video'; filePattern = '.*_2\.mp4\>';
+        format = mp4; statedPattern = '.*_2\.mp4';
     case 'microscope'
         readerString = 'tiffstack'; filePattern = '.*\.tiff\>';
+        format = tif; statedPattern = '.*\.tiff';
     otherwise
         error('ndi:setup:conv:haley:unknownSystem', 'Unknown acquisition system "%s".', sys);
 end

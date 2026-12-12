@@ -118,6 +118,23 @@ classdef TestIngestedStimulusBodies < matlab.unittest.TestCase
             testCase.verifyEqual(r.documents_inspected, 1);
             testCase.verifyEqual(r.ingested_seen, 0);
         end
+
+        function testTheBodyIsBuiltWithTheTermCheckArmed(testCase)
+            % VH-Lab/NDI-matlab#1399: the body's terms (format EMPTY:0000367,
+            % the gzip codec) are registered, so it is built with DID's T19
+            % term check (strictMode 'TermRegistry') armed
+            testCase.assumeTrue(did2.schema.termIndex().present, ...
+                'the schema in use has no term registry: nothing to check against');
+            prev = did2.schema.cache.strictMode('TermRegistry', true);
+            testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+            [bodies, consumed, r] = ndi.migrate.internal.ingestedStimulusBodies( ...
+                {ingestedDoc()}, presentation('pres_74', 't00074'), {readerDoc()});
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed after the build');
+            testCase.verifyNumElements(bodies, 1);
+            testCase.verifyEqual(r.converted, 1);
+            testCase.verifyEqual(consumed, {'4126900b4ee8eb82_c0c10c1d0f2bef83'});
+        end
     end
 end
 

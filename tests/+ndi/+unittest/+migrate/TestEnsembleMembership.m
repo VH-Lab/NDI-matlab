@@ -136,7 +136,12 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             testCase.verifyNotEmpty(ndi.document.idOf(rel));
             % the session id is a field, or the `session_id` edge on a
             % schema that keeps it as one (did-schema #88)
-            if isfield(ndi.v2.blockStruct(rel, 'base'), 'session_id')
+            if ndi.v2.sessionIsStated()
+                % membership is stated ([session membership is stated, not
+                % stored]): the relation stores no session at all
+                testCase.verifyEmpty(ndi.v2.edgeIds(rel, 'session_id'));
+                testCase.verifyFalse(isfield(rel, 'session_id'));
+            elseif isfield(ndi.v2.blockStruct(rel, 'base'), 'session_id')
                 testCase.verifyEqual(rel.base.session_id, 'sess_1');
             else
                 testCase.verifyEqual(depValue(rel, 'session_id'), 'sess_1');

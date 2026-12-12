@@ -233,7 +233,15 @@ classdef TestSameAs < matlab.unittest.TestCase
         function [S, id] = readerSession(testCase)
             % one session: products P1 and P2 are one product (same_as), D1
             % and D2 its two units (instance_of each); worms W1 and W2 one
-            % animal (same_as), W3 another
+            % animal (same_as), W3 another. D1 and D2 are used in the
+            % session: where membership is stated each "participates in" it
+            % (participation), as a rig does, and P1 and P2 are in its
+            % sessions through instance_of. Without that link nothing places
+            % them: did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-11 [relations place by link and by containment] (3)
+            % ("strains, products and studies stay off it, so one that
+            % nothing uses is reported as an orphan") and 2026-12-10
+            % [dataset-level documents have no session membership]
             sid = ndi.ido.unique_id();
             id = struct();
             for n = {'p1', 'p2', 'd1', 'd2', 'w1', 'w2', 'w3'}
@@ -257,7 +265,8 @@ classdef TestSameAs < matlab.unittest.TestCase
                 termAssertion(id.p1, 'objective', 'PlanApo 1.0x', sid), ...
                 termAssertion(id.p2, 'objective', 'PlanApo 2.0x', sid), ...
                 did2.build.statement('assertion', id.w1, did2.build.term('NCIT:C45293', 'Species'), ...
-                    did2.build.term('NCBITaxon:6239', 'Caenorhabditis elegans'), c{:}, 'ValueKind', 'term')}];
+                    did2.build.term('NCBITaxon:6239', 'Caenorhabditis elegans'), c{:}, 'ValueKind', 'term')}, ...
+                participation({id.d1, id.d2}, sid)];
             folder = fullfile(testCase.Dir, 'reader');
             mkdir(folder);
             S = ndi.setup.V2.createSession(folder, 'same_as reader', 'SessionId', sid, ...
@@ -269,12 +278,23 @@ classdef TestSameAs < matlab.unittest.TestCase
             % catalog number), a microscope (serial number and manufacturer)
             % and CB4856 (no identifier); a session recording each again, plus
             % a second microscope with the same serial number and no
-            % manufacturer, and a strain called N2 with another identifier
+            % manufacturer, and a strain called N2 with another identifier.
+            % The session's records are linked to what it holds, as
+            % [relations place by link and by containment] (Jess Haley,
+            % 2026-12-11) needs for them to be in it ((1): a strain or a
+            % product is in the sessions of what is an instance of it; (3):
+            % one that nothing uses is an orphan): a worm of each strain and
+            % a culture of the product (organisms and cultures participate in
+            % the session: ndi.setup.V2.sessionParticipation), and both
+            % microscopes participate in it (participation). The dataset's
+            % own records belong to the dataset only and are found by a
+            % dataset search ([dataset-level documents have no session
+            % membership], 2026-12-10).
             dsid = ndi.ido.unique_id();
             sid = ndi.ido.unique_id();
             id = struct();
             for n = {'dN2', 'dProd', 'dScope', 'dCB', 'sN2', 'sProd', 'sScope', 'sScope2', ...
-                    'sCB', 'sOther'}
+                    'sCB', 'sOther', 'wN2', 'wCB', 'wOther', 'cProd'}
                 id.(n{1}) = ndi.ido.unique_id();
             end
             d = {'SessionId', dsid};
@@ -309,7 +329,16 @@ classdef TestSameAs < matlab.unittest.TestCase
                 {termAssertion(id.sScope2, 'serial number', 'SN-4471', sid)}, ...
                 ndi.setup.V2.entityDocuments('strain', struct('name', 'CB4856'), struct(), s{:}, 'Id', id.sCB), ...
                 ndi.setup.V2.entityDocuments('strain', struct('name', 'N2', ...
-                    'global_identifier', wb('WBStrain00000002')), struct(), s{:}, 'Id', id.sOther)];
+                    'global_identifier', wb('WBStrain00000002')), struct(), s{:}, 'Id', id.sOther), ...
+                organism(id.wN2, 'worm_n2', sid), organism(id.wCB, 'worm_cb', sid), ...
+                organism(id.wOther, 'worm_other_n2', sid), ...
+                ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'op50_lawn', ...
+                    'type', did2.build.term('', 'culture')), struct(), s{:}, 'Id', id.cProd), ...
+                {did2.build.directedRelation(id.wN2, id.sN2, ndi.v2.vocabTerm('relation', 'instance_of'), s{:}), ...
+                 did2.build.directedRelation(id.wCB, id.sCB, ndi.v2.vocabTerm('relation', 'instance_of'), s{:}), ...
+                 did2.build.directedRelation(id.wOther, id.sOther, ndi.v2.vocabTerm('relation', 'instance_of'), s{:}), ...
+                 did2.build.directedRelation(id.cProd, id.sProd, ndi.v2.vocabTerm('relation', 'instance_of'), s{:})}, ...
+                participation({id.sScope, id.sScope2}, sid)];
             folder = fullfile(testCase.Dir, 'joining');
             mkdir(folder);
             S2 = ndi.setup.V2.createSession(folder, 'joining', 'SessionId', sid, 'Documents', sDocs);
@@ -326,6 +355,32 @@ arguments
 end
 docs = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', localId, ...
     'type', did2.build.term('', 'device')), struct(), 'SessionId', sid, 'Id', docId);
+end
+
+function rels = participation(deviceIds, sid)
+% each device of DEVICEIDS "participates in" (RO:0000056) the session SID, as
+% a rig does ([every rig states its session], Jess Haley, 2026-12-11): {}
+% where membership is stored (did-schema main) or the schema does not bind
+% the relation, as ndi.setup.V2.sessionParticipation decides
+arguments
+    deviceIds cell
+    sid {mustBeText}
+end
+rels = {};
+if ~ndi.v2.sessionIsStated()
+    return;
+end
+try
+    if ~did2.convert.writesParticipation()
+        return;
+    end
+catch
+    return;
+end
+for k = 1:numel(deviceIds)
+    rels{end+1} = did2.build.directedRelation(deviceIds{k}, sid, ...
+        did2.build.term('RO:0000056', 'participates in'), 'SessionId', sid); %#ok<AGROW>
+end
 end
 
 function docs = organism(docId, localId, sid)

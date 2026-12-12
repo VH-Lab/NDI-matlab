@@ -69,13 +69,13 @@ for k = 1:n
         if strcmp(entityType(p), 'device')
             id = char(ndi.document.idOf(p));
             devices{end+1} = id; %#ok<AGROW>
-            names(id) = textOf(p.entity, 'local_identifier');
+            names(id) = textOf(ndi.v2.blockOf(p, 'entity', 'local_identifier', ''));   % either layout
         end
         continue;
     end
     if strcmp(cn, 'assertion')
-        if isfield(p, 'statement') && isfield(p.statement, 'variable')
-            v = p.statement.variable;
+        v = ndi.v2.blockOf(p, 'statement', 'variable', []);   % either layout
+        if isstruct(v)
             if (isfield(v, 'node') && strcmpi(char(v.node), classVar.node)) || ...
                     (isfield(v, 'name') && strcmpi(char(v.name), ndi.vintage.elementLabel('class')))
                 for e = ndi.v2.edgeIds(p, 'entity_id'); asserted(e{1}) = true; end
@@ -84,8 +84,8 @@ for k = 1:n
         continue;
     end
     if strcmp(cn, 'directed_relation')
-        if isfield(p, 'directed_relation') && isfield(p.directed_relation, 'relation') ...
-                && strcmp(char(ndi.v2.vocabHandle('relation', p.directed_relation.relation)), 'connected_to')
+        rel = ndi.v2.blockOf(p, 'directed_relation', 'relation', []);   % either layout
+        if ~isempty(rel) && strcmp(char(ndi.v2.vocabHandle('relation', rel)), 'connected_to')
             for e = [ndi.v2.edgeIds(p, 'child_id'), ndi.v2.edgeIds(p, 'child')]; oldLink(e{1}) = true; end
         end
         continue;
@@ -238,19 +238,20 @@ end
 
 function t = entityType(p)
 t = '';
-if isfield(p, 'entity') && isstruct(p.entity) && isfield(p.entity, 'type') && ~isempty(p.entity.type)
+type = ndi.v2.blockOf(p, 'entity', 'type', []);   % either layout
+if ~isempty(type)
     try
-        t = char(ndi.v2.vocabHandle('entity_type', p.entity.type));
+        t = char(ndi.v2.vocabHandle('entity_type', type));
     catch
         t = '?';
     end
 end
 end
 
-function s = textOf(block, name)
+function s = textOf(x)
 s = '';
-if isstruct(block) && isfield(block, name) && ~isempty(block.(name))
-    s = char(block.(name));
+if ~isempty(x)
+    s = char(x);
 end
 end
 

@@ -276,6 +276,47 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
         end
 
 
+        function testComponentsMergeAtOneProgramVersionAndPartOfIsKeptOnce(testCase)
+            % [software components are named as their repo calls them]
+            % (Decided by Jess Haley, 2026-12-11, did-schema
+            % did_v2_go_forward_class_audit.md): a calculator is a software
+            % entity "part of" its program's software entity, which carries
+            % the version. The relation's ends are references, not pins; a
+            % component takes its program's version, so two copies at one
+            % program version merge and a third at another stays apart; the
+            % relation, once its ends merged, is kept once.
+            [pa, pva] = software88('prog_a', 'sess_1', 'NDI-matlab', 'fa67');
+            [pb, pvb] = software88('prog_b', 'sess_1', 'NDI-matlab', 'fa67');
+            [pc, pvc] = software88('prog_c', 'sess_1', 'NDI-matlab', '74f4');
+            ca = componentBody('comp_a', 'sess_1', 'ndi.app.stimulus.decoder', 'fa67');
+            cb = componentBody('comp_b', 'sess_1', 'ndi.app.stimulus.decoder', 'fa67');
+            cc = componentBody('comp_c', 'sess_1', 'ndi.app.stimulus.decoder', '74f4');
+            ra = partOfBody('rel_a', 'sess_1', 'comp_a', 'prog_a');
+            rb = partOfBody('rel_b', 'sess_1', 'comp_b', 'prog_b');
+            rc = partOfBody('rel_c', 'sess_1', 'comp_c', 'prog_c');
+            la = leafBody('leaf_a', 'sess_1', 'comp_a');
+            lb = leafBody('leaf_b', 'sess_1', 'comp_b');
+            lc = leafBody('leaf_c', 'sess_1', 'comp_c');
+            [kept, report] = ndi.migrate.internal.softwareDedup( ...
+                {pa, pva, pb, pvb, pc, pvc, ca, cb, cc, ra, rb, rc, la, lb, lc});
+            testCase.verifyEqual(report.software_seen, 6);
+            testCase.verifyEqual(report.software_pinned, 0, ...
+                'a "part of" end is a reference, not a pin');
+            testCase.verifyEqual(report.part_of_relations_seen, 3);
+            testCase.verifyEqual(report.software_merged_away, 2, 'prog_b and comp_b');
+            testCase.verifyEqual(report.part_of_relations_dropped, 1, 'rel_b, once its ends merged');
+            testCase.verifyEmpty(firstWithId(kept, 'comp_b'));
+            testCase.verifyEmpty(firstWithId(kept, 'prog_b'));
+            testCase.verifyEmpty(firstWithId(kept, 'rel_b'));
+            testCase.verifyNotEmpty(firstWithId(kept, 'comp_c'), 'another program version stays apart');
+            testCase.verifyNotEmpty(firstWithId(kept, 'prog_c'));
+            testCase.verifyEqual(depValue(firstWithId(kept, 'leaf_b'), 'software_id'), 'comp_a');
+            testCase.verifyEqual(depValue(firstWithId(kept, 'leaf_c'), 'software_id'), 'comp_c');
+            testCase.verifyEqual(depValue(firstWithId(kept, 'rel_a'), 'child_id'), 'comp_a');
+            testCase.verifyEqual(depValue(firstWithId(kept, 'rel_a'), 'parent_id'), 'prog_a');
+            testCase.verifyEqual(depValue(firstWithId(kept, 'rel_c'), 'parent_id'), 'prog_c');
+        end
+
         function testEightyEightSoftwareEntitiesMergeOnNameAndVersion(testCase)
             % did-schema #88: software is an `entity` of type software whose
             % version is a text assertion about it (DID-side jSoftware). Two
@@ -320,11 +361,24 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
             testCase.verifyEqual(report.cross_session_collapsible, 1);
             testCase.verifyEmpty(firstWithId(kept, 'sw_b'));
             testCase.verifyEqual(depValue(firstWithId(kept, 'leaf_2'), 'software_id'), 'sw_a');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'ds_1');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a_version')), 'ds_1');
             % the session document that points at it stays in its session
             testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'leaf_2')), 'sess_2');
-            testCase.verifyEqual(report.moved_to_dataset_level, 2);
+            if ndi.v2.sessionIsStated()
+                % Decided by Jess Haley, 2026-12-10 [dataset-level documents
+                % have no session membership]: where membership is stated
+                % the one entity is not moved and no session is written for
+                % it (TestSoftwareDedupFlat checks the stated case on bodies
+                % with no session at all)
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'sess_1', ...
+                    'not moved: nothing is written');
+                testCase.verifyEqual(report.moved_to_dataset_level, 0);
+                testCase.verifyEqual(report.dataset_level_not_moved, 2);
+                testCase.verifyEqual(report.dataset_level_move, 'stated: not moved');
+            else
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'ds_1');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a_version')), 'ds_1');
+                testCase.verifyEqual(report.moved_to_dataset_level, 2);
+            end
         end
 
         function testObjectSoftwareStaysInEachSession(testCase)
@@ -345,12 +399,33 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
                 {datasetEntity('ds_1'), o1, vo1, o2, vo2, s1, s2, a, va, b, vb, leaf});
             testCase.verifyEqual(report.scope, 'dataset');
             testCase.verifyEqual(report.object_software, 2);
-            testCase.verifyEqual(report.software_merged_away, 1, 'the calculation software only');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o1')), 'sess_1');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2')), 'sess_2');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2_version')), 'sess_2');
-            testCase.verifyEqual(depValue(firstWithId(kept, 'sys_2'), 'software_id'), 'sw_o2');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'ds_1');
+            if ndi.v2.sessionIsStated()
+                % [dataset-level documents have no session membership] (Jess
+                % Haley, 2026-12-10) supersedes H1 (a) where membership is
+                % stated: no software is an object-rebuild key, so the two
+                % sessions' mints of the object software are one entity too,
+                % in every session that uses it, and it is not moved
+                testCase.verifyEqual(report.object_software_rule, 'merged (stated)');
+                testCase.verifyEqual(report.software_merged_away, 2);
+                testCase.verifyEmpty(firstWithId(kept, 'sw_o2'));
+                testCase.verifyEqual(depValue(firstWithId(kept, 'sys_2'), 'software_id'), 'sw_o1');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o1')), 'sess_1', ...
+                    'not moved: nothing is written');
+            else
+                testCase.verifyEqual(report.object_software_rule, 'kept in each session');
+                testCase.verifyEqual(report.software_merged_away, 1, 'the calculation software only');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o1')), 'sess_1');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2')), 'sess_2');
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2_version')), 'sess_2');
+                testCase.verifyEqual(depValue(firstWithId(kept, 'sys_2'), 'software_id'), 'sw_o2');
+            end
+            if ndi.v2.sessionIsStated()
+                % [dataset-level documents have no session membership]
+                % (Jess Haley, 2026-12-10): not moved where membership is stated
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'sess_1');
+            else
+                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'ds_1');
+            end
             testCase.verifyEqual(depValue(firstWithId(kept, 'leaf_2'), 'software_id'), 'sw_a');
             % within ONE session, two mints of the object software still merge
             [o3, vo3] = software88('sw_o3', 'sess_1', 'ndi.daq.system.mfdaq', '');
@@ -439,6 +514,35 @@ v.base = struct('id', [id '_version'], 'session_id', sessionId, ...
     'creation_timestamp', '2024-01-01T00:00:00.000Z');
 v.statement = struct('variable', struct('node', 'IAO:0000129', 'name', 'version number'));
 v.text = struct('value', struct('text', version));
+end
+
+function s = componentBody(id, sessionId, name, version)
+%COMPONENTBODY A software component as DID-side jSoftwareComponent and NDI's
+%   appSoftware write it ([software components are named as their repo calls
+%   them], Jess Haley, 2026-12-11): an `entity` of type software, its handle
+%   NAME@VERSION, with no version assertion (the version is the program's).
+s = struct();
+s.document_class = struct('class_name', 'entity', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'), ...
+    'schema_version', 'did_v2');
+s.depends_on = struct('name', {}, 'value', {});
+s.base = struct('id', id, 'session_id', sessionId, ...
+    'creation_timestamp', '2024-01-01T00:00:00.000Z');
+s.entity = struct('type', struct('node', '', 'name', 'software'), ...
+    'name', name, 'local_identifier', [name '@' version]);
+end
+
+function r = partOfBody(id, sessionId, childId, parentId)
+%PARTOFBODY A component "part of" (BFO:0000050) its program.
+r = struct();
+r.document_class = struct('class_name', 'directed_relation', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'), ...
+    'schema_version', 'did_v2');
+r.depends_on = struct('name', {'child_id', 'parent_id'}, 'value', {childId, parentId});
+r.base = struct('id', id, 'session_id', sessionId, ...
+    'creation_timestamp', '2024-01-01T00:00:00.000Z');
+r.directed_relation = struct('relation', struct('node', 'BFO:0000050', 'name', 'part of'), ...
+    'order', -1);
 end
 
 function d = datasetEntity(id)

@@ -83,15 +83,26 @@ qf = @(f, sql) mksqlite(dbs{f}.testHookDbId(), sql);
 % ---- 2 census -----------------------------------------------------------------
 fprintf('\n== 2 census ==\n');
 cls = {}; nCls = []; sid = {}; nSid = [];
+% Where membership is stated (ndi.v2.sessionIsStated; did-schema [session
+% membership is stated, not stored], Jess Haley, 2026-11-30) a v2 document
+% stores no session id: each session's documents are counted from the
+% database's session index (ndi.setup.V2.statedSessionCensus, as
+% createDataset counts them), a document of several sessions in each.
+stated = ndi.v2.sessionIsStated();
 for f = 1:numel(dbs)
     a = qf(f, 'SELECT classname AS class, COUNT(*) AS n FROM documents GROUP BY classname');
+    cls = [cls, {a.class}]; nCls = [nCls, double([a.n])]; %#ok<AGROW>
+    if stated
+        [bs, bn] = ndi.setup.V2.statedSessionCensus(dbs{f});
+        sid = [sid, bs]; nSid = [nSid, bn]; %#ok<AGROW>
+        continue;
+    end
     % a document's session: the documents.session_id column (base.session_id),
     % or, where session_id is an edge (decision #109), its `session_id` edge
     b = qf(f, ['SELECT COALESCE(NULLIF(d.session_id, ''''), e.document_id) AS session_id, ' ...
         'COUNT(*) AS n FROM documents d LEFT JOIN depends_on e ' ...
         'ON e.doc_id = d.id AND e.name = ''session_id'' ' ...
         'GROUP BY COALESCE(NULLIF(d.session_id, ''''), e.document_id)']);
-    cls = [cls, {a.class}]; nCls = [nCls, double([a.n])]; %#ok<AGROW>
     sid = [sid, {b.session_id}]; nSid = [nSid, double([b.n])]; %#ok<AGROW>
 end
 byClass = sumBy(cls, nCls, 'class');
@@ -99,6 +110,10 @@ bySession = sumBy(sid, nSid, 'session_id');
 total = sum(byClass.n);
 fprintf('DENOMINATOR: %d document(s) in %d class(es) and %d session id(s), over %d database(s)\n', ...
     total, height(byClass), height(bySession), numel(dbs));
+if stated
+    fprintf(['  per session: by stated membership (the session index); a document of ' ...
+        'several sessions is counted in each, of none under ''''\n']);
+end
 report.census = struct('total', total, 'byClass', byClass, 'bySession', bySession, ...
     'differences', {{}});
 if ~isempty(options.Expected)

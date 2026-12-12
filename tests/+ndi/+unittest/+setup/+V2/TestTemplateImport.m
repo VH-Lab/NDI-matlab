@@ -46,9 +46,12 @@ classdef TestTemplateImport < matlab.unittest.TestCase
 
             % ---- each stage's denominators: read = written + skipped + errors
             %      stage            read written skipped errors documents
+            % where membership is stated the epoch also states its session:
+            % its included_in relation (ndi.setup.V2.epochSessionLink)
+            link = double(ndi.v2.sessionIsStated());
             expected = {'sessions',      2, 1, 1, 0, 5; ...   % dataset, 2 software, study, included_in
                         'entities',      2, 2, 0, 0, 2; ...
-                        'acquisition',   2, 1, 1, 0, 5; ...   % UTC, epoch, epoch clock, statement, body
+                        'acquisition',   2, 1, 1, 0, 5 + link; ...   % UTC, epoch, epoch clock, statement, body
                         'manipulations', 2, 1, 1, 0, 2; ...   % its time, the statement
                         'observations',  2, 1, 1, 0, 1; ...
                         'calculations',  2, 1, 1, 0, 1};

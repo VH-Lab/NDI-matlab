@@ -31,6 +31,14 @@ function q = classFieldQuery(className, fieldPath, op, param1, param2)
 %   Haley, 2026-12-01, allows a shared-name query with no `isa`; these call
 %   sites asked for one class, so they keep it.)
 %
+%   A field renamed for the flat layout is named by its old (nested) name
+%   and written under its flat name on a flat schema: the first segment of
+%   FIELDPATH goes through ndi.v2.flatFieldName(CLASSNAME, ...), so
+%   ('entity', 'type.node') is 'entity_type.node' flat ([timestamps,
+%   entity_type and text_kind], Jess Haley, 2026-12-01) and ('value',
+%   'data_body') is 'external' ([data_body flag is external]). The class is
+%   the one the caller names, never guessed from the path.
+%
 %   See also ndi.v2.isFlat, ndi.v2.fieldQuery, ndi.v2.blockQuery,
 %   ndi.v2.termQuery, ndi.v2.vocabQuery.
 
@@ -45,7 +53,10 @@ end
 className = char(className);
 fieldPath = char(fieldPath);
 if ndi.v2.isFlat() && isVetaClass(className)
-    q = ndi.query('', 'isa', className, '') & ndi.query(fieldPath, char(op), param1, param2);
+    % a field renamed with the flat layout is asked for by its flat name
+    % (ndi.v2.flatFieldName)
+    q = ndi.query('', 'isa', className, '') & ...
+        ndi.query(ndi.v2.flatFieldName(className, fieldPath), char(op), param1, param2);
 else
     q = ndi.query([className '.' fieldPath], char(op), param1, param2);
 end

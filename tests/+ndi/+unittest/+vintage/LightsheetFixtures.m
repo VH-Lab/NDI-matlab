@@ -258,6 +258,58 @@ classdef LightsheetFixtures
                 'creation_timestamp', '2026-10-01T12:00:00.000Z');
         end
 
+        function docs = framedOnTheSession(docs)
+            % DOCS, where membership is stated (ndi.v2.sessionIsStated), with
+            % every observation that names no time pointed at the session's
+            % one time (did2.convert.sessionTime, framed by the session
+            % entity), which is appended: what DID-matlab's batch pass does
+            % for a pyramid when the batch holds its session
+            % (did2.convert.mintSessionDuring; lightsheet point 1, Jess
+            % 2026-10-14, option A). An interaction is in a session through
+            % its time's frame ([an interaction's time is shared or inline,
+            % and names its frame], Jess Haley, 2026-12-10), so without it
+            % the pyramid is in no session and a session search cannot find
+            % it. Unchanged on a schema that stores the session.
+            arguments
+                docs cell
+            end
+            if ~ndi.v2.sessionIsStated()
+                return;
+            end
+            t = [];
+            for k = 1:numel(docs)
+                d = docs{k};
+                if ~strcmp(d.document_class.class_name, 'observation') || ...
+                        ~isempty(ndi.v2.edgeIds(d, 'time_reference_id')) || ...
+                        ~isempty(ndi.v2.edgeIds(d, 'frame_id'))
+                    continue;
+                end
+                if isempty(t)
+                    t = did2.convert.sessionTime( ...
+                        ndi.unittest.vintage.LightsheetFixtures.sessionId());
+                    if ~isstruct(t), t = t.toStruct(); end
+                end
+                e = d.depends_on;
+                if isempty(e) || ~isstruct(e)
+                    e = struct('name', {}, 'value', {});
+                end
+                entry = struct();
+                for f = reshape(fieldnames(e), 1, [])
+                    entry.(f{1}) = '';
+                end
+                entry.name = 'time_reference_id';
+                if isfield(e, 'value'), entry.value = char(did2.document.idOf(t)); end
+                if isfield(e, 'document_id'), entry.document_id = char(did2.document.idOf(t)); end
+                e = reshape(e, 1, []);
+                e(end+1) = entry; %#ok<AGROW>
+                d.depends_on = e;
+                docs{k} = d;
+            end
+            if ~isempty(t)
+                docs{end+1} = t;
+            end
+        end
+
         function p = tempFile(folder, uid, bytes)
             arguments
                 folder {mustBeText}
