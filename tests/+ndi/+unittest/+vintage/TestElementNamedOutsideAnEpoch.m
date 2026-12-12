@@ -112,15 +112,13 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                 assert(isempty(converted.quarantine) && ~isempty(converted.migrated), ...
                     'DID-matlab did not convert syringe_1''s v1 element');
                 clear S subjects
-                raw = did2.database.sqlitedb(ndi.unittest.vintage.TestStimulatorRowFromWiring.v2File(root));
-                raw.remove(testCase.CarriedIds.syringe_1);
-                raw.add(converted.migrated, 'Validate', false);
-                raw.close();
-                clear raw
-                S = ndi.session.dir(root);
-                testCase.SyringeId = P.deviceId(S, 'syringe_1');
-                assert(~isempty(testCase.SyringeId), 'the written v2 device entity of syringe_1 is not found');
-                clear S
+                % its id is read from the documents written: where membership
+                % is stated, nothing places the new entity in the session
+                % until the manipulation below names it, so a session search
+                % would not find it yet
+                testCase.SyringeId = P.deviceIdIn(converted.migrated, 'syringe_1');
+                assert(~isempty(testCase.SyringeId), ...
+                    'DID-matlab''s conversion of syringe_1''s v1 element made no device entity');
                 % ---- one session-level manipulation made with the syringe
                 % "during the session", not an epoch: the time model's
                 % (did-schema #449) session's one shared time,
@@ -133,7 +131,8 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                 doc = did2.document(m);
                 testCase.ManipulationId = char(doc.get('base.id'));
                 raw = did2.database.sqlitedb(ndi.unittest.vintage.TestStimulatorRowFromWiring.v2File(root));
-                raw.add({did2.document(during), doc}, 'Validate', false);
+                raw.remove(testCase.CarriedIds.syringe_1);
+                raw.add([reshape(converted.migrated, 1, []), {did2.document(during), doc}], 'Validate', false);
                 raw.close();
                 clear restore raw
                 S = ndi.session.dir(root);
@@ -339,6 +338,21 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
             docs = S.database_search(ndi.query('', 'isa', 'entity', ''));
             for k = 1:numel(docs)
                 p = ndi.v2.props(docs{k});
+                if ndi.v2.hasBlock(p, 'entity') && isfield(ndi.v2.blockStruct(p, 'entity'), 'name') && ...
+                        strcmp(char(ndi.v2.blockOf(p, 'entity', 'name')), name) && ...
+                        strcmp(ndi.vintage.elementEntityType(p), 'device')
+                    id = char(ndi.document.idOf(p));
+                    return;
+                end
+            end
+        end
+
+        function id = deviceIdIn(docs, name)
+            % the device entity among the did2 documents DOCS whose
+            % entity.name is NAME ('' if none)
+            id = '';
+            for k = 1:numel(docs)
+                p = docs{k}.toStruct();
                 if ndi.v2.hasBlock(p, 'entity') && isfield(ndi.v2.blockStruct(p, 'entity'), 'name') && ...
                         strcmp(char(ndi.v2.blockOf(p, 'entity', 'name')), name) && ...
                         strcmp(ndi.vintage.elementEntityType(p), 'device')
