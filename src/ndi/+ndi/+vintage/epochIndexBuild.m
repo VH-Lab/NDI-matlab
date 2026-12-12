@@ -60,6 +60,13 @@ try
         for i = 1:numel(docs)
             sids = [sids, configurationSessions(db, docs{i}.toStruct())]; %#ok<AGROW>
         end
+        if ndi.v2.rigsAreStated()
+            % a stated rig is its device and its "epoch file format"
+            % assertions ([DAQ setup is statements about the rig], Jess
+            % Haley, 2026-12-10; ndi.daq.rigFileFormats): its sessions are
+            % the device's
+            sids = [sids, statedRigSessions(db)]; %#ok<AGROW>
+        end
         clear c;
     end
 catch err
@@ -95,7 +102,8 @@ for i = 1:numel(sids)
         % as videos)
         nav = dev.filenavigator;
         cls = nav.epochprobemap_class;
-        docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id()));
+        docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), ...
+            nav.acquisitionSystemId()));   % a stated rig's manifests name its device
         E = ndi.vintage.ingestedEpochs(S, docs, cls);
         if isa(dev, 'ndi.daq.system.mfdaq') || isa(dev, 'ndi.daq.system.image')
             ids = {};
@@ -172,6 +180,39 @@ for i = 1:numel(sids)
         st.removetableentry(sids{i});
     else
         st.addtableentry(sids{i}, t0(was).path);
+    end
+end
+end
+
+function sids = statedRigSessions(db)
+%STATEDRIGSESSIONS The sessions of the rigs stated in the did2 database DB.
+%   Each "epoch file format" assertion (EMPTY:0000548) is about a rig device;
+%   its session is the assertion's stored one where the schema stores one,
+%   else the device's sessions from the session index ([every rig states its
+%   session]; did2.database.sqlitedb/sessionsOf).
+sids = {};
+field = 'statement.variable.node';
+if ndi.v2.isFlat()
+    field = ndi.v2.flatFieldName('statement', 'variable.node');
+end
+docs = db.search(did2.query('', 'isa', 'assertion') & ...
+    did2.query(field, 'exact_string', 'EMPTY:0000548'));
+seen = {};
+for i = 1:numel(docs)
+    a = docs{i}.toStruct();
+    sid = char(did2.schema.cache.sessionIdOf(a));
+    if ~isempty(sid)
+        sids{end+1} = sid; %#ok<AGROW>
+        continue;
+    end
+    if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionsOf')
+        continue;
+    end
+    dev = ndi.v2.edgeIds(a, 'entity_id');
+    for d = reshape(dev, 1, [])
+        if any(strcmp(seen, d{1})); continue; end
+        seen{end+1} = d{1}; %#ok<AGROW>
+        sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
     end
 end
 end

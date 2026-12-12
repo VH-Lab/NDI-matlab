@@ -119,8 +119,7 @@ for a = 1:numel(anchors)
 end
 
 % ---- this reader's systems and their recordings of those epochs ---------
-systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
-    ndi.query('', 'depends_on', 'reader_id', readerId) & inSession);
+systems = ndi.vintage.readerSystems(S, readerId, inSession);   % a configuration, or a stated rig's device
 if isempty(systems) || isempty(anchors)
     D = noRecordingDeps(epochIds, entityIdsOf, anchors, anchorRows);
     return;
@@ -135,6 +134,9 @@ sysIds = cellfun(@(d) char(d.id()), systems, 'UniformOutput', false);
 devices = {};
 for k = 1:numel(systems)
     devices = [devices, ndi.vintage.edgeTargets(systems{k}, 'device_id')]; %#ok<AGROW>
+    if ndi.v2.hasBlock(systems{k}.document_properties, 'entity')
+        devices{end+1} = char(systems{k}.id()); %#ok<AGROW>   % a stated rig's device
+    end
 end
 keepSt = cellfun(@(st) any(ismember(ndi.vintage.edgeTargets(st, 'acquisition_system_id'), sysIds)), ...
     allStatements);

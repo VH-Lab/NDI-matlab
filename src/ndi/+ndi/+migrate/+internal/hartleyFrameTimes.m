@@ -36,19 +36,29 @@ function [migratedStructs, report] = hartleyFrameTimes(migratedStructs, plans, w
 %   For each receptive_field_calculation naming a WRITTEN presentation as an
 %   input that holds that parameter:
 %     MATCH (same length, every time within 1e-9 s relative to the largest
-%     magnitude; Proposed (not decided): the tolerance, for JSON text's
-%     rounding)  -> the parameter is removed (REPORT.dropped_ids)
-%     NO MATCH      -> the copy is kept and the calculation listed by id
-%                      (REPORT.mismatch_ids). The decision carries such a
-%                      calculation as v1; no carry register row names this
-%                      reason yet, so the carry is NOT built here (reported
-%                      as a question with the build).
+%     magnitude)  -> the parameter is removed (REPORT.dropped_ids)
+%     NO MATCH    -> the calculation is carried whole as v1, citing carry
+%                    register row carry-212 (did-schema
+%                    did_v2_carry_register.json, kind malformed, as a
+%                    restated copy that differs is, [restated values
+%                    checked]): REPORT.carry lists each calculation pair (the
+%                    statement and its null-probability twin, which share
+%                    every edge) with the documents it made (the two
+%                    statements and the sampled bodies they own);
+%                    ndi.migrate.local replaces them with the v1 source.
+%   Implementation choices, Proposed (not decided) and accepted as such by
+%   the coordinator on 2026-12-12: the tolerance (1e-9 s relative, for the
+%   rounding of the JSON text the copy is stored as); the rebuild compares
+%   against ALL of the presentation's channel-1 events, so a presentation
+%   that also played other stimuli reads as a mismatch and is carried.
 %   A presentation whose file was not read (not in WRITTENIDS) keeps every
 %   copy ([hartley copies kept while files absent]): REPORT.kept_file_not_read.
 %
 %   REPORT, denominators first: documents_inspected, calculations_with_copy,
 %   presentations_written, dropped, mismatch, kept_file_not_read,
-%   kept_copy_unreadable, dropped_ids, mismatch_ids, ran.
+%   kept_copy_unreadable, dropped_ids, mismatch_ids, carry (struct array
+%   {calc_ids, remove_ids}, one per mismatching pair), carry_rows (filled by
+%   ndi.migrate.local once it finds the v1 source), ran.
 %
 %   See also ndi.migrate.local, ndi.migrate.internal.stimulusPresentationToItem.
 arguments
@@ -59,7 +69,9 @@ end
 report = struct('documents_inspected', 0, 'calculations_with_copy', 0, ...
     'presentations_written', 0, 'dropped', 0, 'mismatch', 0, ...
     'kept_file_not_read', 0, 'kept_copy_unreadable', 0, ...
-    'dropped_ids', {{}}, 'mismatch_ids', {{}}, 'ran', true);
+    'dropped_ids', {{}}, 'mismatch_ids', {{}}, ...
+    'carry', struct('calc_ids', {}, 'remove_ids', {}), ...
+    'carry_rows', struct('id', {}, 'row', {}, 'dependency', {}), 'ran', true);
 if ~iscell(migratedStructs)
     migratedStructs = num2cell(migratedStructs(:)');
 end
@@ -118,8 +130,37 @@ for k = 1:numel(migratedStructs)
     else
         report.mismatch = report.mismatch + 1;
         report.mismatch_ids{end+1} = id;
+        if ~any(cellfun(@(c) any(strcmp(c, id)), {report.carry.calc_ids}))
+            report.carry(end+1) = carryGroup(migratedStructs, k);
+        end
     end
 end
+end
+
+function g = carryGroup(docs, k)
+% the calculation at K, the receptive_field_calculations that share all its
+% edges (hartley_calc's null-probability twin: pValue.depends_on =
+% leaf.depends_on), and the sampled bodies any of them owns
+s = docs{k};
+calcIds = {};
+for j = 1:numel(docs)
+    d = docs{j};
+    if isstruct(d) && isfield(d, 'document_class') ...
+            && strcmp(char(d.document_class.class_name), 'receptive_field_calculation') ...
+            && isfield(d, 'depends_on') && isequaln(d.depends_on, s.depends_on)
+        calcIds{end+1} = char(ndi.document.idOf(d)); %#ok<AGROW>
+    end
+end
+remove = calcIds;
+for j = 1:numel(docs)
+    d = docs{j};
+    if isstruct(d) && isfield(d, 'document_class') ...
+            && strcmp(char(d.document_class.class_name), 'sampled_body') ...
+            && any(ismember(ndi.vintage.edgeTargets(d, 'owner_id'), calcIds))
+        remove{end+1} = char(ndi.document.idOf(d)); %#ok<AGROW>
+    end
+end
+g = struct('calc_ids', {calcIds}, 'remove_ids', {remove});
 end
 
 function tf = isOnsetTime(e)

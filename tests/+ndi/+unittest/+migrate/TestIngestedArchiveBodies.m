@@ -19,6 +19,11 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function needSchema(testCase)
+            % a fixture rig built as an acquisition_system: the configuration shape, which did-schema retires on
+            % the flat-switch branch ([DAQ setup is statements about the rig],
+            % [clock alignment setup is statements about the rigs], Jess Haley,
+            % 2026-12-10); tested on a schema that keeps it
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.assumeTrue(~isempty(which('did2.schema.cache')) && ...
                 did2.schema.cache.shared().hasClass('entity'), ...
                 'no V_eta schema set (did-schema #88, `entity`) where did2.schema.cache looks');

@@ -17,6 +17,16 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function fixture(testCase)
+            % the Haley import's rigs, written as acquisition_system: the configuration shape, which did-schema retires on
+            % the flat-switch branch ([DAQ setup is statements about the rig],
+            % [clock alignment setup is statements about the rigs], Jess Haley,
+            % 2026-12-10); tested on a schema that keeps it
+            % The Haley import's stated rigs would state MPEG-4 and TIFF epoch
+            % file formats, which the closed value list of "epoch file format"
+            % does not admit: each format term comes to the team ([format values
+            % are the best term from any vocabulary]); until then this tests the
+            % configuration shape.
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.assumeTrue(~isempty(which('did2.build.document')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             schemaPath = getenv('DID_SCHEMA_PATH');

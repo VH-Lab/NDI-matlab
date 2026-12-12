@@ -22,6 +22,11 @@ classdef TestNavigatorWriterV2 < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function needV2(testCase)
+            % the epoch_file_pattern writer: the configuration shape, which did-schema retires on
+            % the flat-switch branch ([DAQ setup is statements about the rig],
+            % [clock alignment setup is statements about the rigs], Jess Haley,
+            % 2026-12-10); tested on a schema that keeps it
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.assumeTrue(~isempty(which('did2.build.document')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             schemaPath = getenv('DID_SCHEMA_PATH');

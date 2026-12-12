@@ -494,16 +494,21 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             for k = 1:numel(devs)
                 nav = devs{k}.filenavigator;
                 navId = nav.id();
+                % a stated rig's manifests name its device by
+                % acquisition_system_id ([rig v1 ids by own file; syncgraph
+                % rebuilt] (1), Jess Haley, 2026-12-11)
+                rigId = nav.acquisitionSystemId();
                 expected = 0;
                 for m = [manifests, passthrough]
                     b = m{1};
                     if strcmp(ndi.v2.sessionIdOf(b), s.id()) && ...
                             (any(strcmp(ndi.v2.edgeIds(b, 'epoch_file_pattern_id'), navId)) || ...
-                             any(strcmp(ndi.v2.edgeIds(b, 'filenavigator_id'), navId)))
+                             any(strcmp(ndi.v2.edgeIds(b, 'filenavigator_id'), navId)) || ...
+                             (~isempty(rigId) && any(strcmp(ndi.v2.edgeIds(b, 'acquisition_system_id'), rigId))))
                         expected = expected + 1;
                     end
                 end
-                found = ndi.vintage.ingestedSearch(s, ndi.vintage.ingestedQuery(navId, s.id()));
+                found = ndi.vintage.ingestedSearch(s, ndi.vintage.ingestedQuery(navId, s.id(), rigId));
                 E = ndi.vintage.ingestedEpochs(s, found, nav.epochprobemap_class);
                 withId = sum(~cellfun(@isempty, {E.epoch_id}));
                 withMap = sum(~cellfun(@isempty, {E.probemap}));

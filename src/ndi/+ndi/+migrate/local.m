@@ -431,6 +431,7 @@ function result = local(path, options)
     dimensionTermReport = [];   % [] = not measured
     ontologyRowReport = [];
     ontologyLabelReport = [];
+    hartleyFrameReport = [];
     stimulusSequenceReport = [];
     regionPartReport = [];
     regionSitesReport = [];
@@ -1191,15 +1192,15 @@ function result = local(path, options)
         %       ndi.stimulus_event_plans
         %   BATCH-PASS-ADDS: NONE -- it builds no document
         %   BATCH-PASS-CHANGES: calculation(hartley receptive field)
-        %   BATCH-PASS-REMOVES: NONE -- it removes one method parameter
+        %   BATCH-PASS-REMOVES: calculation(hartley receptive field),
+        %       sampled_body(hartley receptive field)
         % [hartley frame times rebuilt once the file is readable] (Jess Haley,
         % 2026-12-12, did-schema did_v2_go_forward_class_audit.md): a Hartley
         % calculation's frame-time copy is dropped where the presentation's
-        % file was read and its channel-1 frame events rebuild it; a copy
-        % that does not match is kept and listed by id (the carry the
-        % decision names has no register row yet); a presentation whose file
-        % was not read keeps every copy ([hartley copies kept while files
-        % absent])
+        % file was read and its channel-1 frame events rebuild it; a
+        % calculation whose copy does not match is carried whole as v1
+        % (carry-212); a presentation whose file was not read keeps every
+        % copy ([hartley copies kept while files absent])
         try
             written = {};
             if exist('stimulatorEventsReport', 'var') && isstruct(stimulatorEventsReport) ...
@@ -1214,12 +1215,14 @@ function result = local(path, options)
                     convertResult.migrated{k} = did2.document(structs{k});
                 end
             end
+            [convertResult, hartleyFrameReport] = carryHartleyMismatches( ...
+                convertResult, hartleyFrameReport, bodies);
             fprintf(['[migrate step]   hartley frame times: %d calculation(s) hold a copy; ' ...
                 'dropped (rebuilt from the frame events) %d, kept: file not read %d, ' ...
-                'rebuild does not match %d, copy unreadable %d\n'], ...
+                'rebuild does not match %d (carried as v1, carry-212: %d), copy unreadable %d\n'], ...
                 hartleyFrameReport.calculations_with_copy, hartleyFrameReport.dropped, ...
                 hartleyFrameReport.kept_file_not_read, hartleyFrameReport.mismatch, ...
-                hartleyFrameReport.kept_copy_unreadable);
+                numel(hartleyFrameReport.carry_rows), hartleyFrameReport.kept_copy_unreadable);
             if ~isempty(hartleyFrameReport.mismatch_ids)
                 fprintf('[migrate step]     rebuild does not match: %s\n', ...
                     strjoin(hartleyFrameReport.mismatch_ids, ', '));
@@ -1779,7 +1782,7 @@ function result = local(path, options)
         % cites, so the stamp counts second-pass carries by row
         secondPassRows = secondPassCarryRows({stimulusSequenceReport, ...
             strainReport, ontologyLabelReport, ensembleReport, deferredReport, ...
-            epochAnchorReport});
+            epochAnchorReport, hartleyFrameReport});
         reportCarries(secondPassRows, 'NDI''s second pass declined to convert it');
         [convertResult.migrated, carriedAsV1Report] = ...
             ndi.migrate.internal.carryUnchangedAsV1(convertResult.migrated, ...
@@ -2898,6 +2901,66 @@ if isstruct(r) && isscalar(r)
         v = double(r.(name));
     end
 end
+end
+
+function [convertResult, report] = carryHartleyMismatches(convertResult, report, bodies)
+%CARRYHARTLEYMISMATCHES The Hartley calculations whose frame-time copy their
+%   presentation's frame events do not rebuild, carried whole as v1.
+%   Decided by Jess Haley, 2026-12-12 [hartley frame times rebuilt once the
+%   file is readable] (did-schema did_v2_go_forward_class_audit.md): "a
+%   calculation whose rebuild does not match is carried as v1"; carry
+%   register row carry-212. Each REPORT.carry group (the statement pair and
+%   the bodies they own, ndi.migrate.internal.hartleyFrameTimes) gives way to
+%   the v1 hartley_calc whose id one of the pair keeps, stamped did_v1, with
+%   a REPORT.carry_rows record. A group with no v1 source in BODIES is left
+%   converted and counted (REPORT.carry_no_v1_source; Proposed (not
+%   decided): nothing to carry it as).
+%   carry-register: carry-212
+    report.carry_no_v1_source = 0;
+    if isempty(report.carry)
+        return;
+    end
+    v1 = decodeBodies(bodies);
+    v1ById = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    for k = 1:numel(v1)
+        b = v1{k};
+        if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
+            v1ById(char(b.base.id)) = b;
+        end
+    end
+    drop = {};
+    add = {};
+    for g = 1:numel(report.carry)
+        ids = report.carry(g).calc_ids;
+        src = ids(cellfun(@(i) isKey(v1ById, i), ids));
+        if isempty(src)
+            report.carry_no_v1_source = report.carry_no_v1_source + 1;
+            continue;
+        end
+        b = v1ById(src{1});
+        if isfield(b, 'document_class') && isstruct(b.document_class)
+            b.document_class.schema_version = 'did_v1';
+        end
+        drop = [drop, report.carry(g).remove_ids]; %#ok<AGROW>
+        add{end+1} = did2.document(b); %#ok<AGROW>
+        report.carry_rows(end+1) = struct('id', src{1}, 'row', 'carry-212', 'dependency', '');
+        did2.convert.migrationReport('carried', src{1}, 'hartley_calc', 'carry-212', ...
+            ['its frameTimes copy is not rebuilt by its presentation''s frame events ' ...
+             '([hartley frame times rebuilt once the file is readable])']);
+    end
+    if isempty(add)
+        return;
+    end
+    kept = {};
+    for k = 1:numel(convertResult.migrated)
+        d = convertResult.migrated{k};
+        if any(strcmp(char(did2.document.idOf(d.toStruct())), drop))
+            continue;
+        end
+        kept{end+1} = d; %#ok<AGROW>
+    end
+    convertResult.migrated = [kept, add];
+    convertResult.summary = recountSummary(convertResult);
 end
 
 function rows = secondPassCarryRows(reports)
