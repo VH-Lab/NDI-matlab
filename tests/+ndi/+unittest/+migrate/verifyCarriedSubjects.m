@@ -32,6 +32,23 @@ if isempty(ids)
 end
 
 % the v1 subjects, from the corpus
+% an element a later step carries whole as v1 ([an entity no interaction
+% names is carried for mapping], Jess Haley, 2026-12-01, run at the end of
+% ndi.migrate.local by [unnamed-entity carry runs after the second pass]) is
+% its v1 document again: it holds its own subject_id and `direct`, and no
+% carried-subject note of a converted element (verifyObservesRetirement
+% counts the same elements out of its carried fields)
+whole = {};
+if isfield(result, 'migrationReport') && isstruct(result.migrationReport)
+    for k = 1:numel(result.migrationReport)
+        if isfield(result.migrationReport(k), 'carried_as_v1') ...
+                && ~isempty(result.migrationReport(k).carried_as_v1)
+            whole = [whole, {result.migrationReport(k).carried_as_v1.document_id}]; %#ok<AGROW>
+        end
+    end
+end
+nWhole = 0;
+
 v1Subject = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:numel(v1Bodies)
     t = v1Bodies{k};
@@ -108,15 +125,22 @@ for k = 1:numel(ids)
     S = sessions(sid);
     want = '';
     if isKey(v1Subject, id); want = v1Subject(id); end
-    [carried, found] = ndi.vintage.carriedSubjects(S, id);
-    testCase.verifyTrue(found, sprintf('%s: element %s has no carried subject in the stored report', label, id));
-    testCase.verifyEqual(carried, want, sprintf('%s: element %s carries another subject than v1', label, id));
+    carriedWhole = any(strcmp(id, whole));
+    if carriedWhole
+        nWhole = nWhole + 1;
+    else
+        [carried, found] = ndi.vintage.carriedSubjects(S, id);
+        testCase.verifyTrue(found, sprintf('%s: element %s has no carried subject in the stored report', label, id));
+        testCase.verifyEqual(carried, want, sprintf('%s: element %s carries another subject than v1', label, id));
+    end
     docs = S.database_search(ndi.query('base.id', 'exact_string', id, ''));
     testCase.assertNumElements(docs, 1, sprintf('%s: element %s not found', label, id));
     one = ndi.vintage.elementFields(docs{1}, S);
     testCase.verifyEqual(char(one.subject_id), want, ...
         sprintf('%s: element %s reads another subject than v1, one at a time', label, id));
-    testCase.verifyTrue(logical(one.direct), sprintf('%s: element %s reads direct false', label, id));
+    if ~carriedWhole
+        testCase.verifyTrue(logical(one.direct), sprintf('%s: element %s reads direct false', label, id));
+    end
     scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
     ndi.vintage.prefetchElementFields(S, docs, false);
     batched = ndi.vintage.elementFields(docs{1}, S);
@@ -132,8 +156,8 @@ for k = 1:numel(ids)
     end
     n = n + 1;
 end
-fprintf('    checked %d element(s) in %d session(s); %d returned by getprobes\n', ...
-    n, double(sessions.Count), nProbe);
+fprintf('    checked %d element(s) in %d session(s); %d returned by getprobes; %d carried whole as v1 later\n', ...
+    n, double(sessions.Count), nProbe, nWhole);
 end
 
 function v = edgeOf(s, nm)

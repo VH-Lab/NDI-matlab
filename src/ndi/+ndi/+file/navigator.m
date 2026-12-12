@@ -308,8 +308,16 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             if any(ask)
                 probemapClass = ndi_filenavigator_obj.epochprobemap_class;
                 ndi.validators.mustBeClassnameOfType(probemapClass, 'ndi.epoch.epochprobemap');
+                % the id a manifest's rows are owned by: a stated rig's
+                % device (its manifests name it by `acquisition_system_id`,
+                % which ndi.vintage.ingestedEpochs compares to PatternId),
+                % else this navigator's own id
+                ownerId = ndi_filenavigator_obj.acquisitionSystemId();
+                if isempty(ownerId)
+                    ownerId = ndi_filenavigator_obj.id();
+                end
                 got = ndi.vintage.folderEpochs(ndi_filenavigator_obj.session, ...
-                    ndi_filenavigator_obj.id(), epochfiles(ask), probemapClass);
+                    ownerId, epochfiles(ask), probemapClass);
                 idx = find(ask);
                 for k = 1:numel(idx)
                     cache(keys{idx(k)}) = got(k);

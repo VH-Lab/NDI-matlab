@@ -57,6 +57,13 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function writeSession(testCase)
+            % the fixture's rigs are written as acquisition configurations:
+            % the configuration shape, which did-schema retires on the
+            % flat-switch branch ([DAQ setup is statements about the rig],
+            % [clock alignment setup is statements about the rigs], Jess
+            % Haley, 2026-12-10); tested on a schema that keeps it, as the
+            % other configuration-shape fixtures are (08b7778dd)
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.assumeTrue(~isempty(which('did2.build.timeReference')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             testCase.assumeTrue(~isempty(which('did2.convert.registeredTerm')), ...
