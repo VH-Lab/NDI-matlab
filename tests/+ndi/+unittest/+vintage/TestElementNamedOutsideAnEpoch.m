@@ -53,6 +53,7 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
         SyringeId = ''
         SyringeIdBefore = ''   % syringe_1's v2 device entity as migrated (none: carried)
         IdleId = ''
+        Stated = false   % membership stated: the carry of [unnamed devices carry as v1] runs
     end
 
     properties (Constant)
@@ -91,6 +92,12 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                 assert(isempty(result.quarantine), '%d document(s) quarantined', ...
                     numel(result.quarantine));
                 S = ndi.session.dir(root);
+                % the carry of an entity no interaction names runs where
+                % membership is stated ([an entity no interaction names is
+                % carried for mapping], under [session membership is stated,
+                % not stored]); on a schema that stores the session the
+                % devices keep their v2 entities, as before
+                testCase.Stated = ndi.v2.sessionIsStated();
                 testCase.SyringeIdBefore = P.deviceId(S, 'syringe_1');
                 testCase.IdleId = P.deviceId(S, 'idle_1');
                 testCase.CarriedIds.syringe_1 = P.v1ElementId(S, 'syringe_1');
@@ -104,21 +111,27 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                 % ([unnamed devices carry as v1]): the documents DID-matlab's
                 % migration makes of the carried v1 element, in place of it
                 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-                v1Doc = S.database_search(ndi.query('base.id', 'exact_string', ...
-                    testCase.CarriedIds.syringe_1, ''));
-                assert(isscalar(v1Doc), 'syringe_1''s carried v1 element was not found');
-                converted = did2.convert.v1_to_v2({v1Doc{1}.document_properties}, ...
-                    'Validate', false, 'TargetVersion', 'did_v2');
-                assert(isempty(converted.quarantine) && ~isempty(converted.migrated), ...
-                    'DID-matlab did not convert syringe_1''s v1 element');
+                written = {};
+                if testCase.Stated
+                    v1Doc = S.database_search(ndi.query('base.id', 'exact_string', ...
+                        testCase.CarriedIds.syringe_1, ''));
+                    assert(isscalar(v1Doc), 'syringe_1''s carried v1 element was not found');
+                    converted = did2.convert.v1_to_v2({v1Doc{1}.document_properties}, ...
+                        'Validate', false, 'TargetVersion', 'did_v2');
+                    assert(isempty(converted.quarantine) && ~isempty(converted.migrated), ...
+                        'DID-matlab did not convert syringe_1''s v1 element');
+                    written = reshape(converted.migrated, 1, []);
+                    % its id is read from the documents written: where
+                    % membership is stated, nothing places the new entity in
+                    % the session until the manipulation below names it, so a
+                    % session search would not find it yet
+                    testCase.SyringeId = P.deviceIdIn(converted.migrated, 'syringe_1');
+                    assert(~isempty(testCase.SyringeId), ...
+                        'DID-matlab''s conversion of syringe_1''s v1 element made no device entity');
+                else
+                    testCase.SyringeId = testCase.SyringeIdBefore;   % kept by the migration
+                end
                 clear S subjects
-                % its id is read from the documents written: where membership
-                % is stated, nothing places the new entity in the session
-                % until the manipulation below names it, so a session search
-                % would not find it yet
-                testCase.SyringeId = P.deviceIdIn(converted.migrated, 'syringe_1');
-                assert(~isempty(testCase.SyringeId), ...
-                    'DID-matlab''s conversion of syringe_1''s v1 element made no device entity');
                 % ---- one session-level manipulation made with the syringe
                 % "during the session", not an epoch: the time model's
                 % (did-schema #449) session's one shared time,
@@ -131,8 +144,10 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                 doc = did2.document(m);
                 testCase.ManipulationId = char(doc.get('base.id'));
                 raw = did2.database.sqlitedb(ndi.unittest.vintage.TestStimulatorRowFromWiring.v2File(root));
-                raw.remove(testCase.CarriedIds.syringe_1);
-                raw.add([reshape(converted.migrated, 1, []), {did2.document(during), doc}], 'Validate', false);
+                if testCase.Stated
+                    raw.remove(testCase.CarriedIds.syringe_1);
+                end
+                raw.add([written, {did2.document(during), doc}], 'Validate', false);
                 raw.close();
                 clear restore raw
                 S = ndi.session.dir(root);
@@ -161,6 +176,20 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
             % clause of [unlinked device is not an element])
             testCase.ready();
             B = testCase.Before;
+            if ~testCase.Stated
+                % a schema that stores the session: nothing is carried, both
+                % keep their device entity and neither is an element
+                % ([unlinked device is not an element])
+                testCase.verifyNotEmpty(testCase.SyringeIdBefore, 'syringe_1 has no device entity');
+                testCase.verifyNotEmpty(testCase.IdleId, 'idle_1 has no device entity');
+                testCase.verifyEmpty(B.elementsErr, ['getelements raised: ' B.elementsErr]);
+                testCase.verifyEqual(B.elementNames, {'ctx'}, ...
+                    'a device no statement and no wiring names was listed as an element');
+                testCase.verifyFalse(any(strcmp(B.probeNames, 'syringe_1')) || ...
+                    any(strcmp(B.probeNames, 'idle_1')), ...
+                    'getprobes listed a device no statement and no wiring names');
+                return;
+            end
             testCase.verifyEmpty(testCase.SyringeIdBefore, 'syringe_1 has a v2 device entity although it is carried');
             testCase.verifyEmpty(testCase.IdleId, 'idle_1 has a v2 device entity although it is carried');
             testCase.verifyNotEmpty(testCase.CarriedIds.syringe_1, 'syringe_1 is not carried as its v1 element');
@@ -179,8 +208,13 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
             A = testCase.After;
             testCase.verifyEmpty(A.elementsErr, ['getelements raised: ' A.elementsErr]);
             fprintf('  with the manipulation, getelements: %s\n', strjoin(sort(A.elementNames), ', '));
-            % idle_1 is still its carried v1 element ([unnamed devices carry as v1])
-            testCase.verifyEqual(sort(A.elementNames), {'ctx', 'idle_1', 'syringe_1'});
+            % idle_1 is still its carried v1 element ([unnamed devices carry
+            % as v1]) where membership is stated; elsewhere it is no element
+            if testCase.Stated
+                testCase.verifyEqual(sort(A.elementNames), {'ctx', 'idle_1', 'syringe_1'});
+            else
+                testCase.verifyEqual(sort(A.elementNames), {'ctx', 'syringe_1'});
+            end
             testCase.verifyEqual(A.syringe.class, 'ndi.probe.timeseries.stimulator', ...
                 'syringe_1 did not rebuild as its v1 probe class (intraoral-cannula)');
             testCase.verifyEqual(A.syringe.type, 'intraoral-cannula');
@@ -195,6 +229,17 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
             % it has no v2 device entity, so no link kind
             testCase.ready();
             A = testCase.After;
+            if ~testCase.Stated
+                % a schema that stores the session: idle_1 keeps its device
+                % entity and is no element ([unlinked device is not an element])
+                testCase.verifyFalse(any(strcmp(A.elementNames, 'idle_1')), ...
+                    'idle_1, named by no statement and no wiring, was listed by getelements');
+                testCase.verifyFalse(any(strcmp(A.probeNames, 'idle_1')), ...
+                    'idle_1, named by no statement and no wiring, was listed by getprobes');
+                testCase.verifyEqual(A.idleLinkKind, '', ...
+                    'idle_1 has a link kind although nothing names it');
+                return;
+            end
             testCase.verifyTrue(any(strcmp(A.elementNames, 'idle_1')), ...
                 'idle_1, carried as v1, is not listed by getelements as in v1');
             testCase.verifyEqual(any(strcmp(A.probeNames, 'idle_1')), ...
