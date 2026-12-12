@@ -773,14 +773,25 @@ mksqlite(dbid, 'COMMIT');
 end
 
 function tf = manifestInSession(b, sid, db)
-%MANIFESTINSESSION B is in session SID: its stored session id when it has one
-%   (a passthrough v1 document), else the session index of DB.
+%MANIFESTINSESSION B can be in session SID: its stored session id when it has
+%   one (a passthrough v1 document), else the session index of DB when it
+%   gives B any session. An `ingestion_manifest` states no session of its
+%   own: the index gives it none (DID-matlab
+%   did2.database.deriveSessionMembership: a kind outside its steps has no
+%   session), and NDI finds a session's manifests through the session's
+%   rig, by the manifest's `acquisition_system_id` (ndi.vintage.ingestedSearch;
+%   [every rig states its session], Jess Haley, 2026-12-11). Such a manifest
+%   is left to the edge test of the caller, which names this session's rig
+%   or navigator. NDI-matlab B run 48968881081: "vhspike2: 0 expected, 142
+%   found" when a manifest with no indexed session counted as in none.
 stored = char(ndi.v2.sessionIdOf(b));
 if ~isempty(stored)
     tf = strcmp(stored, sid);
     return;
 end
-tf = any(strcmp(cellstr(db.sessionsOf(char(ndi.document.idOf(b)))), sid));
+sessions = cellstr(db.sessionsOf(char(ndi.document.idOf(b))));
+sessions = sessions(~cellfun(@isempty, sessions));
+tf = isempty(sessions) || any(strcmp(sessions, sid));
 end
 
 function bodies = destinationBodies(dstPath)
