@@ -598,7 +598,22 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             % a cell array of documents (ndi.file.navigator/newdocument,
             % ndi.daq.reader/newdocument, ndi.daq.metadatareader/newdocument);
             % the set is flat
-            if ~isempty(ndi_daqsystem_obj.session) && ndi_daqsystem_obj.session.writesV2()
+            if ~isempty(ndi_daqsystem_obj.session) && ndi_daqsystem_obj.session.writesV2() ...
+                    && ndi.v2.rigsAreStated()
+                % Once the schema retires the configuration classes
+                % (ndi.v2.rigsAreStated; did-schema
+                % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ
+                % setup is statements about the rig]) a rig built from its
+                % epoch file formats is written as its device and the facts
+                % stated about it (statedDocuments); any other rig, whose
+                % formats NDI cannot state, keeps its v1 documents
+                % (Proposed, not decided).
+                stated = ndi_daqsystem_obj.statedDocuments();
+                if ~isempty(stated)
+                    ndi_document_obj_set = stated;
+                    return;
+                end
+            elseif ~isempty(ndi_daqsystem_obj.session) && ndi_daqsystem_obj.session.writesV2()
                 % A v2 database gets the v2 record of the system itself: an
                 % `acquisition_system` whose id is the system's id and whose
                 % `name` is its name, with `software_id` naming a `software`
@@ -689,6 +704,55 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 end
             end
         end % newdocumentV2()
+
+        function docs = statedDocuments(ndi_daqsystem_obj)
+            % STATEDDOCUMENTS - the rig as its device and the facts stated about it
+            %
+            % DOCS = STATEDDOCUMENTS(NDI_DAQSYSTEM_OBJ)
+            %
+            % For a rig built from its epoch file formats (its navigator an
+            % ndi.file.navigator.stems with formats, ndi.daq.rigFromFormats)
+            % and with a name: the rig's device entity, whose id is the
+            % system's id ([rig v1 ids go to their assertions], Jess Haley,
+            % 2026-12-11: "the `daqsystem` id goes to the rig `device`
+            % entity"), its "epoch file format" assertions ([rig output file
+            % format assertions]) and, for a Rayo lab stimulus rig, its
+            % stimulus marker assertion ([stimulus marker signal terms]), as
+            % ndi.document objects. The session's database_add adds the
+            % device's "participates in" relation ([every rig states its
+            % session]). A rig built from v1-style parts (a navigator with v1
+            % file patterns) is stated the way the migration states a v1
+            % daqsystem (statedKinds). {} for a rig with no name.
+            docs = {};
+            nav = ndi_daqsystem_obj.filenavigator;
+            if isempty(ndi_daqsystem_obj.name)
+                return;
+            end
+            if isa(nav, 'ndi.file.navigator.stems') && ~isempty(nav.formats)
+                formats = nav.formats;
+                patterns = nav.fileparameters.filematch;
+                ids = {};
+            else
+                % a rig NDI built from v1-style parts: its file patterns are
+                % translated and given their formats exactly as the migration
+                % does for a v1 daqsystem (DID-matlab did2.convert.rigfiles.
+                % translate, did2.convert.rigFileFormat), and its components'
+                % ids go to the kinds the migration gives them to
+                % (statedKinds); a kind with no translation or no decided
+                % format is an error, never a guess
+                [formats, patterns, ids] = statedKinds(ndi_daqsystem_obj);
+            end
+            sid = ndi_daqsystem_obj.session.id();
+            dev = ndi.setup.V2.entityDocuments('device', struct('name', ndi_daqsystem_obj.name), ...
+                struct(), 'SessionId', sid, 'Id', ndi_daqsystem_obj.id());
+            devId = ndi.document.idOf(dev{1});
+            fa = ndi.setup.V2.rigFileFormatAssertions(devId, formats, patterns, sid, 'Ids', ids);
+            parts = [dev, fa];
+            if isa(ndi_daqsystem_obj.daqreader, 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries')
+                parts = [parts, ndi.setup.V2.rigStimulusMarkerAssertion(devId, sid)];
+            end
+            docs = cellfun(@(x) ndi.document(x), parts, 'UniformOutput', false);
+        end % statedDocuments()
 
         function sq = searchquery(ndi_daqsystem_obj)
             % SEARCHQUERY - search for an ndi.daq.system
@@ -838,3 +902,54 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
         end % removeIngestProgressBar()
     end % methods (Static, Hidden)
 end % ndi.daq.system classdef
+
+function [formats, patterns, ids] = statedKinds(sys)
+%STATEDKINDS A v1-style rig's epoch file kinds, as the migration states them.
+%   For each of the navigator's v1 file patterns: its rig file pattern
+%   (did2.convert.rigfiles.translate, [file patterns are I-Regexp], [epochs
+%   are equal stems]) and its format term (did2.convert.rigFileFormat, the
+%   terms the decisions name). IDS gives the navigator's, the reader's and
+%   each metadata reader's id to the kind the migration gives a v1 document's
+%   id to (DID-matlab did2.convert.rigPlan, Proposed where it says so): the
+%   reader's to the first kind in a recorded-data format, the navigator's to
+%   the kind of its epoch probe map file, a metadata reader's to the kind of
+%   the file it reads. Errors 'ndi:daq:system:rigNotStated' for a kind with no
+%   translation or no decided format term.
+nav = sys.filenavigator;
+v1 = nav.fileparameters;
+if isstruct(v1) && isfield(v1, 'filematch'); v1 = v1.filematch; end
+v1 = cellstr(v1);
+ndr = '';
+if isprop(sys.daqreader, 'ndr_reader_string'); ndr = char(sys.daqreader.ndr_reader_string); end
+n = numel(v1);
+formats = cell(1, n);
+patterns = cell(1, n);
+ids = repmat({''}, 1, n);
+for k = 1:n
+    [p, ok, why] = did2.convert.rigfiles.translate(v1{k}, class(nav));
+    [f, found] = did2.convert.rigFileFormat(v1{k}, ndr);
+    if ~ok || ~found
+        if ok; why = 'no decided format term'; end
+        error('ndi:daq:system:rigNotStated', ...
+            ['Rig %s cannot be written to a schema that states rigs: its file kind %s ' ...
+            'has %s ([DAQ setup is statements about the rig]).'], sys.name, v1{k}, why);
+    end
+    formats{k} = f;
+    patterns{k} = p;
+end
+rec = {'EMPTY:0000549', 'openminds:contentTypes/application_vnd.spike2.sonpy.son', 'EMPTY:0000556'};
+k = find(cellfun(@(f) any(strcmp(f.node, rec)), formats), 1);
+if ~isempty(k); ids{k} = sys.daqreader.id(); end
+pm = {};
+if isstruct(nav.epochprobemap_fileparameters) && isfield(nav.epochprobemap_fileparameters, 'filematch')
+    pm = cellstr(nav.epochprobemap_fileparameters.filematch);
+end
+k = find(ismember(v1, pm), 1);
+if ~isempty(k) && isempty(ids{k}); ids{k} = nav.id(); end
+for j = 1:numel(sys.daqmetadatareader)
+    m = sys.daqmetadatareader{j};
+    if isa(m, 'ndi.daq.metadatareader.RayoLabStims'); continue; end
+    k = find(strcmp(v1, char(m.tab_separated_file_parameter)), 1);
+    if ~isempty(k) && isempty(ids{k}); ids{k} = m.id(); end
+end
+end

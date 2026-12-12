@@ -476,7 +476,10 @@ classdef ndr < ndi.daq.reader.image
             % the v2 record instead: an `acquisition_reader` whose
             % `reader_string` is the NDR reader string, and its `software`
             % entity (ndi.daq.reader/newdocumentV2).
-            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2()
+            % once the schema retires `acquisition_reader` (ndi.v2.rigsAreStated;
+            % [DAQ setup is statements about the rig]) the v1 document
+            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2() ...
+                    && ~ndi.v2.rigsAreStated()
                 ndi_document_obj = ndi_daqreader_obj.newdocumentV2(ndi_session_obj, ...
                     ndi_daqreader_obj.ndr_reader_string);
                 return;

@@ -1,4 +1,4 @@
-function docs = rigFileFormatAssertions(deviceId, formats, patterns, sessionId)
+function docs = rigFileFormatAssertions(deviceId, formats, patterns, sessionId, options)
 %RIGFILEFORMATASSERTIONS A rig device's epoch file format assertions, as NDI writes them.
 %
 %   DOCS = ndi.setup.V2.rigFileFormatAssertions(DEVICEID, FORMATS, PATTERNS,
@@ -25,6 +25,10 @@ arguments
     formats cell
     patterns cell
     sessionId {mustBeTextScalar} = ''
+    % the id each assertion takes ('' or absent: a new one): the ids of the
+    % rig's navigator, reader and metadata readers ([rig v1 ids go to their
+    % assertions], Jess Haley, 2026-12-11; ndi.daq.system/statedDocuments)
+    options.Ids cell = {}
 end
 
 if numel(formats) ~= numel(patterns)
@@ -49,8 +53,12 @@ for k = 1:numel(formats)
     else
         term = ndi.setup.V2.registeredTerm('', char(f));
     end
+    idOpt = {};
+    if numel(options.Ids) >= k && ~isempty(options.Ids{k})
+        idOpt = {'Id', char(options.Ids{k})};
+    end
     docs{k} = did2.build.statement('assertion', char(deviceId), variable, term, ...
         'ValueKind', 'term', 'Conditions', did2.build.condition(regex, 'Text', p), ...
-        'SessionId', char(sessionId));
+        'SessionId', char(sessionId), idOpt{:});
 end
 end

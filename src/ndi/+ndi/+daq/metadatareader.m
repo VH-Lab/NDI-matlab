@@ -250,7 +250,11 @@ classdef metadatareader < ndi.ido & ndi.documentservice
             % did_v2_go_forward_class_audit.md): "the end state is that every
             % NDI writer writes V2 documents".
             %
-            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2()
+            % once the schema retires `epoch_parameter_reader`
+            % (ndi.v2.rigsAreStated; [DAQ setup is statements about the rig]) the
+            % v1 document
+            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2() ...
+                    && ~ndi.v2.rigsAreStated()
                 sid = ndi_session_obj.id();
                 cls = class(ndi_daqmetadatareader_obj);
                 sw = ndi.setup.V2.entityDocuments('software', ...
