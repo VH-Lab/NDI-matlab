@@ -13,9 +13,10 @@ function t = stimulusSettingTerm(name)
 %   n x 2 cell {name, node}.
 %
 %   PENDING = ndi.migrate.internal.stimulusSettingTerm('-pending') returns
-%   the DECIDED TERMS STILL TO BE REGISTERED, an n x 3 cell {name, node,
-%   decision}: terms the team has decided (name, and the definition in the
-%   decision line) whose node is not yet in did-schema's term registry. T
+%   the terms DECIDED AFTER THE TABLE ABOVE, an n x 3 cell {name, node,
+%   decision}: terms the team decided (name, and the definition in the
+%   decision line) that did-schema has since registered as
+%   EMPTY:0000559-0000571, their nodes now filled in here. T
 %   = stimulusSettingTerm(NAME) returns such a term as {node, name} with
 %   the node from this table, or else the node the term registry in use
 %   holds for its name (ndi.migrate.internal.registryNode), '' where it holds
@@ -64,21 +65,23 @@ function t = stimulusSettingTerm(name)
 
 persistent rows pending
 if isempty(pending)
-    % {name, node ('' until minted), decision}: see PENDING in the help
+    % {name, node, decision}: see PENDING in the help. Nodes filled in
+    % from did-schema's term registry (main and claude/flat-switch-complete
+    % register EMPTY:0000559-0000571 under these names)
     pending = {
-        'animation type',                       '', 'animation and flicker definitions';
-        'drifting motion',                      '', 'animation and flicker definitions';
-        'flicker type',                         '', 'animation and flicker definitions';
-        'pattern-background flicker',           '', 'animation and flicker values';
-        'reversed pattern-background flicker',  '', 'animation and flicker values';
-        'counterphase flicker',                 '', 'animation and flicker definitions';
-        'aperture alignment',                   '', 'aperture alignment definitions';
-        'screen-aligned',                       '', 'aperture alignment definitions';
-        'orientation-aligned',                  '', 'aperture alignment definitions';
-        'central region removed',               '', 'aperture alignment definitions';
-        'line stimulus offset from receptive field center', '', 'offset terms minted and color range unit';
-        'stereoscopic depth offset from screen plane',      '', 'offset terms minted and color range unit';
-        'fraction of the low-to-high color range',          '', 'offset terms minted and color range unit'};
+        'animation type',                       'EMPTY:0000559', 'animation and flicker definitions';
+        'drifting motion',                      'EMPTY:0000560', 'animation and flicker definitions';
+        'flicker type',                         'EMPTY:0000561', 'animation and flicker definitions';
+        'pattern-background flicker',           'EMPTY:0000562', 'animation and flicker values';
+        'reversed pattern-background flicker',  'EMPTY:0000563', 'animation and flicker values';
+        'counterphase flicker',                 'EMPTY:0000564', 'animation and flicker definitions';
+        'aperture alignment',                   'EMPTY:0000565', 'aperture alignment definitions';
+        'screen-aligned',                       'EMPTY:0000566', 'aperture alignment definitions';
+        'orientation-aligned',                  'EMPTY:0000567', 'aperture alignment definitions';
+        'central region removed',               'EMPTY:0000568', 'aperture alignment definitions';
+        'line stimulus offset from receptive field center', 'EMPTY:0000569', 'offset terms minted and color range unit';
+        'stereoscopic depth offset from screen plane',      'EMPTY:0000570', 'offset terms minted and color range unit';
+        'fraction of the low-to-high color range',          'EMPTY:0000571', 'offset terms minted and color range unit'};
 end
 if isempty(rows)
     rows = {
