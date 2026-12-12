@@ -135,17 +135,22 @@ for k = 1:numel(ids)
     end
     docs = S.database_search(ndi.query('base.id', 'exact_string', id, ''));
     testCase.assertNumElements(docs, 1, sprintf('%s: element %s not found', label, id));
-    one = ndi.vintage.elementFields(docs{1}, S);
-    testCase.verifyEqual(char(one.subject_id), want, ...
-        sprintf('%s: element %s reads another subject than v1, one at a time', label, id));
-    if ~carriedWhole
+    if carriedWhole
+        % the v1 document read as v1 reads it: its own subject_id edge
+        % (ndi.vintage.elementFields reads a converted element's links)
+        testCase.verifyEqual(char(docs{1}.dependency_value('subject_id', 'ErrorIfNotFound', 0)), want, ...
+            sprintf('%s: element %s, carried whole as v1, names another subject than v1', label, id));
+    else
+        one = ndi.vintage.elementFields(docs{1}, S);
+        testCase.verifyEqual(char(one.subject_id), want, ...
+            sprintf('%s: element %s reads another subject than v1, one at a time', label, id));
         testCase.verifyTrue(logical(one.direct), sprintf('%s: element %s reads direct false', label, id));
+        scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+        ndi.vintage.prefetchElementFields(S, docs, false);
+        batched = ndi.vintage.elementFields(docs{1}, S);
+        clear scope
+        testCase.verifyEqual(batched, one, sprintf('%s: element %s reads differently batched', label, id));
     end
-    scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
-    ndi.vintage.prefetchElementFields(S, docs, false);
-    batched = ndi.vintage.elementFields(docs{1}, S);
-    clear scope
-    testCase.verifyEqual(batched, one, sprintf('%s: element %s reads differently batched', label, id));
     P = probesOf(sid);
     for j = 1:numel(P)
         if strcmp(char(P{j}.id()), id)
