@@ -12,6 +12,11 @@ function rigs = statedRigs(session, options)
 %   ndi.daq.statedRigs(SESSION, 'NameRegexp', RX) keeps the rigs whose name
 %   matches the regular expression RX; 'ExcludeDeviceIds' drops the rigs of
 %   those devices (the devices the configurations already loaded name).
+%   'Configurations' gives the session's acquisition configuration
+%   documents (a cell, as ndi.session/daqsystem_load found them with a
+%   search that matches every name) instead of searching for them again:
+%   the devices they name are not built here. Absent ([]), they are
+%   searched for, in the session and through its rigs.
 %
 %   A migrated rig states its formats too, beside its configuration
 %   documents, until the v1 ids find their homes (did-schema #414): it is
@@ -23,6 +28,7 @@ arguments
     session
     options.NameRegexp {mustBeTextScalar} = ''
     options.ExcludeDeviceIds = {}
+    options.Configurations = []
 end
 
 rigs = {};
@@ -32,17 +38,23 @@ if isempty(rows)
 end
 markers = ndi.daq.rigStimulusMarkers(session);
 named = {};
-cfg = session.database_search(ndi.vintage.isaQuery('daqsystem'));
-% where membership is stated a configuration states no session of its own,
-% so the session's search above does not return it; its rig does
-% (ndi.vintage.sessionRigConfigurations, as daqsystem_load reads them).
-% Without these a migrated rig was built here a second time, with an id no
-% document holds.
-more = ndi.vintage.sessionRigConfigurations(session, ndi.vintage.isaQuery('daqsystem'));
-if ~iscell(cfg)
-    cfg = {};
+if iscell(options.Configurations)
+    % the caller's own search for every configuration (daqsystem_load):
+    % the same documents the two searches below find, not read twice
+    cfg = reshape(options.Configurations, 1, []);
+else
+    cfg = session.database_search(ndi.vintage.isaQuery('daqsystem'));
+    % where membership is stated a configuration states no session of its own,
+    % so the session's search above does not return it; its rig does
+    % (ndi.vintage.sessionRigConfigurations, as daqsystem_load reads them).
+    % Without these a migrated rig was built here a second time, with an id no
+    % document holds.
+    more = ndi.vintage.sessionRigConfigurations(session, ndi.vintage.isaQuery('daqsystem'));
+    if ~iscell(cfg)
+        cfg = {};
+    end
+    cfg = [reshape(cfg, 1, []), reshape(more, 1, [])];
 end
-cfg = [reshape(cfg, 1, []), reshape(more, 1, [])];
 for i = 1:numel(cfg)
     d = ndi.v2.edgeIds(cfg{i}.document_properties, 'device_id');
     named = [named, reshape(cellstr(d), 1, [])]; %#ok<AGROW>

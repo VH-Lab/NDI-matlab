@@ -105,6 +105,48 @@ classdef TestOntologyLabelSubjects < matlab.unittest.TestCase
             tc.verifyEqual(rep.carry_rows(1).row, 'carry-096');
         end
 
+        function testALabelItsImageTookAsItsVariableIsConsumed(tc)
+            % Decided by Jess Haley, 2026-12-11 [an image's label is its
+            % variable] and 2026-12-12 [labelled masks migrate; maps wait for
+            % the dataset map] (did-schema did_v2_go_forward_class_audit.md):
+            % the label is consumed where its image migrated with it as its
+            % variable (DID-matlab image_stack writes it); no carry row.
+            img = imageObservation('img_1', 'sess1', 'subj_group_9', 'anchor_1');
+            img.statement.variable = struct('node', 'NCIT:C91063', 'name', 'Video Recording');
+            batch = {img, labelBody('lab_1', 'sess1', 'img_1', 'EMPTY:0000129')};
+            [plan, rep] = ndi.migrate.internal.ontologyLabelSubjects(batch);
+            tc.verifyEmpty(plan);
+            tc.verifyEqual(rep.labels_passthrough, 1, 'the denominator');
+            tc.verifyEqual(rep.image_labels_consumed, 1);
+            tc.verifyEqual(rep.consumed_ids, {'lab_1'});
+            tc.verifyEmpty(rep.carry_rows, 'a consumed label is not carried');
+            % a labelled mask: a calculation whose variable is NCIT:C85402
+            mask = imageObservation('img_m', 'sess1', 'subj_group_9', 'anchor_1');
+            mask.document_class.class_name = 'calculation';
+            mask.statement.variable = struct('node', 'NCIT:C85402', 'name', 'Imaging Region of Interest');
+            [~, rep] = ndi.migrate.internal.ontologyLabelSubjects( ...
+                {mask, labelBody('lab_m', 'sess1', 'img_m', 'EMPTY:0000130')});
+            tc.verifyEqual(rep.consumed_ids, {'lab_m'});
+        end
+
+        function testAMapsLabelAndAMismatchAreNotConsumed(tc)
+            % CONTROLS: a closest identifier map's label (EMPTY:0000132) waits
+            % for the dataset map; a label whose image's variable is not the
+            % label's (the image did not take it) is carried as before
+            img = imageObservation('img_1', 'sess1', 'subj_group_9', 'anchor_1');
+            img.statement.variable = struct('node', 'EMPTY:0000297', 'name', 'nearest bacterial patch');
+            [~, rep] = ndi.migrate.internal.ontologyLabelSubjects( ...
+                {img, labelBody('lab_1', 'sess1', 'img_1', 'EMPTY:0000132')});
+            tc.verifyEqual(rep.image_labels_consumed, 0);
+            tc.assertNumElements(rep.carry_rows, 1);
+            img.statement.variable = struct('node', 'NCIT:C221750', 'name', 'Imaging Signal Intensity');
+            [~, rep] = ndi.migrate.internal.ontologyLabelSubjects( ...
+                {img, labelBody('lab_1', 'sess1', 'img_1', 'EMPTY:0000133')});
+            tc.verifyEqual(rep.image_labels_consumed, 0);
+            tc.assertNumElements(rep.carry_rows, 1);
+            tc.verifyEqual(rep.carry_rows(1).row, 'carry-096');
+        end
+
         function testACarriedLabelNamesItsTargetAsItsDependency(tc)
             % The carry-096 row names the labelled document, as the two older
             % carry-096 sites do: when the target is itself carried as v1 the
