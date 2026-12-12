@@ -270,6 +270,38 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
             testCase.verifyEmpty(testCase.After.probesErr, ['getprobes raised: ' testCase.After.probesErr]);
         end
 
+        function testTheWiringReadAsValuesIsTheWiringSearched(testCase)
+            % ndi.vintage.linkedElements reads a relation's term as values
+            % of the relations its ends find, not by a term search (which a
+            % flat schema rechecks by decoding: NDI Dab run 48980032429).
+            % On this real session it must give what the term search gives:
+            % ctx's evidence holds every `connected to` relation the search
+            % finds with ctx as its child, and no other relation naming ctx
+            testCase.ready();
+            P = ndi.unittest.vintage.TestElementNamedOutsideAnEpoch;
+            S = ndi.session.dir(testCase.Root);
+            ctx = P.deviceId(S, 'ctx');
+            testCase.assertNotEmpty(ctx, 'ctx has no device entity');
+            ends = ndi.vintage.edgeIn('child_id', {ctx}) | ndi.vintage.edgeIn('child', {ctx});
+            searched = S.database_search(ndi.query('', 'isa', 'directed_relation', '') & ...
+                ndi.v2.vocabQuery({'directed_relation', 'relation'}, 'relation', 'connected_to') & ends);
+            searchedIds = cellfun(@(d) char(d.id()), searched, 'UniformOutput', false);
+            anyRel = S.database_search(ndi.query('', 'isa', 'directed_relation', '') & ends);
+            otherIds = setdiff(cellfun(@(d) char(d.id()), anyRel, 'UniformOutput', false), searchedIds);
+            scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+            L = ndi.vintage.linkedElements(S);
+            clear scope
+            testCase.assertTrue(isKey(L.evidence, ctx), 'ctx is not a linked element');
+            ev = L.evidence(ctx);
+            fprintf('  ctx: %d wiring relation(s) by the term search, %d other relation(s) naming it; evidence %d document(s)\n', ...
+                numel(searchedIds), numel(otherIds), numel(ev));
+            testCase.verifyNotEmpty(searchedIds, 'ctx has no wiring relation (nothing measured)');
+            testCase.verifyTrue(all(ismember(searchedIds, ev)), ...
+                'a wiring relation the term search finds is not in ctx''s evidence');
+            testCase.verifyFalse(any(ismember(otherIds, ev)), ...
+                'a relation that is not `connected to` is in ctx''s evidence');
+        end
+
         function testTheRecordedProbeStillReads(testCase)
             % the session's recorded probe is unaffected
             testCase.ready();
