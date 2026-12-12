@@ -490,6 +490,16 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             s = ndi.session.dir(testCase.SessionRoot);
             devs = s.daqsystem_load();
             if isempty(devs); devs = {}; elseif ~iscell(devs); devs = {devs}; end
+            % a manifest's session: its stored one, or, where membership is
+            % stated, the session index's (a v2 document stores none:
+            % [session membership is stated, not stored], Jess Haley,
+            % 2026-11-30; did-schema docs/did_v2_tenets.md T21)
+            isMine = @(b) strcmp(ndi.v2.sessionIdOf(b), s.id());
+            if ndi.v2.sessionIsStated()
+                memberDb = did2.database.sqlitedb(testCase.Result.destination);
+                memberDbCleanup = onCleanup(@() memberDb.close()); %#ok<NASGU>
+                isMine = @(b) manifestInSession(b, s.id(), memberDb);
+            end
             totalFound = 0;
             for k = 1:numel(devs)
                 nav = devs{k}.filenavigator;
@@ -501,7 +511,7 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
                 expected = 0;
                 for m = [manifests, passthrough]
                     b = m{1};
-                    if strcmp(ndi.v2.sessionIdOf(b), s.id()) && ...
+                    if isMine(b) && ...
                             (any(strcmp(ndi.v2.edgeIds(b, 'epoch_file_pattern_id'), navId)) || ...
                              any(strcmp(ndi.v2.edgeIds(b, 'filenavigator_id'), navId)) || ...
                              (~isempty(rigId) && any(strcmp(ndi.v2.edgeIds(b, 'acquisition_system_id'), rigId))))
@@ -760,6 +770,17 @@ for k = 1:numel(bodies)
         docId, k, bodies{k}, 0);
 end
 mksqlite(dbid, 'COMMIT');
+end
+
+function tf = manifestInSession(b, sid, db)
+%MANIFESTINSESSION B is in session SID: its stored session id when it has one
+%   (a passthrough v1 document), else the session index of DB.
+stored = char(ndi.v2.sessionIdOf(b));
+if ~isempty(stored)
+    tf = strcmp(stored, sid);
+    return;
+end
+tf = any(strcmp(cellstr(db.sessionsOf(char(ndi.document.idOf(b)))), sid));
 end
 
 function bodies = destinationBodies(dstPath)

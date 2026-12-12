@@ -164,13 +164,23 @@ originals = cell(1, numel(goneIds));
 for k = 1:numel(goneIds)
     originals{k} = db.get(goneIds{k});
 end
-for k = 1:numel(goneIds)
-    db.remove(goneIds{k});
+% ONE batch remove, not one remove per document: where membership is stated
+% each remove keeps the session index, and a batch defers that upkeep to its
+% end and rebuilds the index once when the batch is large (DID-matlab
+% did2.database.sqlitedb/remove; Decided by Jess Haley, 2026-12-03 [the
+% session index has a batch remove], [a batch remove rebuilds past 1% or
+% 200 documents]). The Dab map removes thousands (4737 replaced and 1133
+% removed in NDI Dab run 48909573843), one index update each when removed
+% one call at a time.
+if ~isempty(goneIds)
+    db.remove(goneIds);
 end
+phase(options.Verbose, tStart, sprintf('remove %d document(s)', numel(goneIds)));
 try
     if ~isempty(toAdd)
         db.add(toAdd, 'Validate', options.Validate);
     end
+    phase(options.Verbose, tStart, sprintf('add %d document(s)', numel(toAdd)));
 catch ME
     db.add(originals, 'Validate', false);
     rethrow(ME);
