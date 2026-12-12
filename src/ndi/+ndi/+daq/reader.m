@@ -370,7 +370,10 @@ classdef reader < ndi.ido & ndi.documentservice
             % database is v2 (ndi.session/writesV2), DOC is a cell array of the
             % v2 record (see NEWDOCUMENTV2); otherwise the v1 document.
             %
-            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2()
+            % once the schema retires `acquisition_reader` (ndi.v2.rigsAreStated;
+            % [DAQ setup is statements about the rig]) the v1 document
+            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2() ...
+                    && ~ndi.v2.rigsAreStated()
                 ndi_document_obj = ndi_daqreader_obj.newdocumentV2(ndi_session_obj, '');
                 return;
             end

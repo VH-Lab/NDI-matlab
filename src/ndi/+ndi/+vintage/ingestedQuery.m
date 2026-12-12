@@ -1,4 +1,4 @@
-function q = ingestedQuery(navigatorId, sessionId)
+function q = ingestedQuery(navigatorId, sessionId, systemId)
 %INGESTEDQUERY The query that finds a file navigator's ingested epochs, in every vintage.
 %
 %   Q = ndi.vintage.ingestedQuery(NAVIGATORID, SESSIONID) finds
@@ -11,6 +11,14 @@ function q = ingestedQuery(navigatorId, sessionId)
 %            (DID-matlab did2.convert.resolveEpochProbemap, mkIngestionManifest)
 %
 %   in session SESSIONID.
+%
+%   Q = ndi.vintage.ingestedQuery(NAVIGATORID, SESSIONID, SYSTEMID) also finds
+%   the `ingestion_manifest` documents whose `acquisition_system_id` is
+%   SYSTEMID, the rig's device (ndi.file.navigator/acquisitionSystemId):
+%   once rigs are stated a migrated manifest points at the device, not at a
+%   navigator (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+%   2026-12-11 [clock alignment edge names] (2), [rig v1 ids by own file;
+%   syncgraph rebuilt] (1)). SYSTEMID '' (the default) adds nothing.
 %
 %   did-schema #88, Decided by Jess Haley, 2026-10-22 [ingested epochs found]
 %   (V_eta_epoch_plan.md, "B1a"): an NDI vintage rule, so the classic
@@ -27,6 +35,7 @@ function q = ingestedQuery(navigatorId, sessionId)
 arguments
     navigatorId (1,:) char
     sessionId (1,:) char
+    systemId char = ''
 end
 
 entry = ndi.vintage.entryFor('epochfiles_ingested');
@@ -40,6 +49,9 @@ end
 byEdge = ndi.query('', 'depends_on', edges{1}, navigatorId);
 for k = 2:numel(edges)
     byEdge = byEdge | ndi.query('', 'depends_on', edges{k}, navigatorId);
+end
+if ~isempty(systemId)
+    byEdge = byEdge | ndi.query('', 'depends_on', 'acquisition_system_id', systemId);
 end
 q = ndi.vintage.isaQuery('epochfiles_ingested') & byEdge & ...
     ndi.v2.sessionScopeQuery(sessionId);   % none where membership is stated

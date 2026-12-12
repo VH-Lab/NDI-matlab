@@ -249,6 +249,12 @@ for k = 1:numel(docs)
     if isempty(patternId)
         patternId = docs{k}.dependency_value('filenavigator_id', 'ErrorIfNotFound', 0);
     end
+    if isempty(patternId)
+        % once rigs are stated the manifest names its rig's device
+        % (`acquisition_system_id`; [clock alignment edge names] (2), Jess
+        % Haley, 2026-12-11): the device is the system whose rows are its own
+        patternId = docs{k}.dependency_value('acquisition_system_id', 'ErrorIfNotFound', 0);
+    end
     [pm, cache, rowsUsed, wiringDeps, rep1] = probemapOf(ndi_session_obj, epochDocId, probemapClass, ...
         cache, patternId);
     report = addReport(report, rep1);
@@ -730,6 +736,16 @@ end
 p = sys.dependency_value('epoch_file_pattern_id', 'ErrorIfNotFound', 0);
 if isempty(p)
     p = sys.dependency_value('filenavigator_id', 'ErrorIfNotFound', 0);
+end
+if isempty(p) && ~ndi.v2.hasBlock(sys.document_properties, 'acquisition_configuration') ...
+        && ~ndi.v2.hasBlock(sys.document_properties, 'acquisition_system') ...
+        && ~ndi.v2.hasBlock(sys.document_properties, 'daqsystem')
+    % a stated rig: the wiring's parent is the rig's device, which the
+    % manifest names by `acquisition_system_id` (PATTERNID then); a row is
+    % its own when it is wired to that device ([DAQ setup is statements
+    % about the rig], [clock alignment edge names] (2))
+    tf = strcmp(char(sysId), char(patternId));
+    return;
 end
 tf = isempty(p) || strcmp(p, patternId);
 end

@@ -853,7 +853,15 @@ classdef syncgraph < ndi.ido
             % NEWDOCUMENTV2). Jess Haley 2026-11-03 [v2 line reads and writes
             % both] (did-schema did_v2_go_forward_class_audit.md): a v2
             % database is written as v2, a v1 database as v1.
-            if ~isempty(ndi_syncgraph_obj.session) && ndi_syncgraph_obj.session.writesV2()
+            % Once the schema retires `clock_alignment_policy` and
+            % `clock_alignment_configuration` (ndi.v2.rigsAreStated; [clock
+            % alignment setup is statements about the rigs], Jess Haley,
+            % 2026-12-10) the syncgraph and its rules are written as their v1
+            % documents, which ndi.session.dir reads as before; writing the
+            % rules as device relations is not built here (Proposed, not
+            % decided: see ndi.time.deviceAlignmentRules for the reader).
+            if ~isempty(ndi_syncgraph_obj.session) && ndi_syncgraph_obj.session.writesV2() ...
+                    && ~ndi.v2.rigsAreStated()
                 ndi_document_obj_set = ndi_syncgraph_obj.newdocumentV2();
                 return;
             end

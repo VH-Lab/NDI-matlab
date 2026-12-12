@@ -44,6 +44,10 @@ classdef bodies < ndi.file.navigator
         found   % containers.Map: 'recordings' -> struct array (a cache)
     end
 
+    properties (SetAccess = protected)
+        device_id = ''   % the rig device whose recordings these are (ndi.daq.rigFromFormats)
+    end
+
     methods
         function obj = bodies(varargin)
             arguments (Repeating)
@@ -51,6 +55,22 @@ classdef bodies < ndi.file.navigator
             end
             obj = obj@ndi.file.navigator(varargin{:});
             obj.found = containers.Map();
+        end
+
+        function id = acquisitionSystemId(obj)
+            % ACQUISITIONSYSTEMID - the rig device whose recordings these are
+            id = char(obj.device_id);
+        end
+
+        function obj = withDevice(obj, deviceId)
+            % WITHDEVICE - the same navigator, for the rig device DEVICEID
+            %
+            % Once rigs are stated (ndi.v2.rigsAreStated; did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ
+            % setup is statements about the rig]) no `acquisition_configuration`
+            % names this navigator: the recording statements name the rig's
+            % device by `acquisition_system_id` (readRecordings).
+            obj.device_id = char(deviceId);
         end
 
         function id = epochid(obj, epoch_number, epochfiles)
@@ -139,10 +159,21 @@ classdef bodies < ndi.file.navigator
             missing = {};
             systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
                 ndi.query('', 'depends_on', 'epoch_file_pattern_id', obj.id()) & inSession);
+            stated = isempty(systems) && ~isempty(obj.device_id);
+            if stated
+                % a stated rig: its device is the system the statements name
+                systems = S.database_search(ndi.query('base.id', 'exact_string', obj.device_id, ''));
+                if ~isempty(pattern)
+                    pattern = ['^(?:' pattern ')$'];   % a rig file pattern is matched whole
+                end
+            end
             for a = 1:numel(systems)
                 % the class's own name field, under either class name
                 % ([acquisition configuration renamed]; ndi.vintage.objectName)
                 sysName = ndi.vintage.objectName(systems{a});
+                if stated
+                    sysName = char(ndi.v2.blockOf(systems{a}.document_properties, 'entity', 'name', ''));
+                end
                 found = ndi.vintage.systemStatements(S, systems{a}.id(), inSession);
                 for c = 1:numel(found)
                     statements = found{c};
