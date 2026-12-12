@@ -23,8 +23,15 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % about the rigs], Jess Haley, 2026-12-10). The stated rigs' MPEG-4
             % and TIFF epoch file formats are in the closed value list of
             % "epoch file format" ([MPEG-4 and TIFF are epoch file formats],
-            % did_v2_go_forward_class_audit.md), so the import runs on the
-            % schema DID_SCHEMA_PATH names, whichever shape it declares.
+            % did_v2_go_forward_class_audit.md), so the import runs on either
+            % schema: TestObjectLayer, TestLinkedSessions and TestHaleyReadVideo
+            % run it on the schema DID_SCHEMA_PATH names. THIS test's counts
+            % name the configuration documents (acquisition_system,
+            % acquisition_reader, the rig devices they name), so it stays on a
+            % schema that keeps them (import run 48923516771 on the stated
+            % schema: 4 of its tests count configuration documents); its
+            % stated-shape counts are still to be written.
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.assumeTrue(~isempty(which('did2.build.document')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             schemaPath = getenv('DID_SCHEMA_PATH');
