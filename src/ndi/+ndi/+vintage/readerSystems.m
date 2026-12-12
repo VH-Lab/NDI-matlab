@@ -1,4 +1,4 @@
-function systems = readerSystems(S, readerId, inSession)
+function [systems, soughtIds] = readerSystems(S, readerId, inSession)
 %READERSYSTEMS The acquisition systems a daq reader reads, in either shape.
 %
 %   SYSTEMS = ndi.vintage.readerSystems(S, READERID, INSESSION) is a cell of
@@ -14,10 +14,22 @@ function systems = readerSystems(S, readerId, inSession)
 %   system: a recording names it by acquisition_system_id ([clock alignment
 %   edge names] (3)), and its clocks are its own.
 %
+%   [SYSTEMS, SOUGHTIDS] = ndi.vintage.readerSystems(...) also gives the ids
+%   of the systems the answer depends on: the configurations found, or the
+%   rig device the reader's assertion names, whether or not that device is
+%   stored. A derived row read through this answer records them
+%   (ndi.vintage.ingestedArchives), so adding or removing the system drops
+%   the row: the device is not an edge target of the reader's assertion's
+%   other documents, and without it a row read before the device was
+%   removed outlived it (NDI B run 48931819773, epochIndexEquivalence:
+%   26 mismatches, all "reader after removing the system").
+%
 %   See also ndi.vintage.ingestedArchive, ndi.vintage.ingestedArchives.
+soughtIds = {};
 systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
     ndi.query('', 'depends_on', 'reader_id', readerId) & inSession);
 if ~isempty(systems) || isempty(readerId)
+    soughtIds = idsOf(systems);
     return;
 end
 a = S.database_search(ndi.query('base.id', 'exact_string', readerId, ''));
@@ -28,6 +40,14 @@ dev = ndi.v2.edgeIds(a{1}.document_properties, 'entity_id');
 if isempty(dev)
     return;
 end
+soughtIds = {char(dev{1})};
 systems = S.database_search(ndi.query('base.id', 'exact_string', char(dev{1}), ''));
 if ~iscell(systems); systems = {}; end
+end
+
+function ids = idsOf(docs)
+ids = {};
+if iscell(docs) && ~isempty(docs)
+    ids = cellfun(@(d) char(d.id()), reshape(docs, 1, []), 'UniformOutput', false);
+end
 end

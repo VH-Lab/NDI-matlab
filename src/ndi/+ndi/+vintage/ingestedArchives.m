@@ -119,9 +119,12 @@ for a = 1:numel(anchors)
 end
 
 % ---- this reader's systems and their recordings of those epochs ---------
-systems = ndi.vintage.readerSystems(S, readerId, inSession);   % a configuration, or a stated rig's device
+% SYSTEMDEPS: the systems the answer was read through, recorded in every
+% epoch's derived row (ndi.vintage.readerSystems) so that removing or adding
+% a stated rig's device drops the rows read through it
+[systems, systemDeps] = ndi.vintage.readerSystems(S, readerId, inSession);   % a configuration, or a stated rig's device
 if isempty(systems) || isempty(anchors)
-    D = noRecordingDeps(epochIds, entityIdsOf, anchors, anchorRows);
+    D = withDeps(noRecordingDeps(epochIds, entityIdsOf, anchors, anchorRows), systemDeps);
     return;
 end
 % every statement timed by these anchors (shared, light: edges only), kept
@@ -168,7 +171,7 @@ end
 logs = ndi.vintage.ingestedStimulusLogBodies(S, readerId, epochIds);
 others = otherSystemsAnchorIds(allStatements, sysIds);
 if isempty(statements) && logs.Count == 0
-    D = noRecordingDeps(epochIds, entityIdsOf, anchors, anchorRows);
+    D = withDeps(noRecordingDeps(epochIds, entityIdsOf, anchors, anchorRows), systemDeps);
     return;
 end
 
@@ -187,6 +190,7 @@ if options.ClocksOnly
     % built per epoch): see clocksOnly below
     [C, D] = clocksOnly(S, bq, epochIds, entityIdsOf, anchors, anchorRows, statements, ...
         statementRows, logs, others, devices);
+    D = withDeps(D, systemDeps);
     if isa(C, 'containers.Map')
         M = C;
         return;
@@ -262,6 +266,17 @@ for e = 1:numel(epochIds)
     rows = [];
     if isKey(anchorRows, lid); rows = unique(anchorRows(lid)); end
     D(lid) = [reshape(entityIdsOf(lid), 1, []), reshape(aIds(rows), 1, [])];
+end
+end
+
+function D = withDeps(D, ids)
+% every epoch's recorded reads, and IDS
+if isempty(ids)
+    return;
+end
+k = D.keys;
+for e = 1:numel(k)
+    D(k{e}) = [reshape(D(k{e}), 1, []), reshape(ids, 1, [])];
 end
 end
 
