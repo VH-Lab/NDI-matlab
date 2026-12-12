@@ -44,6 +44,7 @@ for k = 1:numel(dbs)
     for i = 1:numel(docs)
         sids = [sids, configurationSessions(db, docs{i}.toStruct())]; %#ok<AGROW>
     end
+    sids = [sids, statedRigSessions(db)]; %#ok<AGROW>   % rigs stated by their devices
     v2file = fullfile(dbs(k).folder, dbs(k).name);
     db.close();
 end
@@ -335,5 +336,42 @@ end
 devices = ndi.v2.edgeIds(c, 'device_id');
 for d = reshape(devices, 1, [])
     sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
+end
+end
+
+function sids = statedRigSessions(db)
+%STATEDRIGSESSIONS The sessions of the rigs stated in the did2 database DB.
+%   Once did-schema retires the configuration classes ([DAQ setup is
+%   statements about the rig], Jess Haley, 2026-12-10) a rig is its device
+%   and its "epoch file format" assertions (EMPTY:0000548); its sessions are
+%   the assertion's stored one where the schema stores one, else the
+%   device's from the session index ([every rig states its session]). The
+%   same reading as ndi.vintage.epochIndexBuild's local statedRigSessions.
+sids = {};
+if ~ndi.v2.rigsAreStated()
+    return;
+end
+field = 'statement.variable.node';
+if ndi.v2.isFlat()
+    field = ndi.v2.flatFieldName('statement', 'variable.node');
+end
+docs = db.search(did2.query('', 'isa', 'assertion') & ...
+    did2.query(field, 'exact_string', 'EMPTY:0000548'));
+seen = {};
+for i = 1:numel(docs)
+    a = docs{i}.toStruct();
+    sid = char(did2.schema.cache.sessionIdOf(a));
+    if ~isempty(sid)
+        sids{end+1} = sid; %#ok<AGROW>
+        continue;
+    end
+    if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionsOf')
+        continue;
+    end
+    for d = reshape(ndi.v2.edgeIds(a, 'entity_id'), 1, [])
+        if any(strcmp(seen, d{1})); continue; end
+        seen{end+1} = d{1}; %#ok<AGROW>
+        sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
+    end
 end
 end
