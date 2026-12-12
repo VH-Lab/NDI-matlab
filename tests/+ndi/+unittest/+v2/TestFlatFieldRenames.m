@@ -12,11 +12,16 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
 %   part: file_created -> file_creation_timestamp, file_modified ->
 %   file_modification_timestamp (Waltham-Data-Science/did-schema#414).
 %
-%   The class setup takes two copies of the loaded schema set:
-%     Tmp   as it is: the renamed fields declared under their new names
-%           (entity.json, epoch_file_pattern.json, data_body.json), as
-%           did-schema `main` declares them;
-%     Kept  the old names declared again, in the copy only.
+%   The class setup loads a set that keeps epoch_file_pattern
+%   (ndi.unittest.flat.useConfigurationSchema: did-schema `main` retires it,
+%   so CI reads did-schema at 8f79be1d, whose class files declare the old
+%   names) and takes two copies of it:
+%     Tmp   the renamed fields declared under their new names (entity.json,
+%           epoch_file_pattern.json, data_body.json), as did-schema `main`
+%           declares them;
+%     Kept  the old names declared.
+%   Each copy is renamed only where it does not already declare the name it
+%   is made to declare.
 %   A rename is routed through the class that declares the field and made
 %   only when that class declares the new name and not the old one, so a
 %   field of another class with the same name keeps its name, and Kept
@@ -43,17 +48,22 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.Src = did2.schema.cache.shared().schemaPath;
+            pairs = renamePairs();
             tmp = tempname;
             mkdir(tmp);
             testCase.addTeardown(@() rmdir(tmp, 's'));
             did2.schema.cache.copySchemaSet(testCase.Src, tmp);
+            for k = 1:size(pairs, 1)
+                renameDeclared(ndi.v2.schemaFile(tmp, [pairs{k, 3} '.json']), ...
+                    pairs{k, 1}, pairs{k, 2});
+            end
             testCase.Tmp = tmp;
             kept = tempname;
             mkdir(kept);
             testCase.addTeardown(@() rmdir(kept, 's'));
             did2.schema.cache.copySchemaSet(testCase.Src, kept);
-            pairs = renamePairs();
             for k = 1:size(pairs, 1)
                 renameDeclared(ndi.v2.schemaFile(kept, [pairs{k, 3} '.json']), ...
                     pairs{k, 2}, pairs{k, 1});
@@ -200,12 +210,16 @@ end
 function renameDeclared(file, oldName, newName)
 % rename the field OLDNAME the class file declares (a text edit of its one
 % `"name": "<old>"`; the file must hold exactly one), as
-% ndi.unittest.v2.TestFlatFieldNames does
+% ndi.unittest.v2.TestFlatFieldNames does. A file that already declares
+% NEWNAME, and not OLDNAME, is left as it is.
 if ~isfile(file)
     error('TestFlatFieldRenames:anchor', 'no class file %s', file);
 end
 txt = fileread(file);
 pat = ['"name": "' oldName '"'];
+if ~contains(txt, pat) && numel(strfind(txt, ['"name": "' newName '"'])) == 1
+    return;
+end
 n = numel(strfind(txt, pat));
 if n ~= 1
     error('TestFlatFieldRenames:anchor', '%s holds %d of %s, not 1', file, n, pat);

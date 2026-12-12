@@ -171,18 +171,29 @@ jobs:
           [ "$s" = "$DID_SCHEMA_SHA" ] || { echo "::error::did-schema is at $s, resolved $DID_SCHEMA_SHA"; exit 1; }
           [ "$d" = "$DID_MATLAB_SHA" ] || { echo "::error::DID-matlab is at $d, resolved $DID_MATLAB_SHA"; exit 1; }
 
-      # The configuration classes for the tests written in the configuration
-      # shape (ndi.unittest.flat.useConfigurationSchema): the assembled set
-      # leaves did-schema's retire classes (schemas/did_v2/retiring/) out, so
-      # the helper adds those it needs to its temporary copy from here. Until
-      # the nested-v2 code was removed (did-schema #414, [no nested v2; layout
-      # switch is temporary]) this was a nested schema set
-      # (DID_NESTED_SCHEMA_PATH) read at did-schema 8f79be1d.
-      - name: Point at did-schema's retire classes (DID_RETIRING_SCHEMA_PATH)
+      # The configuration schema set for the tests written in the
+      # configuration shape (ndi.unittest.flat.useConfigurationSchema): a set
+      # that keeps the configuration classes, which did-schema main retires
+      # ([DAQ setup is statements about the rig], [clock alignment setup is
+      # statements about the rigs]). It is did-schema at 8f79be1d, the last
+      # main commit that keeps them, read flat as every v2 set is ([no nested
+      # v2; layout switch is temporary]; until the nested-v2 code was removed,
+      # did-schema #414, it was the nested set DID_NESTED_SCHEMA_PATH). The
+      # assemble step fails if the set lacks the classes.
+      - name: Check out did-schema 8f79be1d as the configuration schema set
+        uses: actions/checkout@v4
+        with:
+          repository: Waltham-Data-Science/did-schema
+          ref: 8f79be1d89607dc2fad7d185f39eeab88784b45d
+          path: did-schema-configuration
+
+      - name: Assemble the configuration schema set (DID_CONFIGURATION_SCHEMA_PATH)
         run: |
-          d="${GITHUB_WORKSPACE}/did-schema/schemas/did_v2/retiring"
-          echo "DENOMINATOR: $(ls "$d"/*.json | wc -l) retire class file(s) in $d from did-schema@$(git -C did-schema rev-parse --short HEAD)"
-          echo "DID_RETIRING_SCHEMA_PATH=$d" >> "$GITHUB_ENV"
+          mkdir -p "${GITHUB_WORKSPACE}/eta-schemas-configuration"
+          bash .github/scripts/assemble_did_schema_set.sh did-schema-configuration "${GITHUB_WORKSPACE}/eta-schemas-configuration"
+          bash .github/scripts/check_configuration_schema_set.sh "${GITHUB_WORKSPACE}/eta-schemas-configuration"
+          echo "DENOMINATOR: $(ls "${GITHUB_WORKSPACE}/eta-schemas-configuration" | wc -l) schema file(s) from did-schema@$(git -C did-schema-configuration rev-parse --short HEAD)"
+          echo "DID_CONFIGURATION_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas-configuration" >> "$GITHUB_ENV"
 
       - name: Assemble the did_v2 schema set (did-schema main, final classes only)
         run: |
