@@ -612,7 +612,16 @@ for k = 1:numel(bodies)
         return;
     end
 end
+% what was found, so a failure says where the count was lost
+seen = cell(1, numel(bodies));
+for k = 1:numel(bodies)
+    q = bodies{k}.document_properties;
+    seen{k} = sprintf('%s (class %s; chain %s; top-level fields %s)', ...
+        char(bodies{k}.id()), char(q.document_class.class_name), ...
+        strjoin(ndi.v2.classChain(q), '/'), strjoin(fieldnames(q), ','));
+end
 error('NDI:gene:makePyramid:noGeneCount', ...
     ['The gene list %s is neither a v1 geneList nor a v2 gene list term with ' ...
-     'a body that states its number of genes.'], geneListDoc.id());
+     'a body that states its number of genes. Documents whose owner_id edge ' ...
+     'names it: %d [%s].'], geneListDoc.id(), numel(bodies), strjoin(seen, '; '));
 end % localGeneCount
