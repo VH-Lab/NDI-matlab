@@ -884,8 +884,11 @@ function result = local(path, options)
         %       batch 2 (a), 2026-11-26); no observation is written
         %   BATCH-PASS-CHANGES: NONE -- every label is left as pass 1 wrote
         %       it, for the final v1 stamp, with its carry register row
-        %   BATCH-PASS-REMOVES: NONE -- every label is left for a later
-        %       reader
+        %   A label on an image that took it as its variable is consumed
+        %   (Jess Haley, 2026-12-11 and 2026-12-12: an image's label is its
+        %   variable; labelled masks migrate, maps wait for the dataset
+        %   map); every other label is left for a later reader.
+        %   BATCH-PASS-REMOVES: ontologyLabel(of an image)
         try
             noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, ontologyLabelReport] = ...
@@ -895,12 +898,14 @@ function result = local(path, options)
                 fprintf(['[migrate step]   ontology labels: %d of %d document(s) read are ' ...
                     'labels; carried with a row: %d (target with a subject and a time %d, ' ...
                     'target with no subject %d, no time reference %d, no edge %d, target ' ...
-                    'absent %d, no node %d, outside the template %d); converted %d\n'], ...
+                    'absent %d, no node %d, outside the template %d); converted %d; ' ...
+                    'consumed by their image %d\n'], ...
                     olr.labels_passthrough, olr.documents_inspected, numel(olr.carry_rows), ...
                     olr.carried_target_has_subject_and_time, olr.blocked_target_has_no_subject, ...
                     olr.unresolved_target_no_time_reference, olr.unresolved_no_document_edge, ...
                     olr.unresolved_target_not_in_batch, olr.unresolved_no_ontology_node, ...
-                    olr.unresolved_unplaced_fields, olr.labels_replaced);
+                    olr.unresolved_unplaced_fields, olr.labels_replaced, ...
+                    olr.image_labels_consumed);
             end
         catch ME
             stepErrors(end+1) = struct('step', 'ontologyLabelSubjectsFailed', 'message', ME.message); %#ok<AGROW>
@@ -3189,6 +3194,24 @@ function [convertResult, report] = resolveOntologyLabelSubjects(convertResult, o
     report.labels_replaced     = 0;
     report.refold_quarantined  = 0;
     report.changed             = false;
+    % [an image's label is its variable] (Jess Haley, 2026-12-11) and
+    % [labelled masks migrate; maps wait for the dataset map] (2026-12-12): a
+    % label whose image took it as its variable is consumed
+    % (ontologyLabelSubjects REPORT.consumed_ids)
+    if ~isempty(report.consumed_ids)
+        kept = {};
+        for k = 1:numel(convertResult.migrated)
+            d = convertResult.migrated{k};
+            if ndi.migrate.internal.isOntologyLabelClass(d.className()) ...
+                    && any(strcmp(char(did2.document.idOf(d.toStruct())), report.consumed_ids))
+                continue;
+            end
+            kept{end+1} = d; %#ok<AGROW>
+        end
+        convertResult.migrated = kept;
+        convertResult.summary = recountSummary(convertResult);
+        report.changed = true;
+    end
     if isempty(plan)
         return;
     end
