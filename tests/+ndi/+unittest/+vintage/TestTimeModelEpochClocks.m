@@ -40,6 +40,15 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function writeSession(testCase)
+            % the fixture's rigs are in the configuration shape (written as
+            % acquisition configurations, or v1 daqsystems whose file kinds
+            % have no decided format term, so they are not stated), which
+            % did-schema retires on the flat-switch branch ([DAQ setup is
+            % statements about the rig], [clock alignment setup is statements
+            % about the rigs], Jess Haley, 2026-12-10); tested on a schema
+            % that keeps it, as the other configuration-shape fixtures are
+            % (NDI 08b7778dd, DID-matlab 5283210a)
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.assumeTrue(~isempty(which('did2.convert.epochTime')) ...
                 && ~isempty(which('did2.convert.timeModel')), ...
                 'did2.convert.epochTime (DID-matlab V2, #580) is not on the path');

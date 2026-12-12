@@ -788,7 +788,12 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 catch
                     continue;   % the v1 database beside it
                 end
-                if ~isempty(db.search(did2.query('', 'isa', 'acquisition_configuration') | did2.query('', 'isa', 'acquisition_system')))
+                % a migrated session holds entities (its session, its rigs'
+                % devices) in either rig shape; a rig's configuration
+                % document exists only where the schema keeps the class
+                % ([DAQ setup is statements about the rig])
+                if ~isempty(db.search(did2.query('', 'isa', 'acquisition_configuration') | ...
+                        did2.query('', 'isa', 'acquisition_system') | did2.query('', 'isa', 'entity')))
                     v2file = fullfile(dbs(k).folder, dbs(k).name);
                 end
                 db.close();
