@@ -238,6 +238,11 @@ classdef TestSyncruleParameters < matlab.unittest.TestCase
             testCase.verifyEqual({n.inputEdge, n.outputEdge}, {'input_id', 'output_id'});
             % the loaded schema's own answer is one of the two pairs, and
             % it is a pair the class declares
+            % (the class is clock_alignment_configuration, which did-schema
+            % retires on the flat-switch branch, [clock alignment setup is
+            % statements about the rigs], Jess Haley, 2026-12-10: asked of a
+            % schema that keeps it)
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             n = ndi.vintage.syncConfigurationNames();
             s = did2.schema.cache.shared().getClass('clock_alignment_configuration');
             d = s.depends_on;

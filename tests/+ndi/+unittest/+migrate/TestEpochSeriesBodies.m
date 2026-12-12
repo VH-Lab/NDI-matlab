@@ -134,10 +134,17 @@ end
 function s = jhPositionTriple(uid)
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 c = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));
+% the element as the calculation's instrument only where the loaded schema
+% declares `instrument_id` on a calculation: [no rig edges on calculations]
+% (Jess Haley, 2026-12-11) declares it on observation and manipulation only
+instrument = {};
+if did2.convert.declaresEdge('calculation', 'instrument_id')
+    instrument = {'InstrumentId', 'el_pos'};
+end
 pos = did2.build.statement('calculation', 'worm_1', ...
     struct('node', 'PATO:0000140', 'name', 'position'), [], ...
     'DataBody', true, 'TimeReferenceIds', {'tr_1'}, 'Id', 'ee_pos', ...
-    'InstrumentId', 'el_pos', 'Edges', struct('coordinate_system_id', 'cs_1'), ...
+    instrument{:}, 'Edges', struct('coordinate_system_id', 'cs_1'), ...
     'SessionId', 'sess_1', 'Validate', false, 'ValueKind', 'position');
 body = jhBody({'ee_pos'}, 'body_pos', uid);
 el = did2.build.document('entity', struct(ndi.v2.flatFieldName('entity', 'type'), struct('node', '', 'name', 'device'), ...   % entity_type flat

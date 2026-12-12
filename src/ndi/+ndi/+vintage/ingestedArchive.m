@@ -168,8 +168,7 @@ anchorIds = cellfun(@(d) d.id(), anchors, 'UniformOutput', false);
 % ---- this reader's systems and their recordings of the epoch ---------
 % INTERIM (ndi.vintage.sessionConfigurations): in the session and through
 % its rigs, until [DAQ setup is statements about the rig] lands
-systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
-    ndi.query('', 'depends_on', 'reader_id', readerId) & inSession);
+systems = ndi.vintage.readerSystems(S, readerId, inSession);   % a configuration, or a stated rig's device
 statements = {};
 if ~isempty(anchors) && ~isempty(systems)
     statements = S.database_search(ndi.v2.isaQuery('statement') & ...
@@ -236,6 +235,9 @@ end
 devices = {};
 for k = 1:numel(systems)
     devices = [devices, ndi.vintage.edgeTargets(systems{k}, 'device_id')]; %#ok<AGROW>
+    if ndi.v2.hasBlock(systems{k}.document_properties, 'entity')
+        devices{end+1} = char(systems{k}.id()); %#ok<AGROW>   % a stated rig's device
+    end
 end
 A = archiveOf(S, epochId, anchors, statements, bodies, options.Channels, devices);
 end
