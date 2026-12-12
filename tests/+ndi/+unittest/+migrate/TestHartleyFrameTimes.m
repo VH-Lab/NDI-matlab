@@ -44,15 +44,25 @@ classdef TestHartleyFrameTimes < matlab.unittest.TestCase
             testCase.verifyEqual(out{1}, T.calc('rf_1', 'pres_1', times), 'unchanged');
         end
 
-        function testACopyThatDoesNotMatchIsKeptAndListed(testCase)
+        function testACopyThatDoesNotMatchIsCarriedWithItsTwinAndBodies(testCase)
+            % "a calculation whose rebuild does not match is carried as v1"
+            % (carry-212): the pass names the statement pair (hartley_calc's
+            % null-probability twin shares every edge) and the bodies they
+            % own; ndi.migrate.local swaps them for the v1 source
             T = ndi.unittest.migrate.TestHartleyFrameTimes;
+            ft = [10.0 10.0167 10.04];
+            twin = T.calc('rf_1p', 'pres_1', ft);
+            other = T.calc('rf_2', 'pres_9', ft);
+            body = T.body('sb_1', 'rf_1p');
             [out, rep] = ndi.migrate.internal.hartleyFrameTimes( ...
-                {T.calc('rf_1', 'pres_1', [10.0 10.0167 10.04])}, ...
+                {T.calc('rf_1', 'pres_1', ft), twin, other, body}, ...
                 T.plan('pres_1', [10.0 10.0167 10.0333]), {'pres_1'});
             testCase.verifyEqual(rep.dropped, 0);
-            testCase.verifyEqual(rep.mismatch, 1);
-            testCase.verifyEqual(rep.mismatch_ids, {'rf_1'});
-            testCase.verifyEqual(out{1}, T.calc('rf_1', 'pres_1', [10.0 10.0167 10.04]));
+            testCase.verifyEqual(rep.mismatch, 2, 'the statement and its twin');
+            testCase.assertNumElements(rep.carry, 1, 'one carry for the pair');
+            testCase.verifyEqual(sort(rep.carry(1).calc_ids), {'rf_1', 'rf_1p'});
+            testCase.verifyEqual(sort(rep.carry(1).remove_ids), {'rf_1', 'rf_1p', 'sb_1'});
+            testCase.verifyEqual(out{1}, T.calc('rf_1', 'pres_1', ft), 'unchanged here');
         end
     end
 
@@ -70,6 +80,13 @@ classdef TestHartleyFrameTimes < matlab.unittest.TestCase
                 'text', '4');
             s.interaction = struct('method', struct('term', struct('node', 'EDAM:operation_2945', ...
                 'name', 'Data analysis'), 'parameters', [p1, p2]));
+        end
+
+        function b = body(id, ownerId)
+            b = struct();
+            b.document_class = struct('class_name', 'sampled_body');
+            b.base = struct('id', id, 'session_id', 'sess');
+            b.depends_on = struct('name', 'owner_id', 'value', ownerId);
         end
 
         function p = plan(presentationId, frameTimes)
