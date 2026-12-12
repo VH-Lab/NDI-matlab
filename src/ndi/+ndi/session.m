@@ -265,7 +265,14 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                         rx = varargin{i+1};
                     end
                 end
-                stated = ndi.daq.statedRigs(ndi_session_obj, 'NameRegexp', rx);
+                if isempty(rx)
+                    % every name matched, so dev_doc is every configuration
+                    % of the session (its own and its rigs'): statedRigs
+                    % reads them instead of searching for them again
+                    stated = ndi.daq.statedRigs(ndi_session_obj, 'Configurations', dev_doc);
+                else
+                    stated = ndi.daq.statedRigs(ndi_session_obj, 'NameRegexp', rx);
+                end
                 dev = [dev, reshape(stated, 1, [])];
             end
 
