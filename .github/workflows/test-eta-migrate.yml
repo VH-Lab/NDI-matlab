@@ -143,17 +143,22 @@ jobs:
       # (ndi.unittest.flat.useNestedSchema): did-schema main, nested until the
       # flat-layout switch (did-schema #414), whichever did-schema this job
       # loads, so those tests run (and are not filtered) on either schema.
-      - name: Check out did-schema main as the nested schema set
+      # did-schema main is flat since the switch merged (did-schema #539,
+      # 2c6cc40e, 2026-12-12), so the nested set is read at the last main
+      # commit before it, 8f79be1d (nested layout, keeps the configuration
+      # classes). The assemble step below fails if the set it gets is flat.
+      - name: Check out did-schema's last nested main as the nested schema set
         uses: actions/checkout@v4
         with:
           repository: Waltham-Data-Science/did-schema
-          ref: main
+          ref: 8f79be1d89607dc2fad7d185f39eeab88784b45d
           path: did-schema-nested
 
-      - name: Assemble did-schema main as the nested schema set (DID_NESTED_SCHEMA_PATH)
+      - name: Assemble the nested schema set (DID_NESTED_SCHEMA_PATH)
         run: |
           mkdir -p "${GITHUB_WORKSPACE}/eta-schemas-nested"
           bash .github/scripts/assemble_did_schema_set.sh did-schema-nested "${GITHUB_WORKSPACE}/eta-schemas-nested"
+          bash .github/scripts/check_nested_schema_set.sh "${GITHUB_WORKSPACE}/eta-schemas-nested"
           echo "DENOMINATOR: $(ls "${GITHUB_WORKSPACE}/eta-schemas-nested" | wc -l) nested schema file(s) from did-schema@$(git -C did-schema-nested rev-parse --short HEAD)"
           echo "DID_NESTED_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas-nested" >> "$GITHUB_ENV"
 
