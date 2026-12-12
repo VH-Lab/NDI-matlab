@@ -106,8 +106,8 @@ end
 % ---- units: cell / Group children of derived_from onto a probe ----------
 units = {};
 if ~isempty(cellsGroups)
-    derived = edgeRows(S, elementRelationQuery('derived_from') & ...
-        (ndi.vintage.edgeIn('child_id', cellsGroups) | ndi.vintage.edgeIn('child', cellsGroups)), ...
+    derived = relationRows(S, 'derived_from', ...
+        ndi.vintage.edgeIn('child_id', cellsGroups) | ndi.vintage.edgeIn('child', cellsGroups), ...
         {'child_id', 'child', 'parent_id', 'parent'});
     [childOf, parentOf, relIds] = relationEnds(derived);
     keep = ~cellfun(@isempty, childOf) & ~cellfun(@isempty, parentOf) & ismember(childOf, cellsGroups);
@@ -141,8 +141,8 @@ if ~isempty(cellsGroups)
     % ---- ensembles: Group units with members ----------------------------
     groups = units(strcmp(values(typeOf, units), 'group'));
     if ~isempty(groups)
-        members = edgeRows(S, elementRelationQuery('member_of') & ...
-            (ndi.vintage.edgeIn('parent_id', groups) | ndi.vintage.edgeIn('parent', groups)), ...
+        members = relationRows(S, 'member_of', ...
+            ndi.vintage.edgeIn('parent_id', groups) | ndi.vintage.edgeIn('parent', groups), ...
             {'parent_id', 'parent'});
         into = groupDocs(containers.Map('KeyType', 'char', 'ValueType', 'any'), members);
         for k = 1:numel(groups)
@@ -189,6 +189,73 @@ for k = 1:numel(rows)
 end
 end
 
+function rows = relationRows(S, handle, ends, names)
+% the edges NAMES of the directed relations of term HANDLE matching ENDS (an
+% edge query), as edgeRows(S, elementRelationQuery(HANDLE) & ENDS, NAMES)
+% gives them, in its order. The relation term is read as two values of the
+% relations ENDS finds (database_search_values), not searched: on a flat
+% schema the term's path `relation.node` begins with the name of the class
+% `relation`, so DID-matlab reads a term on it both as a field path and as
+% a class-prefixed one ([class-prefixed reads through the switch window],
+% Jess Haley, 2026-12-03) and rechecks every match by decoding it
+% (did2.database.compileQuery classPrefixOf). Read as values, the path is a
+% queryable field and nothing is decoded. NDI Dab run 48980032429 (profile):
+% the `connected to` search decoded and rechecked 600 wiring relations, 1.0 s
+% of a 3.3 s getelements; the elements read is held to v1's speed (Jess
+% Haley, 2026-11-06: "Speed can't be slower than v1"). A relation matches as
+% the search matched it: its node is one of the handle's nodes, or its name
+% one of the handle's names (ndi.v2.vocabQuery).
+q = ndi.query('', 'isa', 'directed_relation', '') & ends;
+if ~ismethod(S, 'database_search_values') || ~ismethod(S, 'database_search_edges')
+    rows = edgeRows(S, elementRelationQuery(handle) & ends, names);
+    return;
+end
+vals = S.database_search_values(q, {ndi.v2.layoutPath('directed_relation', 'relation.node'), ...
+    ndi.v2.layoutPath('directed_relation', 'relation.name')});
+if ~isstruct(vals)
+    rows = edgeRows(S, elementRelationQuery(handle) & ends, names);
+    return;
+end
+[nodes, termNames] = handleTerms(handle);
+keep = {};
+for k = 1:numel(vals)
+    node = vals(k).values{1};
+    name = vals(k).values{2};
+    if (ischar(node) && any(strcmp(node, nodes))) || (ischar(name) && any(strcmp(name, termNames)))
+        keep{end+1} = char(vals(k).doc_id); %#ok<AGROW>
+    end
+end
+rows = edgeRows(S, q, names);
+if ~isempty(rows)
+    rows = rows(ismember({rows.doc_id}, keep));
+end
+end
+
+function [nodes, names] = handleTerms(handle)
+% the nodes and names ndi.v2.vocabQuery('relation', HANDLE) searches for
+V = ndi.v2.vocabNodes('relation');
+h = char(handle);
+if isKey(V.nameHandle, h)
+    h = V.nameHandle(h);
+end
+names = {h};
+nodes = {};
+i = find(strcmp(V.handles, h), 1);
+if ~isempty(i)
+    nodes = cellstr(V.nodes{i});
+    stored = V.storedName(h);
+    if ~isempty(stored), names{end+1} = char(stored); end
+    allNames = keys(V.nameHandle);
+    for j = 1:numel(allNames)
+        if strcmp(V.nameHandle(allNames{j}), h)
+            names{end+1} = allNames{j}; %#ok<AGROW>
+        end
+    end
+end
+nodes = unique(nodes, 'stable');
+names = unique(names, 'stable');
+end
+
 function m = groupDocs(m, rows)
 % target id -> the ids of the documents whose edge names it, in row order;
 % grouped at once and appended to M once per target, not once per row
@@ -227,8 +294,8 @@ function m = probeLinks(S, devices)
 m = containers.Map('KeyType', 'char', 'ValueType', 'any');
 obs = edgeRows(S, ndi.v2.isaQuery('interaction') & ndi.vintage.edgeIn('instrument_id', devices), ...
     {'instrument_id'});
-wiring = edgeRows(S, elementRelationQuery('connected_to') & ...
-    (ndi.vintage.edgeIn('child_id', devices) | ndi.vintage.edgeIn('child', devices)), ...
+wiring = relationRows(S, 'connected_to', ...
+    ndi.vintage.edgeIn('child_id', devices) | ndi.vintage.edgeIn('child', devices), ...
     {'child_id', 'child'});
 m = groupDocs(m, obs);
 m = groupDocs(m, wiring);
