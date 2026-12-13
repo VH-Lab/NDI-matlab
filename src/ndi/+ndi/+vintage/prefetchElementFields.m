@@ -454,12 +454,10 @@ paths = {'statement.variable.node', 'statement.variable.name', ...
 if withText
     paths{end+1} = 'text.value[*].text';
 end
-if ndi.v2.isFlat()
-    % the same values at their flat paths (did-schema #414): no class block,
-    % and each kind's cell under the name the schema gives it
-    % ([a quantity cell is named for its kind])
-    paths = flatPaths(paths);
-end
+% the values at their flat paths (did-schema #414): no class block, and
+% each kind's cell under the name the schema gives it ([a quantity cell is
+% named for its kind])
+paths = flatPaths(paths);
 vals = [];
 edges = [];
 if ismethod(S, 'database_search_values') && ismethod(S, 'database_search_edges')

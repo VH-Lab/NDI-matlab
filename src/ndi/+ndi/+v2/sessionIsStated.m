@@ -1,8 +1,7 @@
 function tf = sessionIsStated()
 %SESSIONISSTATED True when a v2 document's session is stated, never stored on it.
 %
-%   TF = ndi.v2.sessionIsStated() is true when the loaded v2 schema is flat
-%   (ndi.v2.isFlat: did_schema_meta.json carries `"layout": "flat"`) AND its
+%   TF = ndi.v2.sessionIsStated() is true when the loaded v2 schema's
 %   root class (`base`, or `document` where the schema has no `base`)
 %   declares no `session_id` field and no `session_id` edge. Then no NDI
 %   writer puts a session id on a v2 document, and a session's documents are
@@ -12,8 +11,9 @@ function tf = sessionIsStated()
 %   2026-11-30 [session membership is stated, not stored]; 2026-12-09
 %   [session query is member_of_session]; Waltham-Data-Science/did-schema#414.
 %
-%   False with no layout key (did-schema `main`: nothing changes), and on a
-%   flat schema that still declares the field or the edge (did2.build would
+%   Every v2 document is flat ([no nested v2; layout switch is temporary],
+%   Jess Haley, 2026-12-01), so the layout is not asked. False on a schema
+%   that still declares the field or the edge (did2.build would
 %   refuse a document without it). A did_v1 document carried whole keeps its
 %   base.session_id on every schema; the index reads it.
 %
@@ -25,7 +25,7 @@ function tf = sessionIsStated()
 %   did2.schema.cache.shared() instance (setSchemaPath builds a new one, so
 %   a change of schema path recomputes it).
 %
-%   See also ndi.v2.isFlat, ndi.v2.sessionIdIsEdge, ndi.v2.sessionMembers.
+%   See also ndi.v2.sessionIdIsEdge, ndi.v2.sessionMembers.
 
 persistent memoOwner memoValue
 c = [];
@@ -55,7 +55,7 @@ if ~isempty(c) && ismethod(c, 'sessionIsStated')
     tf = logical(c.sessionIsStated());
     return;
 end
-if ~ndi.v2.isFlat() || isempty(c)
+if isempty(c)
     return;
 end
 found = false;

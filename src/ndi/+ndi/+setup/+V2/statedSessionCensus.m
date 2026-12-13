@@ -11,7 +11,7 @@ function [sessionIds, counts, total] = statedSessionCensus(db)
 %   Where membership is stated (ndi.v2.sessionIsStated; did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
 %   2026-11-30 [session membership is stated, not stored]) a v2 document
-%   stores no session id, so a census by documents.session_id or by the
+%   stores no session id, so a census by base.session_id or by the
 %   `session_id` edge would put every v2 document under ''. A document
 %   stated to belong to several sessions (a supporting document several
 %   sessions use, a relation that falls back to all its ends' sessions) is

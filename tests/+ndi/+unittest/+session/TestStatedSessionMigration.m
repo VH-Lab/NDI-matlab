@@ -10,9 +10,9 @@ classdef TestStatedSessionMigration < matlab.unittest.TestCase
 %   (ndi.migrate.internal.bodySessions): the v1 source's base.session_id,
 %   the session a builder was given (withSessionId), a DID batch pass's
 %   re-migrated source, or a stated link (an epoch's `included_in`, a data
-%   body's owner, an assertion's entity). On a schema that stores the
-%   session id (the nested half) nothing is recorded and sessionOf is
-%   ndi.v2.sessionIdOf.
+%   body's owner, an assertion's entity). Until 2026-12-12 a nested half
+%   checked that nothing is recorded on a nested schema set; that layout's
+%   code is removed ([no nested v2; layout switch is temporary]).
 %
 %   The stated schema is made as in TestStatedSessionMembership (the fixture
 %   helpers below are that file's).
@@ -20,21 +20,6 @@ classdef TestStatedSessionMigration < matlab.unittest.TestCase
 %   UNVERIFIED: written without MATLAB; CI is the first run.
 
     methods (Test)
-
-        function testNothingRecordedOnNestedSchema(testCase)
-            requireV2(testCase);
-            ndi.unittest.flat.useNestedSchema(testCase);
-            beginRun(testCase);
-            testCase.verifyFalse(ndi.migrate.internal.bodySessions('stated'));
-            ndi.migrate.internal.bodySessions('record', 'e_1', 'sess_1');
-            testCase.verifyEqual(ndi.migrate.internal.bodySessions('get', 'e_1'), '', ...
-                'nothing is recorded where the session id is stored');
-            b = struct('document_class', struct('class_name', 'entity', 'schema_version', 'did_v2'), ...
-                'base', struct('id', 'e_2', 'session_id', 'sess_2'));
-            testCase.verifyEqual(ndi.migrate.internal.sessionOf(b), 'sess_2');
-            testCase.verifyEqual(ndi.migrate.internal.sessionOf(b, 'named'), 'named', ...
-                'what the body names is returned unchanged');
-        end
 
         function testRecordedSessionIsRead(testCase)
             useStatedSchema(testCase);
@@ -158,8 +143,6 @@ schemaPath = getenv('DID_SCHEMA_PATH');
 testCase.assumeTrue(~isempty(schemaPath) && ...
     isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
     'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-testCase.assumeTrue(ismethod(did2.schema.cache.shared(), 'isFlat'), ...
-    'DID-matlab has no isFlat (VH-Lab/DID-matlab#576)');
 end
 
 function useStatedSchema(testCase)
@@ -174,9 +157,6 @@ tmp = tempname;
 mkdir(tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 did2.schema.cache.copySchemaSet(src, tmp);
-if ~loaded.isFlat()
-    setFlat(fullfile(tmp, 'did_schema_meta.json'));
-end
 roots = {'base.json', 'document.json'};
 stripped = 0;
 for k = 1:numel(roots)
@@ -225,26 +205,3 @@ fwrite(fid, jsonencode(d, 'PrettyPrint', true));
 fclose(fid);
 end
 
-function setFlat(file)
-% add "layout": "flat" as the first key of did_schema_meta.json (as
-% TestSoftwareDedupFlat makes it)
-if ~isfile(file)
-    error('TestStatedSessionMigration:anchor', ...
-        'the copied schema set has no did_schema_meta.json (%s)', file);
-end
-txt = fileread(file);
-if contains(txt, '"layout"')
-    error('TestStatedSessionMigration:anchor', '%s already has a "layout" key', file);
-end
-[s, e] = regexp(txt, '^\s*\{', 'once');
-if isempty(s)
-    error('TestStatedSessionMigration:anchor', '%s does not start with {', file);
-end
-txt = [txt(1:e) newline '    "layout": "flat",' txt(e+1:end)];
-fid = fopen(file, 'w');
-if fid < 0
-    error('TestStatedSessionMigration:write', 'cannot write %s', file);
-end
-fwrite(fid, txt);
-fclose(fid);
-end

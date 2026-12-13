@@ -97,12 +97,15 @@ for f = 1:numel(dbs)
         sid = [sid, bs]; nSid = [nSid, bn]; %#ok<AGROW>
         continue;
     end
-    % a document's session: the documents.session_id column (base.session_id),
-    % or, where session_id is an edge (decision #109), its `session_id` edge
-    b = qf(f, ['SELECT COALESCE(NULLIF(d.session_id, ''''), e.document_id) AS session_id, ' ...
+    % a document's session: its base.session_id (read from the body: the
+    % documents table has no session_id column since did-schema #414,
+    % [session membership is its own table]), or, where session_id is an
+    % edge (decision #109), its `session_id` edge
+    b = qf(f, ['SELECT COALESCE(NULLIF(json_extract(d.body, ''$.base.session_id''), ''''), ' ...
+        'e.document_id) AS session_id, ' ...
         'COUNT(*) AS n FROM documents d LEFT JOIN depends_on e ' ...
         'ON e.doc_id = d.id AND e.name = ''session_id'' ' ...
-        'GROUP BY COALESCE(NULLIF(d.session_id, ''''), e.document_id)']);
+        'GROUP BY COALESCE(NULLIF(json_extract(d.body, ''$.base.session_id''), ''''), e.document_id)']);
     sid = [sid, {b.session_id}]; nSid = [nSid, double([b.n])]; %#ok<AGROW>
 end
 byClass = sumBy(cls, nCls, 'class');

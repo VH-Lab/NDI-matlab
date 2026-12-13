@@ -261,13 +261,27 @@ classdef metadatareader < ndi.ido & ndi.documentservice
                     struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
                 f = struct();
                 if ~isempty(ndi_daqmetadatareader_obj.tab_separated_file_parameter)
-                    if ndi.v2.isFlat()
-                        % a one-entry list on a flat schema (did-schema
-                        % [field renames for consistency], Jess Haley,
-                        % 2026-12-01: file_regex -> file_patterns)
-                        f.file_patterns = {char(ndi_daqmetadatareader_obj.tab_separated_file_parameter)};
-                    else
+                    % a one-entry list (did-schema [field renames for
+                    % consistency], Jess Haley, 2026-12-01: file_regex ->
+                    % file_patterns); a schema whose epoch_parameter_reader
+                    % still declares file_regex, and not file_patterns, keeps
+                    % the old name and its text (every v2 document is flat;
+                    % the name follows the declaration, not a layout)
+                    eprFields = {};
+                    try
+                        epr = did2.schema.cache.shared().getClass('epoch_parameter_reader');
+                        fl = epr.fields;
+                        if isstruct(fl)
+                            fl = num2cell(fl);
+                        end
+                        eprFields = cellfun(@(d) char(d.name), reshape(fl, 1, []), ...
+                            'UniformOutput', false);
+                    catch
+                    end
+                    if any(strcmp(eprFields, 'file_regex')) && ~any(strcmp(eprFields, 'file_patterns'))
                         f.file_regex = char(ndi_daqmetadatareader_obj.tab_separated_file_parameter);
+                    else
+                        f.file_patterns = {char(ndi_daqmetadatareader_obj.tab_separated_file_parameter)};
                     end
                 end
                 r = did2.build.document('epoch_parameter_reader', f, ...

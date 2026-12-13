@@ -8,7 +8,7 @@ function q = fieldQuery(path, op, value)
 %   Q = ndi.v2.fieldQuery({CLASSNAME, FIELDPATH}, OP, V) names the class and
 %   the field's flat path apart (Jess Haley, 2026-12-02 [queries rewritten
 %   to flat paths by hand]): on a nested schema exactly the query above on
-%   [CLASSNAME '.' FIELDPATH]; on a flat schema (ndi.v2.isFlat)
+%   [CLASSNAME '.' FIELDPATH]; on a flat schema
 %   ndi.v2.classFieldQuery(CLASSNAME, FIELDPATH, OP, V), the old names not
 %   asked for ([no nested v2; layout switch is temporary]). A PATH given as
 %   one dotted string is read as written on both layouts.
@@ -24,11 +24,8 @@ end
 if iscell(path)
     cls = char(path{1});
     rest = char(path{2});
-    if ndi.v2.isFlat()
-        q = ndi.v2.classFieldQuery(cls, rest, op, value, '');
-        return;
-    end
-    parts = [{cls}, strsplit(rest, '.')];
+    q = ndi.v2.classFieldQuery(cls, rest, op, value, '');   % every v2 document is flat
+    return;
 else
     parts = strsplit(char(path), '.');
 end

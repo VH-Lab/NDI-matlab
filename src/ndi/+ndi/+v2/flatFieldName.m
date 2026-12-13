@@ -2,9 +2,8 @@ function name = flatFieldName(className, field, options)
 %FLATFIELDNAME The name a class's field has in the layout the loaded v2 schema uses.
 %
 %   NAME = ndi.v2.flatFieldName(CLASSNAME, FIELD) is FIELD's name on the
-%   loaded schema: its flat name on a flat schema (ndi.v2.isFlat; the
-%   layout key in did_schema_meta.json decides), and its name before the
-%   flat renames on a nested one (did-schema `main` today, no layout key).
+%   loaded schema, where every v2 document is flat (did-schema [no nested
+%   v2; layout switch is temporary], Jess Haley, 2026-12-01).
 %   FIELD may be a field path ('filename', 'dimensions[*].n', 'type.node');
 %   its first segment is the field and the rest is kept. A field that was
 %   not renamed keeps its name. This is the one table of the flat renames;
@@ -30,7 +29,7 @@ function name = flatFieldName(className, field, options)
 %      CLASSNAME '' (ndi.v2.fieldName) none of these applies. On a flat
 %      schema whose declaring class still declares the old name and not the
 %      new one, the old name is kept (a flat schema that has not yet renamed
-%      the field keeps working). On a nested schema FIELD is returned as is.
+%      the field keeps working).
 %
 %   2. Renames of a field one class declares, made through that class:
 %        Decided by Jess Haley, 2026-12-01 [field renames for consistency]:
@@ -52,9 +51,7 @@ function name = flatFieldName(className, field, options)
 %      new name and none declares the old one: a field of another class
 %      that happens to share the name (a `filename` of a class that is not
 %      a data_body) keeps its name, and a flat schema that has not yet
-%      renamed the field keeps the old name. On a nested schema a new name
-%      asked for becomes the old one when CLASSNAME is '' or its chain
-%      holds the declaring class.
+%      renamed the field keeps the old name.
 %
 %   NAME = ndi.v2.flatFieldName(CLASSNAME, FIELD, 'Declared', false) is the
 %   READ form (ndi.v2.blockOf): a group-2 rename is made whenever
@@ -67,7 +64,7 @@ function name = flatFieldName(className, field, options)
 %   `reader_string` on the did-schema flat switch (the reader design is
 %   undecided); ndi.daq.readerStringOf still reads a `format` term.
 %
-%   See also ndi.v2.fieldName, ndi.v2.isFlat, ndi.v2.layoutPath,
+%   See also ndi.v2.fieldName, ndi.v2.layoutPath,
 %   ndi.v2.classFieldQuery, ndi.v2.blockOf, ndi.v2.setBlockField,
 %   ndi.v2.layoutBody.
 arguments
@@ -81,7 +78,6 @@ name = field;
 % a field path: its first segment is the field
 head = regexp(field, '^[^.\[]+', 'match', 'once');
 rest = field(numel(head)+1:end);
-flat = ndi.v2.isFlat();
 
 % 2. renames of a field one class declares, routed through that class
 [old, new, declarer] = byNameRenames();
@@ -90,21 +86,23 @@ try
     c = did2.schema.cache.shared();
 catch
 end
-if flat
-    k = find(strcmp(head, old), 1);
-    if ~isempty(k)
-        if renamedHere(c, className, declarer{k}, old{k}, new{k}, options.Declared)
-            name = [new{k} rest];
-        end
-        return;
+k = find(strcmp(head, old), 1);
+if ~isempty(k)
+    if renamedHere(c, className, declarer{k}, old{k}, new{k}, options.Declared)
+        name = [new{k} rest];
     end
-else
-    k = find(strcmp(head, new), 1);
-    if ~isempty(k) && (isempty(className) || ...
-            any(strcmp(chainOf(c, className), declarer{k})))
+    return;
+end
+% a new name asked for on a schema whose declaring class still declares the
+% old name, and not the new one, is the old name: a flat schema that has not
+% renamed the field keeps it, whichever name the caller writes by (until the
+% nested-v2 code was removed, did-schema #414, a nested schema did this)
+k = find(strcmp(head, new), 1);
+if ~isempty(k)
+    if options.Declared && keepsOldName(c, className, declarer{k}, old{k}, new{k})
         name = [old{k} rest];
     end
-    return;   % group 1 renames nothing on a nested schema
+    return;
 end
 
 % 1. renames of one class's field, checked against the declaration
@@ -195,6 +193,21 @@ chain = [chain, ndi.v2.vetaAliases(className)];
 if ~isempty(ndi.v2.entityTypesFor(className))
     chain{end+1} = 'entity';   % an entity class merged into `entity` on 2026-10-08
 end
+end
+
+function tf = keepsOldName(c, className, declarer, oldName, newName)
+% does CLASSNAME's chain (DECLARER's when CLASSNAME is '') hold DECLARER and
+% declare OLDNAME and not NEWNAME?
+if isempty(className)
+    className = declarer;
+end
+chain = chainOf(c, className);
+if ~any(strcmp(chain, declarer))
+    tf = false;
+    return;
+end
+names = declaredNames(c, chain);
+tf = any(strcmp(names, oldName)) && ~any(strcmp(names, newName));
 end
 
 function tf = renamedHere(c, className, declarer, oldName, newName, declared)

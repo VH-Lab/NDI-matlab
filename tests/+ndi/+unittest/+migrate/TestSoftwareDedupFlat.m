@@ -12,9 +12,8 @@ classdef TestSoftwareDedupFlat < matlab.unittest.TestCase
 %   seen, 0 merged away" where did-schema main's run 48536782232 printed
 %   "1068 merged away".
 %
-%   These tests build flat software entities by hand on a flat schema (the
-%   loaded one when it is flat; otherwise a copy of the nested set with
-%   `"layout": "flat"`, as TestFlatLayoutReadBoth makes it) and check that
+%   These tests build flat software entities by hand on the loaded schema
+%   (every v2 document is flat) and check that
 %     - two mints of one program, with different ids and creation
 %       timestamps, merge, and the edge to the merged-away one moves;
 %     - two of one name whose entity fields differ (notes) do not merge;
@@ -29,8 +28,7 @@ classdef TestSoftwareDedupFlat < matlab.unittest.TestCase
 %       membership of its own and is in every session that uses it), not a
 %       weakened expectation.
 %
-%   Filtered (never passed) without DID-matlab's isFlat
-%   (VH-Lab/DID-matlab#576) or a v2 DID_SCHEMA_PATH.
+%   Filtered (never passed) without a v2 DID_SCHEMA_PATH.
 
     properties
         Src = ''
@@ -42,28 +40,14 @@ classdef TestSoftwareDedupFlat < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-            loaded = did2.schema.cache.shared();
-            testCase.assumeTrue(ismethod(loaded, 'isFlat'), ...
-                'DID-matlab has no isFlat (VH-Lab/DID-matlab#576)');
-            if loaded.isFlat()
-                return;     % a flat run: the loaded schema is the premise
-            end
-            testCase.Src = loaded.schemaPath;
-            tmp = tempname;
-            mkdir(tmp);
-            testCase.addTeardown(@() rmdir(tmp, 's'));
-            did2.schema.cache.copySchemaSet(testCase.Src, tmp);
-            setFlat(fullfile(tmp, 'did_schema_meta.json'));
-            did2.schema.cache.setSchemaPath(tmp);
-            src = testCase.Src;
-            testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
+            % every v2 document is flat: the loaded schema is the premise
+            testCase.Src = did2.schema.cache.shared().schemaPath;
         end
     end
 
     methods (Test)
 
         function testTwoFlatMintsOfOneProgramMerge(testCase)
-            testCase.assertTrue(ndi.v2.isFlat(), 'the premise is a flat schema');
             a = flatSoftware('sw_a', 'sess_1', 'ndi.calc.vis.oridir', '2024-01-01T00:00:00.000Z');
             b = flatSoftware('sw_b', 'sess_1', 'ndi.calc.vis.oridir', '2024-01-02T00:00:00.000Z');
             testCase.assertTrue(ndi.v2.isFlatDocument(a), 'the fixture is read flat');
@@ -83,7 +67,6 @@ classdef TestSoftwareDedupFlat < matlab.unittest.TestCase
         end
 
         function testFlatEntitiesWhoseFieldsDifferDoNotMerge(testCase)
-            testCase.assertTrue(ndi.v2.isFlat(), 'the premise is a flat schema');
             a = flatSoftware('sw_a', 'sess_1', 'ndi.calc.vis.oridir', '2024-01-01T00:00:00.000Z');
             b = flatSoftware('sw_b', 'sess_1', 'ndi.calc.vis.oridir', '2024-01-01T00:00:00.000Z');
             b.notes = 'a note only this one carries';
@@ -199,7 +182,6 @@ function useStatedSchema(testCase)
 % the loaded (flat) schema when it states membership; else a copy of it with
 % no `session_id` field or edge on its root (as TestStatedSessionMembership
 % makes it)
-testCase.assertTrue(ndi.v2.isFlat(), 'the premise is a flat schema');
 if ndi.v2.sessionIsStated()
     return;
 end
@@ -254,26 +236,3 @@ fwrite(fid, jsonencode(d, 'PrettyPrint', true));
 fclose(fid);
 end
 
-function setFlat(file)
-% add "layout": "flat" as the first key of did_schema_meta.json (a text
-% insertion, as TestFlatLayoutReadBoth makes it)
-if ~isfile(file)
-    error('TestSoftwareDedupFlat:anchor', ...
-        'the copied schema set has no did_schema_meta.json (%s)', file);
-end
-txt = fileread(file);
-if contains(txt, '"layout"')
-    error('TestSoftwareDedupFlat:anchor', '%s already has a "layout" key', file);
-end
-[s, e] = regexp(txt, '^\s*\{', 'once');
-if isempty(s)
-    error('TestSoftwareDedupFlat:anchor', '%s does not start with {', file);
-end
-txt = [txt(1:e) newline '    "layout": "flat",' txt(e+1:end)];
-fid = fopen(file, 'w');
-if fid < 0
-    error('TestSoftwareDedupFlat:write', 'cannot write %s', file);
-end
-fwrite(fid, txt);
-fclose(fid);
-end

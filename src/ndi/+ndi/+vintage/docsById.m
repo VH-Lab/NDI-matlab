@@ -86,7 +86,7 @@ function m = rawDocsById(S, ids, blocks, className)
 % top-level blocks as stored (ndi.session/database_read_json_ids); [] when
 % the database cannot answer this way
 m = [];
-[paths, flat] = rawPaths(blocks);
+paths = rawPaths(blocks);
 if isempty(paths)
     return;
 end
@@ -96,18 +96,19 @@ if ~isstruct(rows)
 end
 m = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(rows)
-    d = rawDocument(rows(k).values, paths, className, flat);
+    d = rawDocument(rows(k).values, paths, className);
     if ~isempty(d)
         m(rows(k).doc_id) = d;
     end
 end
 end
 
-function d = rawDocument(v, blocks, className, flat)
+function d = rawDocument(v, blocks, className)
 % an ndi.document of document_class V{1} and BLOCKS V{2:end}, or [] when it
-% is not of CLASSNAME. FLAT: BLOCKS are the top-level fields of a flat
-% document (rawPaths), and a document is made only when it is shaped flat
-% (a top-level id); one that is not is read whole by the caller.
+% is not of CLASSNAME. BLOCKS are the top-level fields of a flat document
+% (rawPaths), and a document is made only when it is shaped flat (a
+% top-level id); one that is not (a did_v1 document) is read whole by the
+% caller.
 d = [];
 dc = v{1};
 if ~(isstruct(dc) && isfield(dc, 'class_name') && strcmp(char(dc.class_name), className))
@@ -119,12 +120,7 @@ for b = 1:numel(blocks)
         p.(blocks{b}) = v{b + 1};
     end
 end
-if flat
-    if ~isfield(p, 'id') || ~ischar(p.id) || isempty(p.id)
-        return;
-    end
-elseif ~isfield(p, 'base') || ~isstruct(p.base)
-    d = [];
+if ~isfield(p, 'id') || ~ischar(p.id) || isempty(p.id)
     return;
 end
 if ~isfield(p, 'depends_on') || isempty(p.depends_on)
@@ -138,7 +134,7 @@ found = [];
 if ~ismethod(S, 'database_search_json')
     return;
 end
-[paths, flat] = rawPaths(blocks);
+paths = rawPaths(blocks);
 if isempty(paths)
     return;
 end
@@ -148,7 +144,7 @@ if ~isstruct(rows)
 end
 found = {};
 for k = 1:numel(rows)
-    d = rawDocument(rows(k).values, paths, className, flat);
+    d = rawDocument(rows(k).values, paths, className);
     if ~isempty(d)
         found{end+1, 1} = d; %#ok<AGROW>
     end
@@ -161,9 +157,8 @@ if ~isempty(rest)
 end
 end
 
-function [paths, flat] = rawPaths(blocks)
-% The stored paths the top-level BLOCKS are read from. On a nested schema,
-% the blocks themselves. On a flat schema (ndi.v2.isFlat) a v2 document has
+function paths = rawPaths(blocks)
+% The stored paths the top-level BLOCKS are read from. A v2 document has
 % no blocks: its fields are top-level (did-schema #414, Decided by Jess
 % Haley, 2026-11-30 [flat document layout is the target]), so reading
 % `base` and `entity` as blocks found nothing, every document fell through
@@ -174,11 +169,6 @@ function [paths, flat] = rawPaths(blocks)
 % as the root class's, ndi.v2.rootClassName), and `depends_on` / `files`
 % as themselves. {} when a class cannot be read from the loaded schema
 % (the caller then reads the documents whole, as before).
-flat = ndi.v2.isFlat();
-paths = reshape(cellstr(blocks), 1, []);
-if ~flat
-    return;
-end
 paths = {};
 try
     c = did2.schema.cache.shared();

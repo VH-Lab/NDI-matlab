@@ -14,7 +14,7 @@ function q = termQuery(path, patterns)
 %   path apart (Jess Haley, 2026-12-02 [queries rewritten to flat paths by
 %   hand]): {'statement', 'variable'}, {'method', 'term'},
 %   {'interaction', 'method.term'}. On a nested schema that is exactly the
-%   query on [CLASSNAME '.' FIELDPATH]; on a flat schema (ndi.v2.isFlat)
+%   query on [CLASSNAME '.' FIELDPATH]; on a flat schema
 %   each part is ndi.v2.classFieldQuery(CLASSNAME, [FIELDPATH '.name'|'.node'],
 %   ...), the names a block had before 2026-10-08 not asked for ([no nested
 %   v2; layout switch is temporary]). A PATH given as one dotted string is
@@ -30,7 +30,7 @@ patterns = cellstr(patterns);
 if any(cellfun(@ndi.v2.hasWildcard, patterns)) && ~ndi.v2.hasWildcardOperator()
     return;
 end
-if iscell(path) && ndi.v2.isFlat()
+if iscell(path)   % every v2 document is flat
     cls = char(path{1});
     rest = char(path{2});
     makers = {@(sub, op, v) ndi.v2.classFieldQuery(cls, [rest sub], op, v, '')};

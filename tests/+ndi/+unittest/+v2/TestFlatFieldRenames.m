@@ -10,30 +10,34 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
 %   did-schema flat switch: the reader design is undecided; a `format`
 %   term is still read.) And [timestamps, entity_type and text_kind], the file
 %   part: file_created -> file_creation_timestamp, file_modified ->
-%   file_modification_timestamp. The layout key chooses
-%   (Waltham-Data-Science/did-schema#414).
+%   file_modification_timestamp (Waltham-Data-Science/did-schema#414).
 %
-%   As ndi.unittest.v2.TestFlatLayoutReadBoth does, the class setup takes a
-%   nested schema set (ndi.unittest.flat.useNestedSchema) and two copies of
-%   it with `"layout": "flat"` added to did_schema_meta.json:
-%     Tmp   the renamed fields declared under their new names in the copy
-%           (entity.json, epoch_file_pattern.json, data_body.json), as the
-%           did-schema switch declares them;
-%     Kept  the old names still declared.
+%   The class setup loads a set that keeps epoch_file_pattern
+%   (ndi.unittest.flat.useConfigurationSchema: did-schema `main` retires it,
+%   so CI reads did-schema at 8f79be1d, whose class files declare the old
+%   names) and takes two copies of it:
+%     Tmp   the renamed fields declared under their new names (entity.json,
+%           epoch_file_pattern.json, data_body.json), as did-schema `main`
+%           declares them;
+%     Kept  the old names declared.
+%   Each copy is renamed only where it does not already declare the name it
+%   is made to declare.
 %   A rename is routed through the class that declares the field and made
 %   only when that class declares the new name and not the old one, so a
 %   field of another class with the same name keeps its name, and Kept
 %   keeps the old names. These tests check NDI's choice of name
 %   (ndi.v2.fieldName and the readers and writers that ask it), not a
-%   build against the switched schema; documents are built by hand.
+%   build against the switched schema; documents are built by hand. Until
+%   2026-12-12 the class also checked the old names on a nested schema set;
+%   that layout's code is removed ([no nested v2; layout switch is
+%   temporary]).
 %
-%   Filtered (never passed) without did2.build, DID-matlab's isFlat, or a
-%   v2 DID_SCHEMA_PATH.
+%   Filtered (never passed) without did2.build or a v2 DID_SCHEMA_PATH.
 
     properties
-        Src = ''   % the nested schema set
-        Tmp = ''   % its copy with "layout": "flat" and the new names declared
-        Kept = ''  % its copy with "layout": "flat" and the old names declared
+        Src = ''   % the loaded schema set
+        Tmp = ''   % its copy, the new names declared
+        Kept = ''  % its copy with the old names declared
     end
 
     methods (TestClassSetup)
@@ -44,16 +48,13 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-            nested = ndi.unittest.flat.useNestedSchema(testCase);
-            testCase.assumeTrue(ismethod(nested, 'isFlat'), ...
-                'DID-matlab has no isFlat (VH-Lab/DID-matlab#576)');
-            testCase.Src = nested.schemaPath;
+            ndi.unittest.flat.useConfigurationSchema(testCase);
+            testCase.Src = did2.schema.cache.shared().schemaPath;
+            pairs = renamePairs();
             tmp = tempname;
             mkdir(tmp);
             testCase.addTeardown(@() rmdir(tmp, 's'));
             did2.schema.cache.copySchemaSet(testCase.Src, tmp);
-            setFlat(fullfile(tmp, 'did_schema_meta.json'));
-            pairs = renamePairs();
             for k = 1:size(pairs, 1)
                 renameDeclared(ndi.v2.schemaFile(tmp, [pairs{k, 3} '.json']), ...
                     pairs{k, 1}, pairs{k, 2});
@@ -63,7 +64,10 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
             mkdir(kept);
             testCase.addTeardown(@() rmdir(kept, 's'));
             did2.schema.cache.copySchemaSet(testCase.Src, kept);
-            setFlat(fullfile(kept, 'did_schema_meta.json'));
+            for k = 1:size(pairs, 1)
+                renameDeclared(ndi.v2.schemaFile(kept, [pairs{k, 3} '.json']), ...
+                    pairs{k, 2}, pairs{k, 1});
+            end
             testCase.Kept = kept;
             src = testCase.Src;
             testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
@@ -71,24 +75,8 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function testFieldNameIsTheOldNameOnANestedSchema(testCase)
-            testCase.onSchema(testCase.Src);
-            testCase.assertFalse(ndi.v2.isFlat());
-            pairs = renamePairs();
-            fprintf('nested schema: %d renamed fields\n', size(pairs, 1));
-            testCase.assertGreaterThan(size(pairs, 1), 0, 'the denominator');
-            for k = 1:size(pairs, 1)
-                testCase.verifyEqual(ndi.v2.fieldName(pairs{k, 1}), pairs{k, 1});
-                testCase.verifyEqual(ndi.v2.fieldName(pairs{k, 2}), pairs{k, 1}, ...
-                    'a flat name asked on a nested schema is its old name');
-            end
-            testCase.verifyEqual(ndi.v2.fieldName('local_identifier'), 'local_identifier');
-            testCase.verifyEqual(ndi.v2.layoutPath('data_body', 'filename'), 'data_body.filename');
-        end
-
         function testFieldNameIsTheNewNameOnAFlatSchema(testCase)
             testCase.onSchema(testCase.Tmp);
-            testCase.assertTrue(ndi.v2.isFlat());
             pairs = renamePairs();
             fprintf('flat schema: %d renamed fields\n', size(pairs, 1));
             testCase.assertGreaterThan(size(pairs, 1), 0, 'the denominator');
@@ -109,7 +97,6 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
 
         function testARenameIsMadeOnlyThroughItsDeclaringClass(testCase)
             testCase.onSchema(testCase.Tmp);
-            testCase.assertTrue(ndi.v2.isFlat());
             pairs = renamePairs();
             fprintf('flat schema: %d renamed fields checked by class\n', size(pairs, 1));
             testCase.assertGreaterThan(size(pairs, 1), 0, 'the denominator');
@@ -127,7 +114,6 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.flatFieldName('sampled_body', 'filename'), 'file_name');
             % a flat schema that still declares the old names keeps them
             testCase.onSchema(testCase.Kept);
-            testCase.assertTrue(ndi.v2.isFlat());
             for k = 1:size(pairs, 1)
                 testCase.verifyEqual(ndi.v2.fieldName(pairs{k, 1}), pairs{k, 1}, ...
                     sprintf('%s: the schema still declares the old name', pairs{k, 1}));
@@ -164,8 +150,6 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
             f = ndi.v2.layoutBody(b);
             testCase.verifyTrue(isfield(f, 'global_identifiers'));
             testCase.verifyFalse(isfield(f, 'global_identifier'));
-            testCase.onSchema(testCase.Src);
-            testCase.verifyEqual(ndi.v2.layoutBody(b), b, 'a nested schema keeps the body');
         end
 
         function testReaderFormatTerms(testCase)
@@ -200,14 +184,6 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
             r = flatReader(struct('node', 'EDAM:format_1915', 'name', 'Format'));
             testCase.verifyError(@() ndi.daq.readerStringOf(ndi.document(r)), ...
                 'NDI:daq:readerStringOf:unknownFormat');
-            testCase.onSchema(testCase.Src);
-            n = struct();
-            n.document_class = struct('class_name', 'acquisition_reader', 'class_version', '1.0.0', ...
-                'superclasses', struct('class_name', 'base'));
-            n.depends_on = struct('name', {}, 'value', {});
-            n.base = struct('id', 'r_1', 'creation_timestamp', '2026-12-10T00:00:00Z');
-            n.acquisition_reader = struct('reader_string', 'RHD');
-            testCase.verifyEqual(ndi.daq.readerStringOf(ndi.document(n)), 'RHD');
         end
     end
 
@@ -234,12 +210,16 @@ end
 function renameDeclared(file, oldName, newName)
 % rename the field OLDNAME the class file declares (a text edit of its one
 % `"name": "<old>"`; the file must hold exactly one), as
-% ndi.unittest.v2.TestFlatFieldNames does
+% ndi.unittest.v2.TestFlatFieldNames does. A file that already declares
+% NEWNAME, and not OLDNAME, is left as it is.
 if ~isfile(file)
     error('TestFlatFieldRenames:anchor', 'no class file %s', file);
 end
 txt = fileread(file);
 pat = ['"name": "' oldName '"'];
+if ~contains(txt, pat) && numel(strfind(txt, ['"name": "' newName '"'])) == 1
+    return;
+end
 n = numel(strfind(txt, pat));
 if n ~= 1
     error('TestFlatFieldRenames:anchor', '%s holds %d of %s, not 1', file, n, pat);
@@ -273,26 +253,3 @@ r.creation_timestamp = '2026-12-10T00:00:00Z';
 r.format = term;
 end
 
-function setFlat(file)
-% add "layout": "flat" as the first key of did_schema_meta.json (as
-% ndi.unittest.v2.TestFlatLayoutReadBoth does)
-if ~isfile(file)
-    error('TestFlatFieldRenames:anchor', ...
-        'the copied schema set has no did_schema_meta.json (%s)', file);
-end
-txt = fileread(file);
-if contains(txt, '"layout"')
-    error('TestFlatFieldRenames:anchor', '%s already has a "layout" key', file);
-end
-[s, e] = regexp(txt, '^\s*\{', 'once');
-if isempty(s)
-    error('TestFlatFieldRenames:anchor', '%s does not start with {', file);
-end
-txt = [txt(1:e) newline '    "layout": "flat",' txt(e+1:end)];
-fid = fopen(file, 'w');
-if fid < 0
-    error('TestFlatFieldRenames:write', 'cannot write %s', file);
-end
-fwrite(fid, txt);
-fclose(fid);
-end

@@ -9,42 +9,35 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
 %   2026-12-02 [queries rewritten to flat paths by hand], [base.id read
 %   through the switch window], [layout key is flat or absent].
 %
-%   did-schema `main` has no "layout" key, so the class setup copies the
-%   loaded schema set and, in the COPY only, adds `"layout": "flat"` to
-%   did_schema_meta.json (a text insertion), as DID-matlab's
-%   testBuildFlatLayoutReadBoth does. Documents are built with today's
-%   (nested) builders on the loaded schema, then flattened here (blocks
-%   merged into the top level, `base.id` -> `id`), because the writers
-%   change only in step 7. A did_v1 `subject` document (stamped did_v1 by
-%   ndi.database.internal.stampV1Write) is stored beside them.
+%   Every v2 document is flat. The documents are built on the loaded
+%   schema (did-schema `main`, flat). A did_v1 `subject` document (stamped
+%   did_v1 by ndi.database.internal.stampV1Write) is stored beside them.
+%   Until 2026-12-12 the class also compared each query and read on a nested
+%   schema set; that layout's code is removed ([no nested v2; layout switch
+%   is temporary]).
 %
 %   The tests check that
-%     - ndi.v2.isFlat reads the key, and the loaded schema reads nested;
-%     - on the NESTED schema every rewritten query (the class-qualified
-%       forms of ndi.v2.blockQuery, fieldQuery, termQuery, vocabQuery and
-%       ndi.v2.classFieldQuery) is exactly today's query;
-%     - on the FLAT schema they ask the flat path with `isa <class>`, keep a
+%     - the rewritten queries (the class-qualified forms of
+%       ndi.v2.blockQuery, fieldQuery, termQuery, vocabQuery and
+%       ndi.v2.classFieldQuery) ask the flat path with `isa <class>`, keep a
 %       did_v1 class's path nested, and ask no pre-2026-10-08 block name;
-%     - ndi.v2.blockOf, hasBlock, blockStruct and ndi.document/id read
-%       either shape, and a flat field of another class is not read;
-%     - in one did2 database on the flat schema, the rewritten queries find
-%       the flat documents and the did_v1 document, and the nested string
-%       they replace also finds the flat document while the switch window
-%       is open ([class-prefixed reads through the switch window], Jess
-%       Haley, 2026-12-03; DID-matlab #599);
+%     - ndi.v2.blockOf, hasBlock, blockStruct and ndi.document/id read a
+%       flat document, and a flat field of another class is not read;
+%     - in one did2 database, the rewritten queries find the flat documents
+%       and the did_v1 document, and the nested string they replace also
+%       finds the flat document while the switch window is open
+%       ([class-prefixed reads through the switch window], Jess Haley,
+%       2026-12-03; DID-matlab #599);
 %     - ndi.vintage.docsById reads flat entities by key, as their
 %       top-level fields, with no whole-document search.
 %
-%   Filtered (never passed) without did2.build, DID-matlab's isFlat
-%   (VH-Lab/DID-matlab#576), a v2 DID_SCHEMA_PATH, or (for the database
-%   test) mksqlite.
+%   Filtered (never passed) without did2.build, a v2 DID_SCHEMA_PATH, or
+%   (for the database test) mksqlite.
 
     properties
-        Src = ''          % the loaded schema set (did-schema main: nested)
-        Tmp = ''          % its copy with "layout": "flat"
-        NestedIsFlat = true
+        Src = ''          % the loaded schema set
         Sid = ''
-        Entities = {}     % nested entity bodies, built on the loaded schema
+        Entities = {}     % flat entity bodies, built on the loaded schema
         V1 = struct()     % a did_v1 subject body
     end
 
@@ -56,15 +49,8 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-            % a nested schema set, whichever the run loaded (on a flat run, the
-            % did-schema main set at DID_NESTED_SCHEMA_PATH): the premise is a
-            % nested schema beside a flat copy of it (did-schema #414)
-            nested = ndi.unittest.flat.useNestedSchema(testCase);
-            testCase.assumeTrue(ismethod(nested, 'isFlat') && ...
-                any(strcmp(methods('did2.document'), 'idOf')), ...
-                'DID-matlab has no isFlat / idOf (VH-Lab/DID-matlab#576)');
-            testCase.Src = nested.schemaPath;
-            testCase.NestedIsFlat = nested.isFlat();
+            loaded = did2.schema.cache.shared();
+            testCase.Src = loaded.schemaPath;
             prev = did2.schema.cache.strictMode('TermRegistry', false);
             testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
             testCase.Sid = char(did.ido.unique_id());
@@ -76,59 +62,12 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             v1 = ndi.document('subject', 'subject.local_identifier', 'mouse 9@flat.lab', ...
                 'base.session_id', testCase.Sid);
             testCase.V1 = v1.document_properties;
-
-            tmp = tempname;
-            mkdir(tmp);
-            testCase.addTeardown(@() rmdir(tmp, 's'));
-            did2.schema.cache.copySchemaSet(testCase.Src, tmp);
-            setFlat(fullfile(tmp, 'did_schema_meta.json'));
-            testCase.Tmp = tmp;
-            did2.schema.cache.setSchemaPath(tmp);
-            src = testCase.Src;
-            testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
         end
     end
 
     methods (Test)
 
         % ---- the switch ----------------------------------------------------
-
-        function testTheCopyIsFlatAndTheLoadedSchemaIsNot(testCase)
-            testCase.verifyFalse(testCase.NestedIsFlat, ...
-                'the loaded schema (did-schema main) has no "layout" key: nested');
-            testCase.verifyTrue(ndi.v2.isFlat(), 'the copy says "layout": "flat"');
-        end
-
-        % ---- queries on the nested schema: unchanged ------------------------
-
-        function testTheRewrittenQueriesAreTodaysOnTheNestedSchema(testCase)
-            testCase.onSchema(testCase.Src);
-            testCase.assertFalse(ndi.v2.isFlat());
-            pairs = testCase.queryPairs();
-            fprintf('nested schema: %d rewritten query forms compared with today''s\n', size(pairs, 1));
-            testCase.assertGreaterThan(size(pairs, 1), 0, 'the denominator');
-            for k = 1:size(pairs, 1)
-                testCase.verifyEqual(pairs{k, 2}().searchstructure, pairs{k, 3}().searchstructure, ...
-                    sprintf('%s: the class-qualified form is not today''s query', pairs{k, 1}));
-            end
-        end
-
-        function testTheNestedSchemaReadsTheIdAndBlocksAsBefore(testCase)
-            testCase.onSchema(testCase.Src);
-            n = testCase.Entities{1};
-            f = flatten(n);
-            testCase.verifyFalse(ndi.v2.isFlatDocument(f), ...
-                'on a nested schema no document is read flat');
-            testCase.verifyEqual(ndi.v2.blockOf(n, 'entity', 'local_identifier'), 'mouse 7@flat.lab');
-            testCase.verifyEmpty(ndi.v2.blockOf(f, 'entity', 'local_identifier'), ...
-                'a flat-shaped struct is not read flat on a nested schema');
-            testCase.verifyTrue(ndi.v2.hasBlock(n, 'entity'));
-            testCase.verifyEqual(ndi.v2.blockStruct(n, 'entity'), n.entity);
-            testCase.verifyEqual(ndi.document(n).id(), ndi.document.idOf(n));
-            testCase.verifyEqual(ndi.v2.layoutPath('entity', 'local_identifier'), 'entity.local_identifier');
-        end
-
-        % ---- queries on the flat schema --------------------------------------
 
         function testAClassFieldQueryAsksTheFlatPathOfItsClass(testCase)
             q = ndi.v2.classFieldQuery('entity', 'local_identifier', 'exact_string', 'x', '');
@@ -140,7 +79,11 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             % a did_v1 class is stored nested on either layout
             q1 = ndi.v2.classFieldQuery('subject', 'local_identifier', 'exact_string', 'x', '');
             testCase.verifyEqual({q1.searchstructure.field}, {'subject.local_identifier'});
-            testCase.verifyEqual(ndi.v2.layoutPath('entity', 'type.node'), 'type.node');
+            % an entity's type: its flat name (`entity_type` where the
+            % schema declares it, [timestamps, entity_type and text_kind]), no block
+            testCase.verifyEqual(ndi.v2.layoutPath('entity', 'type.node'), ...
+                [ndi.v2.flatFieldName('entity', 'type') '.node']);
+            testCase.verifyFalse(startsWith(ndi.v2.layoutPath('entity', 'type.node'), 'entity.'));
             testCase.verifyEqual(ndi.v2.layoutPath('subject', 'local_identifier'), 'subject.local_identifier');
         end
 
@@ -182,11 +125,12 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             testCase.verifyTrue(ndi.v2.isFlatDocument(f));
             testCase.verifyTrue(ndi.v2.isFlatDocument(ndi.document(f)));
             testCase.verifyEqual(ndi.v2.blockOf(f, 'entity', 'local_identifier'), 'mouse 7@flat.lab');
-            testCase.verifyEqual(ndi.v2.blockOf(f, 'entity', 'type'), n.entity.type);
+            testCase.verifyEqual(ndi.v2.blockOf(f, 'entity', 'type'), did2.document.entityTypeOf(n));
             testCase.verifyEqual(ndi.v2.blockOf(f, 'statement', 'local_identifier', 'none'), 'none', ...
                 'a field is read for its own class only');
             testCase.verifyTrue(ndi.v2.hasBlock(f, 'entity'));
-            testCase.verifyTrue(ndi.v2.hasBlock(f, 'base'), 'base is in every chain');
+            testCase.verifyTrue(ndi.v2.hasBlock(f, ndi.v2.rootClassName()), ...
+                'the root class (`base`, or `document` on did-schema main) is in every chain');
             testCase.verifyFalse(ndi.v2.hasBlock(f, 'directed_relation'));
             testCase.verifyEqual(ndi.v2.blockStruct(f, 'entity'), f);
             testCase.verifyEmpty(ndi.v2.blockStruct(f, 'directed_relation'));
@@ -273,20 +217,13 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
                 p = d.document_properties;
                 testCase.verifyEqual(ndi.v2.blockOf(p, 'entity', 'local_identifier'), want{k});
                 testCase.verifyEqual(ndi.v2.blockOf(p, 'entity', 'type'), ...
-                    testCase.Entities{k}.entity.type);
+                    did2.document.entityTypeOf(testCase.Entities{k}));
                 testCase.verifyTrue(isfield(d.document_properties, 'depends_on'));
             end
         end
     end
 
     methods (Access = private)
-        function onSchema(testCase, p)
-            % switch the shared schema cache to P for this test, then back
-            did2.schema.cache.setSchemaPath(p);
-            tmp = testCase.Tmp;
-            testCase.addTeardown(@() did2.schema.cache.setSchemaPath(tmp));
-        end
-
         function pairs = queryPairs(~)
             % {name, the rewritten (class-qualified) form, today's string
             % form, the V_eta class whose block the nested form names}
@@ -327,10 +264,13 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
 end
 
 function f = flatten(s)
-% a nested v2 document as the flat layout holds it: the envelope kept, every
-% block's fields merged into the top level (as DID-matlab's
-% testBuildFlatLayoutReadBoth flattens it). A name two blocks hold is an
-% error.
+% S as the flat layout holds it: a document already flat (built on the
+% loaded schema) as it is; otherwise the envelope kept and every block's
+% fields merged into the top level. A name two blocks hold is an error.
+if isstruct(s) && ~isfield(s, 'base') && isfield(s, 'id')
+    f = s;
+    return;
+end
 envelope = {'document_class', 'depends_on', 'file', 'files'};
 f = struct();
 names = fieldnames(s);
@@ -391,26 +331,3 @@ if isfile(file)
 end
 end
 
-function setFlat(file)
-% add "layout": "flat" as the first key of did_schema_meta.json (a text
-% insertion, as DID-matlab's testBuildFlatLayoutReadBoth makes it)
-if ~isfile(file)
-    error('TestFlatLayoutReadBoth:anchor', ...
-        'the copied schema set has no did_schema_meta.json (%s)', file);
-end
-txt = fileread(file);
-if contains(txt, '"layout"')
-    error('TestFlatLayoutReadBoth:anchor', '%s already has a "layout" key', file);
-end
-[s, e] = regexp(txt, '^\s*\{', 'once');
-if isempty(s)
-    error('TestFlatLayoutReadBoth:anchor', '%s does not start with {', file);
-end
-txt = [txt(1:e) newline '    "layout": "flat",' txt(e+1:end)];
-fid = fopen(file, 'w');
-if fid < 0
-    error('TestFlatLayoutReadBoth:write', 'cannot write %s', file);
-end
-fwrite(fid, txt);
-fclose(fid);
-end

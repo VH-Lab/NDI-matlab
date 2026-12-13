@@ -18,7 +18,7 @@ function name = rootClassName()
 %   The answer is memoised per loaded schema, as ndi.v2.sessionIsStated's
 %   is: computed once for each did2.schema.cache.shared() instance.
 %
-%   See also ndi.v2.isFlat, ndi.v2.sessionIsStated, ndi.v2.rootField.
+%   See also ndi.v2.sessionIsStated, ndi.v2.rootField.
 
 persistent memoOwner memoValue
 c = [];

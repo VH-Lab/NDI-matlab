@@ -10,14 +10,15 @@ classdef TestValueCellReadBoth < matlab.unittest.TestCase
 %   cell] (the flag `external` is beside the cell, at the top level of a flat
 %   document); 2026-11-30 [flat document layout is the target].
 %
-%   did-schema `main` has neither, so the class setup builds the same
-%   documents twice with did2.build: on the loaded schema (nested, cells
-%   named `value`, flag `data_body`) and on a COPY of it with `"layout":
-%   "flat"` in did_schema_meta.json, each value kind's own `value` renamed
-%   for the kind and `value`'s `data_body` renamed `external` (text edits;
-%   the mechanism of DID-matlab's flatLayoutSchema 'KindCells'). When the
-%   loaded schema is already flat with kind cells (did-schema #469), it is
-%   used as the second schema and no copy is made.
+%   The class setup builds the same documents twice with did2.build: on
+%   the loaded schema and on one with kind cells. When the loaded schema
+%   names its cells `value` (flag `data_body`), the second is a COPY of it
+%   with each value kind's own `value` renamed for the kind and `value`'s
+%   `data_body` renamed `external` (text edits; the mechanism of
+%   DID-matlab's flatLayoutSchema 'KindCells'). When the loaded schema
+%   already has kind cells (did-schema #469), it is used as the second
+%   schema and no copy is made. Both are flat: every v2 document is ([no
+%   nested v2; layout switch is temporary], Jess Haley, 2026-12-01).
 %
 %   The tests check that ndi.v2.valueCellName, ndi.v2.valueCell,
 %   ndi.v2.isExternal and ndi.v2.statementValue read the same value from
@@ -52,14 +53,13 @@ classdef TestValueCellReadBoth < matlab.unittest.TestCase
             testCase.Src = loaded.schemaPath;
             src = testCase.Src;
             testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
-            if loaded.isFlat() && ~strcmp(loaded.valueCellField('voltage'), 'value')
+            if ~strcmp(loaded.valueCellField('voltage'), 'value')
                 testCase.Kc = testCase.Src;   % already the kind-cell schema
             else
                 tmp = tempname;
                 mkdir(tmp);
                 testCase.addTeardown(@() rmdir(tmp, 's'));
                 did2.schema.cache.copySchemaSet(testCase.Src, tmp);
-                setFlat(fullfile(tmp, 'did_schema_meta.json'));
                 testCase.Kinds = nameCellsForKinds(tmp);
                 testCase.Kc = tmp;
             end
@@ -146,10 +146,8 @@ classdef TestValueCellReadBoth < matlab.unittest.TestCase
         function testTheValueTermQueryAsksTheCellsPath(testCase)
             testCase.onSchema(testCase.Src);
             ss = flatTerms(ndi.v2.termQuery({'term', ndi.v2.valueCellName('term')}, 'Mus musculus').searchstructure);
-            want = ['term.' char(did2.schema.cache.shared().valueCellField('term')) '.name'];
-            if did2.schema.cache.shared().isFlat()
-                want = [char(did2.schema.cache.shared().valueCellField('term')) '.name'];
-            end
+            % every v2 document is flat: the cell's path has no block
+            want = [char(did2.schema.cache.shared().valueCellField('term')) '.name'];
             testCase.verifyTrue(any(strcmp({ss.field}, want)), sprintf('loaded schema: %s', want));
             testCase.onSchema(testCase.Kc);
             ss = flatTerms(ndi.v2.termQuery({'term', ndi.v2.valueCellName('term')}, 'Mus musculus').searchstructure);
@@ -210,19 +208,6 @@ if ischar(x) || isstring(x)
 else
     c = '';
 end
-end
-
-function setFlat(file)
-% add "layout": "flat" as the first key of did_schema_meta.json (a text insertion)
-txt = fileread(file);
-if contains(txt, '"layout"')
-    error('TestValueCellReadBoth:anchor', '%s already has a "layout" key', file);
-end
-[s, e] = regexp(txt, '^\s*\{', 'once');
-if isempty(s)
-    error('TestValueCellReadBoth:anchor', '%s does not start with {', file);
-end
-writeText(file, [txt(1:e) newline '    "layout": "flat",' txt(e+1:end)]);
 end
 
 function kinds = nameCellsForKinds(root)

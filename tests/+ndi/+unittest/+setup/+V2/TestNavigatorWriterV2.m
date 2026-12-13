@@ -74,14 +74,22 @@ classdef TestNavigatorWriterV2 < matlab.unittest.TestCase
                 {'(.*)epochprobemap.ndi'});
             testCase.verifyEqual(char(ndi.v2.blockOf(efp, 'epoch_file_pattern', 'epoch_map_format')), ...
                 'ndi.epoch.epochprobemap_daqsystem');
-            if ndi.v2.isFlat()
-                % written under the flat names (did-schema [field renames for
-                % consistency], Jess Haley, 2026-12-01)
-                testCase.verifyTrue(all(isfield(efp, {'file_patterns', 'probe_map_patterns', ...
-                    'probe_map_class'})), 'a flat name is missing');
-                testCase.verifyFalse(any(isfield(efp, {'file_pattern', 'epoch_map_pattern', ...
-                    'epoch_map_format'})), 'an old name was written on a flat schema');
+            % written under the names the schema declares: the new ones
+            % (did-schema [field renames for consistency], Jess Haley,
+            % 2026-12-01) where epoch_file_pattern declares them, else the
+            % old ones (the configuration set, did-schema 8f79be1d)
+            newNames = {'file_patterns', 'probe_map_patterns', 'probe_map_class'};
+            oldNames = {'file_pattern', 'epoch_map_pattern', 'epoch_map_format'};
+            fl = did2.schema.cache.shared().getClass('epoch_file_pattern').fields;
+            if isstruct(fl), fl = num2cell(fl); end
+            declared = cellfun(@(f) char(f.name), reshape(fl, 1, []), 'UniformOutput', false);
+            if ~any(strcmp(declared, 'file_patterns'))
+                [newNames, oldNames] = deal(oldNames, newNames);
             end
+            testCase.verifyTrue(all(isfield(efp, newNames)), ...
+                sprintf('a declared name is missing (%s)', strjoin(newNames, ', ')));
+            testCase.verifyFalse(any(isfield(efp, oldNames)), ...
+                sprintf('an undeclared name was written (%s)', strjoin(oldNames, ', ')));
 
             % the software entity its software_id names holds the class
             swId = ndi.document(efp).dependency_value('software_id', 'ErrorIfNotFound', 0);

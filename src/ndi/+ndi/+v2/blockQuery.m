@@ -12,7 +12,7 @@ function q = blockQuery(path, op, param1, param2)
 %   the class and the field's flat path apart (rewritten by hand, Jess
 %   Haley, 2026-12-02 [queries rewritten to flat paths by hand]). On a
 %   nested schema it is exactly the query above on [CLASSNAME '.' FIELDPATH].
-%   On a flat schema (ndi.v2.isFlat) each name is laid out by
+%   On a flat schema each name is laid out by
 %   ndi.v2.classFieldQuery: a V_eta class (`entity`) as `isa` plus the flat
 %   path, a did_v1 class (`subject`) nested as stored; the names a block
 %   had before 2026-10-08 are not asked for, since no nested v2 document
@@ -32,7 +32,7 @@ end
 restParts = strsplit(rest, '.');
 if isempty(rest), restParts = {}; end
 names = ndi.v2.vetaAliases(cls);
-flat = split && ndi.v2.isFlat();
+flat = split;   % every v2 document is flat
 if flat
     names = names(1);   % the current name; the pre-2026-10-08 names were nested v2
 end

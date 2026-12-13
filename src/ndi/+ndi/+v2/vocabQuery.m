@@ -20,7 +20,7 @@ function q = vocabQuery(field, kind, handles, schemaPath)
 %   apart ({'entity', 'type'}, {'directed_relation', 'relation'}; Jess
 %   Haley, 2026-12-02 [queries rewritten to flat paths by hand]). On a nested
 %   schema that is exactly the query on [CLASSNAME '.' FIELDPATH]; on a flat
-%   schema (ndi.v2.isFlat) each part is ndi.v2.classFieldQuery(CLASSNAME,
+%   schema each part is ndi.v2.classFieldQuery(CLASSNAME,
 %   [FIELDPATH '.node'|'.name'], ...). A FIELD given as one dotted string is
 %   read as written on both layouts.
 %
@@ -33,7 +33,7 @@ arguments
     schemaPath = getenv('DID_SCHEMA_PATH')
 end
 
-if iscell(field) && ndi.v2.isFlat()
+if iscell(field)   % every v2 document is flat
     cls = char(field{1});
     rest = char(field{2});
     mk = @(sub, v) ndi.v2.classFieldQuery(cls, [rest sub], 'exact_string', v, '');
