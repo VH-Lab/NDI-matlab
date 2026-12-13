@@ -129,7 +129,8 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.blockOf(f, 'statement', 'local_identifier', 'none'), 'none', ...
                 'a field is read for its own class only');
             testCase.verifyTrue(ndi.v2.hasBlock(f, 'entity'));
-            testCase.verifyTrue(ndi.v2.hasBlock(f, 'base'), 'base is in every chain');
+            testCase.verifyTrue(ndi.v2.hasBlock(f, ndi.v2.rootClassName()), ...
+                'the root class (`base`, or `document` on did-schema main) is in every chain');
             testCase.verifyFalse(ndi.v2.hasBlock(f, 'directed_relation'));
             testCase.verifyEqual(ndi.v2.blockStruct(f, 'entity'), f);
             testCase.verifyEmpty(ndi.v2.blockStruct(f, 'directed_relation'));
