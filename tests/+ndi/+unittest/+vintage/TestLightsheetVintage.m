@@ -252,17 +252,12 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             % Jess 2026-10-15: the label stays on the observation's notes.
             % pyramid_type is read from the store body's description
             % ([pyramid type kept as text], 2026-10-25); with no session there
-            % is no store body, so it reads ''. Notes the batch pass did not split
-            % (label, separator, the store body's text) give the label alone.
+            % is no store body, so it reads ''.
             F = ndi.unittest.vintage.LightsheetFixtures;
             s = F.pyramid('pyr_ls_1', 'sw_1');
             p = ndi.vintage.lightsheetPyramid(ndi.document(s));
             testCase.verifyEqual(p.label, 'brain 7 cleared');
             testCase.verifyEqual(p.pyramid_type, '');
-            s = ndi.v2.setBlockField(s, 'statement', 'notes', ...
-                sprintf('brain 7 cleared\n-- store body: NGFF multiscales name "mean"'));   % either layout
-            p = ndi.vintage.lightsheetPyramid(ndi.document(s));
-            testCase.verifyEqual(p.label, 'brain 7 cleared', 'only the part before the separator');
             if ndi.v2.isFlatDocument(s)   % the notes field goes, in either layout
                 s = rmfield(s, 'notes');
             else

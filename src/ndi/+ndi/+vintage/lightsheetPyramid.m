@@ -26,15 +26,10 @@ function [p, vintage] = lightsheetPyramid(pyramidDoc, session, levelRecs)
 %                      (LEVELRECS, ndi.vintage.lightsheetLevels), which the
 %                      same pass completed from the pyramid's units and
 %                      channel names.
-%     label            the observation's `statement.notes` (Jess
-%                      2026-10-15: the label stays there, permanently). When
-%                      the batch pass did not run, the notes also carry, after
-%                      a newline and '-- store body: ', the text the pass
-%                      would have moved to the store body; only the part
-%                      before the LAST such separator is the label. The
-%                      separator is DID-matlab's lightsheet_zarr_pyramid.m /
-%                      foldGenericFiles.m NOTES_SEPARATOR, character for
-%                      character.
+%     label            the observation's `statement.notes`, whole (Jess
+%                      2026-10-15: the label stays there, permanently; [notes
+%                      are not storage], did-schema, Jess Haley, 2026-12-11:
+%                      nothing else is in them, and they are not parsed).
 %     pyramid_name     parsed from the store body's `description`
 %                      ('NGFF multiscales name "..."'); '' when there is no
 %                      store body (or no SESSION).
@@ -69,7 +64,7 @@ p = struct('label', '', 'pyramid_name', '', 'pyramid_type', '', ...
     'shape_level0', [], 'voxel_size_level0', [], 'voxel_size_units', '', ...
     'translation_level0', [], 'dtype', '', 'pipeline_version', '', 'byte_order', '');
 
-p.label = labelOf(charOr(ndi.v2.blockOf(props, 'statement', 'notes', '')));
+p.label = charOr(ndi.v2.blockOf(props, 'statement', 'notes', ''));
 
 p.dtype = charOr(ndi.v2.blockOf(props, 'value', 'source_data_type'));
 if isempty(p.dtype)
@@ -125,22 +120,6 @@ p.channel_names = frame.channel_names;
 c = find(frame.axes_order == 'c', 1);
 if ~isempty(c)
     p.n_channels = frame.shape(c);
-end
-end
-
-function label = labelOf(notes)
-% The label: NOTES up to the LAST separator DID-matlab's migrator writes
-% before the text its store-record pass moves out (present only when that pass
-% did not run), else all of NOTES.
-
-arguments
-    notes {mustBeText}
-end
-SEPARATOR = sprintf('\n-- store body: ');
-label = notes;
-at = strfind(notes, SEPARATOR);
-if ~isempty(at)
-    label = notes(1:at(end) - 1);
 end
 end
 
