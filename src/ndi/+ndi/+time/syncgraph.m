@@ -972,8 +972,8 @@ classdef syncgraph < ndi.ido
             % lookup below by base.id is untouched.
             rules_id_list = ndi.vintage.edge_n(syncgraph_doc,'syncrule_id','ErrorIfNotFound',0);
             for i=1:numel(rules_id_list)
-                rules_doc = ndi_session_obj.database_search(ndi.query(...
-                    'base.id','exact_string',rules_id_list{i},''));
+                rules_doc = ndi_session_obj.database_search(ndi.v2.idQuery(...
+                    'exact_string',rules_id_list{i},''));
                 if numel(rules_doc)~=1
                     error(['Could not find syncrule with id ' rules_id_list{i} ...
                         '; found ' int2str(numel(rules_doc)) ' occurrences']);

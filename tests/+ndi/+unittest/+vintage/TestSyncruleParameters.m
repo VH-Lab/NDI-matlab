@@ -437,12 +437,18 @@ doc = ndi.document(p);
 end
 
 function s = mockSession(docs)
-%MOCKSESSION The one call syncruleParameters makes: a search by base.id.
+%MOCKSESSION The one call syncruleParameters makes: a search by id (ndi.v2.idQuery).
 s = struct('database_search', @(q) byId(docs, q));
 end
 
 function hits = byId(docs, q)
-id = q.searchstructure(1).param1;
+% the id of an id search: ndi.v2.idQuery is `id` OR `base.id`, so the id
+% is in the first term of the `or` (did-schema#556)
+ss = q.searchstructure(1);
+while strcmpi(char(ss.operation), 'or')
+    ss = ss.param1(1);
+end
+id = ss.param1;
 hits = {};
 for k = 1:numel(docs)
     if strcmp(ndi.document.idOf(docs{k}.document_properties), id)
