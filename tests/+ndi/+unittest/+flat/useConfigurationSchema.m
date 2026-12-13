@@ -21,7 +21,10 @@ function cache = useConfigurationSchema(testCase)
 %   configuration writers write). It is read FLAT, as every v2 schema set
 %   is ([no nested v2; layout switch is temporary], Jess Haley,
 %   2026-12-01): until the nested-v2 code was removed (did-schema #414) this
-%   set was read nested, as DID_NESTED_SCHEMA_PATH. Teardowns switch back
+%   set was read nested, as DID_NESTED_SCHEMA_PATH. Its root declares the
+%   `session_id` edge, so membership is not stated there: DID-matlab's
+%   session index places each document by that edge
+%   (did2.database.deriveSessionMembership, step 0). Teardowns switch back
 %   (the shared cache and DID_SCHEMA_PATH, which a reset of the shared cache
 %   reads). An unset variable, or a set that retires the classes too, is an
 %   ERROR, never a skip.
@@ -42,18 +45,8 @@ if isempty(p) || ~isfolder(p)
 end
 src = did2.schema.cache.shared().schemaPath;
 prevEnv = getenv('DID_SCHEMA_PATH');
-% a copy whose root declares no session_id edge: membership is stated, as on
-% did-schema main ([session membership is stated, not stored], Jess Haley,
-% 2026-11-30). The set at 8f79be1d predates that; with its edge the session
-% index (DID-matlab's sqlitedb, stated only since did-schema #414 dropped
-% documents.session_id) would place none of the documents these tests write
-tmp = tempname;
-mkdir(tmp);
-testCase.addTeardown(@() rmdir(tmp, 's'));
-did2.schema.cache.copySchemaSet(p, tmp);
-stateMembership(ndi.v2.rootSchemaFile(tmp));
-did2.schema.cache.setSchemaPath(tmp);
-setenv('DID_SCHEMA_PATH', tmp);
+did2.schema.cache.setSchemaPath(p);
+setenv('DID_SCHEMA_PATH', p);
 testCase.addTeardown(@() setenv('DID_SCHEMA_PATH', prevEnv));
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
 cache = did2.schema.cache.shared();
@@ -62,29 +55,4 @@ if ndi.v2.rigsAreStated()
         ['DID_CONFIGURATION_SCHEMA_PATH (%s) retires the configuration classes ' ...
          'too; this test needs a schema that keeps them'], p);
 end
-end
-
-function stateMembership(file)
-% drop the root class's one `session_id` edge from FILE (a text edit of its
-% `depends_on`, which holds only that edge at 8f79be1d); nothing when it
-% declares none, and an error when it holds the edge beside others
-if ~isfile(file)
-    error('useConfigurationSchema:noRoot', 'the copied set has no root class file (%s)', file);
-end
-txt = fileread(file);
-if isempty(regexp(txt, '"name"\s*:\s*"session_id"', 'once'))
-    return;   % already stated: no edge to drop
-end
-out = regexprep(txt, '"depends_on"\s*:\s*\[\s*\{\s*"name"\s*:\s*"session_id"[^}]*\}\s*\]', ...
-    '"depends_on": []', 'once');
-if strcmp(out, txt)
-    error('useConfigurationSchema:anchor', ...
-        '%s: the session_id edge is not the only entry of depends_on', file);
-end
-fid = fopen(file, 'w');
-if fid < 0
-    error('useConfigurationSchema:write', 'cannot write %s', file);
-end
-fwrite(fid, out);
-fclose(fid);
 end
