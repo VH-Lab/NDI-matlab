@@ -54,7 +54,7 @@ classdef SyncgraphResurrectionTest < matlab.unittest.TestCase
 
             E = E.syncgraph_addrule(ndi.time.syncrule.filematch(struct('number_fullpath_matches',2)));
             firstRuleId = E.syncgraph.rules{1}.id();
-            firstRuleDoc = E.database_search(ndi.query('base.id','exact_string',firstRuleId,''));
+            firstRuleDoc = E.database_search(ndi.v2.idQuery('exact_string',firstRuleId,''));
             testCase.assertEqual(numel(firstRuleDoc), 1, ...
                 'The first rule should have exactly one document after the first add.');
 
@@ -66,7 +66,7 @@ classdef SyncgraphResurrectionTest < matlab.unittest.TestCase
             testCase.verifyEqual(E.syncgraph.rules{1}.id(), firstRuleId, ...
                 'A surviving rule must keep its id across a syncgraph update.');
 
-            survivingDoc = E.database_search(ndi.query('base.id','exact_string',firstRuleId,''));
+            survivingDoc = E.database_search(ndi.v2.idQuery('exact_string',firstRuleId,''));
             testCase.verifyEqual(numel(survivingDoc), 1, ...
                 'The surviving rule''s document must still be in the database.');
 
@@ -109,7 +109,7 @@ classdef SyncgraphResurrectionTest < matlab.unittest.TestCase
 
             testCase.verifyEqual(numel(E.syncgraph.rules), 3);
             for i=1:numel(keptIds)
-                docHere = E.database_search(ndi.query('base.id','exact_string',keptIds{i},''));
+                docHere = E.database_search(ndi.v2.idQuery('exact_string',keptIds{i},''));
                 testCase.verifyEqual(numel(docHere), 1, ...
                     'Both earlier rules must keep their documents.');
             end
@@ -131,9 +131,9 @@ classdef SyncgraphResurrectionTest < matlab.unittest.TestCase
             testCase.verifyEqual(numel(E.syncgraph.rules), 1);
             testCase.verifyEqual(E.syncgraph.rules{1}.id(), survivorId, ...
                 'The survivor must keep its id when another rule is removed.');
-            testCase.verifyEmpty(E.database_search(ndi.query('base.id','exact_string',removedId,'')), ...
+            testCase.verifyEmpty(E.database_search(ndi.v2.idQuery('exact_string',removedId,'')), ...
                 'The removed rule''s document must be gone.');
-            testCase.verifyEqual(numel(E.database_search(ndi.query('base.id','exact_string',survivorId,''))), 1, ...
+            testCase.verifyEqual(numel(E.database_search(ndi.v2.idQuery('exact_string',survivorId,''))), 1, ...
                 'The survivor''s document must remain.');
             testCase.verifyEqual(numel(E.database_search(ndi.query('','isa','syncrule',''))), 1);
         end

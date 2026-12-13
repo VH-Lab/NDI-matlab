@@ -75,8 +75,8 @@ function [report] = diff(D1,D2, options)
             % ndi.query does not rewrite the old path.
             % The search therefore returned {} and the doc1{1} indexing
             % below threw, breaking every 'recheckFileReport' call.
-            doc1 = D1.database_search(ndi.query('base.id', 'exact_string', entry.documentA_uid, ''));
-            doc2 = D2.database_search(ndi.query('base.id', 'exact_string', entry.documentB_uid, ''));
+            doc1 = D1.database_search(ndi.v2.idQuery('exact_string', entry.documentA_uid, ''));
+            doc2 = D2.database_search(ndi.v2.idQuery('exact_string', entry.documentB_uid, ''));
 
             % THIS IS A SIMPLIFIED RECHECK, ASSUMES DOCS EXIST AND FUIDS ARE CORRECT
 
@@ -172,8 +172,8 @@ function [report] = diff(D1,D2, options)
         return;
     end
 
-    d1_docs = D1.database_search(ndi.query('base.id','regexp','(.*)'));
-    d2_docs = D2.database_search(ndi.query('base.id','regexp','(.*)'));
+    d1_docs = D1.database_search(ndi.v2.idQuery('regexp','(.*)'));
+    d2_docs = D2.database_search(ndi.v2.idQuery('regexp','(.*)'));
 
     d1_map = containers.Map();
     for i=1:numel(d1_docs)

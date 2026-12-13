@@ -425,7 +425,7 @@ classdef reader < ndi.ido & ndi.documentservice
             %
             % Creates a search query for the ndi.daq.reader object.
             %
-            sq = ndi.query('base.id','exact_string', ndi_daqreader_obj.id(), '');
+            sq = ndi.v2.idQuery('exact_string', ndi_daqreader_obj.id(), '');
         end % searchquery()
 
     end % methods

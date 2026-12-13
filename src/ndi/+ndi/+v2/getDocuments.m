@@ -28,7 +28,7 @@ for k = 1:numel(ids)
 end
 for c = 1:200:numel(todo)
     part = todo(c:min(c + 199, numel(todo)));
-    qs = cellfun(@(i) ndi.query('base.id', 'exact_string', i, ''), part, 'UniformOutput', false);
+    qs = cellfun(@(i) ndi.v2.idQuery('exact_string', i, ''), part, 'UniformOutput', false);
     while numel(qs) > 1          % a balanced OR: nested log2(N) deep
         n = floor(numel(qs) / 2);
         nx = cell(1, ceil(numel(qs) / 2));

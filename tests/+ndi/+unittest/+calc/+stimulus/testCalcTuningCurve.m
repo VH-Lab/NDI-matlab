@@ -47,7 +47,7 @@ classdef testCalcTuningCurve < ndi.unittest.session.buildSession
             testCase.assertNotEmpty(stimResponseDoc, 'No stimulus_response_scalar document was made.');
             stimResponseDoc = stimResponseDoc{1};
 
-            stimPresDoc = S.database_search(ndi.query('base.id','exact_string', ...
+            stimPresDoc = S.database_search(ndi.v2.idQuery('exact_string', ...
                 stimResponseDoc.dependency_value('stimulus_presentation_id'),''));
             testCase.assertNumElements(stimPresDoc, 1);
             stimuli = stimPresDoc{1}.document_properties.stimulus_presentation.stimuli;

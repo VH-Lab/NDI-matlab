@@ -1931,7 +1931,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % local_identifier (decision #115), and the folder still opens
             testCase.verifyEqual(ds.reference(), 'haley');
             testCase.verifyEqual(strtrim(fileread(fullfile(result.dataset.path, '.ndi', 'reference.txt'))), 'haley');
-            rec = ds.database_search(ndi.query('base.id', 'exact_string', result.datasetSessionId, ''));
+            rec = ds.database_search(ndi.v2.idQuery('exact_string', result.datasetSessionId, ''));
             testCase.assertNumElements(rec, 1);
             rp = rec{1}.document_properties;
             testCase.verifyEqual(ndi.v2.kindOf(rp), 'dataset', 'the dataset entity is the record');

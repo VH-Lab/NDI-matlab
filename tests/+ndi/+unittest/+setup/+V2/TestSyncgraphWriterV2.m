@@ -63,7 +63,7 @@ classdef TestSyncgraphWriterV2 < matlab.unittest.TestCase
             testCase.verifyEqual(g{1}.document_properties.document_class.class_name, 'syncgraph');
             testCase.verifyEqual(g{1}.id(), S.syncgraph.id());
             testCase.verifyEqual(g{1}.dependency_value('syncrule_id_1'), r.id());
-            d = S.database_search(ndi.query('base.id', 'exact_string', r.id(), ''));
+            d = S.database_search(ndi.v2.idQuery('exact_string', r.id(), ''));
             testCase.assertNumElements(d, 1);
             testCase.verifyEqual(d{1}.document_properties.document_class.class_name, 'syncrule');
             testCase.verifyEmpty(S.database_search(ndi.query('', 'isa', 'entity', '')), ...

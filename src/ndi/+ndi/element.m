@@ -84,7 +84,7 @@ classdef element < ndi.ido & ndi.epoch.epochset & ndi.documentservice & matlab.m
                 element_doc = [];
                 if ~isa(varargin{2},'ndi.document')
                     % might be id
-                    element_search = element_session.database_search(ndi.query('base.id','exact_string',varargin{2},''));
+                    element_search = element_session.database_search(ndi.v2.idQuery('exact_string',varargin{2},''));
                     if numel(element_search)~=1
                         error('When 2 input arguments are given, 2nd input argument must be an ndi.document or document ID.');
                     else

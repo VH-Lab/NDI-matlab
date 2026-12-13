@@ -319,7 +319,7 @@ classdef probe < ndi.element & ndi.documentservice
                     return;
                 end
             end
-            d = S.database_search(ndi.query('base.id','exact_string',sid,''));
+            d = S.database_search(ndi.v2.idQuery('exact_string',sid,''));
             if numel(d)~=1
                 return;
             end

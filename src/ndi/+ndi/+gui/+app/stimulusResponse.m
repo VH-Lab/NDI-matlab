@@ -376,7 +376,7 @@ classdef stimulusResponse < ndi.gui.app.sessionApp
                 if ~isempty(pid)
                     try
                         pdocs = cat(2, pdocs, obj.session.database_search( ...
-                            ndi.query('base.id','exact_string', pid, '')));
+                            ndi.v2.idQuery('exact_string', pid, '')));
                     catch
                     end
                 end

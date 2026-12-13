@@ -356,7 +356,7 @@ classdef diffTest < matlab.unittest.TestCase
             doc = attachDemoFile(doc, tempDir);
             S.database_add(doc);
 
-            found = S.database_search(ndi.query('base.id', 'exact_string', doc.id(), ''));
+            found = S.database_search(ndi.v2.idQuery('exact_string', doc.id(), ''));
             testCase.assertEqual(numel(found), 1, ...
                 'A document must be findable by base.id.');
 

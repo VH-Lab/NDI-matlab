@@ -32,7 +32,7 @@ if ~isempty(systems) || isempty(readerId)
     soughtIds = idsOf(systems);
     return;
 end
-a = S.database_search(ndi.query('base.id', 'exact_string', readerId, ''));
+a = S.database_search(ndi.v2.idQuery('exact_string', readerId, ''));
 if isempty(a) || ~ndi.v2.hasBlock(a{1}.document_properties, 'assertion')
     return;
 end
@@ -41,7 +41,7 @@ if isempty(dev)
     return;
 end
 soughtIds = {char(dev{1})};
-systems = S.database_search(ndi.query('base.id', 'exact_string', char(dev{1}), ''));
+systems = S.database_search(ndi.v2.idQuery('exact_string', char(dev{1}), ''));
 if ~iscell(systems); systems = {}; end
 end
 

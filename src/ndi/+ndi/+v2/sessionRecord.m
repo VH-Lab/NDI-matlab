@@ -45,7 +45,7 @@ if isa(database, 'ndi.session')
 else
     search = @(q) database.search(q);
 end
-docs = search(ndi.query('base.id', 'exact_string', sessionId, ''));
+docs = search(ndi.v2.idQuery('exact_string', sessionId, ''));
 docs = docs(cellfun(@(d) any(strcmp(ndi.v2.kindOf(d.document_properties), ...
     {'session', 'dataset'})), docs));
 if ~isempty(docs)

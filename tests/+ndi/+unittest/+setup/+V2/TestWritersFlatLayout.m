@@ -112,7 +112,7 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
                 'the session document''s id is the session id');
             for k = 1:numel(docs)
                 id = did2.document.idOf(docs{k});
-                got = S.database_search(ndi.query('base.id', 'exact_string', id, ''));
+                got = S.database_search(ndi.v2.idQuery('exact_string', id, ''));
                 testCase.verifyNumElements(got, 1, sprintf('document %d (%s) is found by its id', ...
                     k, docs{k}.document_class.class_name));
             end

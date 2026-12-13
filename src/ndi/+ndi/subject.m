@@ -56,7 +56,7 @@ classdef subject < ndi.ido & ndi.documentservice
                         error(['First input argument must be an ndi.session input']);
                     end
                     if ~isa(varargin{2},'ndi.document')
-                        subject_search = E.database_search(ndi.query('base.id',...
+                        subject_search = E.database_search(ndi.v2.idQuery(...
                             'exact_string',varargin{2},''));
                         if numel(subject_search)~=1
                             error(['When 2 input arguments are given, 2nd input must be an ndi.document or document ID.']);
@@ -190,7 +190,7 @@ classdef subject < ndi.ido & ndi.documentservice
                 subject_doc = ndi_session_obj.database_search(q);
             else
                 subject_doc = ndi_session_obj.database_search(...
-                    ndi.query('base.id','exact_string',subjectstring,''));
+                    ndi.v2.idQuery('exact_string',subjectstring,''));
             end
             if numel(subject_doc)==1
                 subject_id = did2.document.idOf(subject_doc{1}.document_properties);

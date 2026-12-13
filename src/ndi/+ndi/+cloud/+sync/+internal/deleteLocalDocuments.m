@@ -42,7 +42,7 @@ function deleteLocalDocuments(ndiDataset, localIdsToDelete, syncOptions)
             % In DryRun, we can't confirm if the doc exists without searching,
             % but the intent is to log what *would* be deleted.
             % A search could be done even in DryRun for more accurate logging.
-            query = ndi.query('base.id', 'exact_string', docId, '');
+            query = ndi.v2.idQuery('exact_string', docId, '');
             docs = ndiDataset.database_search(query);
             if ~isempty(docs)
                 fprintf('[DryRun] Would delete local document with ID: %s\n', docId);
@@ -52,7 +52,7 @@ function deleteLocalDocuments(ndiDataset, localIdsToDelete, syncOptions)
                 numNotFound = numNotFound + 1;
             end
         else
-            query = ndi.query('base.id', 'exact_string', docId, '');
+            query = ndi.v2.idQuery('exact_string', docId, '');
             docs = ndiDataset.database_search(query);
 
             if ~isempty(docs)

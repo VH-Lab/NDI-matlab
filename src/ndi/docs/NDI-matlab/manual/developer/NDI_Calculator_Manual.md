@@ -415,7 +415,7 @@ For additional validation beyond queries:
             switch lower(name)
                 case 'stimulus_tuningcurve_id'
                     % Custom validation logic
-                    q = ndi.query('base.id', 'exact_string', value, '');
+                    q = ndi.v2.idQuery('exact_string', value, '');
                     d = ndi_calculator_obj.session.database_search(q);
                     if ~isempty(d)
                         d = d{1};
@@ -445,7 +445,7 @@ If your calculator stores binary files:
             % Convert doc_id to document if needed
             if ~isa(doc, 'ndi.document')
                 doc = ndi_calculator_obj.session.database_search(...
-                    ndi.query('base.id', 'exact_string', doc));
+                    ndi.v2.idQuery('exact_string', doc));
             end
 
             % Open binary file

@@ -397,7 +397,7 @@ classdef ensemble < ndi.element.timeseries
     methods (Static, Access=private)
         function p = propsById(session, id)
             p = [];
-            d = session.database_search(ndi.query('base.id','exact_string',id,''));
+            d = session.database_search(ndi.v2.idQuery('exact_string',id,''));
             if ~isempty(d)
                 p = d{1}.document_properties;
             end

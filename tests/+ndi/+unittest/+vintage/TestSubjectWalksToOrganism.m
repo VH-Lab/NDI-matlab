@@ -87,7 +87,7 @@ classdef TestSubjectWalksToOrganism < matlab.unittest.TestCase
             ndi.vintage.prefetchElementFields(S, {d}, false);
             b = ndi.vintage.elementFields(d, S);
             testCase.verifyEqual(char(b.subject_id), 'rat_1', 'the batched read does not walk');
-            obs = S.database_search(ndi.query('base.id', 'exact_string', 'rec_part', ''));
+            obs = S.database_search(ndi.v2.idQuery('exact_string', 'rec_part', ''));
             testCase.verifyEqual(ndi.v2.edgeIds(ndi.v2.props(obs{1}), 'entity_id'), {'bnst_1'}, ...
                 'the statement no longer names the region part');
         end

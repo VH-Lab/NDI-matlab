@@ -187,7 +187,7 @@ function gui(varargin)
             ref_list = get(findobj(fig,'tag','DBList'),'userdata');
             value = get(findobj(fig,'tag','DBList'),'value');
             if ~isempty(value)
-                mydaq = ud.ndi_session_obj.database_search({'base.id',ref_list{value}});
+                mydaq = ud.ndi_session_obj.database_search(ndi.v2.idQuery('regexp', ref_list{value}));
                 j_pretty = vlt.data.prettyjson(vlt.data.jsonencodenan(mydaq{1}.document_properties));
                 j_pretty = char(j_pretty); %% convert java string to a single-line matlab char vector
                 % j_pretty = strsplit(char(j_pretty), char(10)); split further into cell array of char vectors

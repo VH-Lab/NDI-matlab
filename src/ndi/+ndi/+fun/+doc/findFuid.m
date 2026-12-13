@@ -27,7 +27,7 @@ end
 doc = []; % Initialize output to empty
 filename = '';
 
-search_query = ndi.query('base.id','regexp','(.*)');
+search_query = ndi.v2.idQuery('regexp','(.*)');
 all_docs = ndi_obj.database_search(search_query);
 
 for i=1:numel(all_docs)

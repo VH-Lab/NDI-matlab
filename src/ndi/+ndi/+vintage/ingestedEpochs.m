@@ -871,7 +871,7 @@ end
 for c = 1:200:numel(missing)
     part = missing(c:min(c + 199, numel(missing)));
     found = ndi.vintage.sessionRigConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
-        ndi.v2.anyOf(cellfun(@(i) ndi.query('base.id', 'exact_string', i, ''), ...
+        ndi.v2.anyOf(cellfun(@(i) ndi.v2.idQuery('exact_string', i, ''), ...
             part, 'UniformOutput', false)));
     for f = 1:numel(found)
         cache.doc(char(found{f}.id())) = found{f};
@@ -888,13 +888,13 @@ if isKey(cache.doc, id)
     d = cache.doc(id);
     return;
 end
-r = S.database_search(ndi.query('base.id', 'exact_string', id, ''));
+r = S.database_search(ndi.v2.idQuery('exact_string', id, ''));
 if isempty(r) && ndi.v2.sessionIsStated() && ismethod(S, 'database_search_with_dataset')
     % where membership is stated a document this session's own documents
     % name by id (a stimulator's device, named only by its wiring; a
     % configuration found through the session's rig) may be in no session:
     % it is read by its id over the session's whole database
-    r = S.database_search_with_dataset(ndi.query('base.id', 'exact_string', id, ''));
+    r = S.database_search_with_dataset(ndi.v2.idQuery('exact_string', id, ''));
 end
 if ~isempty(r)
     d = r{1};

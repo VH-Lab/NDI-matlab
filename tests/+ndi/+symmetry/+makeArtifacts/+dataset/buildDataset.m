@@ -46,7 +46,7 @@ classdef buildDataset < ndi.unittest.dataset.buildDataset
                 sessionJsonDocsDir = fullfile(artifactDir, 'jsonDocuments', id_list{i});
                 mkdir(sessionJsonDocsDir);
 
-                docs = sess.database_search(ndi.query('base.id', 'regexp', '(.*)'));
+                docs = sess.database_search(ndi.v2.idQuery('regexp', '(.*)'));
                 for j = 1:numel(docs)
                     jsonStr = jsonencode(docs{j}.document_properties, 'ConvertInfAndNaN', true, 'PrettyPrint', true);
                     fid = fopen(fullfile(sessionJsonDocsDir, [docs{j}.id() '.json']), 'w');

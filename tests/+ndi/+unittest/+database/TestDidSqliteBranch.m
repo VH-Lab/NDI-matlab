@@ -35,7 +35,7 @@ classdef TestDidSqliteBranch < matlab.unittest.TestCase
             doc = ndi.document('base', 'base.session_id', ndi.ido.unique_id());
             db.add(doc);
             testCase.verifyTrue(ismember(doc.id(), db.alldocids()));
-            hits = db.search(ndi.query('base.id', 'exact_string', doc.id(), ''));
+            hits = db.search(ndi.v2.idQuery('exact_string', doc.id(), ''));
             testCase.verifyNumElements(hits, 1);
             raw = did.implementations.sqlitedb(fullfile(testCase.Dir, 'did-sqlite.sqlite'));
             testCase.verifyTrue(ismember(doc.id(), raw.get_doc_ids('a')), ...

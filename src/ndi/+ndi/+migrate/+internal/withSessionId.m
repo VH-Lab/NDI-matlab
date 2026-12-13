@@ -51,6 +51,7 @@ if stated
         % base.session_id included: stated membership is a v2 rule, and a
         % v1 document is checked against NDI's v1 templates. Written as the
         % non-stated field path writes it.
+        % serves carried did_v1 documents (did-schema#556): a did_v1 body keeps base.session_id
         if ~isfield(body, 'base') || ~isstruct(body.base)
             body.base = struct();
         end
@@ -59,6 +60,10 @@ if stated
     end
 end
 if ~stated && ~isEdge()
+    % NOT CLASSIFIED (did-schema#556, a question for the team): reached only
+    % when no schema is loaded or the schema's root keeps a `base.session_id`
+    % FIELD (a nested v2 schema); neither did-schema main (stated) nor the
+    % configuration set (the edge) does.
     if ~isfield(body, 'base') || ~isstruct(body.base)
         body.base = struct();
     end

@@ -179,7 +179,7 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
             testCase.assertNumElements(report, 1);
             testCase.verifyEqual(report.docs_found_ids, {gone});
             testCase.verifyEqual(report.docs_deleted_ids, {gone});
-            testCase.verifyEmpty(S.database_search(ndi.query('base.id', 'exact_string', gone, '')), ...
+            testCase.verifyEmpty(S.database_search(ndi.v2.idQuery('exact_string', gone, '')), ...
                 'the subject entity was not removed');
             testCase.verifyEmpty(S.database_search(ndi.query('', 'depends_on', 'entity_id', gone)), ...
                 'an assertion about the removed subject was left behind');
@@ -290,7 +290,7 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
                 inDatabase = @(q) S.database_search_with_dataset(q);
             end
             for k = 1:numel(props)
-                testCase.verifyNumElements(inDatabase(ndi.query('base.id', ...
+                testCase.verifyNumElements(inDatabase(ndi.v2.idQuery(...
                     'exact_string', ndi.document.idOf(props{k}), '')), 1, ...
                     sprintf('the %s was not written', classes{k}));
             end
@@ -310,7 +310,7 @@ classdef TestMakersGivenSessionV2 < matlab.unittest.TestCase
 
             S1 = testCase.v1Session();
             d1 = ndi.fun.doc.gene.makeGeneList(S1, ids, names, args{:});
-            v1 = S1.database_search(ndi.query('base.id', 'exact_string', d1.id(), ''));
+            v1 = S1.database_search(ndi.v2.idQuery('exact_string', d1.id(), ''));
             testCase.assertNumElements(v1, 1);
             migrated = did2.convert.migrators_j.gene_list(v1{1}.document_properties);
             % DENOMINATOR FIRST: what each side holds

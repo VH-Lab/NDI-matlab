@@ -21,7 +21,7 @@ function removeold(S, kc_doc)
         if ~isempty(element_id),
             % remove the neuron element document and anything that depends on it
             % (its epoch documents)
-            q_elem = ndi.query('base.id','exact_string',element_id) | ...
+            q_elem = ndi.v2.idQuery('exact_string',element_id) | ...
                 ndi.query('','depends_on','element_id',element_id);
             elem_docs = S.database_search(q_elem);
             if ~isempty(elem_docs),

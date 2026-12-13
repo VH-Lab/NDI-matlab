@@ -70,7 +70,7 @@ classdef TestDid2SqliteBatchRemove < matlab.unittest.TestCase
             testCase.verifyFalse(ismember(ids(3), db.alldocids()));
 
             % ndi.document objects and a repeated id in one list
-            d4 = S.database_search(ndi.query('base.id', 'exact_string', ids{4}, ''));
+            d4 = S.database_search(ndi.v2.idQuery('exact_string', ids{4}, ''));
             testCase.assertNumElements(d4, 1);
             db.remove([d4, d4]);
             testCase.verifyFalse(ismember(ids(4), db.alldocids()));
@@ -98,7 +98,7 @@ classdef TestDid2SqliteBatchRemove < matlab.unittest.TestCase
             members = db.sessionMembers(S.id());
             testCase.verifyTrue(all(ismember(ids, members)), 'the subjects are members of the session');
             testCase.verifyEqual(db.sessionsOf(ids{1}), {S.id()});
-            d = S.database_search(ndi.query('base.id', 'exact_string', ids{2}, ''));
+            d = S.database_search(ndi.v2.idQuery('exact_string', ids{2}, ''));
             testCase.verifyEqual(db.sessionsOf(d{1}), {S.id()}, 'an ndi.document is read by its id');
             rows = db.sessionMembership();
             testCase.verifyTrue(all(ismember(ids, {rows.document_id})));
@@ -118,8 +118,8 @@ classdef TestDid2SqliteBatchRemove < matlab.unittest.TestCase
             S.database_add(v1);
             % one query joining a did_v1 path and a v2 one ([a query may join
             % v1 and v2 documents])
-            q = ndi.query('base.id', 'exact_string', ids{1}, '') | ...
-                ndi.query('base.id', 'exact_string', v1.id(), '');
+            q = ndi.v2.idQuery('exact_string', ids{1}, '') | ...
+                ndi.v2.idQuery('exact_string', v1.id(), '');
             [docs, C] = S.database_search(q);
             fprintf('joined search: %s\n', C.report);
             testCase.verifyNumElements(docs, 2);

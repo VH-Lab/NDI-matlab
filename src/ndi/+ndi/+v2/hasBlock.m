@@ -20,6 +20,7 @@ block = char(block);
 if ndi.v2.isFlatDocument(p)
     tf = any(strcmp(block, ndi.v2.classChain(p)));
 else
+    % serves carried did_v1 documents (did-schema#556): a v1 document keeps its class blocks (callers ask for daqsystem)
     tf = isstruct(p) && isfield(p, block);
 end
 end

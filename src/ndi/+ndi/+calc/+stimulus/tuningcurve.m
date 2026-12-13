@@ -38,7 +38,7 @@ classdef tuningcurve < ndi.calculator
                 error('Could not find stimulus_response_scalar_id dependency on input parameters.');
             end
             stim_response_doc_id = ndi.document.i_readDependencyTarget(parameters.depends_on(depMatch));
-            stim_response_doc = ndi_calculator_obj.session.database_search(ndi.query('base.id','exact_string', stim_response_doc_id, ''));
+            stim_response_doc = ndi_calculator_obj.session.database_search(ndi.v2.idQuery('exact_string', stim_response_doc_id, ''));
             if numel(stim_response_doc)~=1
                 error(['Could not find stimulus response doc..']);
             end
@@ -277,7 +277,7 @@ classdef tuningcurve < ndi.calculator
             parameters.depends_on = vlt.data.emptystruct('name','value');
             parameters.query = ndi_calculator_obj.default_parameters_query(parameters);
             parameters.query(end+1) = struct('name','will_fail','query',...
-                ndi.query('base.id','exact_string','123',''));
+                ndi.v2.idQuery('exact_string','123',''));
 
         end % default_search_for_input_parameters
 
@@ -338,7 +338,7 @@ classdef tuningcurve < ndi.calculator
             b = 1;
             return;
             % the below is wrong..this function does not take tuningcurves or tuningcurve_calc objects as inputs
-            q1 = ndi.query('base.id','exact_string',value,'');
+            q1 = ndi.v2.idQuery('exact_string',value,'');
             q2 = ndi.query('','isa','tuningcurve_calc','');
             % can't also be a tuningcurve_calc document or we could have infinite recursion
             b = isempty(ndi_calculator_obj.session.database_search(q1&q2));
@@ -709,7 +709,7 @@ classdef tuningcurve < ndi.calculator
             % If this function cannot find a stimulus presentation document for the STIM_RESPONSE_DOC, it produces
             % an error.
             %
-            stim_pres_doc = ndi_calculator_obj.session.database_search(ndi.query('base.id', 'exact_string', ...
+            stim_pres_doc = ndi_calculator_obj.session.database_search(ndi.v2.idQuery('exact_string', ...
                 stim_response_doc.dependency_value('stimulus_presentation_id'),''));
 
             if numel(stim_pres_doc)~=1
@@ -770,7 +770,7 @@ classdef tuningcurve < ndi.calculator
             % If this function cannot find a stimulus presentation document for the STIM_RESPONSE_DOC, it produces
             % an error.
             %
-            stim_pres_doc = ndi_calculator_obj.session.database_search(ndi.query('base.id', 'exact_string', ...
+            stim_pres_doc = ndi_calculator_obj.session.database_search(ndi.v2.idQuery('exact_string', ...
                 stim_response_doc.dependency_value('stimulus_presentation_id'),''));
 
             if numel(stim_pres_doc)~=1

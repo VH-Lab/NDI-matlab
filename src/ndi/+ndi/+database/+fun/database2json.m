@@ -7,7 +7,7 @@ function database2json(S, output_path)
     % and writes them to the folder OUTPUT_PATH (full path).
     %
 
-    d = S.database_search(ndi.query('base.id','regexp','(.*)'));
+    d = S.database_search(ndi.v2.idQuery('regexp','(.*)'));
 
     for i=1:numel(d)
         [i numel(d)],

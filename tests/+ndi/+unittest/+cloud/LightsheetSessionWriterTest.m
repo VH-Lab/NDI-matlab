@@ -150,7 +150,7 @@ classdef LightsheetSessionWriterTest < matlab.unittest.TestCase
                 'SyncFiles', false, 'Verbose', false);
             testCase.assertNotEmpty(Ddown, 'downloadDataset returned nothing');
             Sdown = Ddown.open_session(testCase.SessionId);
-            pyr = Sdown.database_search(ndi.query('base.id', 'exact_string', P.id()));
+            pyr = Sdown.database_search(ndi.v2.idQuery('exact_string', P.id()));
             testCase.assertNumElements(pyr, 1, 'the pyramid must be in the chosen session');
             testCase.verifyEqual(pyr{1}.dependency_value('subject_id'), testCase.SubjectId);
             levels = Sdown.database_search(ndi.query('', 'depends_on', ...

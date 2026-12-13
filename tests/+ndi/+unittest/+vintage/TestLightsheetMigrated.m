@@ -93,7 +93,7 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
             % Jess 2026-10-15: the label is the observation's notes after the
             % batch pass, and the store body's description holds the NGFF
             % multiscales name only.
-            d = testCase.Session.database_search(ndi.query('base.id', 'exact_string', 'pyr_ls_1'));
+            d = testCase.Session.database_search(ndi.v2.idQuery('exact_string', 'pyr_ls_1'));
             testCase.assertNumElements(d, 1);
             testCase.verifyEqual(char(ndi.v2.blockOf(d{1}.document_properties, ...
                 'statement', 'notes', '')), 'brain 7 cleared');
@@ -212,7 +212,7 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
         end
 
         function testALevelsUnitsAndChannelNamesCameFromItsPyramid(testCase)
-            d = testCase.Session.database_search(ndi.query('base.id', 'exact_string', 'lvl_ls_0'));
+            d = testCase.Session.database_search(ndi.v2.idQuery('exact_string', 'lvl_ls_0'));
             testCase.assertNumElements(d, 1);
             k = ndi.vintage.lightsheetKeys(ndi.v2.blockOf(d{1}.document_properties, 'data', 'dimensions'), ...
                 ndi.v2.blockOf(d{1}.document_properties, 'data', 'covariates'));
@@ -222,7 +222,7 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
         end
 
         function testLevelZerosMemberZeroIsChunkBinOne(testCase)
-            d = testCase.Session.database_search(ndi.query('base.id', 'exact_string', 'lvl_ls_0'));
+            d = testCase.Session.database_search(ndi.v2.idQuery('exact_string', 'lvl_ls_0'));
             testCase.assertNumElements(d, 1);
             name = ndi.vintage.lightsheetChunkName(d{1}, 1);
             testCase.verifyEqual(name, 'body_data_0');

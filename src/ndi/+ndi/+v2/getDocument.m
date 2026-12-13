@@ -15,7 +15,7 @@ end
 
 doc = [];
 if isempty(id), return; end
-q = ndi.query('base.id', 'exact_string', char(id), '');
+q = ndi.v2.idQuery('exact_string', char(id), '');
 d = container.database_search(q);
 if isempty(d) && isa(container, 'ndi.session')
     d = container.database_search_with_dataset(q);

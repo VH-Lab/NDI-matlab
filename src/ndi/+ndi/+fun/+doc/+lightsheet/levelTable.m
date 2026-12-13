@@ -47,7 +47,7 @@ function t = levelTable(session, pyramidDoc, options)
         parentID = parentDoc.id();
     else
         parentID = char(pyramidDoc);
-        parentDoc = session.database_search(ndi.query('base.id', 'exact_string', parentID));
+        parentDoc = session.database_search(ndi.v2.idQuery('exact_string', parentID));
         if isempty(parentDoc)
             error('NDI:lightsheet:levelTable:noParent', ...
                 'No lightsheetZarrPyramid with id %s in session.', parentID);

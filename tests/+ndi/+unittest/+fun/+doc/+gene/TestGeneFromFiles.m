@@ -49,7 +49,7 @@ classdef TestGeneFromFiles < matlab.unittest.TestCase
             doc = ndi.fun.doc.gene.makeSourceFile(testCase.session, f);
             testCase.verifyWarningFree(@() testCase.session.database_add(doc));
             back = testCase.session.database_search( ...
-                ndi.query('base.id','exact_string',doc.id(),''));
+                ndi.v2.idQuery('exact_string',doc.id(),''));
             testCase.verifyEqual(numel(back), 1);
         end
 

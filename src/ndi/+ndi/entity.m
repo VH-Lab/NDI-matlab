@@ -382,7 +382,7 @@ classdef entity
             if numel(e) < numel(ids) && isa(obj.container_, 'ndi.session')
                 % a record stored with the dataset
                 docs = obj.container_.database_search_with_dataset(ndi.v2.anyOf(cellfun( ...
-                    @(i) ndi.query('base.id', 'exact_string', i, ''), ids, 'UniformOutput', false)));
+                    @(i) ndi.v2.idQuery('exact_string', i, ''), ids, 'UniformOutput', false)));
                 e = cellfun(@(d) ndi.entity.fromDocument(obj.container_, d), ...
                     reshape(docs, 1, []), 'UniformOutput', false);
             end
@@ -849,7 +849,7 @@ classdef entity
             chunk = 200;
             for c = 1:chunk:numel(ids)
                 part = ids(c:min(c + chunk - 1, numel(ids)));
-                q = ndi.entity.anyOf(cellfun(@(i) ndi.query('base.id', 'exact_string', i, ''), part, ...
+                q = ndi.entity.anyOf(cellfun(@(i) ndi.v2.idQuery('exact_string', i, ''), part, ...
                     'UniformOutput', false));
                 if ~isempty(extra), q = extra & q; end
                 docs = container.database_search(q);
@@ -2822,7 +2822,7 @@ arguments
     ids
 end
 m = containers.Map('KeyType', 'char', 'ValueType', 'any');
-qs = cellfun(@(i) ndi.query('base.id', 'exact_string', i, ''), ids, 'UniformOutput', false);
+qs = cellfun(@(i) ndi.v2.idQuery('exact_string', i, ''), ids, 'UniformOutput', false);
 q = ndi.v2.anyOf(qs);
 docs = container.database_search(q);
 if numel(docs) < numel(ids) && isa(container, 'ndi.session')

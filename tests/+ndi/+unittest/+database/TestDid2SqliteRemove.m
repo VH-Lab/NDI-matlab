@@ -37,7 +37,7 @@ classdef TestDid2SqliteRemove < matlab.unittest.TestCase
             testCase.assertTrue(S.writesV2());
             sub = ndi.subject('mouse1@nosuchlab.org', '');
             S.database_add(sub.newdocument(S));
-            q = ndi.query('base.id', 'exact_string', sub.id(), '');
+            q = ndi.v2.idQuery('exact_string', sub.id(), '');
             testCase.assertNumElements(S.database_search(q), 1);
 
             S.database_rm(sub.id());

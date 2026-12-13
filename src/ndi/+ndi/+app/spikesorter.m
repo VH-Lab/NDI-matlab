@@ -224,7 +224,7 @@ classdef spikesorter < ndi.app & ndi.app.appdoc
             elseif redo & ~isempty(anyneurons)
                 for n=1:numel(anyneurons)
                     e_here = anyneurons{n}.dependency_value('element_id');
-                    q_here = ndi.query('base.id','exact_string',e_here,'');
+                    q_here = ndi.v2.idQuery('exact_string',e_here,'');
                     if n==1
                         q_ne = q_here;
                     else

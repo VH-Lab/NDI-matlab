@@ -114,7 +114,7 @@ if ~isempty(plan.minted)
     report.minted_quarantined = numel(sub.quarantine);
     report.quarantine = sub.quarantine;
     for k = 1:numel(sub.migrated)
-        minted(sub.migrated{k}.get('base.id')) = true;
+        minted(did2.document.idOf(sub.migrated{k})) = true;
     end
     mintedDocs = reshape(sub.migrated, 1, []);
     phase(options.Verbose, tStart, sprintf('v1_to_v2 of %d minted document(s)', numel(plan.minted)));

@@ -77,7 +77,8 @@ if ~isempty(ids) && numel(ids) <= 200
         rp = ndi.v2.props(rels{i});
         if ~isMemberOf(rp) || ~any(ismember(ndi.v2.edgeIds(rp, 'child_id'), ids)), continue; end
         for g = ndi.v2.edgeIds(rp, 'parent_id')
-            gd = search(ndi.query('base.id', 'exact_string', g{1}, ''));
+            % a pipeline group is a v2 entity: its flat `id` only
+            gd = search(ndi.query('id', 'exact_string', g{1}, ''));
             if ~isempty(gd) && strcmp(ndi.vintage.elementEntityType(gd{1}), 'group')
                 pipelines{end+1} = g{1}; %#ok<AGROW>
             end

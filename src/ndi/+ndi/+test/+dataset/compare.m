@@ -17,8 +17,8 @@ function [b,msg] = compare(D1,D2)
     b = 0;
     msg = '';
 
-    d1 = D1.database_search(ndi.query('base.id','regexp','(.*)'));
-    d2 = D2.database_search(ndi.query('base.id','regexp','(.*)'));
+    d1 = D1.database_search(ndi.v2.idQuery('regexp','(.*)'));
+    d2 = D2.database_search(ndi.v2.idQuery('regexp','(.*)'));
 
     d1_id = {};
     d2_id = {};

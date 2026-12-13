@@ -761,7 +761,7 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             %
             % Returns SQ, an ndi.query object that searches the database for the ndi.daq.system object
             %
-            sq = ndi.query({'base.id',ndi_daqsystem_obj.id()});  % really this is the only one necessary
+            sq = ndi.v2.idQuery('regexp', ndi_daqsystem_obj.id());  % really this is the only one necessary
             if ~ndi.v2.sessionIsStated()
                 % a stated-membership v2 document has no base.session_id;
                 % the session's database_search scopes it
@@ -786,7 +786,7 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
     methods (Static, Hidden)
         function docs = byId(session, id)
             % BYID - the session's documents with base.id ID, as the search
-            % ndi.query('base.id','exact_string',ID,'') returns them: read by
+            % ndi.v2.idQuery('exact_string',ID,'') returns them: read by
             % the documents table's key where the session can
             % (ndi.session/database_read_id, the same answer, with no query to
             % compile; Jess Haley, 2026-11-06: "Speed can't be slower than
@@ -810,7 +810,7 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 end
                 if isempty(d); docs = {}; else; docs = {d}; end
             else
-                docs = session.database_search(ndi.query('base.id','exact_string',id,''));
+                docs = session.database_search(ndi.v2.idQuery('exact_string',id,''));
             end
         end
     end

@@ -162,7 +162,7 @@ classdef bodies < ndi.file.navigator
             stated = isempty(systems) && ~isempty(obj.device_id);
             if stated
                 % a stated rig: its device is the system the statements name
-                systems = S.database_search(ndi.query('base.id', 'exact_string', obj.device_id, ''));
+                systems = S.database_search(ndi.v2.idQuery('exact_string', obj.device_id, ''));
                 if ~isempty(pattern)
                     pattern = ['^(?:' pattern ')$'];   % a rig file pattern is matched whole
                 end
@@ -251,7 +251,7 @@ classdef bodies < ndi.file.navigator
             refs = ndi.vintage.edge_n(st, 'time_reference_id');
             times = cell(1, 0);
             for r = 1:numel(refs)
-                d = S.database_search(ndi.query('base.id', 'exact_string', refs{r}, ''));
+                d = S.database_search(ndi.v2.idQuery('exact_string', refs{r}, ''));
                 if numel(d) == 1
                     times{end+1} = d{1}; %#ok<AGROW>
                 end
@@ -267,7 +267,7 @@ classdef bodies < ndi.file.navigator
                     continue;
                 end
                 referent = tr.onto{1};
-                e = S.database_search(ndi.query('base.id', 'exact_string', referent, '') & ...
+                e = S.database_search(ndi.v2.idQuery('exact_string', referent, '') & ...
                     ndi.v2.isaQuery('epoch'));
                 if numel(e) == 1
                     id = ndi.v2.blockOf(e{1}.document_properties, 'epoch', 'local_identifier');

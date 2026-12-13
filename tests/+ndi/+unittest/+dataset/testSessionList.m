@@ -45,7 +45,7 @@ classdef testSessionList < matlab.unittest.TestCase
             session_doc_id = sess_docs{1};
 
             % Search for the document corresponding to sess_docs{1}
-            L = testCase.Dataset.database_search(ndi.query('base.id', 'exact_string', session_doc_id));
+            L = testCase.Dataset.database_search(ndi.v2.idQuery('exact_string', session_doc_id));
             testCase.verifyEqual(numel(L), 1, 'Should find exactly one document for the session_in_a_dataset ID.');
 
             doc = L{1};
@@ -70,7 +70,7 @@ classdef testSessionList < matlab.unittest.TestCase
             testCase.verifyTrue(ischar(dset_doc) || (isstring(dset_doc) && isscalar(dset_doc)), 'dset_doc should be a string.');
 
             % Verify it corresponds to the dataset's own session
-            q_dset_session = ndi.query('base.id', 'exact_string', dset_doc);
+            q_dset_session = ndi.v2.idQuery('exact_string', dset_doc);
             L_dset = testCase.Dataset.database_search(q_dset_session);
             testCase.verifyEqual(numel(L_dset), 1, 'Should find exactly one document for the dataset session ID.');
 

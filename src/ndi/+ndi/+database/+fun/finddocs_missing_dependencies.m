@@ -40,7 +40,7 @@ function d = finddocs_missing_dependencies(E, varargin)
                     if any(strcmpi(id_here,documents_observed))
                         % we've got it already
                     else   % we need to look more
-                        dhere = E.database_search(ndi.query('base.id','exact_string',id_here,''));
+                        dhere = E.database_search(ndi.v2.idQuery('exact_string',id_here,''));
                         if ~isempty(dhere)
                             if ~iscell(dhere), dhere = {dhere}; end
                             documents_observed{end+1} = dhere{1}.id();

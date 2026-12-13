@@ -369,6 +369,7 @@ classdef document < did.document
                 uid = char(p.id);
                 return;
             end
+            % serves carried did_v1 documents (did-schema#556): a v1 document keeps base.id
             uid = p.base.id;
         end % id()
 
@@ -625,6 +626,7 @@ classdef document < did.document
             end
             if ~isfield(doc, 'base') && isfield(doc, 'id')
                 uid = char(doc.id);
+            % serves carried did_v1 documents (did-schema#556): a v1 document keeps base.id
             elseif isfield(doc, 'base') && isstruct(doc.base) && isscalar(doc.base) ...
                     && isfield(doc.base, 'id')
                 uid = char(doc.base.id);

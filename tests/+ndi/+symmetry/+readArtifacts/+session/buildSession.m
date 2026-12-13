@@ -48,7 +48,7 @@ classdef buildSession < matlab.unittest.TestCase
             jsonFiles = dir(fullfile(jsonDocsDir, '*.json'));
 
             % Get actual documents from session
-            actualDocs = session.database_search(ndi.query('base.id', 'regexp', '(.*)'));
+            actualDocs = session.database_search(ndi.v2.idQuery('regexp', '(.*)'));
 
             testCase.verifyEqual(numel(actualDocs), numel(jsonFiles), ['Number of actual documents in the session does not match ', SourceType, ' generated JSON artifacts.']);
 

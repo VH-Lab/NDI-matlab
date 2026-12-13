@@ -30,6 +30,7 @@ end
 
 p = ndi.v2.props(doc);
 sid = '';
+% serves carried did_v1 documents (did-schema#556): a v1 document keeps base.session_id
 if isfield(p, 'base') && isstruct(p.base) && isfield(p.base, 'session_id')
     sid = char(p.base.session_id);
     return;

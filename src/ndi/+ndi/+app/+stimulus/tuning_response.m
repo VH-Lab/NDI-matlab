@@ -473,7 +473,7 @@ classdef tuning_response < ndi.app
             % Step 3:
 
             % load stimulus information
-            stim_pres_doc = E.database_search(ndi.query('base.id', 'exact_string', ...
+            stim_pres_doc = E.database_search(ndi.v2.idQuery('exact_string', ...
                 stim_response_doc.dependency_value('stimulus_presentation_id'),''));
             if isempty(stim_pres_doc)
                 error(['Could not load stimulus presentation document ' ...
@@ -766,7 +766,7 @@ classdef tuning_response < ndi.app
             srs = {};
 
             for i=1:numel(tc_doc_matches)
-                q_stimresponsescalar = ndi.query('base.id','exact_string',...
+                q_stimresponsescalar = ndi.v2.idQuery('exact_string',...
                     tc_doc_matches{i}.dependency_value('stimulus_response_scalar_id'),'');
                 srs{i} = E.database_search(q_e&q_stimresponsescalar);
                 if ~isempty(srs)
@@ -828,7 +828,7 @@ classdef tuning_response < ndi.app
 
             S = ndi_app_tuning_response_obj.session;
 
-            stim_pres_doc = S.database_search(ndi.query('base.id','exact_string', ...
+            stim_pres_doc = S.database_search(ndi.v2.idQuery('exact_string', ...
                 dependency_value(stim_response_doc,'stimulus_presentation_id'),''));
             if isempty(stim_pres_doc)
                 error(['Could not find stimulus presentation doc for stimulus response doc.']);
@@ -1219,7 +1219,7 @@ classdef tuning_response < ndi.app
                     continue;
                 end
                 param_doc = session.database_search(q_param & ...
-                    ndi.query('base.id','exact_string',parameter_ids{i},''));
+                    ndi.v2.idQuery('exact_string',parameter_ids{i},''));
                 if ~isempty(param_doc)
                     session.database_rm(param_doc);
                     removed_ids{end+1} = parameter_ids{i}; %#ok<AGROW>

@@ -142,7 +142,7 @@ classdef TestProbeWiring < matlab.unittest.TestCase
     methods (Test)
         function testTheDevicestringIsRebuiltFromTheRelation(testCase)
             S = testCase.Session;
-            st = S.database_search(ndi.query('base.id', 'exact_string', testCase.Ids.observation, ''));
+            st = S.database_search(ndi.v2.idQuery('exact_string', testCase.Ids.observation, ''));
             testCase.assertNumElements(st, 1, 'the recording observation was written');
             read = @() ndi.vintage.wiredDeviceString(S, st{1}, testCase.Ids.system, ...
                 testCase.Ids.probe, struct('doc', containers.Map()));
@@ -156,7 +156,7 @@ classdef TestProbeWiring < matlab.unittest.TestCase
 
         function testAProbeWithNoRelationGivesTheSystemNameAlone(testCase)
             S = testCase.Session;
-            st = S.database_search(ndi.query('base.id', 'exact_string', testCase.Ids.observation, ''));
+            st = S.database_search(ndi.v2.idQuery('exact_string', testCase.Ids.observation, ''));
             s = ndi.vintage.wiredDeviceString(S, st{1}, testCase.Ids.system, ...
                 'another_probe', struct('doc', containers.Map()));
             testCase.verifyEqual(s, 'intan1');
@@ -164,7 +164,7 @@ classdef TestProbeWiring < matlab.unittest.TestCase
 
         function testAnUnknownSystemGivesNothing(testCase)
             S = testCase.Session;
-            st = S.database_search(ndi.query('base.id', 'exact_string', testCase.Ids.observation, ''));
+            st = S.database_search(ndi.v2.idQuery('exact_string', testCase.Ids.observation, ''));
             s = ndi.vintage.wiredDeviceString(S, st{1}, 'no_such_system', ...
                 testCase.Ids.probe, struct('doc', containers.Map()));
             testCase.verifyEmpty(s);

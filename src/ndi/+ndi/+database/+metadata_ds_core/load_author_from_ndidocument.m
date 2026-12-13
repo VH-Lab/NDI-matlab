@@ -15,7 +15,7 @@ function author = load_author_from_ndidocument(author_doc, otherContribution_doc
     end
 
     type_ids = cellfun(@(x) x{1}.document_properties.openminds.fields.type{1}(7:end), otherContribution_docs, 'UniformOutput', false);
-    type_doc = cellfun(@(x) D.database_search(ndi.query('base.id', 'exact_string', x)), type_ids, 'UniformOutput', false);
+    type_doc = cellfun(@(x) D.database_search(ndi.v2.idQuery('exact_string', x)), type_ids, 'UniformOutput', false);
     author_openminds_ids = cellfun(@(x) x{1}.document_properties.openminds.openminds_id, author_doc, 'UniformOutput', false);
     author_ids = cellfun(@(x) ndi.document.idOf(x{1}.document_properties), author_doc, 'UniformOutput', false);
     custodian_openminds_ids = cellfun(@(x) x{1}.document_properties.openminds.openminds_id, custodian_docs, 'UniformOutput', false);
@@ -28,13 +28,13 @@ function author = load_author_from_ndidocument(author_doc, otherContribution_doc
     for i = 1:numel(author_doc)
         author(i).familyName = author_doc{i}{1}.document_properties.openminds.fields.familyName;
         author(i).givenName = author_doc{i}{1}.document_properties.openminds.fields.givenName;
-        aff_doc = D.database_search(ndi.query('base.id', 'exact_string', author_doc{i}{1}.document_properties.openminds.fields.affiliation{1}(7:end)));
-        org_doc = D.database_search(ndi.query('base.id', 'exact_string', aff_doc{1}.document_properties.openminds.fields.memberOf{1}(7:end)));
+        aff_doc = D.database_search(ndi.v2.idQuery('exact_string', author_doc{i}{1}.document_properties.openminds.fields.affiliation{1}(7:end)));
+        org_doc = D.database_search(ndi.v2.idQuery('exact_string', aff_doc{1}.document_properties.openminds.fields.memberOf{1}(7:end)));
         author(i).affiliation.memberOf.fullName = org_doc{1}.document_properties.openminds.fields.fullName;
-        identifier_doc = D.database_search(ndi.query('base.id', 'exact_string',author_doc{i}{1}.document_properties.openminds.fields.digitalIdentifier{1,1}(7:end)));
+        identifier_doc = D.database_search(ndi.v2.idQuery('exact_string',author_doc{i}{1}.document_properties.openminds.fields.digitalIdentifier{1,1}(7:end)));
         author(i).digitalIdentifier.identifier = identifier_doc{1}.document_properties.openminds.fields.identifier;
         author(i).digitalIdentifier.identifier = author(i).digitalIdentifier.identifier(19:end);
-        email_doc = D.database_search(ndi.query('base.id', 'exact_string',author_doc{i}{1}.document_properties.openminds.fields.contactInformation{1,1}(7:end)));
+        email_doc = D.database_search(ndi.v2.idQuery('exact_string',author_doc{i}{1}.document_properties.openminds.fields.contactInformation{1,1}(7:end)));
         author(i).contactInformation.email = email_doc{1}.document_properties.openminds.fields.email;
         author_role = {};
         if custodian_indices(i)

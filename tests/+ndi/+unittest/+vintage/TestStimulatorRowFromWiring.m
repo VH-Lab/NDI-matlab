@@ -152,7 +152,7 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 testCase.verifyNumElements(testCase.Edited.wired, 1, ...
                     'the migration did not record the stimulator''s wiring once');
                 S = testCase.ready(testCase.Session);
-                w = S.database_search(ndi.query('base.id', 'exact_string', testCase.Edited.wired{1}, ''));
+                w = S.database_search(ndi.v2.idQuery('exact_string', testCase.Edited.wired{1}, ''));
                 members = P.groupMembersOfTime(S, ndi.vintage.edgeTargets(w{1}, 'time_reference_id'));
                 testCase.verifyNumElements(members, numel(testCase.Epochs), ...
                     'the wiring''s time is not framed by the group of every epoch');
@@ -592,7 +592,7 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             members = {};
             timeIds = cellstr(timeIds);
             if isempty(timeIds); return; end
-            times = S.database_search(ndi.query('base.id', 'exact_string', timeIds{1}, ''));
+            times = S.database_search(ndi.v2.idQuery('exact_string', timeIds{1}, ''));
             frames = {};
             for k = 1:numel(times)
                 frames = [frames, ndi.vintage.edgeTargets(times{k}, 'frame_id')]; %#ok<AGROW>
@@ -634,7 +634,7 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
         end
 
         function d = elementDoc(S, id)
-            found = S.database_search(ndi.query('base.id', 'exact_string', id, ''));
+            found = S.database_search(ndi.v2.idQuery('exact_string', id, ''));
             assert(numel(found) == 1, 'expected the element %s, found %d', id, numel(found));
             d = found{1};
         end
@@ -771,7 +771,7 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             elseif ~isempty(newDocs)
                 raw.add(newDocs, 'Validate', false);
             end
-            added = cellfun(@(d) char(d.get('base.id')), newDocs, 'UniformOutput', false);
+            added = cellfun(@(d) char(did2.document.idOf(d)), newDocs, 'UniformOutput', false);
             raw.close();
             clear S
             S = ndi.session.dir('stimulator rows copy', dstRoot, sid);

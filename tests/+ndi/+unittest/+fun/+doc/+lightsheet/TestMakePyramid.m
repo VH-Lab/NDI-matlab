@@ -251,7 +251,7 @@ classdef TestMakePyramid < matlab.unittest.TestCase
                 'subjectID', testCase.subjectID);
             for k = 1:numel(lds)
                 back = testCase.session.database_search( ...
-                    ndi.query('base.id', 'exact_string', lds{k}.id()));
+                    ndi.v2.idQuery('exact_string', lds{k}.id()));
                 testCase.verifyEqual(numel(back), 1);
             end
         end

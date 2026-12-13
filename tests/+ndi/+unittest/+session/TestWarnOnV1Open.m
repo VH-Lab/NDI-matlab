@@ -61,7 +61,7 @@ classdef TestWarnOnV1Open < matlab.unittest.TestCase
             warnState = warning('off', testCase.Id);
             testCase.addTeardown(@() warning(warnState));
             S2 = ndi.session.dir('ref_read', testCase.Root);
-            got = S2.database_search(ndi.query('base.id', 'exact_string', doc.id(), ''));
+            got = S2.database_search(ndi.v2.idQuery('exact_string', doc.id(), ''));
             testCase.assertNumElements(got, 1);
             p = got{1}.document_properties;
             testCase.verifyEqual(p.subject.local_identifier, 'mouse@lab');

@@ -207,7 +207,7 @@ stim_pres_doc{1}.document_properties.depends_on
 
  % what is this node at 412687d3ae63489a_40d1d65fa08bb81a ?
 
-mydoc = S.database_search(ndi.query('base.id','exact_string', ...
+mydoc = S.database_search(ndi.v2.idQuery('exact_string', ...
     stim_pres_doc{1}.document_properties.depends_on(1).value,''));
 
 mydoc{1}.document_properties
@@ -236,7 +236,7 @@ Some documents have a lot of depends_on items. Let's examine our ctx_1 neuron th
 ```matlab
 e = S.getelements('element.type','spikes');
 
-spikes_doc = S.database_search(ndi.query('base.id','exact_string',e{1}.id(),''))
+spikes_doc = S.database_search(ndi.v2.idQuery('exact_string',e{1}.id(),''))
 spikes_doc = spikes_doc{1}
 
 for i=1:numel(spikes_doc.document_properties.depends_on),
@@ -257,7 +257,7 @@ NDI databases (and any analysis project) has a beautiful underlying structure th
 
 ```matlab
 interactive = 1; % set it to zero if you have Matlab 2020a or later for DataTip navigation! Try it!
-docs=S.database_search(ndi.query('base.id','regexp','(.*)','')); % this finds ALL documents
+docs=S.database_search(ndi.v2.idQuery('regexp','(.*)','')); % this finds ALL documents
 [g,nodes,mdigraph] = ndi.database.fun.docs2graph(docs);
 ndi.database.fun.plotinteractivedocgraph(docs,g,mdigraph,nodes,'layered',interactive);
 ```

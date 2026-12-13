@@ -148,7 +148,7 @@ if isKey(names, id)
     return;
 end
 name = '';
-d = S.database_search(ndi.query('base.id', 'exact_string', id, ''));
+d = S.database_search(ndi.v2.idQuery('exact_string', id, ''));
 if ~isempty(d)
     name = char(ndi.v2.blockOf(d{1}.document_properties, 'entity', 'name', ''));
 end

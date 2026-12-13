@@ -113,7 +113,7 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                 restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
                 written = {};
                 if testCase.Stated
-                    v1Doc = S.database_search(ndi.query('base.id', 'exact_string', ...
+                    v1Doc = S.database_search(ndi.v2.idQuery('exact_string', ...
                         testCase.CarriedIds.syringe_1, ''));
                     assert(isscalar(v1Doc), 'syringe_1''s carried v1 element was not found');
                     converted = did2.convert.v1_to_v2({v1Doc{1}.document_properties}, ...
@@ -142,7 +142,7 @@ classdef TestElementNamedOutsideAnEpoch < matlab.unittest.TestCase
                     'TimeReferenceIds', {ndi.document.idOf(during)}, ...
                     'InstrumentId', testCase.SyringeId, 'SessionId', sid, 'Validate', false);
                 doc = did2.document(m);
-                testCase.ManipulationId = char(doc.get('base.id'));
+                testCase.ManipulationId = char(did2.document.idOf(doc));
                 raw = did2.database.sqlitedb(ndi.unittest.vintage.TestStimulatorRowFromWiring.v2File(root));
                 if testCase.Stated
                     raw.remove(testCase.CarriedIds.syringe_1);
