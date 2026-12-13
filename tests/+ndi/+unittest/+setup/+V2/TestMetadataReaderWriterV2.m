@@ -66,11 +66,22 @@ classdef TestMetadataReaderWriterV2 < matlab.unittest.TestCase
 
             r = testCase.onlyDoc(stored, md.id(), 'epoch_parameter_reader');
             testCase.verifyTrue(did2.schema.isV2Stamp(r), 'stamped v2 (not did_v1)');
-            % a one-entry list `file_patterns` (did-schema [field renames for
-            % consistency], Jess Haley, 2026-12-01); every v2 document is flat
-            testCase.verifyEqual(cellstr(ndi.v2.blockOf(r, 'epoch_parameter_reader', 'file_patterns')), ...
-                {'stims.tsv'});
-            testCase.verifyFalse(isfield(r, 'file_regex'), 'the old name was written');
+            % a one-entry list `file_patterns` where epoch_parameter_reader
+            % declares it (did-schema [field renames for consistency], Jess
+            % Haley, 2026-12-01), else the text `file_regex` (the
+            % configuration set, did-schema 8f79be1d); every v2 document is
+            % flat, so the declaration decides, not a layout
+            fl = did2.schema.cache.shared().getClass('epoch_parameter_reader').fields;
+            if isstruct(fl), fl = num2cell(fl); end
+            declared = cellfun(@(f) char(f.name), reshape(fl, 1, []), 'UniformOutput', false);
+            if any(strcmp(declared, 'file_patterns'))
+                testCase.verifyEqual(cellstr(ndi.v2.blockOf(r, 'epoch_parameter_reader', 'file_patterns')), ...
+                    {'stims.tsv'});
+                testCase.verifyFalse(isfield(r, 'file_regex'), 'the old name was written');
+            else
+                testCase.verifyEqual(char(ndi.v2.blockOf(r, 'epoch_parameter_reader', 'file_regex')), 'stims.tsv');
+                testCase.verifyFalse(isfield(r, 'file_patterns'), 'an undeclared name was written');
+            end
             testCase.verifyEqual(testCase.softwareName(stored, r), 'ndi.daq.metadatareader');
 
             % and the daq system loads again with that metadata reader
