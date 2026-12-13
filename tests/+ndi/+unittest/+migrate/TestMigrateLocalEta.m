@@ -470,9 +470,12 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             % naming the chemical. The fixture of testStimulusBathResolvesToDose
             % with its stimulator's element_epoch (so the clock check passes)
             % and, besides its registered sodium chloride (the control: alone,
-            % that bath converts, testStimulusBathResolvesToDose), tetrodotoxin
-            % CHEBI:9506, which did-schema main's term registry (28e19dbf)
-            % does not hold.
+            % that bath converts, testStimulusBathResolvesToDose), vancomycin
+            % CHEBI:28001, which did-schema main's term registry does not
+            % hold and no bath table maps. CHANGED 2026-12-12: the fixture was
+            % tetrodotoxin CHEBI:9506, which [bath chemicals take ChEBI] (Jess
+            % Haley, 2026-11-30) registers for Marder's and Birren's bath
+            % tables (did-schema #536).
             testCase.assumeTrue(did2.schema.termIndex().present, ...
                 'needs a schema with a term registry (DID_SCHEMA_PATH)');
             stimId  = 'aabb1122ccdd3344_5500000000000002';
@@ -483,11 +486,11 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             bath.stimulus_bath.mixture_table = sprintf([ ...
                 'ontologyName,name,value,ontologyUnit,unitName\n' ...
                 'CHEBI:26710,sodium chloride,125,,mM\n' ...
-                'CHEBI:9506,tetrodotoxin,1,,uM\n']);
+                'CHEBI:28001,vancomycin,1,,uM\n']);
             [unmapped, measured] = ndi.migrate.internal.bathUnmappedChemicals(bath);
             assertTrue(testCase, measured, 'premise: the term registry is read');
-            assertEqual(testCase, unmapped, {'tetrodotoxin (CHEBI:9506)'}, ...
-                'premise: only tetrodotoxin is unmapped and unregistered');
+            assertEqual(testCase, unmapped, {'vancomycin (CHEBI:28001)'}, ...
+                'premise: only vancomycin is unmapped and unregistered');
             bodies = { ...
                 jsonencode(makeSessionDoc(sessId)), ...
                 jsonencode(makeSubject(subjId)), ...
@@ -526,7 +529,7 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             hit = carried(strcmp({carried.document_id}, ndi.document.idOf(bath)));
             assertNumElements(testCase, hit, 1, 'the bath is in the report''s carried_as_v1');
             verifyTrue(testCase, startsWith(hit.reason, '[carry-180] needs_mapping:'), hit.reason);
-            verifyTrue(testCase, contains(hit.reason, 'tetrodotoxin (CHEBI:9506)'), hit.reason);
+            verifyTrue(testCase, contains(hit.reason, 'vancomycin (CHEBI:28001)'), hit.reason);
             verifyFalse(testCase, contains(hit.reason, 'sodium chloride'), ...
                 'the registered chemical is not named');
         end

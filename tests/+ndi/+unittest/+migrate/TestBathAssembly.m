@@ -600,8 +600,12 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             % ndi.migrate.local carries a bath for (carry-180). Fixtures
             % checked against did-schema main's term registry (28e19dbf):
             % CHEBI:86158 "calcium chloride dihydrate" and NCIm:C0069860 are
-            % registered; CHEBI:9506 is not; the vasotocin antagonist's node
-            % `NCIm:` names nothing. NCIm:C0037494 is a ChEBI-mapped row.
+            % registered; CHEBI:28001 (vancomycin, in no bath table) is not;
+            % the vasotocin antagonist's node `NCIm:` names nothing.
+            % NCIm:C0037494 is a ChEBI-mapped row. CHANGED 2026-12-12: the
+            % unregistered fixture was tetrodotoxin CHEBI:9506, which
+            % [bath chemicals take ChEBI] (Jess Haley, 2026-11-30) registers
+            % for Marder's and Birren's bath tables (did-schema #536).
             testCase.assumeTrue(did2.schema.termIndex().present, ...
                 'needs a schema with a term registry (DID_SCHEMA_PATH)');
             hdr = sprintf('ontologyName,name,value,ontologyUnit,unitName\n');
@@ -618,10 +622,10 @@ classdef TestBathAssembly < matlab.unittest.TestCase
             testCase.verifyEmpty(rows);
             % an unregistered chemical and one with an empty node are named
             b.stimulus_bath.mixture_table = [b.stimulus_bath.mixture_table ...
-                sprintf('CHEBI:9506,"tetrodotoxin",1,,uM\n') ...
+                sprintf('CHEBI:28001,"vancomycin",1,,uM\n') ...
                 sprintf('NCIm:,"vasotocin antagonist",1,,uM\n')];
             testCase.verifyEqual(ndi.migrate.internal.bathUnmappedChemicals(b), ...
-                {'tetrodotoxin (CHEBI:9506)', 'vasotocin antagonist (NCIm:)'});
+                {'vancomycin (CHEBI:28001)', 'vasotocin antagonist (NCIm:)'});
             % no mixture table: nothing to name
             testCase.verifyEmpty(ndi.migrate.internal.bathUnmappedChemicals(struct()));
         end
