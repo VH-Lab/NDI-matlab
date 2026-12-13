@@ -23,11 +23,17 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
         function scratchSchema(testCase)
             % the premise is a schema whose membership is not stated (the
             % session a field or an edge, ndi.v2.sessionIsStated false):
-            % did-schema main states it, so the configuration set
-            % (did-schema 8f79be1d, whose root declares the session_id
-            % edge), read flat, is the shared schema; until the nested-v2
-            % code was removed (did-schema #414) the nested set was
-            ndi.unittest.flat.useConfigurationSchema(testCase);
+            % did-schema main states it, so did-schema 8f79be1d (the
+            % configuration set the workflows assemble,
+            % DID_CONFIGURATION_SCHEMA_PATH, whose root declares the
+            % session_id edge), read flat, is the shared schema; until the
+            % nested-v2 code was removed (did-schema #414) the nested set was
+            p = getenv('DID_CONFIGURATION_SCHEMA_PATH');
+            testCase.assertTrue(~isempty(p) && isfolder(p), ...
+                'DID_CONFIGURATION_SCHEMA_PATH names no folder: no schema keeps the session on the document');
+            src = did2.schema.cache.shared().schemaPath;
+            did2.schema.cache.setSchemaPath(p);
+            testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
             testCase.assertFalse(ndi.v2.sessionIsStated(), ...
                 'the loaded schema states membership: no schema keeps the session on the document');
             testCase.Dir = tempname;
@@ -116,8 +122,19 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
                 for k = 1:numel(minted)
                     m = minted{k};
                     testCase.verifyEqual(ndi.v2.sessionIdOf(m), 'sess_1');
-                    testCase.verifyEqual(isfield(ndi.v2.blockStruct(m, 'base'), 'session_id'), hasField);
-                    testCase.verifyEqual(isempty(ndi.v2.edgeIds(m, 'session_id')), hasField);
+                    if hasField
+                        % a minted document is flat (every v2 document is,
+                        % [no nested v2; layout switch is temporary]), and a
+                        % flat document holds a stored session as its edge
+                        % (ndi.v2.layoutBody); until the nested-v2 code was
+                        % removed it held a base.session_id field. Either
+                        % way the session is on it once.
+                        testCase.verifyEqual(double(isfield(ndi.v2.blockStruct(m, 'base'), 'session_id')) + ...
+                            numel(ndi.v2.edgeIds(m, 'session_id')), 1);
+                    else
+                        testCase.verifyFalse(isfield(ndi.v2.blockStruct(m, 'base'), 'session_id'));
+                        testCase.verifyEqual(numel(ndi.v2.edgeIds(m, 'session_id')), 1);
+                    end
                 end
             end
         end
