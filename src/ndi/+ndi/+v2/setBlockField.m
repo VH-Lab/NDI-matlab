@@ -32,6 +32,7 @@ if ndi.v2.isFlatDocument(p)
     p.(field) = value;
     return;
 end
+% NOT CLASSIFIED (did-schema#556, a question for the team): writes a nested body the second pass assembles in memory (ndi.migrate.internal.etaShape) before ndi.v2.layoutBody flattens it; every caller names a V_eta block
 if ~isfield(p, block) || ~isstruct(p.(block))
     p.(block) = struct();
 end

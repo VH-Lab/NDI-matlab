@@ -52,6 +52,7 @@ if ndi.v2.isFlatDocument(p)
     end
     return;
 end
+% serves carried did_v1 documents (did-schema#556): a v1 document keeps its class blocks (callers ask for base, session, subject)
 for k = 1:numel(names)
     if isfield(p, names{k}) && isstruct(p.(names{k})) && isfield(p.(names{k}), field)
         v = p.(names{k}).(field);

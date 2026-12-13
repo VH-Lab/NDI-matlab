@@ -38,6 +38,7 @@ if any(strcmp(name, stamps))
 end
 if ~isfield(p, 'base') && isfield(p, 'id')
     src = p;                         % flat: the root's fields are top-level
+% serves carried did_v1 documents (did-schema#556): a v1 document keeps base.datestamp, base.session_id, base.name
 elseif isfield(p, 'base') && isstruct(p.base) && isscalar(p.base)
     src = p.base;                    % nested
 else
