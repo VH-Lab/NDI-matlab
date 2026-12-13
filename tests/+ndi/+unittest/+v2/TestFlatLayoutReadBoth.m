@@ -79,7 +79,11 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             % a did_v1 class is stored nested on either layout
             q1 = ndi.v2.classFieldQuery('subject', 'local_identifier', 'exact_string', 'x', '');
             testCase.verifyEqual({q1.searchstructure.field}, {'subject.local_identifier'});
-            testCase.verifyEqual(ndi.v2.layoutPath('entity', 'type.node'), 'type.node');
+            % an entity's type: its flat name (`entity_type` where the
+            % schema declares it, [timestamps, entity_type and text_kind]), no block
+            testCase.verifyEqual(ndi.v2.layoutPath('entity', 'type.node'), ...
+                [ndi.v2.flatFieldName('entity', 'type') '.node']);
+            testCase.verifyFalse(startsWith(ndi.v2.layoutPath('entity', 'type.node'), 'entity.'));
             testCase.verifyEqual(ndi.v2.layoutPath('subject', 'local_identifier'), 'subject.local_identifier');
         end
 
@@ -121,7 +125,7 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             testCase.verifyTrue(ndi.v2.isFlatDocument(f));
             testCase.verifyTrue(ndi.v2.isFlatDocument(ndi.document(f)));
             testCase.verifyEqual(ndi.v2.blockOf(f, 'entity', 'local_identifier'), 'mouse 7@flat.lab');
-            testCase.verifyEqual(ndi.v2.blockOf(f, 'entity', 'type'), n.entity.type);
+            testCase.verifyEqual(ndi.v2.blockOf(f, 'entity', 'type'), did2.document.entityTypeOf(n));
             testCase.verifyEqual(ndi.v2.blockOf(f, 'statement', 'local_identifier', 'none'), 'none', ...
                 'a field is read for its own class only');
             testCase.verifyTrue(ndi.v2.hasBlock(f, 'entity'));
