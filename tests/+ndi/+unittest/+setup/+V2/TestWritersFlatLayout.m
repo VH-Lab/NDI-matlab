@@ -34,6 +34,12 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
+            % the set these writers were written against (the five documents
+            % of a recording, the configuration classes): did-schema main
+            % retires the configuration classes, so the configuration set
+            % (did-schema 8f79be1d) is loaded, read flat; until 2026-12-12 it
+            % was the nested set, beside a flat copy of it
+            ndi.unittest.flat.useConfigurationSchema(testCase);
             prev = did2.schema.cache.strictMode('TermRegistry', false);
             testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
             d = tempname;

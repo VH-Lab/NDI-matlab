@@ -93,6 +93,17 @@ if ~isempty(k)
     end
     return;
 end
+% a new name asked for on a schema whose declaring class still declares the
+% old name, and not the new one, is the old name: a flat schema that has not
+% renamed the field keeps it, whichever name the caller writes by (until the
+% nested-v2 code was removed, did-schema #414, a nested schema did this)
+k = find(strcmp(head, new), 1);
+if ~isempty(k)
+    if options.Declared && keepsOldName(c, className, declarer{k}, old{k}, new{k})
+        name = [old{k} rest];
+    end
+    return;
+end
 
 % 1. renames of one class's field, checked against the declaration
 %           declaring class   old name               new name
@@ -182,6 +193,21 @@ chain = [chain, ndi.v2.vetaAliases(className)];
 if ~isempty(ndi.v2.entityTypesFor(className))
     chain{end+1} = 'entity';   % an entity class merged into `entity` on 2026-10-08
 end
+end
+
+function tf = keepsOldName(c, className, declarer, oldName, newName)
+% does CLASSNAME's chain (DECLARER's when CLASSNAME is '') hold DECLARER and
+% declare OLDNAME and not NEWNAME?
+if isempty(className)
+    className = declarer;
+end
+chain = chainOf(c, className);
+if ~any(strcmp(chain, declarer))
+    tf = false;
+    return;
+end
+names = declaredNames(c, chain);
+tf = any(strcmp(names, oldName)) && ~any(strcmp(names, newName));
 end
 
 function tf = renamedHere(c, className, declarer, oldName, newName, declared)

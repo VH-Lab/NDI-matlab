@@ -21,6 +21,15 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
 
     methods (TestMethodSetup)
         function scratchSchema(testCase)
+            % the premise is a schema whose membership is not stated (the
+            % session a field or an edge, ndi.v2.sessionIsStated false):
+            % did-schema main states it, so the configuration set
+            % (did-schema 8f79be1d, whose root declares the session_id
+            % edge), read flat, is the shared schema; until the nested-v2
+            % code was removed (did-schema #414) the nested set was
+            ndi.unittest.flat.useConfigurationSchema(testCase);
+            testCase.assertFalse(ndi.v2.sessionIsStated(), ...
+                'the loaded schema states membership: no schema keeps the session on the document');
             testCase.Dir = tempname;
             mkdir(testCase.Dir);
             testCase.addTeardown(@() rmdir(testCase.Dir, 's'));
