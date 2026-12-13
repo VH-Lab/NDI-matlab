@@ -20,7 +20,7 @@ function [response_type,stim_response_scalar_doc] = tuning_curve_to_response_typ
     for i=1:numel(dependency_list_to_check)
         d = doc.dependency_value(dependency_list_to_check{i},'ErrorIfNotFound',0);
         if ~isempty(d)
-            q_doc = ndi.query('base.id','exact_string',d);
+            q_doc = ndi.v2.idQuery('exact_string',d);
             newdoc = S.database_search(q_doc);
             if numel(newdoc)~=1
                 error(['Could not find dependent doc ' d '.']);

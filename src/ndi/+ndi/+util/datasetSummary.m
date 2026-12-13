@@ -50,7 +50,7 @@ if options.includeDocumentCounts
     documentCounts = cell(1, numSessions);
     for i = 1:numSessions
         sess = dataset_obj.open_session(id_list{i});
-        docs = sess.database_search(ndi.query('base.id', 'regexp', '(.*)'));
+        docs = sess.database_search(ndi.v2.idQuery('regexp', '(.*)'));
         documentCounts{i} = struct('sessionId', id_list{i}, 'count', numel(docs));
     end
     summary.documentCounts = documentCounts;

@@ -1386,7 +1386,7 @@ function result = local(path, options)
         if isstruct(navigatorEpochReport) && ~isempty(navigatorEpochReport.transient_ids)
             keepIdx = true(1, numel(convertResult.migrated));
             for k = 1:numel(convertResult.migrated)
-                keepIdx(k) = ~any(strcmp(char(convertResult.migrated{k}.get('base.id')), ...
+                keepIdx(k) = ~any(strcmp(char(did2.document.idOf(convertResult.migrated{k})), ...
                     navigatorEpochReport.transient_ids));
             end
             navigatorEpochReport.transient_removed = sum(~keepIdx);
@@ -2040,9 +2040,9 @@ function result = local(path, options)
                 convertResult.migrated, 'Counts', counts, ...
                 'Validate', options.Validate, 'SchemaCache', options.SchemaCache);
             if ~isempty(records)
-                migrationRecordIds.migration_ids = cellfun(@(d) char(d.get('base.id')), ...
+                migrationRecordIds.migration_ids = cellfun(@(d) char(did2.document.idOf(d)), ...
                     records(1:2:end), 'UniformOutput', false);
-                migrationRecordIds.report_ids = cellfun(@(d) char(d.get('base.id')), ...
+                migrationRecordIds.report_ids = cellfun(@(d) char(did2.document.idOf(d)), ...
                     records(2:2:end), 'UniformOutput', false);
                 migrationRecordIds.migration_id = migrationRecordIds.migration_ids{1};
                 migrationRecordIds.report_id = migrationRecordIds.report_ids{1};
@@ -3139,7 +3139,7 @@ function [convertResult, report] = resolveRecordingAttribution(convertResult, op
     kept = {};
     for k = 1:numel(convertResult.migrated)
         d = convertResult.migrated{k};
-        if any(strcmp(d.get('base.id'), replacedIds))
+        if any(strcmp(did2.document.idOf(d), replacedIds))
             continue;   % superseded by the re-attributed document, same id
         end
         kept{end+1} = d; %#ok<AGROW>
@@ -3237,7 +3237,7 @@ function [convertResult, report] = resolveObservesRetirement(convertResult, opti
     end
     keep = true(1, numel(docs));
     for k = 1:numel(docs)
-        keep(k) = ~any(strcmp(char(docs{k}.get('base.id')), retireIds));
+        keep(k) = ~any(strcmp(char(did2.document.idOf(docs{k})), retireIds));
     end
     report.removed = sum(~keep);
     convertResult.migrated = docs(keep);
@@ -3356,7 +3356,7 @@ function [convertResult, report] = resolveOntologyLabelSubjects(convertResult, o
     for k = 1:numel(convertResult.migrated)
         d = convertResult.migrated{k};
         if ndi.migrate.internal.isOntologyLabelClass(d.className()) ...
-                && any(strcmp(d.get('base.id'), replacedIds))
+                && any(strcmp(did2.document.idOf(d), replacedIds))
             continue;   % superseded by the term_observation carrying its id
         end
         kept{end+1} = d; %#ok<AGROW>
@@ -3590,11 +3590,11 @@ function c = datasetLayerCensus(docs)
                 isMembership = ~isempty(r) && ndi.v2.vocabIs('relation', r, 'included_in');   % by node (L1)
             end
         end
-        if isDataset && any(strcmp(safeDocGet(docs{k}, 'base.id'), reference))
+        if isDataset && any(strcmp(char(did2.document.idOf(docs{k})), reference))
             c.reference_datasets = c.reference_datasets + 1;
         elseif isDataset
             c.dataset_entities = c.dataset_entities + 1;
-            id = safeDocGet(docs{k}, 'base.id');
+            id = char(did2.document.idOf(docs{k}));
             if ~isempty(id) && ~any(strcmp(id, seenIds))
                 seenIds{end+1} = id; %#ok<AGROW>
             end
@@ -3725,7 +3725,7 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     kept = {};
     for k = 1:numel(convertResult.migrated)
         d = convertResult.migrated{k};
-        if any(strcmp(d.get('base.id'), replacedIds))
+        if any(strcmp(did2.document.idOf(d), replacedIds))
             % superseded by the re-anchored reference carrying its id, or (the
             % time model, did-schema #449) by the document re-pointed at its
             % epoch's time, id preserved (epochAnchorFold)
@@ -3756,7 +3756,7 @@ function [convertResult, report] = carryOnNoEpochTime(convertResult, report)
     for k = 1:numel(convertResult.migrated)
         d = convertResult.migrated{k};
         try
-            id = char(d.get('base.id'));
+            id = char(did2.document.idOf(d));
         catch
             id = '';
         end
@@ -4055,7 +4055,7 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
     % handed-on copy of each record converted (same id).
     handedOnIds = cell(1, numel(convertResult.migrated));
     for k = 1:numel(convertResult.migrated)
-        handedOnIds{k} = char(convertResult.migrated{k}.get('base.id'));
+        handedOnIds{k} = char(did2.document.idOf(convertResult.migrated{k}));
     end
     [controlsByPresentation, report.control_v1] = ...
         ndi.migrate.internal.controlRecordsByPresentation(bodies, handedOnIds);
@@ -4408,14 +4408,14 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
         d = convertResult.migrated{k};
         cls = d.className();
         if strcmp(cls, 'daqmetadatareader_epochdata_ingested') ...
-                && any(strcmp(d.get('base.id'), ingestedConsumed))
+                && any(strcmp(did2.document.idOf(d), ingestedConsumed))
             continue;   % now its presentation's opaque_body (same id)
         end
         if strcmp(cls, 'stimulus_presentation') ...
-                && any(strcmp(d.get('base.id'), consumed))
+                && any(strcmp(did2.document.idOf(d), consumed))
             continue;
         end
-        if any(strcmp(d.get('base.id'), controlConverted))
+        if any(strcmp(did2.document.idOf(d), controlConverted))
             % replaced by its calculation (same id). By id, whatever class
             % pass 1 handed it on as ([second pass reads control stimuli
             % from v1]: the record itself is read from v1).
@@ -4520,7 +4520,7 @@ storeDir = fullfile(ndiDir, 'files');
 docs = convertResult.migrated;
 idx = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(docs)
-    idx(char(docs{k}.get('base.id'))) = k;
+    idx(char(did2.document.idOf(docs{k}))) = k;
 end
 timeTerm = struct('node', 'om:Time', 'name', 'time');
 binary = struct('node', 'EDAM:format_2333', 'name', 'Binary format');
@@ -4620,14 +4620,14 @@ for p = 1:numel(plans)
         continue;
     end
     if ~isempty(sub.quarantine) || numel(sub.migrated) ~= 1 + numel(made) ...
-            || ~any(cellfun(@(d) strcmp(char(d.get('base.id')), plan.presentation_id), sub.migrated))
+            || ~any(cellfun(@(d) strcmp(char(did2.document.idOf(d)), plan.presentation_id), sub.migrated))
         deleteWritten(written);
         report.reverted = report.reverted + 1;
         report.reverted_reasons{end+1} = sprintf('%s: %d document(s) quarantined', ...
             plan.presentation_id, numel(sub.quarantine));
         continue;
     end
-    subIds = cellfun(@(d) char(d.get('base.id')), sub.migrated, 'UniformOutput', false);
+    subIds = cellfun(@(d) char(did2.document.idOf(d)), sub.migrated, 'UniformOutput', false);
     isManip = strcmp(subIds, plan.presentation_id);
     docs{idx(plan.presentation_id)} = sub.migrated{find(isManip, 1)};
     added = [added, sub.migrated(~isManip)]; %#ok<AGROW>
@@ -4844,7 +4844,7 @@ function [convertResult, rep] = describeEpochSeriesBodies(convertResult, ndiDir,
                 'TargetVersion', options.TargetVersion, 'Verbose', false);
             if isempty(sub.quarantine) && numel(sub.migrated) == numel(ids)
                 for j = 1:numel(sub.migrated)
-                    sid = char(sub.migrated{j}.get('base.id'));
+                    sid = char(did2.document.idOf(sub.migrated{j}));
                     if isKey(idxById, sid)
                         docs{idxById(sid)} = sub.migrated{j};
                     else
@@ -4906,7 +4906,7 @@ function [convertResult, rep] = describeIngestedArchiveBodies(convertResult, ndi
                 'TargetVersion', options.TargetVersion, 'Verbose', false);
             if isempty(sub.quarantine) && numel(sub.migrated) == numel(kept)
                 for j = 1:numel(sub.migrated)
-                    k = idxById(char(sub.migrated{j}.get('base.id')));
+                    k = idxById(char(did2.document.idOf(sub.migrated{j})));
                     if k > nDocs
                         added{end+1} = sub.migrated{j}; %#ok<AGROW>
                     else
@@ -5617,7 +5617,7 @@ end
 
 function assertUniqueIds(docs)
 %ASSERTUNIQUEIDS Error, naming them, when two migrated documents share an id.
-    ids = cellfun(@(d) char(d.get('base.id')), docs, 'UniformOutput', false);
+    ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
     [u, ~, j] = unique(ids);
     counts = accumarray(j(:), 1);
     dup = u(counts > 1);

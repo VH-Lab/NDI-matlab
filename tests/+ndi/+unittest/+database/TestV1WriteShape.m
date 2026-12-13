@@ -109,7 +109,7 @@ classdef TestV1WriteShape < matlab.unittest.TestCase
             restore = onCleanup(@() warning(warnState));
             S2 = ndi.session.dir('v1_write', testCase.Root);
             clear restore
-            got = S2.database_search(ndi.query('base.id', 'exact_string', id, ''));
+            got = S2.database_search(ndi.v2.idQuery('exact_string', id, ''));
             testCase.assertNumElements(got, 1);
             p = got{1}.document_properties;
         end

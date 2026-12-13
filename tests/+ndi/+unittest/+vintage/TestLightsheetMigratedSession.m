@@ -151,7 +151,7 @@ classdef TestLightsheetMigratedSession < matlab.unittest.TestCase
         end
 
         function testLevelZerosFirstChunkIsMemberZero(testCase)
-            d = testCase.Session.database_search(ndi.query('base.id', 'exact_string', 'lvl_0'));
+            d = testCase.Session.database_search(ndi.v2.idQuery('exact_string', 'lvl_0'));
             testCase.assertNumElements(d, 1);
             name = ndi.vintage.lightsheetChunkName(d{1}, 1);
             testCase.verifyEqual(name, 'body_data_0');

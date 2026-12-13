@@ -30,7 +30,7 @@ for i=1:numel(m_doc)
     pD = S.database_search(probe_locs_q);
     P = {}; % probe list
     for p=1:numel(pD)
-        probeObj = S.database_search(ndi.query('base.id','exact_string',pD{p}.dependency_value('probe_id')));
+        probeObj = S.database_search(ndi.v2.idQuery('exact_string',pD{p}.dependency_value('probe_id')));
         P{p} = ndi.database.fun.ndi_document2ndi_object(probeObj{1},S);
     end
 
@@ -54,7 +54,7 @@ for i=1:numel(m_doc)
 
     %
     for p=1:numel(P) % loop over probes
-        subject_here = S.database_search(ndi.query('base.id','exact_string',P{p}.subject_id));
+        subject_here = S.database_search(ndi.v2.idQuery('exact_string',P{p}.subject_id));
         figure;
         for t=1:numel(all_temps)
             index = find(temps_sorted==all_temps(t));

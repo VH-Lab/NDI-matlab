@@ -29,7 +29,7 @@ function [probeLocations, probeObj] = location(S, e)
 
 % Step 1: get the element object if it's an identifier
 if ischar(e)
-	element_doc = S.database_search(ndi.query('base.id','exact_string',e,''));
+	element_doc = S.database_search(ndi.v2.idQuery('exact_string',e,''));
 	if isempty(element_doc)
 		error(['Could not find an element with id ' e '.']);
 	end

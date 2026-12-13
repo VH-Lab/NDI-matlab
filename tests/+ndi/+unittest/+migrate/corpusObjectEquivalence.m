@@ -1093,7 +1093,7 @@ catch ME
 end
 try
     S = openOrError(root, sid);
-    got = S.database_search(ndi.query('base.id', 'exact_string', v1doc.id(), ''));
+    got = S.database_search(ndi.v2.idQuery('exact_string', v1doc.id(), ''));
     if numel(got) == 1 && isequal(got{1}.document_properties.sorting_parameters, ...
             v1doc.document_properties.sorting_parameters) ...
             && strcmp(got{1}.document_properties.base.name, 'corpus equivalence round trip')
@@ -1102,7 +1102,7 @@ try
         C = tally(C, 'differ', 'v1-writer document not read back unchanged', ...
             sprintf('found %d document(s) with id %s', numel(got), v1doc.id()));
     end
-    got = S.database_search(ndi.query('base.id', 'exact_string', v2doc.id(), ''));
+    got = S.database_search(ndi.v2.idQuery('exact_string', v2doc.id(), ''));
     if numel(got) ~= 1
         C = tally(C, 'differ', 'v2 assertion not read back', ...
             sprintf('found %d document(s) with id %s', numel(got), v2doc.id()));

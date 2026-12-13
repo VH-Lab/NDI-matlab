@@ -1856,7 +1856,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             tf = false;
             ids = ndi_dataset_obj.v2MembershipIds(childId);
             for k = 1:numel(ids)
-                d = ndi_dataset_obj.session.database.search(ndi.query('base.id', 'exact_string', ids{k}, ''));
+                d = ndi_dataset_obj.session.database.search(ndi.v2.idQuery('exact_string', ids{k}, ''));
                 if ~isempty(d) && any(strcmp(ndi.v2.edgeIds(d{1}.document_properties, 'parent_id'), parentId))
                     tf = true;
                     return;
@@ -1877,7 +1877,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             entityId = info.session_doc_in_dataset_id;
             if info.is_linked
                 d = ndi_dataset_obj.session.database.search( ...
-                    ndi.query('base.id', 'exact_string', entityId, ''));
+                    ndi.v2.idQuery('exact_string', entityId, ''));
                 e = ndi.v2.edgeIds(d{1}.document_properties, 'child_id');
                 entityId = e{1};
             end
@@ -1908,7 +1908,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             member = ndi_dataset_obj.v2MembershipIds(entityId);
             for k = 1:numel(member)
                 d = ndi_dataset_obj.session.database.search( ...
-                    ndi.query('base.id', 'exact_string', member{k}, ''));
+                    ndi.v2.idQuery('exact_string', member{k}, ''));
                 if ~isempty(d) && ~isempty(ndi.v2.sessionLinkOf(d{1}.document_properties).kind)
                     ids{end+1} = member{k}; %#ok<AGROW>
                 end
@@ -1935,7 +1935,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             for k = 1:numel(candidates)
                 if isempty(candidates{k}), continue; end
                 d = ndi_dataset_obj.session.database.search( ...
-                    ndi.query('base.id', 'exact_string', candidates{k}, ''));
+                    ndi.v2.idQuery('exact_string', candidates{k}, ''));
                 if isempty(d), continue; end
                 p = ndi.v2.edgeIds(d{1}.document_properties, 'parent_id');
                 if ~isempty(p)
@@ -2005,7 +2005,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                         numel(d), member);
                 end
                 partOf = datasetDocId;
-            elseif isempty(ndi_dataset_obj.session.database.search(ndi.query('base.id', ...
+            elseif isempty(ndi_dataset_obj.session.database.search(ndi.v2.idQuery(...
                     'exact_string', partOf, '')))
                 error('ndi:dataset:noSuchParent', ['''PartOf'' names %s, which is not a ' ...
                     'document of this dataset.'], partOf);

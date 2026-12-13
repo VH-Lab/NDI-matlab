@@ -14,7 +14,7 @@ function o = ndi_document2ndi_object(ndi_document_obj, ndi_session_obj)
 
     if ~isa(ndi_document_obj, 'ndi.document')
         % try to look it up
-        mydoc = ndi_session_obj.database_search(ndi.query('base.id','exact_string',ndi_document_obj,''));
+        mydoc = ndi_session_obj.database_search(ndi.v2.idQuery('exact_string',ndi_document_obj,''));
         if numel(mydoc)==1
             ndi_document_obj = mydoc{1};
         else

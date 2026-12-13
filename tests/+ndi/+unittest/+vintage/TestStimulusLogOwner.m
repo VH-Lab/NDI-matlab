@@ -250,7 +250,7 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
             end
             owners = unique(owners);
             testCase.assertNumElements(owners, 1, 'one owner for the log');
-            hit = testCase.Session.database_search(ndi.query('base.id', 'exact_string', owners{1}, ''));
+            hit = testCase.Session.database_search(ndi.v2.idQuery('exact_string', owners{1}, ''));
             testCase.assertNumElements(hit, 1);
             p = ndi.v2.props(hit{1});
             testCase.verifyEqual(char(p.document_class.class_name), 'manipulation');

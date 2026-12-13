@@ -49,7 +49,7 @@ classdef blankSessionVhlab < matlab.unittest.TestCase
             jsonDocsDir = fullfile(artifactDir, 'jsonDocuments');
             mkdir(jsonDocsDir);
 
-            docs = testCase.Session.database_search(ndi.query('base.id', 'regexp', '(.*)'));
+            docs = testCase.Session.database_search(ndi.v2.idQuery('regexp', '(.*)'));
             for i = 1:numel(docs)
                 jsonStr = jsonencode(docs{i}.document_properties, 'ConvertInfAndNaN', true, 'PrettyPrint', true);
                 fid = fopen(fullfile(jsonDocsDir, [docs{i}.id() '.json']), 'w');

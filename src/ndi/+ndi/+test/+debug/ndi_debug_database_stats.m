@@ -8,7 +8,7 @@ function out = ndi_debug_database_stats(E)
 
     Dmissing = ndi.database.fun.finddocs.missing.dependencies(E);
     Dall = E.database_search({'document_class.class_name','(.*)'});
-    Dall2 = E.database_search({'base.id','(.*)'});
+    Dall2 = E.database_search(ndi.v2.idQuery('regexp', '(.*)'));
 
     sq_stim = ndi.query('','isa','stimulus_presentation','');
     stim_doc = E.database_search(sq_stim);

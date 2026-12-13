@@ -20,7 +20,7 @@ function docs = docs_from_ids(DorS,document_ids)
     q = [];
 
     for i=1:numel(document_ids)
-        q_here = ndi.query('base.id','exact_string',document_ids{i});
+        q_here = ndi.v2.idQuery('exact_string',document_ids{i});
         if isempty(q)
             q = q_here;
         else

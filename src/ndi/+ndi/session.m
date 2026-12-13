@@ -161,7 +161,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 for k=1:numel(docs) % should be 1 only, but keep deleting even if not
                     for i=1:numel(docs{k}.document_properties.depends_on)
                         dochere = ndi_session_obj.database_search(...
-                            ndi.query('base.id', 'exact_string', ndi.document.i_readDependencyTarget(docs{k}.document_properties.depends_on(i)), ''));
+                            ndi.v2.idQuery('exact_string', ndi.document.i_readDependencyTarget(docs{k}.document_properties.depends_on(i)), ''));
                         docs_to_remove = cat(2, docs_to_remove, dochere(:)');
                     end
                 end
@@ -632,7 +632,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % DOC = DATABASE_READ_ID(NDI_SESSION_OBJ, ID)
             %
             % The ndi.document with base.id ID in this session, or [] when
-            % there is none: the answer DATABASE_SEARCH(ndi.query('base.id',
+            % there is none: the answer DATABASE_SEARCH(ndi.v2.idQuery(
             % 'exact_string', ID, '')) gives, read on a v2 database by the
             % documents table's key (did2.database.sqlitedb/get) with no query
             % to compile, translate or recheck; elsewhere by that search. A
@@ -679,7 +679,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 end
                 return;
             end
-            hits = ndi_session_obj.database_search(ndi.query('base.id', 'exact_string', id, ''));
+            hits = ndi_session_obj.database_search(ndi.v2.idQuery('exact_string', id, ''));
             if isscalar(hits)
                 doc = hits{1};
             end
@@ -716,7 +716,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 return;
             end
             rows = ndi_session_obj.database_search_values( ...
-                ndi.query('base.id', 'exact_string', char(id), ''), {});
+                ndi.v2.idQuery('exact_string', char(id), ''), {});
             if isstruct(rows)
                 tf = ~isempty(rows);
                 return;
@@ -1783,7 +1783,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 ndi_session_obj.database_rm(staleRuleDocs);
             end
             for i=1:numel(goneSoftware)
-                q = ndi.query('base.id','exact_string',goneSoftware{i},'');
+                q = ndi.v2.idQuery('exact_string',goneSoftware{i},'');
                 users = ndi_session_obj.database_search( ...
                     ndi.query('','depends_on','software_id',goneSoftware{i}));
                 swDoc = ndi_session_obj.database_search(q);
@@ -1935,9 +1935,9 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             for i=1:numel(doc_input)
                 if ~isa(doc_input{i},'ndi.document')
                     if isempty(q)
-                        q = ndi.query('base.id','exact_string',doc_input{i});
+                        q = ndi.v2.idQuery('exact_string',doc_input{i});
                     else
-                        q = q | ndi.query('base.id','exact_string',doc_input{i});
+                        q = q | ndi.v2.idQuery('exact_string',doc_input{i});
                     end
                 end
             end

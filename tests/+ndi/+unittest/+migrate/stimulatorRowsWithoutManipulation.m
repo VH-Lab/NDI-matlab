@@ -109,7 +109,7 @@ fprintf(['    %d stimulator probe(s); %d Stimulator manipulation(s) written by t
     R.stimulators, R.written, R.added, R.withBody);
 
 % ---- with old data: added through a connection of the test's own --------
-added = cellfun(@(d) char(d.get('base.id')), toAdd, 'UniformOutput', false);
+added = cellfun(@(d) char(did2.document.idOf(d)), toAdd, 'UniformOutput', false);
 if ~isempty(toAdd)
     raw = did2.database.sqlitedb(v2file);
     raw.add(toAdd);

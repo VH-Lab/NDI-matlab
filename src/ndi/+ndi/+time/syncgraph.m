@@ -931,7 +931,7 @@ classdef syncgraph < ndi.ido
             %
             % Creates a search query for the ndi.time.syncgraph object.
             %
-            sq = ndi.query({'base.id', ndi_syncgraph_obj.id()});
+            sq = ndi.v2.idQuery('regexp', ndi_syncgraph_obj.id());
             if ~ndi.v2.sessionIsStated()
                 % a stated-membership v2 document has no base.session_id;
                 % the session's database_search scopes it
@@ -952,7 +952,7 @@ classdef syncgraph < ndi.ido
             % the documents of its SYNCRULES (cell array of NDI_DOCUMENTS in SYNCRULES_DOC).
             %
             syncrule_docs = {};
-            syncgraph_doc = ndi_session_obj.database_search(ndi.query('base.id', 'exact_string', ...
+            syncgraph_doc = ndi_session_obj.database_search(ndi.v2.idQuery('exact_string', ...
                 syncgraph_doc_id,''));
             switch numel(syncgraph_doc)
                 case 0

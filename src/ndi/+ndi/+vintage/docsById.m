@@ -4,9 +4,9 @@ function m = docsById(S, ids, options)
 %   M = ndi.vintage.docsById(SESSION, IDS) is a containers.Map from each id
 %   in IDS (a cellstr; empty ids are ignored) to its ndi.document, or to []
 %   when SESSION.database_search finds no document with that id -- the same
-%   answer, id by id, as SESSION.database_search(ndi.query('base.id',
+%   answer, id by id, as SESSION.database_search(ndi.v2.idQuery(
 %   'exact_string', ID, '')){1}, without one search per id: the ids are read
-%   200 to a search, as one `or` of `base.id` tests.
+%   200 to a search, as one `or` of id tests (`id` or `base.id`).
 %
 %   See also ndi.vintage.edgeIn, ndi.v2.anyOf.
 
@@ -35,7 +35,7 @@ if ~isempty(options.RawBlocks) && ismethod(S, 'database_read_json_ids')
 end
 for c = 1:200:numel(ids)
     part = ids(c:min(c + 199, numel(ids)));
-    q = ndi.v2.anyOf(cellfun(@(i) ndi.query('base.id', 'exact_string', i, ''), ...
+    q = ndi.v2.anyOf(cellfun(@(i) ndi.v2.idQuery('exact_string', i, ''), ...
         part, 'UniformOutput', false));
     found = [];
     if ~isempty(options.RawBlocks)
@@ -60,7 +60,7 @@ for c = 1:200:numel(ids)
             rest = part(~ismember(part, got));
             if ~isempty(rest)
                 found = [found(:); reshape(S.database_search(ndi.v2.anyOf(cellfun(@(i) ...
-                    ndi.query('base.id', 'exact_string', i, ''), rest, 'UniformOutput', false))), [], 1)];
+                    ndi.v2.idQuery('exact_string', i, ''), rest, 'UniformOutput', false))), [], 1)];
             end
         end
     end
@@ -153,7 +153,7 @@ got = cellfun(@(d) did2.document.idOf(d.document_properties), found, 'UniformOut
 rest = part(~ismember(part, got));
 if ~isempty(rest)
     found = [found; reshape(S.database_search(ndi.v2.anyOf(cellfun(@(i) ...
-        ndi.query('base.id', 'exact_string', i, ''), rest, 'UniformOutput', false))), [], 1)];
+        ndi.v2.idQuery('exact_string', i, ''), rest, 'UniformOutput', false))), [], 1)];
 end
 end
 

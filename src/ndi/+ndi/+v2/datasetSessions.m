@@ -257,7 +257,7 @@ catch err
     why = sprintf('%s (linked) cannot be opened: %s', folder, err.message);
     return;
 end
-d = S0.database_search(ndi.query('base.id', 'exact_string', entityId, ''));
+d = S0.database_search(ndi.v2.idQuery('exact_string', entityId, ''));
 if isempty(d)
     why = sprintf(['%s (linked) holds another session (%s): its session document %s ' ...
         'is not there'], folder, S0.id(), entityId);

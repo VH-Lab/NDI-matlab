@@ -65,7 +65,7 @@ for i = 1:numel(devices)
     if any(strcmp(devices{i}, named))
         continue;
     end
-    devDoc = session.database_search(ndi.query('base.id', 'exact_string', devices{i}, ''));
+    devDoc = session.database_search(ndi.v2.idQuery('exact_string', devices{i}, ''));
     if isempty(devDoc)
         continue;
     end

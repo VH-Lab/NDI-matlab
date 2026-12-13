@@ -35,7 +35,7 @@ function [f0,f1,f0_tuningcurve_doc,f1_tuningcurve_doc] = f0_f1_responses(S, doc,
     else
         d = doc.dependency_value('stimulus_tuningcurve_id','ErrorIfNotFound',0);
         if ~isempty(d)
-            q_doc = ndi.query('base.id','exact_string',d);
+            q_doc = ndi.v2.idQuery('exact_string',d);
             newdoc = S.database_search(q_doc);
             if numel(newdoc)~=1
                 error(['Could not find dependent doc ' d '.']);

@@ -195,7 +195,7 @@ if isempty(id)
     return;
 end
 docs = ndi_session_obj.database_search( ...
-    ndi.query('base.id', 'exact_string', id, ''));
+    ndi.v2.idQuery('exact_string', id, ''));
 if numel(docs) ~= 1
     error('NDI:vintage:syncruleSystemNotFound', ...
         ['%s names acquisition_system document %s and %d document(s) ' ...
@@ -270,7 +270,7 @@ if numel(channelIds) < n || isempty(channelIds{n})
 end
 id = channelIds{n};
 docs = ndi_session_obj.database_search( ...
-    ndi.query('base.id', 'exact_string', id, ''));
+    ndi.v2.idQuery('exact_string', id, ''));
 if numel(docs) ~= 1
     error('NDI:vintage:syncruleChannelsNotFound', ...
         ['%s names acquisition_channels document %s and %d document(s) ' ...
@@ -373,7 +373,7 @@ id = doc.dependency_value(edgeName, 'ErrorIfNotFound', 0);
 if isempty(id)
     return;
 end
-hits = ndi_session_obj.database_search(ndi.query('base.id', 'exact_string', id, ''));
+hits = ndi_session_obj.database_search(ndi.v2.idQuery('exact_string', id, ''));
 if numel(hits) == 1
     d = hits{1};
 end

@@ -141,7 +141,7 @@ end
 % (ndi.session/database_read_id: the answers of the two searches, with no
 % query to compile -- each acquisition system's reader and navigator objects
 % ask this; NDI-matlab run 42355599591), else by the searches.
-q = ndi.query('base.id', 'exact_string', swId, '');
+q = ndi.v2.idQuery('exact_string', swId, '');
 swDocs = [];
 if isa(ndi_session_obj, 'ndi.session')
     d = ndi_session_obj.database_read_id(swId);

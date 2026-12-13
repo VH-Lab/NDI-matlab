@@ -355,7 +355,7 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
         function d = byId(S, ids)
             d = [];
             if isempty(ids); return; end
-            found = S.database_search(ndi.query('base.id', 'exact_string', char(ids{1}), ''));
+            found = S.database_search(ndi.v2.idQuery('exact_string', char(ids{1}), ''));
             if ~isempty(found); d = found{1}; end
         end
 

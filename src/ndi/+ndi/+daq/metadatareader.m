@@ -305,7 +305,7 @@ classdef metadatareader < ndi.ido & ndi.documentservice
             %
             % Creates a search query for the ndi.daq.metadatareader object.
             %
-            sq = ndi.query('base.id','exact_string',ndi_daqmetadatareader_obj.id(),'');
+            sq = ndi.v2.idQuery('exact_string',ndi_daqmetadatareader_obj.id(),'');
         end % searchquery()
 
     end % methods

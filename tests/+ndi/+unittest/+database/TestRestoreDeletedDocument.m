@@ -41,7 +41,7 @@ classdef TestRestoreDeletedDocument < matlab.unittest.TestCase
                 testCase.session.database_add(doc, 'RestoreDeletedId', true));
 
             found = testCase.session.database_search( ...
-                ndi.query('base.id', 'exact_string', doc.id()));
+                ndi.v2.idQuery('exact_string', doc.id()));
             testCase.verifyNumElements(found, 1, ...
                 'the restored document should be in the session again');
             testCase.verifyEqual(found{1}.document_properties.base.name, 'restoreMe');

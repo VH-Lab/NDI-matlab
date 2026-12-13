@@ -134,10 +134,10 @@ In an older version of NDI, the 'base' type or class was called 'ndi_document'. 
 Some examples of expressing queries in Matlab are
 
 ```[matlab]
-    q = ndi.query('base.id','exact_string','12345678')
+    q = ndi.v2.idQuery('exact_string','12345678')
     q = ndi.query('base.name','exact_string','myname')
     q = ndi.query('base.name','regexp','(.*)') % match any base.name
-    q = ndi.query('base.id','regexp','(.*)') % match any base.id
+    q = ndi.v2.idQuery('regexp','(.*)') % match any base.id
     q = ndi.query('','isa','base') % match any document that is member of class 'base'
 ```
 

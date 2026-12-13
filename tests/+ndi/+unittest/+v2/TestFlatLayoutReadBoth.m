@@ -24,10 +24,12 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
 %     - ndi.v2.blockOf, hasBlock, blockStruct and ndi.document/id read a
 %       flat document, and a flat field of another class is not read;
 %     - in one did2 database, the rewritten queries find the flat documents
-%       and the did_v1 document, and the nested string they replace also
-%       finds the flat document while the switch window is open
-%       ([class-prefixed reads through the switch window], Jess Haley,
-%       2026-12-03; DID-matlab #599);
+%       and the did_v1 document, and the nested string they replace no
+%       longer finds the flat document: the switch-window reads ([class-
+%       prefixed reads through the switch window], [base.id read through
+%       the switch window], Jess Haley) were removed with the switch
+%       (did-schema#556); `id` finds a flat document, `base.id` a did_v1
+%       one, and ndi.v2.idQuery either;
 %     - ndi.vintage.docsById reads flat entities by key, as their
 %       top-level fields, with no whole-document search.
 %
@@ -167,21 +169,26 @@ classdef TestFlatLayoutReadBoth < matlab.unittest.TestCase
             testCase.verifyEqual(find_(ndi.v2.classFieldQuery('entity', 'local_identifier', ...
                 'exact_string', 'mouse 7@flat.lab', '')), ids(1));
             % [class-prefixed reads through the switch window] (Jess Haley,
-            % 2026-12-03, did-schema #414; DID-matlab #599): during the switch
-            % window the nested string also reads a flat document's top-level
-            % field when the class is in its chain, as base.id does
-            testCase.verifyEqual(find_(ndi.query('entity.local_identifier', 'exact_string', ...
-                'mouse 7@flat.lab', '')), ids(1), ...
-                'the nested string reads the flat entity through the switch window');
+            % 2026-12-03): "it is removed with the switch (step 10), after
+            % which only the flat path ... is read" (did-schema#556)
+            testCase.verifyEmpty(find_(ndi.query('entity.local_identifier', 'exact_string', ...
+                'mouse 7@flat.lab', '')), ...
+                'the nested string no longer reads the flat entity');
             testCase.verifyEqual(find_(ndi.v2.blockQuery({'subject', 'local_identifier'}, ...
                 'exact_string', 'mouse 9@flat.lab', '')), {v1Id}, 'the did_v1 subject, by its v1 path');
             testCase.verifyEqual(find_(ndi.v2.blockQuery({'subject', 'local_identifier'}, ...
                 'exact_string', 'mouse 8@flat.lab', '')), ids(2), 'the flat entity, by its flat path');
             testCase.verifyEqual(find_(ndi.query('', 'isa', 'entity', '') & ...
                 ndi.v2.vocabQuery({'entity', 'type'}, 'entity_type', 'organism')), sort(ids));
-            % [base.id read through the switch window]: base.id finds both shapes
-            testCase.verifyEqual(find_(ndi.query('base.id', 'exact_string', ids{2}, '')), ids(2));
+            % [base.id read through the switch window] was removed with the
+            % switch (did-schema#556): each shape by its own id path, and
+            % ndi.v2.idQuery (`id` or `base.id`) finds either
+            testCase.verifyEqual(find_(ndi.query('id', 'exact_string', ids{2}, '')), ids(2));
+            testCase.verifyEmpty(find_(ndi.query('base.id', 'exact_string', ids{2}, '')));
             testCase.verifyEqual(find_(ndi.query('base.id', 'exact_string', v1Id, '')), {v1Id});
+            testCase.verifyEmpty(find_(ndi.query('id', 'exact_string', v1Id, '')));
+            testCase.verifyEqual(find_(ndi.v2.idQuery('exact_string', ids{2})), ids(2));
+            testCase.verifyEqual(find_(ndi.v2.idQuery('exact_string', v1Id)), {v1Id});
         end
 
         function testDocsByIdReadsFlatEntitiesByKey(testCase)

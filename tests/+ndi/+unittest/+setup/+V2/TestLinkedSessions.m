@@ -147,7 +147,7 @@ classdef TestLinkedSessions < matlab.unittest.TestCase
             if ndi.v2.sessionIsStated()
                 % no document stores its session: the session's own entity,
                 % in its folder, is found by its id
-                found = testCase.Dataset.database_search(ndi.query('base.id', 'exact_string', S2.id(), ''));
+                found = testCase.Dataset.database_search(ndi.v2.idQuery('exact_string', S2.id(), ''));
             else
                 found = testCase.Dataset.database_search(ndi.query('base.session_id', 'exact_string', S2.id(), ''));
             end

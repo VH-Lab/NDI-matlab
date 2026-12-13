@@ -114,7 +114,7 @@ classdef TestResponseParametersReused < ndi.unittest.session.buildSession
             decoder = ndi.app.stimulus.decoder(S);
             decoder.remove_presentations({stim_doc});
 
-            testCase.verifyEmpty(S.database_search(ndi.query('base.id','exact_string',stim_doc.id(),'')));
+            testCase.verifyEmpty(S.database_search(ndi.v2.idQuery('exact_string',stim_doc.id(),'')));
             testCase.verifyEmpty(testCase.responseDocs(S), ...
                 'The responses depend on the presentation and go with it.');
             testCase.verifyEmpty(testCase.parameterDocs(S), ...

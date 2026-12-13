@@ -99,7 +99,7 @@ classdef MirrorFromRemoteTest < ndi.unittest.cloud.sync.BaseSyncTest
                 "The locally deleted document should be downloaded. " + api_msg);
 
             local_docs = testCase.localDataset.database_search( ...
-                ndi.query('base.id','exact_string',doc.id()));
+                ndi.v2.idQuery('exact_string',doc.id()));
             testCase.verifyNumElements(local_docs, 1, ...
                 "The locally deleted document should be restored. Narrative: " + join(narrative, newline));
         end

@@ -39,17 +39,17 @@ function datasetInformation = ndidataset2metadataeditorstruct(D)
 
     for i = 1:numel(dv_f.author)
         author_id = dv_f.author{i}(7:end);
-        author_doc{i} = D.database_search(ndi.query('base.id', 'exact_string', author_id));
+        author_doc{i} = D.database_search(ndi.v2.idQuery('exact_string', author_id));
     end
 
     for i = 1:numel(dv_f.otherContribution)
         oc_id = dv_f.otherContribution{i}(7:end);
-        oc_doc{i} = D.database_search(ndi.query('base.id', 'exact_string', oc_id));
+        oc_doc{i} = D.database_search(ndi.v2.idQuery('exact_string', oc_id));
     end
 
     for i = 1:numel(dv_f.custodian)
         otherContribution_id = dv_f.custodian{i}(7:end);
-        custodian_doc{i} = D.database_search(ndi.query('base.id', 'exact_string', otherContribution_id));
+        custodian_doc{i} = D.database_search(ndi.v2.idQuery('exact_string', otherContribution_id));
     end
 
     author = ndi.database.metadata_ds_core.load_author_from_ndidocument(author_doc,oc_doc, custodian_doc, D);
@@ -57,7 +57,7 @@ function datasetInformation = ndidataset2metadataeditorstruct(D)
     dataType_name = {};
     for i = 1:numel(dv_f.dataType)
         dataType_id = dv_f.dataType{i}(7:end);
-        dataType_doc = D.database_search(ndi.query('base.id', 'exact_string',dataType_id));
+        dataType_doc = D.database_search(ndi.v2.idQuery('exact_string',dataType_id));
         dataType_name{i} = dataType_doc{1}.document_properties.openminds.fields.name;
     end
 
@@ -68,7 +68,7 @@ function datasetInformation = ndidataset2metadataeditorstruct(D)
     experimentalApproach_name = {};
     for i = 1:numel(dv_f.experimentalApproach)
         experimentalApproach_id = dv_f.experimentalApproach{i}(7:end);
-        experimentalApproach_doc = D.database_search(ndi.query('base.id', 'exact_string',experimentalApproach_id));
+        experimentalApproach_doc = D.database_search(ndi.v2.idQuery('exact_string',experimentalApproach_id));
         experimentalApproach_name{i} = experimentalApproach_doc{1}.document_properties.openminds.fields.name;
     end
     datasetInformation.ExperimentalApproach = ndi.util.openminds.find_instance_name(experimentalApproach_name, 'ExperimentalApproach');
@@ -76,7 +76,7 @@ function datasetInformation = ndidataset2metadataeditorstruct(D)
     TechniquesEmployed = {};
     for i = 1:numel(dv_f.technique)
         techniquesEmployed_id = dv_f.technique{i}(7:end);
-        techniquesEmployed_doc = D.database_search(ndi.query('base.id', 'exact_string',techniquesEmployed_id));
+        techniquesEmployed_doc = D.database_search(ndi.v2.idQuery('exact_string',techniquesEmployed_id));
         type = techniquesEmployed_doc{1}.document_properties.openminds.openminds_type;
         type = split(type, '/');
         type = type{end};
@@ -91,9 +91,9 @@ function datasetInformation = ndidataset2metadataeditorstruct(D)
     Funding = struct();
     for i = 1:numel(dv_f.funding)
         funding_id = dv_f.funding{i}(7:end);
-        funding_doc = D.database_search(ndi.query('base.id', 'exact_string',funding_id));
+        funding_doc = D.database_search(ndi.v2.idQuery('exact_string',funding_id));
         funder_id =funding_doc{1}.document_properties.openminds.fields.funder{1}(7:end);
-        funder_doc = D.database_search(ndi.query('base.id', 'exact_string',funder_id));
+        funder_doc = D.database_search(ndi.v2.idQuery('exact_string',funder_id));
         Funding(i).funder = funder_doc{1, 1}.document_properties.openminds.fields.fullName;
         Funding(i).awardTitle = funding_doc{1}.document_properties.openminds.fields.awardTitle;
         Funding(i).awardNumber = funding_doc{1}.document_properties.openminds.fields.awardNumber;
@@ -103,7 +103,7 @@ function datasetInformation = ndidataset2metadataeditorstruct(D)
     FullDocumentation = '';
     for i = 1:numel(dv_f.fullDocumentation)
         fullDocumentation_id = dv_f.fullDocumentation{i}(7:end);
-        fullDocumentation_doc = D.database_search(ndi.query('base.id', 'exact_string',fullDocumentation_id));
+        fullDocumentation_doc = D.database_search(ndi.v2.idQuery('exact_string',fullDocumentation_id));
         FullDocumentation = fullDocumentation_doc{1, 1}.document_properties.openminds.fields.IRI;
     end
     datasetInformation.FullDocumentation = FullDocumentation;
@@ -113,15 +113,15 @@ function datasetInformation = ndidataset2metadataeditorstruct(D)
     for i = 1:numel(dv_f.studiedSpecimen)
         subject = struct();
         studiedSpecimen_id = dv_f.studiedSpecimen{i}(7:end);
-        studiedSpecimen_doc = D.database_search(ndi.query('base.id', 'exact_string',studiedSpecimen_id));
+        studiedSpecimen_doc = D.database_search(ndi.v2.idQuery('exact_string',studiedSpecimen_id));
         subject.SubjectName = studiedSpecimen_doc{1}.document_properties.openminds.fields.lookupLabel;
         biologicalSex_id = studiedSpecimen_doc{1}.document_properties.openminds.fields.biologicalSex{1}(7:end);
-        biologicalSex_doc = D.database_search(ndi.query('base.id', 'exact_string',biologicalSex_id));
+        biologicalSex_doc = D.database_search(ndi.v2.idQuery('exact_string',biologicalSex_id));
         subject.BiologicalSexList = {biologicalSex_doc{1}.document_properties.openminds.fields.name};
         species_id = studiedSpecimen_doc{1}.document_properties.openminds.fields.species{1}(7:end);
-        species_doc = D.database_search(ndi.query('base.id', 'exact_string',species_id));
+        species_doc = D.database_search(ndi.v2.idQuery('exact_string',species_id));
         % openminds_species_id = species_doc{1}.document_properties.openminds.fields.species{1}(7:end);
-        % openminds_species_doc = D.database_search(ndi.query('base.id', 'exact_string',openminds_species_id));
+        % openminds_species_doc = D.database_search(ndi.v2.idQuery('exact_string',openminds_species_id));
 
         subject.SpeciesList = ndi.database.metadata_app.class.Species(...
             species_doc{1}.document_properties.openminds.fields.name, ...
@@ -140,7 +140,7 @@ function datasetInformation = ndidataset2metadataeditorstruct(D)
     License = '';
     if ~isempty(dv_f.license)
         license_id = dv_f.license{1}(7:end);
-        license_doc = D.database_search(ndi.query('base.id', 'exact_string',license_id));
+        license_doc = D.database_search(ndi.v2.idQuery('exact_string',license_id));
 
         webpage = license_doc{1, 1}.document_properties.openminds.fields.webpage{2};
         % remove the last item after . from the end of the webpage, but keep all the other items. Might have multiple . in the url
@@ -156,7 +156,7 @@ function datasetInformation = ndidataset2metadataeditorstruct(D)
     RelatedPublication = struct();
     for i = 1:numel(dv_f.relatedPublication)
         relatedPublication_id = dv_f.relatedPublication{i}(7:end);
-        relatedPublication_doc = D.database_search(ndi.query('base.id', 'exact_string',relatedPublication_id));
+        relatedPublication_doc = D.database_search(ndi.v2.idQuery('exact_string',relatedPublication_id));
         doi = relatedPublication_doc{1, 1}.document_properties.openminds.fields.identifier;
         publicationInfo = ndi.database.metadata_app.fun.resolveRelatedPublication(doi);
         RelatedPublication.Publication = publicationInfo.title;
@@ -224,7 +224,7 @@ end
 
 function property = readOpenmindsId(D, doc, name)
     if ~isempty(doc.document_properties.openminds.fields.(name))
-        property_doc = D.database_search(ndi.query('base.id', 'exact_string', doc.document_properties.openminds.fields.(name){1}(7:end)));
+        property_doc = D.database_search(ndi.v2.idQuery('exact_string', doc.document_properties.openminds.fields.(name){1}(7:end)));
         property = property_doc{1}.document_properties.openminds.openminds_id;
     else
         property = [];
@@ -233,7 +233,7 @@ end
 
 function property = readName(D, doc, name)
     if ~isempty(doc.document_properties.openminds.fields.(name))
-        property_doc = D.database_search(ndi.query('base.id', 'exact_string', doc.document_properties.openminds.fields.(name){1}(7:end)));
+        property_doc = D.database_search(ndi.v2.idQuery('exact_string', doc.document_properties.openminds.fields.(name){1}(7:end)));
         property = property_doc{1}.document_properties.openminds.fields.(name);
     else
         property = [];

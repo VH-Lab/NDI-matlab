@@ -33,9 +33,9 @@ function [d] = findallantecedents(E, visited, varargin)
         ids = arrayfun(@(e) ndi.document.i_readDependencyTarget(e), depStruct(:)', ...
             'UniformOutput', false);
         if numel(ids)>0
-            q_v = ndi.query('base.id','exact_string',ids{1});
+            q_v = ndi.v2.idQuery('exact_string',ids{1});
             for j=2:numel(ids)
-                q_v = q_v | ndi.query('base.id','exact_string',ids{j});
+                q_v = q_v | ndi.v2.idQuery('exact_string',ids{j});
             end
         end
         bb = E.database_search(q_v);

@@ -217,7 +217,7 @@ classdef (Abstract) calculator < ndi.app & ndi.app.appdoc & ndi.mock.ctest
                             ~isempty(parameters_specification.input_parameters.depends_on(i).name)
                         query_here = struct('name',parameters_specification.input_parameters.depends_on(i).name,...
                             'query',...
-                            ndi.query('base.id','exact_string',depTarget,''));
+                            ndi.v2.idQuery('exact_string',depTarget,''));
                         query(end+1) = query_here;
                     end
                 end

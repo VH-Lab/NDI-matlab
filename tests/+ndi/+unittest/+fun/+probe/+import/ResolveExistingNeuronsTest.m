@@ -133,7 +133,7 @@ classdef ResolveExistingNeuronsTest < matlab.unittest.TestCase
         end
 
         function b = exists(testCase, doc)
-            b = ~isempty(testCase.S.database_search(ndi.query('base.id','exact_string',doc.id(),'')));
+            b = ~isempty(testCase.S.database_search(ndi.v2.idQuery('exact_string',doc.id(),'')));
         end
     end
 end

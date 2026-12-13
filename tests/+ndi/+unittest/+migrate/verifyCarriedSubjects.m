@@ -133,7 +133,7 @@ for k = 1:numel(ids)
         testCase.verifyTrue(found, sprintf('%s: element %s has no carried subject in the stored report', label, id));
         testCase.verifyEqual(carried, want, sprintf('%s: element %s carries another subject than v1', label, id));
     end
-    docs = S.database_search(ndi.query('base.id', 'exact_string', id, ''));
+    docs = S.database_search(ndi.v2.idQuery('exact_string', id, ''));
     testCase.assertNumElements(docs, 1, sprintf('%s: element %s not found', label, id));
     if carriedWhole
         % the v1 document read as v1 reads it: its own subject_id edge

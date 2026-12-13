@@ -102,7 +102,7 @@ function tutorial_02_05(prefix, testing)
     disp(['Code block 2.5.3.1:']);
 
     % search for document classes that contain the string 'stim'
-    q_stim = ndi.query('base.id','hasfield','','');
+    q_stim = ndi.v2.idQuery('hasfield','','');
     stim_docs = S.database_search(q_stim)
     % returns 113 matches for me
 
@@ -168,7 +168,7 @@ function tutorial_02_05(prefix, testing)
 
     % what is this node at 412687d3ae63489a_40d1d65fa08bb81a ?
 
-    mydoc = S.database_search(ndi.query('base.id','exact_string', ...
+    mydoc = S.database_search(ndi.v2.idQuery('exact_string', ...
         ndi.document.i_readDependencyTarget(stim_pres_doc{1}.document_properties.depends_on(1)),''));
 
     mydoc{1}.document_properties
@@ -195,7 +195,7 @@ function tutorial_02_05(prefix, testing)
 
     e = S.getelements('element.type','spikes');
 
-    spikes_doc = S.database_search(ndi.query('base.id','exact_string',e{1}.id(),''))
+    spikes_doc = S.database_search(ndi.v2.idQuery('exact_string',e{1}.id(),''))
     spikes_doc = spikes_doc{1}
 
     for i=1:numel(spikes_doc.document_properties.depends_on)
@@ -212,6 +212,6 @@ function tutorial_02_05(prefix, testing)
     disp(['Code block 2.5.5.1:']);
 
     interactive = 1; % set it to zero if you have Matlab 2020a or later for DataTip navigation! Try it!
-    docs=S.database_search(ndi.query('base.id','regexp','(.*)','')); % this finds ALL documents
+    docs=S.database_search(ndi.v2.idQuery('regexp','(.*)','')); % this finds ALL documents
     [g,nodes,mdigraph] = ndi.database.fun.docs2graph(docs);
     ndi.database.fun.plotinteractivedocgraph(docs,g,mdigraph,nodes,'layered',interactive);

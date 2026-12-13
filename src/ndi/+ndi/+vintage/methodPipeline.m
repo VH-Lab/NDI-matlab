@@ -146,7 +146,7 @@ end
 
 function d = byId(search, id)
 d = [];
-r = search(ndi.query('base.id', 'exact_string', id, ''));
+r = search(ndi.v2.idQuery('exact_string', id, ''));
 if ~isempty(r)
     d = r{1};
 end

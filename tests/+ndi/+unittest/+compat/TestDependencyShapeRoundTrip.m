@@ -72,7 +72,7 @@ classdef TestDependencyShapeRoundTrip < matlab.unittest.TestCase
 
             % save, reopen, read
             S2 = ndi.session.dir('ref_v1', testCase.Root);
-            got = S2.database_search(ndi.query('base.id', 'exact_string', doc.id(), ''));
+            got = S2.database_search(ndi.v2.idQuery('exact_string', doc.id(), ''));
             testCase.assertNumElements(got, 1);
             testCase.verifyEqual(jsonencode(got{1}.document_properties.depends_on), before, ...
                 'read v1 -> the stored block is the v1 block, byte for byte');
@@ -96,7 +96,7 @@ classdef TestDependencyShapeRoundTrip < matlab.unittest.TestCase
             S2.database_rm(doc.id());
             S2.database_add(changed);
             S3 = ndi.session.dir('ref_v1', testCase.Root);
-            back = S3.database_search(ndi.query('base.id', 'exact_string', newId, ''));
+            back = S3.database_search(ndi.v2.idQuery('exact_string', newId, ''));
             testCase.assertNumElements(back, 1);
             testCase.verifyEqual(entryKeys(back{1}), {'name', 'value'}, ...
                 'write v1: no document_id key reaches the v1 database');

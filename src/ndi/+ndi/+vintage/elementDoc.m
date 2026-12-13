@@ -97,7 +97,7 @@ if isprop(ndi_element_obj, 'etaDocumentId') && ~isempty(ndi_element_obj.etaDocum
         byId = E.database_read_id(char(ndi_element_obj.identifier));
         if ~isempty(byId); byId = {byId}; else; byId = {}; end
     else
-        byId = E.database_search(ndi.query('base.id', 'exact_string', ...
+        byId = E.database_search(ndi.v2.idQuery('exact_string', ...
             char(ndi_element_obj.identifier), ''));
     end
     if isscalar(byId)
@@ -154,7 +154,7 @@ if ~isempty(ndi_element_obj.identifier)
         byId = E.database_read_id(char(ndi_element_obj.identifier));
         if ~isempty(byId); byId = {byId}; else; byId = {}; end
     else
-        byId = E.database_search(ndi.query('base.id', 'exact_string', ...
+        byId = E.database_search(ndi.v2.idQuery('exact_string', ...
             char(ndi_element_obj.identifier), ''));
     end
     if isscalar(byId) && ndi.vintage.isEtaElement(byId{1}, E) && ...
@@ -437,7 +437,7 @@ names = repmat({''}, 1, numel(ids));
 refs = cell(1, numel(ids));
 for c = 1:200:numel(ids)
     part = c:min(c + 199, numel(ids));
-    light = ndi.vintage.valueDocs(E, ndi.v2.anyOf(cellfun(@(i) ndi.query('base.id', ...
+    light = ndi.vintage.valueDocs(E, ndi.v2.anyOf(cellfun(@(i) ndi.v2.idQuery(...
         'exact_string', i, ''), ids(part), 'UniformOutput', false)), ...
         {'entity.name', 'entity.local_identifier'}, 'entity');
     if ~iscell(light); break; end

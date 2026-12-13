@@ -108,7 +108,7 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
                 'ndi.epoch.epochprobemap_daqsystem', {'(.*)epochprobemap.ndi'});
             dev = ndi.daq.system.mfdaq('intan1', nav, ndi.daq.reader.mfdaq.intan());
             S.daqsystem_add(dev);
-            d = S.database_search(ndi.query('base.id', 'exact_string', dev.id(), ''));
+            d = S.database_search(ndi.v2.idQuery('exact_string', dev.id(), ''));
             testCase.assertNumElements(d, 1);
             testCase.verifyEqual(d{1}.document_properties.document_class.class_name, 'daqsystem');
         end
