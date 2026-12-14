@@ -5,7 +5,8 @@
 		{ "name": "daqreader_id", "mustbenotempty": 1}
 	],
 	"file": [
-		{ "name": "frames.bin", "mustbenotempty": 0 }
+		{ "name": "frames.bin", "mustbenotempty": 0 },
+		{ "name": "frames_seg.bin_#", "mustbenotempty": 0 }
 	],
 	"daqreader_image_epochdata_ingested": [
 		{
@@ -63,6 +64,30 @@
 			"parameters": "",
 			"queryable": 1,
 			"documentation": "Standardized image-acquisition metadata for this epoch. Fields (all time values in SECONDS): israster (logical), frame_period, line_period, dwell_time, lines_per_frame, pixels_per_line, bidirectional (logical). Timing fields are NaN when unavailable (e.g. a non-raster stack). Used to reconstruct per-line/per-pixel acquisition times."
+		},
+		{
+			"name": "frames_per_segment",
+			"type": "integer",
+			"default_value": 0,
+			"parameters": [0,1000000000,0],
+			"queryable": 1,
+			"documentation": "Number of frames (timepoints) in each segment file 'frames_seg.bin_N'; the last segment holds the remainder. Frame F is in segment ceil(F/frames_per_segment). 0 (or absent, in documents made before segments existed) means the frames are not segmented and are all in the single flat file 'frames.bin'."
+		},
+		{
+			"name": "num_segments",
+			"type": "integer",
+			"default_value": 0,
+			"parameters": [0,1000000000,0],
+			"queryable": 1,
+			"documentation": "Number of segment files, ceil(num_frames/frames_per_segment); 0 when the frames are not segmented."
+		},
+		{
+			"name": "segment_codec",
+			"type": "string",
+			"default_value": "raw",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "How each segment file is encoded: 'raw' (the pixel values in data_type, column-major over Y,X,C,Z,T, little-endian) or 'blosc-zstd' (one Blosc v1 container, Zstd with byte shuffle, of those same bytes; the container Zarr v2 writes for the blosc compressor)."
 		}
 	]
 }

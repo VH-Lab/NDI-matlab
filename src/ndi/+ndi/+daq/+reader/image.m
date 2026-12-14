@@ -7,6 +7,8 @@ classdef image < ndi.daq.reader
     % not fit the mfdaq 1-D sampled API. This class declares the frame API
     % surface (numframes, readframes, framesize, dimensionorder, datatype,
     % frametimes) and provides a generic ingest/read-ingested implementation.
+    % Ingested frames are stored in compressed segment files of about 50 MB
+    % (see INGEST_EPOCHFILES), so reading part of an epoch opens only part of it.
     %
     % Concrete readers (e.g. ndi.daq.reader.image.ndr, the thin bridge to
     % NDR-matlab) implement the live frame methods. Format reading lives in
@@ -161,18 +163,58 @@ classdef image < ndi.daq.reader
 
         %% ingestion
 
-        function d = ingest_epochfiles(ndi_daqreader_image_obj, epochfiles, epoch_id)
+        function d = ingest_epochfiles(ndi_daqreader_image_obj, epochfiles, epoch_id, options)
             % INGEST_EPOCHFILES - create a document with the ingested image data for an epoch
             %
-            % D = INGEST_EPOCHFILES(NDI_DAQREADER_IMAGE_OBJ, EPOCHFILES, EPOCH_ID)
+            % D = INGEST_EPOCHFILES(NDI_DAQREADER_IMAGE_OBJ, EPOCHFILES, EPOCH_ID, ...)
             %
             % Creates an ndi.document of type 'daqreader_image_epochdata_ingested'
-            % that stores the image frames (as a flat raw binary, 'frames.bin')
-            % plus a small queryable header (dimension order/size, data type,
-            % number of frames, frame times, clock type) and the epoch clock /
-            % t0_t1 of the base daqreader_epochdata_ingested. The document D is
-            % NOT added to any database.
+            % that stores the image frames plus a small queryable header
+            % (dimension order/size, data type, number of frames, frame times,
+            % clock type) and the epoch clock / t0_t1 of the base
+            % daqreader_epochdata_ingested. The document D is NOT added to any
+            % database.
             %
+            % The frames are stored in SEGMENTS, each a run of consecutive frames
+            % in its own file ('frames_seg.bin_1', 'frames_seg.bin_2', ...), so
+            % that reading a few frames of a long epoch needs only the segments
+            % that hold them (for a cloud dataset, only those are downloaded).
+            % Every segment of an epoch holds the same number of frames, except
+            % the last, which holds the remainder. That number is chosen so that
+            % a segment is about SegmentBytes before compression (at least one
+            % frame) and is recorded in the header as 'frames_per_segment'. Each
+            % segment is compressed with the codec named in the header's
+            % 'segment_codec'.
+            %
+            % This function takes name/value pairs that modify its behavior:
+            % |---------------------------|-----------------------------------------------|
+            % | Parameter (default)       | Description                                   |
+            % |---------------------------|-----------------------------------------------|
+            % | SegmentBytes (preference  | Target size of one segment in bytes, before   |
+            % |   Ingestion.Image.        |   compression (50e6 unless the preference was |
+            % |   Segment_Size)           |   changed). 0 writes no segments: all frames  |
+            % |                           |   go in one flat file, 'frames.bin', the      |
+            % |                           |   format used before segments existed.        |
+            % | Codec (preference         | 'blosc-zstd' (lossless; Blosc with Zstd and   |
+            % |   Ingestion.Image.        |   byte shuffle, through ndr.format.blosc) or  |
+            % |   Segment_Codec)          |   'raw' (no compression). If 'blosc-zstd' is  |
+            % |                           |   asked for but cannot be used on this        |
+            % |                           |   computer, a warning is given and the        |
+            % |                           |   segments are stored 'raw'.                  |
+            % |---------------------------|-----------------------------------------------|
+            %
+            % See also: ndi.daq.reader.image/readframes_ingested,
+            %   ndi.daq.reader.image.framesPerSegment, ndi.preferences
+            %
+            arguments
+                ndi_daqreader_image_obj
+                epochfiles
+                epoch_id
+                options.SegmentBytes (1,1) double {mustBeNonnegative} = ...
+                    ndi.preferences.get('Ingestion.Image.Segment_Size')
+                options.Codec (1,:) char {mustBeMember(options.Codec, {'raw','blosc-zstd'})} = ...
+                    char(ndi.preferences.get('Ingestion.Image.Segment_Codec'))
+            end
             sz = ndi_daqreader_image_obj.framesize(epochfiles);
             dorder = ndi_daqreader_image_obj.dimensionorder(epochfiles);
             dtype = ndi_daqreader_image_obj.datatype(epochfiles);
@@ -211,6 +253,22 @@ classdef image < ndi.daq.reader
             % can be read back by metadata_ingested.
             header.metadata = ndi_daqreader_image_obj.metadata(epochfiles);
 
+            % how the frames are split into files
+            segmented = options.SegmentBytes > 0;
+            if segmented
+                framesPerSegment = ndi.daq.reader.image.framesPerSegment(...
+                    ndi.daq.reader.image.bytesPerFrame(sz, dtype), options.SegmentBytes);
+                numSegments = ceil(n / framesPerSegment);
+                codec = ndi.daq.reader.image.usableCodec(options.Codec, dtype);
+            else
+                framesPerSegment = 0;
+                numSegments = 0;
+                codec = 'raw';
+            end
+            header.frames_per_segment = framesPerSegment;
+            header.num_segments = numSegments;
+            header.segment_codec = codec;
+
             epochid_struct.epochid = epoch_id;
 
             d = ndi.document('daqreader_image_epochdata_ingested', ...
@@ -219,16 +277,21 @@ classdef image < ndi.daq.reader
                 'epochid', epochid_struct);
             d = d.set_dependency_value('daqreader_id', ndi_daqreader_image_obj.id());
 
-            % write the frames to a flat raw binary file (column-major, dtype)
-            frames = ndi_daqreader_image_obj.readframes(epochfiles, 1:n);
-            framesfile = ndi.file.temp_name();
-            fid = fopen(framesfile,'w');
-            if fid<0
-                error('ndi:daq:reader:image:writefail',['Could not open temp file ' framesfile ' for writing.']);
+            if ~segmented
+                % one flat raw binary file (column-major, dtype)
+                frames = ndi_daqreader_image_obj.readframes(epochfiles, 1:n);
+                framesfile = ndi.daq.reader.image.writeSegment(frames, dtype, 'raw');
+                d = d.add_file('frames.bin', framesfile);
+                return;
             end
-            fwrite(fid, frames, dtype);
-            fclose(fid);
-            d = d.add_file('frames.bin', framesfile);
+
+            % one file per segment; only one segment is in memory at a time
+            for seg = 1:numSegments
+                [f0, f1] = ndi.daq.reader.image.segmentFrames(seg, framesPerSegment, n);
+                frames = ndi_daqreader_image_obj.readframes(epochfiles, f0:f1);
+                segmentfile = ndi.daq.reader.image.writeSegment(frames, dtype, codec);
+                d = d.add_file(ndi.daq.reader.image.segmentFileName(seg), segmentfile);
+            end
         end % ingest_epochfiles()
 
         %% read-from-ingested-document API
@@ -286,11 +349,16 @@ classdef image < ndi.daq.reader
             % FRAMES = READFRAMES_INGESTED(NDI_DAQREADER_IMAGE_OBJ, EPOCHFILES, FRAMEIND, S)
             % FRAMES = READFRAMES_INGESTED(..., 'SelectC', C, 'SelectZ', Z)
             %
-            % Reads the requested frames back from the 'frames.bin' binary of
-            % the ingested document and returns them in 'YXCZT' order with the
+            % Reads the requested frames back from the binary files of the
+            % ingested document and returns them in 'YXCZT' order with the
             % timepoints collapsed to the trailing dimension. The 'SelectC' /
             % 'SelectZ' options subset the channel / plane axes (default [] =
             % all) by post-selection.
+            %
+            % If the document stores its frames in segments (see
+            % INGEST_EPOCHFILES), only the segments that hold a requested frame
+            % are opened. Documents made before segments existed hold all of
+            % their frames in one file, 'frames.bin', and are read as before.
             %
             arguments
                 ndi_daqreader_image_obj
@@ -303,24 +371,48 @@ classdef image < ndi.daq.reader
             d = ndi_daqreader_image_obj.getingesteddocument(epochfiles, S);
             header = d.document_properties.daqreader_image_epochdata_ingested;
             sz = header.dimension_size(:)';
-            Y = sz(1); X = sz(2); C = sz(3);
             n = header.num_frames;
             dtype = header.data_type;
             if nargin<3 || isempty(frameind)
                 frameind = 1:n;
             end
-            binobj = S.database_openbinarydoc(d,'frames.bin');
-            fname = binobj.fullpathfilename;
-            fid = fopen(fname,'r');
-            if fid<0
-                S.database_closebinarydoc(binobj);
-                error('ndi:daq:reader:image:readfail',['Could not open ingested frames file ' fname '.']);
+            frameind = frameind(:)';
+            if any(frameind < 1 | frameind > n | frameind ~= round(frameind))
+                error('ndi:daq:reader:image:badframe', ...
+                    ['Frame indexes must be integers from 1 to ' int2str(n) '.']);
             end
-            raw = fread(fid, Y*X*C*n, ['*' dtype]);
-            fclose(fid);
-            S.database_closebinarydoc(binobj);
-            allframes = reshape(raw, [Y X C 1 n]);
-            frames = allframes(:,:,:,1,frameind);
+
+            if ~ndi.daq.reader.image.isSegmented(header)
+                % the format before segments: every frame in 'frames.bin'
+                raw = ndi.daq.reader.image.readDocumentFile(S, d, 'frames.bin', dtype, 'raw');
+                allframes = ndi.daq.reader.image.shapeFrames(raw, sz, n);
+                frames = allframes(:,:,:,:,frameind);
+            else
+                framesPerSegment = header.frames_per_segment;
+                codec = 'raw';
+                if isfield(header,'segment_codec') && ~isempty(header.segment_codec)
+                    codec = char(header.segment_codec);
+                end
+                segmentOfFrame = ceil(frameind / framesPerSegment);
+                segments = unique(segmentOfFrame);
+                frames = [];
+                for i = 1:numel(segments)
+                    seg = segments(i);
+                    [f0, f1] = ndi.daq.reader.image.segmentFrames(seg, framesPerSegment, n);
+                    raw = ndi.daq.reader.image.readDocumentFile(S, d, ...
+                        ndi.daq.reader.image.segmentFileName(seg), dtype, codec);
+                    segframes = ndi.daq.reader.image.shapeFrames(raw, sz, f1 - f0 + 1);
+                    if isempty(frames) % now the planes per frame are known
+                        szf = size(segframes, 1:4);
+                        frames = zeros([szf numel(frameind)], 'like', segframes);
+                    end
+                    here = find(segmentOfFrame == seg);
+                    frames(:,:,:,:,here) = segframes(:,:,:,:,frameind(here) - f0 + 1); %#ok<AGROW> allocated in full above
+                end
+                if isempty(frames) % no frames were asked for
+                    frames = ndi.daq.reader.image.shapeFrames(zeros(0, 1, dtype), sz, 0);
+                end
+            end
             if ~isempty(options.SelectC)
                 frames = frames(:,:,options.SelectC,:,:);
             end
@@ -357,6 +449,302 @@ classdef image < ndi.daq.reader
     end % methods
 
     methods (Static)
+
+        function n = bytesPerFrame(dimensionSize, dataType)
+            % BYTESPERFRAME - size in bytes of one frame (timepoint) of image data
+            %
+            % N = ndi.daq.reader.image.bytesPerFrame(DIMENSIONSIZE, DATATYPE)
+            %
+            % DIMENSIONSIZE is the [Y X C Z T] extent of the data and DATATYPE is
+            % its numeric class (e.g. 'uint16'). One frame is one timepoint: all
+            % of its channels and planes, Y*X*C*Z elements. Extents that are
+            % missing or 0 count as 1.
+            %
+            arguments
+                dimensionSize (1,:) double
+                dataType (1,:) char
+            end
+            extent = ones(1,4);
+            m = min(4, numel(dimensionSize));
+            extent(1:m) = dimensionSize(1:m);
+            extent(extent < 1) = 1;
+            n = prod(extent) * ndi.daq.reader.image.bytesPerElement(dataType);
+        end % bytesPerFrame()
+
+        function n = bytesPerElement(dataType)
+            % BYTESPERELEMENT - size in bytes of one element of a numeric class
+            %
+            % N = ndi.daq.reader.image.bytesPerElement(DATATYPE)
+            %
+            % DATATYPE is a MATLAB numeric class name such as 'uint16'; 'logical'
+            % and 'char' are also accepted.
+            %
+            arguments
+                dataType (1,:) char
+            end
+            switch lower(dataType)
+                case {'uint8','int8','logical'}
+                    n = 1;
+                case {'uint16','int16','char'}
+                    n = 2;
+                case {'uint32','int32','single'}
+                    n = 4;
+                case {'uint64','int64','double'}
+                    n = 8;
+                otherwise
+                    error('ndi:daq:reader:image:unknowndatatype', ...
+                        ['Unknown image data type ''' dataType '''.']);
+            end
+        end % bytesPerElement()
+
+        function n = framesPerSegment(bytesPerFrame, segmentBytes)
+            % FRAMESPERSEGMENT - how many frames go in one ingested segment file
+            %
+            % N = ndi.daq.reader.image.framesPerSegment(BYTESPERFRAME, SEGMENTBYTES)
+            %
+            % The largest whole number of frames of BYTESPERFRAME bytes that fits
+            % in SEGMENTBYTES bytes, and at least 1: a frame bigger than
+            % SEGMENTBYTES gets a segment to itself.
+            %
+            % Example: 512 x 512 uint16 frames in 50 MB segments
+            %    n = ndi.daq.reader.image.framesPerSegment(512*512*2, 50e6) % 95
+            %
+            arguments
+                bytesPerFrame (1,1) double {mustBePositive}
+                segmentBytes (1,1) double {mustBePositive}
+            end
+            n = max(1, floor(segmentBytes / bytesPerFrame));
+        end % framesPerSegment()
+
+        function [f0, f1] = segmentFrames(segment, framesPerSegment, numFrames)
+            % SEGMENTFRAMES - the first and last frame held by an ingested segment
+            %
+            % [F0, F1] = ndi.daq.reader.image.segmentFrames(SEGMENT, FRAMESPERSEGMENT, NUMFRAMES)
+            %
+            % Segment number SEGMENT (from 1) of an epoch of NUMFRAMES frames
+            % holds frames F0 through F1. Every segment holds FRAMESPERSEGMENT
+            % frames except the last, which holds what is left.
+            %
+            arguments
+                segment (1,1) double {mustBeInteger, mustBePositive}
+                framesPerSegment (1,1) double {mustBeInteger, mustBePositive}
+                numFrames (1,1) double {mustBeInteger, mustBeNonnegative}
+            end
+            f0 = (segment - 1) * framesPerSegment + 1;
+            f1 = min(segment * framesPerSegment, numFrames);
+            if f0 > numFrames
+                error('ndi:daq:reader:image:nosuchsegment', ...
+                    ['There is no segment ' int2str(segment) ' in an epoch of ' ...
+                    int2str(numFrames) ' frames at ' int2str(framesPerSegment) ' frames per segment.']);
+            end
+        end % segmentFrames()
+
+        function name = segmentFileName(segment)
+            % SEGMENTFILENAME - the document file name of an ingested segment
+            %
+            % NAME = ndi.daq.reader.image.segmentFileName(SEGMENT)
+            %
+            % Returns 'frames_seg.bin_1' for segment 1, and so on.
+            %
+            arguments
+                segment (1,1) double {mustBeInteger, mustBePositive}
+            end
+            name = ['frames_seg.bin_' int2str(segment)];
+        end % segmentFileName()
+
+        function b = isSegmented(header)
+            % ISSEGMENTED - does an ingested image header describe segment files?
+            %
+            % B = ndi.daq.reader.image.isSegmented(HEADER)
+            %
+            % HEADER is the 'daqreader_image_epochdata_ingested' structure of an
+            % ingested document. B is true if the frames are stored in segment
+            % files, and false if they are all in one 'frames.bin' (documents
+            % made before segments existed, or with 'SegmentBytes' 0).
+            %
+            arguments
+                header (1,1) struct
+            end
+            b = isfield(header, 'frames_per_segment') && ...
+                ~isempty(header.frames_per_segment) && ...
+                header.frames_per_segment > 0;
+        end % isSegmented()
+
+        function codec = usableCodec(codec, dataType)
+            % USABLECODEC - the codec that can actually be used to write segments
+            %
+            % CODEC = ndi.daq.reader.image.usableCodec(CODEC, DATATYPE)
+            %
+            % Returns CODEC if segments of class DATATYPE can be compressed with
+            % it on this computer. If CODEC is 'blosc-zstd' and a trial
+            % compression fails (for instance, NDR-matlab's Blosc support could
+            % not be set up), a warning is given and 'raw' is returned, so an
+            % ingestion is not stopped by a missing compressor.
+            %
+            arguments
+                codec (1,:) char {mustBeMember(codec, {'raw','blosc-zstd'})}
+                dataType (1,:) char
+            end
+            if strcmp(codec, 'raw')
+                return;
+            end
+            try
+                trial = zeros(16, 1, dataType);
+                back = ndi.daq.reader.image.decodeSegment(...
+                    ndi.daq.reader.image.encodeSegment(trial, codec), dataType, codec);
+                assert(isequal(back(:), trial(:)));
+            catch ME
+                warning('ndi:daq:reader:image:codecUnavailable', ...
+                    ['Image frames will be stored without compression because the ''' ...
+                    codec ''' codec could not be used: ' ME.message]);
+                codec = 'raw';
+            end
+        end % usableCodec()
+
+        function bytes = encodeSegment(frames, codec)
+            % ENCODESEGMENT - turn frames into the bytes of an ingested segment file
+            %
+            % BYTES = ndi.daq.reader.image.encodeSegment(FRAMES, CODEC)
+            %
+            % FRAMES is a numeric array. BYTES is a uint8 column: for CODEC
+            % 'raw', the elements of FRAMES in column-major order in the
+            % computer's byte order (little-endian on every platform MATLAB
+            % runs on); for 'blosc-zstd', one Blosc container of those bytes.
+            %
+            arguments
+                frames
+                codec (1,:) char {mustBeMember(codec, {'raw','blosc-zstd'})}
+            end
+            if islogical(frames) || ischar(frames)
+                error('ndi:daq:reader:image:notnumeric', 'FRAMES must be a numeric array.');
+            end
+            switch codec
+                case 'raw'
+                    bytes = typecast(frames(:), 'uint8');
+                case 'blosc-zstd'
+                    bytes = ndr.format.blosc.encode(frames, 'cname', 'zstd', 'shuffle', 1);
+                    bytes = bytes(:);
+            end
+        end % encodeSegment()
+
+        function data = decodeSegment(bytes, dataType, codec)
+            % DECODESEGMENT - turn the bytes of an ingested segment file back into data
+            %
+            % DATA = ndi.daq.reader.image.decodeSegment(BYTES, DATATYPE, CODEC)
+            %
+            % The reverse of ndi.daq.reader.image.encodeSegment. DATA is a
+            % column of class DATATYPE; shape it with
+            % ndi.daq.reader.image.shapeFrames.
+            %
+            arguments
+                bytes uint8
+                dataType (1,:) char
+                codec (1,:) char {mustBeMember(codec, {'raw','blosc-zstd'})}
+            end
+            bytes = bytes(:);
+            if strcmp(codec, 'blosc-zstd')
+                bytes = ndr.format.blosc.decode(bytes);
+                bytes = bytes(:);
+            end
+            data = typecast(bytes, dataType);
+        end % decodeSegment()
+
+        function filename = writeSegment(frames, dataType, codec)
+            % WRITESEGMENT - write frames to a new temporary segment file
+            %
+            % FILENAME = ndi.daq.reader.image.writeSegment(FRAMES, DATATYPE, CODEC)
+            %
+            % Writes FRAMES, as class DATATYPE, to a new temporary file with
+            % CODEC ('raw' or 'blosc-zstd') and returns its full path.
+            %
+            arguments
+                frames
+                dataType (1,:) char
+                codec (1,:) char {mustBeMember(codec, {'raw','blosc-zstd'})}
+            end
+            filename = ndi.file.temp_name();
+            fid = fopen(filename, 'w', 'ieee-le');
+            if fid<0
+                error('ndi:daq:reader:image:writefail', ...
+                    ['Could not open temp file ' filename ' for writing.']);
+            end
+            closer = onCleanup(@() fclose(fid));
+            if strcmp(codec, 'raw')
+                fwrite(fid, frames, dataType);
+            else
+                if ~isa(frames, dataType)
+                    frames = cast(frames, dataType);
+                end
+                fwrite(fid, ndi.daq.reader.image.encodeSegment(frames, codec), 'uint8');
+            end
+        end % writeSegment()
+
+        function data = readDocumentFile(S, d, name, dataType, codec)
+            % READDOCUMENTFILE - read one binary file of an ingested image document
+            %
+            % DATA = ndi.daq.reader.image.readDocumentFile(S, D, NAME, DATATYPE, CODEC)
+            %
+            % Reads the whole file NAME of the ndi.document D in the session or
+            % dataset S and returns its contents as a column of class DATATYPE,
+            % undoing CODEC ('raw' or 'blosc-zstd').
+            %
+            binobj = S.database_openbinarydoc(d, name);
+            fname = binobj.fullpathfilename;
+            fid = fopen(fname, 'r', 'ieee-le');
+            if fid<0
+                S.database_closebinarydoc(binobj);
+                error('ndi:daq:reader:image:readfail', ...
+                    ['Could not open ingested frames file ' fname '.']);
+            end
+            try
+                if strcmp(codec, 'raw')
+                    data = fread(fid, Inf, ['*' dataType]);
+                else
+                    data = fread(fid, Inf, '*uint8');
+                end
+            catch ME
+                fclose(fid);
+                S.database_closebinarydoc(binobj);
+                rethrow(ME);
+            end
+            fclose(fid);
+            S.database_closebinarydoc(binobj);
+            if ~strcmp(codec, 'raw')
+                data = ndi.daq.reader.image.decodeSegment(data, dataType, codec);
+            end
+        end % readDocumentFile()
+
+        function frames = shapeFrames(data, dimensionSize, numFrames)
+            % SHAPEFRAMES - shape a column of pixel data into [Y X C Z T] frames
+            %
+            % FRAMES = ndi.daq.reader.image.shapeFrames(DATA, DIMENSIONSIZE, NUMFRAMES)
+            %
+            % DATA holds NUMFRAMES whole frames in column-major order and
+            % DIMENSIONSIZE is the [Y X C Z T] extent of the epoch. FRAMES is
+            % [Y X C P NUMFRAMES], where P, the number of planes in one frame,
+            % is worked out from the amount of data.
+            %
+            arguments
+                data
+                dimensionSize (1,:) double
+                numFrames (1,1) double {mustBeInteger, mustBeNonnegative}
+            end
+            extent = ones(1,3);
+            m = min(3, numel(dimensionSize));
+            extent(1:m) = dimensionSize(1:m);
+            if numFrames == 0 || isempty(data)
+                frames = reshape(data([]), [extent 1 0]);
+                return;
+            end
+            planes = numel(data) / (prod(extent) * numFrames);
+            if planes < 1 || planes ~= round(planes)
+                error('ndi:daq:reader:image:badsize', ...
+                    ['The stored image data (' int2str(numel(data)) ' elements) do not hold ' ...
+                    int2str(numFrames) ' frames of size ' mat2str(extent) '.']);
+            end
+            frames = reshape(data, [extent planes numFrames]);
+        end % shapeFrames()
+
         function m = emptymetadata()
             % EMPTYMETADATA - the standardized image-metadata struct with default (unknown) values
             %
