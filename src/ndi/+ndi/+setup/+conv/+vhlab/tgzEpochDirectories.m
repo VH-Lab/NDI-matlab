@@ -106,7 +106,7 @@ function report = tgzEpochDirectories(experimentDirs, options)
         info = dir(experimentDir);
         experimentDir = info(1).folder;
         [~, experimentName, experimentExt] = fileparts(experimentDir);
-        experimentName = [experimentName experimentExt];
+        experimentName = [experimentName experimentExt]; %#ok<AGROW> % joined once, not grown
 
         if strlength(options.OutputDir) == 0
             outputDir = experimentDir;
@@ -227,7 +227,6 @@ function [ok, message] = writeArchive(archive, parentDir, name)
     command = sprintf('tar -czf %s -C %s %s', quote(partial), quote(parentDir), quote(name));
     [status, output] = system(command);
     ok = (status == 0) && isfile(partial);
-    message = '';
     if ok
         [ok, message] = movefile(partial, archive, 'f');
     else
