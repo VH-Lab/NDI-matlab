@@ -16,7 +16,7 @@
 		}
 	],
 	"files": {
-		"file_list": [ "frames.bin" ]
+		"file_list": [ "frames.bin", "frames_seg.bin_#" ]
 	},
 	"daqreader_image_epochdata_ingested": {
 		"dimension_order":	"YXCZT",
@@ -25,6 +25,9 @@
 		"num_frames":		0,
 		"frametimes":		[],
 		"clocktype":		"",
-		"metadata":		[]
+		"metadata":		[],
+		"frames_per_segment":	0,
+		"num_segments":		0,
+		"segment_codec":	"raw"
 	}
 }
