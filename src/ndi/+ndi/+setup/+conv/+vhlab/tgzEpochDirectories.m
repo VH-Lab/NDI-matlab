@@ -165,7 +165,7 @@ function report = tgzEpochDirectories(experimentDirs, options)
                 filesInFolder, filesInArchive, verified, megabytes, string(message)}; %#ok<AGROW>
 
             if options.Verbose
-                fprintf('  %-24s %-12s %6d files', name, status, filesInFolder);
+                fprintf('  %-28s %-12s holding %d files', [name '.tgz'], status, filesInFolder);
                 if ~isnan(megabytes)
                     fprintf('  %9.1f MB', megabytes);
                 end
