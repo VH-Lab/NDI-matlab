@@ -407,7 +407,7 @@ classdef image < ndi.daq.reader
                         frames = zeros([szf numel(frameind)], 'like', segframes);
                     end
                     here = find(segmentOfFrame == seg);
-                    frames(:,:,:,:,here) = segframes(:,:,:,:,frameind(here) - f0 + 1);
+                    frames(:,:,:,:,here) = segframes(:,:,:,:,frameind(here) - f0 + 1); %#ok<AGROW> allocated in full above
                 end
                 if isempty(frames) % no frames were asked for
                     frames = ndi.daq.reader.image.shapeFrames(zeros(0, 1, dtype), sz, 0);
