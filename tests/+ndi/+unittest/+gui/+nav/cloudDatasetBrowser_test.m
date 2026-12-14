@@ -94,9 +94,10 @@ classdef cloudDatasetBrowser_test < matlab.unittest.TestCase
             e = ndi.gui.nav.cloudDatasetBrowser.entriesFromList({ ...
                 struct('id', 'd1', 'name', 'b'), struct('id', 'd2', 'name', 'a')});
             b.setEntries(e);
-            testCase.verifySize(b.Table.Data, [2 7]);
+            testCase.verifySize(b.Table.Data, [2 8]);
+            testCase.verifyEqual(b.Table.Data{1, 5}, '(unknown)');   % Size
             testCase.verifyEqual(b.Table.Data{1, 1}, 'a');   % sorted by Name
-            testCase.verifyEqual(b.Table.Data{1, 7}, 'No');
+            testCase.verifyEqual(b.Table.Data{1, 8}, 'No');
             testCase.verifyEqual(char(b.DeleteButton.Enable), 'off');
         end
 
@@ -148,6 +149,39 @@ classdef cloudDatasetBrowser_test < matlab.unittest.TestCase
             testCase.verifyEqual({b.Entries.id}, {'u'});
             b.setFilter(true, true);
             testCase.verifyEqual({b.Entries.id}, {'u', 'p'});   % Name descending: b, a
+        end
+
+        function testSizeIsReadSortedAndShown(testCase)
+            e = ndi.gui.nav.cloudDatasetBrowser.entriesFromList({ ...
+                struct('id', '1', 'name', 'a', 'totalSize', 39217000000), ...
+                struct('id', '2', 'name', 'b', 'totalSize', 512), ...
+                struct('id', '3', 'name', 'c')});
+            testCase.verifyEqual(e(1).totalSize, 39217000000);
+            testCase.verifyTrue(isnan(e(3).totalSize));
+            S = @(d) {ndi.gui.nav.cloudDatasetBrowser.sortEntries(e, 'Size', d).id};
+            testCase.verifyEqual(S(false), {'2', '1', '3'});   % unknown last
+            testCase.verifyEqual(S(true), {'1', '2', '3'});
+            c = ndi.gui.nav.cloudDatasetBrowser.entriesToCell(e);
+            testCase.verifyEqual(c(:, 5)', {'39.2 GB', '512 B', '(unknown)'});
+            testCase.verifyEqual(size(c, 2), numel(ndi.gui.nav.cloudDatasetBrowser.ColumnNames));
+            lines = strjoin(ndi.gui.nav.cloudDatasetBrowser.detailsText(e(1), false), newline);
+            testCase.verifySubstring(lines, 'Size:          39.2 GB (39217000000 bytes)');
+            % a size the list did not include is filled in from getDataset
+            m = ndi.gui.nav.cloudDatasetBrowser.mergeEntry(e(3), e(1));
+            testCase.verifyEqual(m.totalSize, 39217000000);
+        end
+
+        function testSizeText(testCase)
+            f = @ndi.gui.nav.cloudDatasetBrowser.sizeText;
+            testCase.verifyEqual(f(NaN), '(unknown)');
+            testCase.verifyEqual(f([]), '(unknown)');
+            testCase.verifyEqual(f(0), '0 B');
+            testCase.verifyEqual(f(999), '999 B');
+            testCase.verifyEqual(f(1000), '1.00 kB');
+            testCase.verifyEqual(f(52400000), '52.4 MB');
+            testCase.verifyEqual(f(999600), '1.00 MB');
+            testCase.verifyEqual(f(123456789012), '123 GB');
+            testCase.verifyEqual(f(2.5e12), '2.50 TB');
         end
     end
 end

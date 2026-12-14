@@ -4,7 +4,10 @@ classdef cloudDatasetBrowser < handle
 %   NDI.GUI.NAV.CLOUDDATASETBROWSER() opens a window listing every NDI Cloud
 %   dataset in every organization the signed-in user belongs to
 %   (ndi.cloud.api.datasets.listDatasets). For each dataset it shows:
-%       Name, Organization, Documents, Files, Created, Last changed, Published
+%       Name, Organization, Documents, Files, Size, Created, Last changed, Published
+%   "Size" is the total size of the dataset's uploaded binary files as NDI
+%   Cloud records it (the dataset's totalSize, in bytes), shown in decimal
+%   units (1 GB = 1e9 bytes). It does not include the documents themselves.
 %   "Created" is when the dataset was created on NDI Cloud, which is when
 %   its first documents were added; "Last changed" is the dataset's last
 %   update time on NDI Cloud. Selecting a row shows the dataset's details,
@@ -54,7 +57,7 @@ classdef cloudDatasetBrowser < handle
 %             ndi.cloud.api.datasets.undeleteDataset
 
     properties (Constant)
-        ColumnNames = {'Name', 'Organization', 'Documents', 'Files', ...
+        ColumnNames = {'Name', 'Organization', 'Documents', 'Files', 'Size', ...
             'Created', 'Last changed', 'Published'}
     end
 
@@ -520,7 +523,7 @@ classdef cloudDatasetBrowser < handle
         function e = emptyEntries()
             e = struct('id', {}, 'name', {}, 'organizationId', {}, ...
                 'organizationName', {}, 'documentCount', {}, 'fileCount', {}, ...
-                'createdAt', {}, 'updatedAt', {}, 'isPublished', {}, 'detailed', {});
+                'totalSize', {}, 'createdAt', {}, 'updatedAt', {}, 'isPublished', {}, 'detailed', {});
         end
 
         function entries = entriesFromList(answer)
@@ -538,6 +541,7 @@ classdef cloudDatasetBrowser < handle
         function e = entryFromStruct(d)
             %ENTRYFROMSTRUCT One dataset struct (list or getDataset) -> entry.
             %   Counts that are absent are NaN and dates that are absent are ''.
+            %   totalSize is the size of the dataset's files in bytes.
             F = @(names) ndi.gui.nav.cloudDatasetBrowser.firstField(d, names);
             e = struct();
             e.id = char(string(F({'id', 'x_id', 'datasetId'})));
@@ -547,6 +551,7 @@ classdef cloudDatasetBrowser < handle
             e.organizationName = char(string(F({'organizationName'})));
             e.documentCount = ndi.gui.nav.cloudDatasetBrowser.toCount(F({'documentCount', 'numberOfDocuments'}));
             e.fileCount = ndi.gui.nav.cloudDatasetBrowser.toCount(F({'fileCount', 'numberOfFiles'}));
+            e.totalSize = ndi.gui.nav.cloudDatasetBrowser.toCount(F({'totalSize'}));
             e.createdAt = char(string(F({'createdAt', 'created'})));
             e.updatedAt = char(string(F({'updatedAt', 'lastModified', 'modifiedAt'})));
             e.isPublished = ndi.gui.nav.cloudDatasetBrowser.toFlag(F({'isPublished', 'published'}));
@@ -562,7 +567,7 @@ classdef cloudDatasetBrowser < handle
                     e.(fn{i}) = full.(fn{i});
                 end
             end
-            fn = {'documentCount', 'fileCount'};
+            fn = {'documentCount', 'fileCount', 'totalSize'};
             for i = 1:numel(fn)
                 if isnan(e.(fn{i}))
                     e.(fn{i}) = full.(fn{i});
@@ -606,6 +611,7 @@ classdef cloudDatasetBrowser < handle
                 case 'Last changed',  key = {entries.updatedAt};
                 case 'Documents',     key = [entries.documentCount];
                 case 'Files',         key = [entries.fileCount];
+                case 'Size',          key = [entries.totalSize];
                 case 'Published',     key = double([entries.isPublished]);
                 otherwise
                     error('NDI:cloudDatasetBrowser:BadSortColumn', ...
@@ -630,16 +636,17 @@ classdef cloudDatasetBrowser < handle
 
         function c = entriesToCell(entries)
             %ENTRIESTOCELL Table data, one row per entry.
-            c = cell(numel(entries), 7);
+            c = cell(numel(entries), 8);
             for i = 1:numel(entries)
                 e = entries(i);
                 c{i,1} = e.name;
                 c{i,2} = e.organizationName;
                 c{i,3} = ndi.gui.nav.cloudDatasetBrowser.countText(e.documentCount);
                 c{i,4} = ndi.gui.nav.cloudDatasetBrowser.countText(e.fileCount);
-                c{i,5} = ndi.gui.nav.cloudDatasetBrowser.dateText(e.createdAt);
-                c{i,6} = ndi.gui.nav.cloudDatasetBrowser.dateText(e.updatedAt);
-                c{i,7} = ndi.gui.nav.cloudDatasetBrowser.yesNoText(e.isPublished);
+                c{i,5} = ndi.gui.nav.cloudDatasetBrowser.sizeText(e.totalSize);
+                c{i,6} = ndi.gui.nav.cloudDatasetBrowser.dateText(e.createdAt);
+                c{i,7} = ndi.gui.nav.cloudDatasetBrowser.dateText(e.updatedAt);
+                c{i,8} = ndi.gui.nav.cloudDatasetBrowser.yesNoText(e.isPublished);
             end
         end
 
@@ -659,6 +666,7 @@ classdef cloudDatasetBrowser < handle
                 sprintf('Last changed:  %s', ndi.gui.nav.cloudDatasetBrowser.dateText(e.updatedAt)), ...
                 sprintf('Documents:     %s', ndi.gui.nav.cloudDatasetBrowser.countText(e.documentCount)), ...
                 sprintf('Files:         %s', ndi.gui.nav.cloudDatasetBrowser.countText(e.fileCount)), ...
+                sprintf('Size:          %s', ndi.gui.nav.cloudDatasetBrowser.sizeDetailText(e.totalSize)), ...
                 sprintf('Published:     %s', ndi.gui.nav.cloudDatasetBrowser.yesNoText(e.isPublished))};
         end
 
@@ -688,6 +696,40 @@ classdef cloudDatasetBrowser < handle
                 t = 'Yes';
             else
                 t = 'No';
+            end
+        end
+
+        function t = sizeText(nBytes)
+            %SIZETEXT A number of bytes in decimal units: 39217000000 -> '39.2 GB'.
+            %   Below 1 kB the bytes are given exactly; above that, three
+            %   significant figures. Unknown (NaN or empty) is '(unknown)'.
+            if isempty(nBytes) || isnan(nBytes)
+                t = '(unknown)';
+                return;
+            end
+            units = {'B', 'kB', 'MB', 'GB', 'TB', 'PB'};
+            value = double(nBytes);
+            k = 1;
+            while value >= 999.5 && k < numel(units)
+                value = value / 1000;
+                k = k + 1;
+            end
+            if k == 1
+                t = sprintf('%d B', round(value));
+            elseif value >= 99.95
+                t = sprintf('%.0f %s', value, units{k});
+            elseif value >= 9.995
+                t = sprintf('%.1f %s', value, units{k});
+            else
+                t = sprintf('%.2f %s', value, units{k});
+            end
+        end
+
+        function t = sizeDetailText(nBytes)
+            %SIZEDETAILTEXT sizeText with the exact byte count: '39.2 GB (39217000000 bytes)'.
+            t = ndi.gui.nav.cloudDatasetBrowser.sizeText(nBytes);
+            if ~(isempty(nBytes) || isnan(nBytes)) && double(nBytes) >= 1000
+                t = sprintf('%s (%.0f bytes)', t, double(nBytes));
             end
         end
 
