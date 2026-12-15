@@ -77,6 +77,13 @@ function result = install(options)
 %                      NDI-matlab need not be on main unless it is named.
 %                      Only changes in the named packages need consent.
 %
+%   A dependency that requirements.txt pins to a version (a line ending
+%   in @VERSION) is never pulled forward. If its clone is at another
+%   version (Status "offPin" in ndi.update.check), the update checks out
+%   the pinned version there, leaving the clone on that commit rather
+%   than on a branch. Your edits to tracked files are stashed and put
+%   back, as for a pull.
+%
 %   Example:
 %       ndi.update.install()
 %       ndi.update.install(Packages = ["DID-matlab", "NDIcalc-vis-matlab"])
@@ -103,7 +110,7 @@ function result = install(options)
     if sel.All
         updateMatlab = result.UpdateAvailable || options.Force;
     elseif result.InstallType == "git"
-        updateMatlab = sel.Ndi || ~isempty(sel.DepUrls);
+        updateMatlab = sel.Ndi || ~isempty(sel.DepUrls) || ~isempty(sel.Pins);
     else
         updateMatlab = sel.Ndi && result.UpdateAvailable;
     end
@@ -193,7 +200,7 @@ function modsAgreed = installGit(result, options, sel)
     else
         pullNdi = sel.Ndi;
         runInstaller = ~isempty(sel.DepUrls);
-        touched = sel.DepNames;
+        touched = [sel.DepNames, sel.Pins.Name];
         if pullNdi
             touched(end+1) = "NDI-matlab";
         end
@@ -274,6 +281,12 @@ function modsAgreed = installGit(result, options, sel)
             ndi_install(char(fileparts(repoRoot)), cellstr(sel.DepUrls));
         end
     end
+    % Dependencies that requirements.txt pins to a version, and that are
+    % at another one, are moved to the pinned version.
+    for i = 1:numel(sel.Pins)
+        fprintf('Moving %s to its pinned version %s...\n', sel.Pins(i).Name, sel.Pins(i).Ref);
+        checkoutPin(sel.Pins(i).Path, sel.Pins(i).Ref);
+    end
     clearCaches();
     disp('NDI-matlab update finished.');
 end
@@ -337,6 +350,17 @@ function sel = selectPackages(result, packages)
     calcBehind = logical(arrayfun(@(c) c.Status == "behind", result.Calculators));
     sel = struct('All', isempty(packages), 'Ndi', false, 'DepNames', strings(1, 0), ...
         'DepUrls', strings(1, 0), 'Calcs', calcBehind, 'Python', true);
+    % Pins: dependencies to move to the version requirements.txt pins
+    % them to (Status "offPin"). They are checked out here, not pulled by
+    % ndi_install, so they are not in DepUrls.
+    sel.Pins = struct('Name', {}, 'Path', {}, 'Ref', {});
+    for i = 1:numel(result.Dependencies)
+        d = result.Dependencies(i);
+        if d.Status == "offPin" && (sel.All || any(d.Name == packages))
+            sel.Pins(end+1) = struct('Name', d.Name, 'Path', d.Path, ...
+                'Ref', d.LatestVersion);
+        end
+    end
     if sel.All
         return
     end

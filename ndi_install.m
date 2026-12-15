@@ -144,13 +144,24 @@ function b = ndi_install(directory, dependencies)
     end
 
     for i=1:numel(dependencies)
-        libparts = split(dependencies{i},'/');
         disp(['Installing/updating ' dependencies{i} '...']);
         if startsWith(dependencies{i}, 'fex')
             addonUUID = extractAfter(dependencies{i}, 'fex://');
             installFexPackage(addonUUID, directory)
         else
-            git_embedded_install(local_folder_embedded(directory, libparts{end}),dependencies{i});
+            % A line ending in @VERSION pins the repository to that version.
+            repository = strtrim(dependencies{i});
+            pinnedVersion = regexp(repository, '(?<=@)[^/@]*$', 'match', 'once');
+            if ~isempty(pinnedVersion)
+                repository = repository(1:end-numel(pinnedVersion)-1);
+            end
+            libparts = split(regexprep(repository, '\.git$', ''),'/');
+            localFolder = local_folder_embedded(directory, libparts{end});
+            if isempty(pinnedVersion)
+                git_embedded_install(localFolder, repository);
+            else
+                git_embedded_install_pinned(localFolder, repository, pinnedVersion);
+            end
         end
     end
 
@@ -272,6 +283,91 @@ function b = git_embedded_install(dirname, repository)
         end
         b=git_embedded_clone(repository,localparentdir);
     end
+
+function b = git_embedded_install_pinned(dirname, repository, version)
+    % GIT_EMBEDDED_INSTALL_PINNED - install a git repository at a pinned version
+    %
+    % B = GIT_EMBEDDED_INSTALL_PINNED(DIRNAME, REPOSITORY, VERSION)
+    %
+    % Makes the local directory DIRNAME hold the remote REPOSITORY at
+    % VERSION, a tag, commit or branch (the part after '@' in a
+    % requirements.txt line such as https://github.com/owner/repo@v1.2.0).
+    %
+    % If DIRNAME does not exist, the repository is cloned. VERSION is then
+    % checked out; it is fetched first if the local copy does not have it.
+    % Local changes to tracked files are stashed for the checkout and put
+    % back afterwards, as GIT_EMBEDDED_INSTALL does for a pull. Untracked
+    % files are never touched. The repository is left on that version and
+    % not on a branch, so it is not pulled forward later.
+    %
+    % B is 1 if the operation is successful.
+    %
+
+    b = 1;
+    if ~exist(dirname,'dir')
+        b = git_embedded_clone(repository, fileparts(dirname));
+        if ~b
+            return;
+        end
+    end
+
+    [status,commit] = git_embedded_resolve(dirname, version);
+    if status~=0
+        system(['git -C "' dirname '" fetch --quiet --tags origin']);
+        [status,commit] = git_embedded_resolve(dirname, version);
+    end
+    if status~=0
+        warning(['Could not find version ' version ' of ' repository '; ' dirname ' was left as it is.']);
+        b = 0;
+        return;
+    end
+
+    [status,head] = system(['git -C "' dirname '" rev-parse HEAD']);
+    if status==0 && strcmp(strtrim(head), commit)
+        return; % already at the pinned version
+    end
+
+    stashed = 0;
+    try
+        [~,changes] = git_embedded_status(dirname);
+        if changes
+            disp(['Setting aside your changes in ' dirname ' while it is updated...']);
+            stashed = git_embedded_stash(dirname);
+        end
+    end
+
+    [status,~] = system(['git -C "' dirname '" checkout --quiet --detach ' commit]);
+    b = (status==0);
+
+    if stashed
+        if git_embedded_stash_pop(dirname)
+            disp(['Your changes in ' dirname ' were put back.']);
+        else
+            warning(['Your changes in ' dirname ' could not be put back ' ...
+                'cleanly after the update. They are still saved: see ' ...
+                '"git -C ' dirname ' stash list", and use "git stash pop" ' ...
+                'there once any conflicts are resolved.']);
+        end
+    end
+
+function [status, commit] = git_embedded_resolve(dirname, version)
+    % GIT_EMBEDDED_RESOLVE - the commit that VERSION names in a local repository
+    %
+    % [STATUS, COMMIT] = GIT_EMBEDDED_RESOLVE(DIRNAME, VERSION)
+    %
+    % STATUS is 0 if the repository in DIRNAME knows VERSION (a tag, a
+    % commit, or a branch of the remote), and COMMIT is then its hash.
+
+    candidates = {['refs/tags/' version], ['refs/remotes/origin/' version], version};
+    for i=1:numel(candidates)
+        [status,commit] = system(['git -C "' dirname '" rev-parse --verify --quiet "' candidates{i} '^{commit}"']);
+        commit = strtrim(commit);
+        if status==0 && ~isempty(commit)
+            return;
+        end
+    end
+    status = 1;
+    commit = '';
 
 function b = git_embedded_pull(dirname)
     % GIT_EMBEDDED_PULL - pull changes to a git repository

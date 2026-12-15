@@ -42,20 +42,26 @@ classdef TestCheckGitClone < matlab.unittest.TestCase
             testCase.Tools = fullfile(testCase.Root, "tools");
             remotes = fullfile(testCase.Root, "remotes");
 
-            names = ["NDI-matlab", "depA", "vhlab_vhtools", testCase.CalcName];
+            % "pinned" is a dependency that requirements.txt pins to its
+            % tag v1.0.0, which is the commit its clone starts at.
+            names = ["NDI-matlab", "depA", "vhlab_vhtools", "pinned", testCase.CalcName];
             for name = names
                 seed = fullfile(testCase.Seeds, name);
                 testCase.git(testCase.Root, "init -q -b main """ + seed + """");
                 testCase.writeFile(fullfile(seed, "README.md"), "hello");
+                testCase.writeFile(fullfile(seed, "other.m"), "x = 1;");
             end
             testCase.writeFile(fullfile(testCase.Seeds, "NDI-matlab", "requirements.txt"), ...
                 strjoin([testCase.remoteUrl("depA"), testCase.remoteUrl("vhlab_vhtools"), ...
-                "https://github.com/example/pinned@v1.0.0"], newline));
+                testCase.remoteUrl("pinned") + "@v1.0.0"], newline));
 
             for name = names
                 seed = fullfile(testCase.Seeds, name);
                 bare = fullfile(remotes, name + ".git");
                 testCase.commitAll(seed, "initial");
+                if name == "pinned"
+                    testCase.git(seed, "tag v1.0.0");
+                end
                 testCase.git(testCase.Root, "clone -q --bare """ + seed + """ """ + bare + """");
                 testCase.git(seed, "remote add origin """ + bare + """");
                 testCase.git(testCase.Root, "clone -q """ + bare + """ """ + ...
@@ -107,6 +113,86 @@ classdef TestCheckGitClone < matlab.unittest.TestCase
                 IncludeDependencies = false, IncludePython = false);
             testCase.verifyEmpty(r.Dependencies);
             testCase.verifyEqual(r.Status, "upToDate");
+        end
+
+        function testPinnedIgnoresNewerUpstream(testCase)
+            % The pin is honored: new commits upstream do not make a
+            % dependency that is at its pinned version out of date.
+            testCase.pushUpstream("pinned", "README.md", "newer than the pin");
+            r = testCase.check();
+            testCase.verifyEqual(testCase.depStatus(r, "pinned"), "pinned");
+            testCase.verifyEqual(r.Status, "upToDate");
+            d = r.Dependencies([r.Dependencies.Name] == "pinned");
+            testCase.verifyEqual(d.LatestVersion, "v1.0.0");
+            testCase.verifyEqual(d.CurrentVersion, "v1.0.0");
+        end
+
+        function testPinnedAtOtherVersionIsOffPin(testCase)
+            % A clone that is not at the pinned version counts as an update.
+            testCase.movePinnedOffPin();
+            r = testCase.check();
+            testCase.verifyEqual(testCase.depStatus(r, "pinned"), "offPin");
+            testCase.verifyEqual(r.Status, "updateAvailable");
+            testCase.verifyTrue(r.UpdateAvailable);
+            d = r.Dependencies([r.Dependencies.Name] == "pinned");
+            testCase.verifyEqual(d.LatestVersion, "v1.0.0");
+            testCase.verifyNotEqual(d.CurrentVersion, "v1.0.0");
+            testCase.verifySubstring(r.Message, "pinned");
+        end
+
+        function testPinnedVersionIsFetchedWhenUnknown(testCase)
+            % requirements.txt moves the pin to a tag the clone has not
+            % fetched yet: check fetches it and compares.
+            seed = fullfile(testCase.Seeds, "pinned");
+            testCase.pushUpstream("pinned", "README.md", "second release");
+            testCase.git(seed, "tag v2.0.0");
+            testCase.git(seed, "push -q origin v2.0.0");
+            testCase.repin("v2.0.0");
+            r = testCase.check();
+            testCase.verifyEqual(testCase.depStatus(r, "pinned"), "offPin");
+            d = r.Dependencies([r.Dependencies.Name] == "pinned");
+            testCase.verifyEqual(d.LatestVersion, "v2.0.0");
+            testCase.verifyEqual(d.CurrentVersion, "v1.0.0");
+        end
+
+        function testPinnedVersionThatDoesNotExistIsUnknown(testCase)
+            testCase.repin("v9.9.9");
+            r = testCase.check();
+            testCase.verifyEqual(testCase.depStatus(r, "pinned"), "unknown");
+            testCase.verifyEqual(r.Status, "upToDate");
+        end
+
+        function testMissingPinnedDependencyIsMissing(testCase)
+            rmdir(fullfile(testCase.Tools, "pinned"), 's');
+            r = testCase.check();
+            testCase.verifyEqual(testCase.depStatus(r, "pinned"), "missing");
+        end
+
+        function testInstallMovesDependencyToPinnedVersion(testCase)
+            testCase.movePinnedOffPin();
+            readme = fullfile(testCase.Tools, "pinned", "README.md");
+            testCase.verifySubstring(string(fileread(readme)), "newer than the pin");
+            testCase.install(Packages = "pinned");
+            testCase.verifyFalse(contains(string(fileread(readme)), "newer than the pin"));
+            r = testCase.check();
+            testCase.verifyEqual(testCase.depStatus(r, "pinned"), "pinned");
+            testCase.verifyEqual(r.Status, "upToDate");
+        end
+
+        function testInstallToPinnedVersionKeepsEdits(testCase)
+            % An edit to a tracked file needs consent, and is put back
+            % after the move to the pinned version.
+            testCase.movePinnedOffPin();
+            mine = fullfile(testCase.Tools, "pinned", "other.m");
+            testCase.writeFile(mine, "my edit");
+            r = testCase.check();
+            testCase.verifyEqual([r.Modifications.Name], "pinned");
+            testCase.verifyError(@() testCase.install(Packages = "pinned"), ...
+                'ndi:update:install:localModifications');
+            testCase.verifyEqual(testCase.depStatus(testCase.check(), "pinned"), "offPin");
+            testCase.install(Packages = "pinned", AllowModified = true);
+            testCase.verifyEqual(testCase.depStatus(testCase.check(), "pinned"), "pinned");
+            testCase.verifyEqual(strtrim(string(fileread(mine))), "my edit");
         end
 
         function testNewDependencyOnMainIsMissing(testCase)
@@ -387,6 +473,22 @@ classdef TestCheckGitClone < matlab.unittest.TestCase
             evalc(['r = ndi.update.install(RepoRoot = testCase.Ndi, Confirm = false, ' ...
                 'AllowModified = options.AllowModified, IncludePython = false, ' ...
                 'Packages = options.Packages);']);
+        end
+
+        function movePinnedOffPin(testCase)
+            % Upstream moves past the pinned tag and the clone follows it,
+            % as a plain 'git pull' in the dependency's folder would do.
+            testCase.pushUpstream("pinned", "README.md", "newer than the pin");
+            testCase.git(fullfile(testCase.Tools, "pinned"), "pull -q");
+        end
+
+        function repin(testCase, version)
+            % Make main's requirements.txt pin "pinned" to VERSION, and
+            % bring the NDI-matlab clone up to date with it.
+            req = fullfile(testCase.Seeds, "NDI-matlab", "requirements.txt");
+            txt = strrep(string(fileread(req)), "@v1.0.0", "@" + version);
+            testCase.pushUpstream("NDI-matlab", "requirements.txt", txt, Append = false);
+            testCase.git(testCase.Ndi, "pull -q");
         end
 
         function s = depStatus(testCase, r, name)

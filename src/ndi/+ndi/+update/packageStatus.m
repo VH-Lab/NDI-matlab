@@ -175,10 +175,21 @@ function rows = gitRows(result)
         d = result.Dependencies(i);
         r = repoRow(d, "dependency");
         % ndi_install runs over every dependency when NDI-matlab updates.
-        r.WillUpdate = result.UpdateAvailable && ismember(d.Status, ["behind", "missing"]);
+        r.WillUpdate = result.UpdateAvailable && ismember(d.Status, ["behind", "missing", "offPin"]);
         switch d.Status
             case "pinned"
-                r = addNote(r, "info", "Pinned to a version by requirements.txt.");
+                r = addNote(r, "info", "Pinned to version " + d.LatestVersion + ...
+                    " by requirements.txt, and at that version.");
+            case "offPin"
+                r = addNote(r, "warning", "requirements.txt pins this package to " + ...
+                    "version " + d.LatestVersion + ", but " + d.CurrentVersion + ...
+                    " is installed. Updating moves it to " + d.LatestVersion + ".");
+            case "unknown"
+                if isfield(d, 'Url') && contains(d.Url, "@") && strlength(d.LatestVersion) > 0
+                    r = addNote(r, "warning", "Could not find the pinned version " + ...
+                        d.LatestVersion + " to compare with (installed: " + ...
+                        d.CurrentVersion + ").");
+                end
             case "notFound"
                 r = addNote(r, "info", "Not found next to NDI-matlab, so it is " + ...
                     "not updated here.");
@@ -239,6 +250,8 @@ function r = repoRow(d, kind)
             r.Status = "Up to date";
         case "pinned"
             r.Status = "Pinned";
+        case "offPin"
+            r.Status = "Not at pinned version";
         case "notFound"
             r.Status = "Not found";
         case "notGit"
