@@ -466,6 +466,12 @@ instrumentIds = containers.Map();
 if isfield(result, 'metadata')
     instrumentIds = result.metadata.ids;
 end
+% one `method` document per Haley `lawnMethod` source name, shared by every
+% session: dataset-level, written with stage 2's documents at stage 13
+% (decision #160; did-schema [Haley lawn methods are method documents],
+% Jess Haley, 2026-12-15)
+lawnMethodIds = containers.Map();
+result.lawnMethods = struct('documents', {{}});
 if isfield(result, 'subjects') && isfield(result, 'recordings')
     % building every session's documents (stages 6-11) is the longest part of
     % a run before the write: a bar and a line per session
@@ -574,15 +580,22 @@ if isfield(result, 'subjects') && isfield(result, 'recordings')
                 built{k}.subjectIds, 'TargetIds', targetIds, ...
                 'RecordingStatements', built{k}.recordingStatements, ...
                 'RecordingRefs', built{k}.recordingRefs, 'SoftwareId', run.SoftwareId, ...
-                'InterpreterId', run.InterpreterId, 'OperatingSystemId', run.OperatingSystemId);
+                'InterpreterId', run.InterpreterId, 'OperatingSystemId', run.OperatingSystemId, ...
+                'LawnMethodIds', lawnMethodIds, 'MethodSessionId', result.datasetSessionId);
             built{k}.documents = [built{k}.documents, ge.documents];
             built{k}.geometry = ge;
+            result.lawnMethods.documents = [result.lawnMethods.documents, ge.methodDocuments];
             c = ge.counts;
             fprintf(['%s calculations: %d coordinate system, %d arena, %d reference mark, ' ...
                 '%d lawn mask, %d nearest patch, %d registration; patch %d center, %d radius, ' ...
                 '%d circularity\n'], T.local_identifier{k}, ...
                 c.coordinate_system, c.arena, c.reference_mark, c.lawn, c.nearest_patch, c.registration, ...
                 c.patch_center, c.patch_radius, c.patch_circularity);
+            if ~isempty(ge.methodDocuments)
+                fprintf('%s patch detection methods: %d new method document(s) (dataset-level): %s\n', ...
+                    T.local_identifier{k}, numel(ge.methodDocuments), strjoin(cellfun(@(m) ...
+                    char(ndi.v2.blockOf(m, 'method', 'name')), ge.methodDocuments, 'UniformOutput', false), ', '));
+            end
             for j = 1:numel(ge.skipped)
                 fprintf('  skipped: %s\n', ge.skipped{j});
             end
@@ -821,6 +834,7 @@ for f = {'metadata', 'studies'}
     if isfield(result, f{1}), dsDocs = [dsDocs, reshape(result.(f{1}).documents, 1, [])]; end %#ok<AGROW>
 end
 if isfield(result, 'density'), dsDocs = [dsDocs, result.density.datasetDocuments]; end
+if isfield(result, 'lawnMethods'), dsDocs = [dsDocs, result.lawnMethods.documents]; end
 isDataset = cellfun(@(d) strcmp(ndi.v2.kindOf(d), 'dataset'), dsDocs);
 if ~any(isDataset)
     fprintf('  no dataset document (the metadata stage did not run): sessions cannot be part of it\n');
