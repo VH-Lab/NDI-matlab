@@ -45,8 +45,13 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
             c2 = F.tempFile(bytes, 'uid_l0_c2', uint8(9:16));
             m1 = F.tempFile(bytes, 'uid_l1_c1', uint8(17:24));
 
+            % the OME-Zarr store the fileReference names, with the .zattrs
+            % the pyramid's NGFF name and type are read from ([notes are not
+            % storage covers every notes field], did-schema, Jess Haley,
+            % 2026-12-15)
+            store = F.zarrStore(testCase.Dir, 'brain7.ome.zarr', 'mean', 'mean');
             batch = {ndi.unittest.vintage.TestLightsheetMigrated.v1Pyramid(), ...
-                ndi.unittest.vintage.TestLightsheetMigrated.v1FileReference(), ...
+                ndi.unittest.vintage.TestLightsheetMigrated.v1FileReference(store), ...
                 F.v1Level('lvl_ls_0', 'pyr_ls_1', 0, 'none', {testCase.Chunk1, c2}), ...
                 F.v1Level('lvl_ls_1_max', 'pyr_ls_1', 1, 'max', {m1}), ...
                 F.v1Level('lvl_ls_1_mean', 'pyr_ls_1', 1, 'mean', {})};
@@ -91,8 +96,10 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
 
         function testTheLabelStaysOnTheObservation(testCase)
             % Jess 2026-10-15: the label is the observation's notes after the
-            % batch pass, and the store body's description holds the NGFF
-            % multiscales name only.
+            % batch pass. The NGFF multiscales name and type are read from
+            % the store's .zattrs, at the location the store body records
+            % ([notes are not storage covers every notes field], did-schema,
+            % Jess Haley, 2026-12-15).
             d = testCase.Session.database_search(ndi.v2.idQuery('exact_string', 'pyr_ls_1'));
             testCase.assertNumElements(d, 1);
             testCase.verifyEqual(char(ndi.v2.blockOf(d{1}.document_properties, ...
@@ -102,8 +109,8 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
             testCase.verifyEqual(p.label, 'brain 7 cleared');
             testCase.verifyEqual(p.pyramid_name, 'mean');
             % [pyramid type kept as text] (Jess Haley, 2026-10-25): the writer's
-            % NGFF multiscales type is kept verbatim in the store body's
-            % description. INVERTED: it was dropped (Jess 2026-10-15).
+            % NGFF multiscales type is read back verbatim. INVERTED: it was
+            % dropped (Jess 2026-10-15).
             testCase.verifyEqual(p.pyramid_type, 'mean', 'pyramid_type is kept as text');
         end
 
@@ -263,7 +270,12 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
                 'pipeline_version', 'lightsheet-pipeline 0.3.1', 'byte_order', 'little');
         end
 
-        function v1 = v1FileReference()
+        function v1 = v1FileReference(originalPath)
+            %V1FILEREFERENCE The store's fileReference; ORIGINALPATH (default
+            %   '/data/stores/brain7.ome.zarr') is where it says the store is.
+            arguments
+                originalPath {mustBeText} = '/data/stores/brain7.ome.zarr'
+            end
             v1 = struct();
             v1.document_class = struct('definition', '', 'validation', '', ...
                 'class_name', 'fileReference', 'property_list_name', 'fileReference', ...
@@ -274,7 +286,7 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
                 'session_id', ndi.unittest.vintage.LightsheetFixtures.sessionId(), ...
                 'name', '', 'datestamp', '2026-10-01T12:00:00.000Z');
             v1.fileReference = struct('filename', 'brain7.ome.zarr', ...
-                'originalPath', '/data/stores/brain7.ome.zarr', 'formatOntology', '', ...
+                'originalPath', originalPath, 'formatOntology', '', ...
                 'dateCreated', datenum(2024, 1, 2, 3, 4, 5), ...
                 'dateUpdated', datenum(2024, 1, 3, 3, 4, 5), 'fileSize', 0, ...
                 'checksum', '0123456789abcdef0123456789abcdef', 'checksumAlgorithm', 'MD5');

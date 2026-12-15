@@ -30,13 +30,19 @@ function [p, vintage] = lightsheetPyramid(pyramidDoc, session, levelRecs)
 %                      2026-10-15: the label stays there, permanently; [notes
 %                      are not storage], did-schema, Jess Haley, 2026-12-11:
 %                      nothing else is in them, and they are not parsed).
-%     pyramid_name     parsed from the store body's `description`
-%                      ('NGFF multiscales name "..."'); '' when there is no
-%                      store body (or no SESSION).
-%     pyramid_type     parsed from the same `description`
-%                      ('NGFF multiscales type "..."'), verbatim source text
-%                      ([pyramid type kept as text], Jess Haley, 2026-10-25;
-%                      it was dropped before, Jess 2026-10-15). Descriptive
+%     pyramid_name     the store's own NGFF multiscales name: `multiscales[0].name`
+%                      of the `.zattrs` file of the OME-Zarr store whose
+%                      location the store body records (member body_data_0,
+%                      by location). The migration copied it from there, and
+%                      keeps it only in the migration report's carried fields
+%                      ([notes are not storage covers every notes field],
+%                      did-schema, Jess Haley, 2026-12-15: the store body's
+%                      notes are not read). '' when there is no store body,
+%                      no SESSION, no recorded location, or no readable
+%                      `.zattrs`.
+%     pyramid_type     `multiscales[0].type` of the same `.zattrs`, verbatim
+%                      source text ([pyramid type kept as text], Jess Haley,
+%                      2026-10-25); '' as for pyramid_name. Descriptive
 %                      only: branch on the levels' reduction_function.
 %     pipeline_version ''. It became a `version` text_assertion about the
 %                      software entity, not read here.
@@ -77,10 +83,10 @@ if ~isempty(session)
         ndi.query('', 'depends_on', 'owner_id', did2.document.idOf(props)));
     for k = 1:numel(stores)
         sp = stores{k}.document_properties;
-        d = blockValue(sp, 'notes');   % [one free-text field: notes]
-        if ~isempty(d)
-            p.pyramid_name = quoted(charOr(d), 'NGFF multiscales name');
-            p.pyramid_type = quoted(charOr(d), 'NGFF multiscales type');
+        % [notes are not storage covers every notes field] (did-schema,
+        % Jess Haley, 2026-12-15): the store's own .zattrs, not the notes
+        if isempty(p.pyramid_name) && isempty(p.pyramid_type)
+            [p.pyramid_name, p.pyramid_type] = multiscalesOf(storeLocation(sp));
         end
         dims = blockValue(sp, 'dimensions');
         if ~isempty(dims) && isempty(frame)
@@ -123,16 +129,69 @@ if ~isempty(c)
 end
 end
 
-function s = quoted(text, label)
+function loc = storeLocation(props)
+%STORELOCATION The location a store body records for its member body_data_0
+%   (recorded by location, not ingested: did2.convert.foldGenericFiles), or
+%   '' when it records none.
 arguments
-    text {mustBeText}
-    label {mustBeText}
+    props
 end
-s = '';
-tok = regexp(text, [regexptranslate('escape', label) ' "([^"]*)"'], 'tokens', 'once');
-if ~isempty(tok)
-    s = tok{1};
+loc = '';
+if ~isfield(props, 'files') || ~isstruct(props.files) ...
+        || ~isfield(props.files, 'file_info') || isempty(props.files.file_info)
+    return;
 end
+fi = props.files.file_info;
+if ~iscell(fi), fi = num2cell(fi); end
+for k = 1:numel(fi)
+    e = fi{k};
+    if ~isstruct(e) || ~isfield(e, 'name') || ~strcmp(char(e.name), 'body_data_0') ...
+            || ~isfield(e, 'locations')
+        continue;
+    end
+    L = e.locations;
+    if ~iscell(L), L = num2cell(L); end
+    for j = 1:numel(L)
+        if isstruct(L{j}) && isfield(L{j}, 'location') && ~isempty(L{j}.location)
+            loc = char(L{j}.location);
+            return;
+        end
+    end
+end
+end
+
+function [name, type] = multiscalesOf(location)
+%MULTISCALESOF `multiscales[0].name` and `.type` of the OME-Zarr store at
+%   LOCATION, read from its `.zattrs` file (OME-NGFF 0.4, as
+%   ndi.fun.doc.lightsheet.fromOMEZarr reads it). '' for either when the
+%   file is not there, is not JSON, or does not state it.
+arguments
+    location {mustBeText}
+end
+name = '';
+type = '';
+if isempty(location)
+    return;
+end
+f = fullfile(char(location), '.zattrs');
+if ~isfile(f)
+    return;
+end
+try
+    attrs = jsondecode(fileread(f));
+catch
+    return;
+end
+if ~isstruct(attrs) || ~isfield(attrs, 'multiscales') || isempty(attrs.multiscales)
+    return;
+end
+m = attrs.multiscales;
+if iscell(m), m = m{1}; else, m = m(1); end
+if ~isstruct(m)
+    return;
+end
+if isfield(m, 'name'), name = charOr(m.name); end
+if isfield(m, 'type'), type = charOr(m.type); end
 end
 
 function v = blockValue(props, name)

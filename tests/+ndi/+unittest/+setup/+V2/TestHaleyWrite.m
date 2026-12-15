@@ -881,24 +881,61 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
         function testDetectionMethodFamiliesShareATerm(testCase)
             % decision #154: the source's detection-method names map by family;
             % patches whose names differ but map to one term give the lawn mask
-            % that term, and the notes keep every patch's source name
-            [lawn, ~] = testCase.lawnMasksWith({'thresholdBAdjusted', 'manual', 'circleB', 'filter'});
+            % that term. Each name is one `method` document (decision #160,
+            % did-schema [Haley lawn methods are method documents], Jess
+            % Haley, 2026-12-15), not a list in the mask's notes
+            names = {'thresholdBAdjusted', 'manual', 'circleB', 'filter'};
+            [lawn, docs, result] = testCase.lawnMasksWith(names);
             testCase.assertNotEmpty(lawn);
             testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'interaction', 'method').term.node, 'OBI:0003918'), lawn)), ...
                 'image segmentation');
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'notes'), ['Each patch''s detection ' ...
-                'method, in patch order: thresholdBAdjusted, manual, circleB, filter.']), lawn)));
+            testCase.verifyFalse(any(cellfun(@(d) contains(char(ndi.v2.blockOf(d, 'statement', 'notes', '')), ...
+                'detection method'), lawn)), 'no list in the notes ([notes are not storage])');
+            md = result.lawnMethods.documents;
+            testCase.assertNumElements(md, 4, 'one document per name, across the 4 videos');
+            for k = 1:numel(md)
+                verifyLawnMethod(testCase, md{k}, names{k});
+            end
+            % the fixture's plates have one patch each, so 4 names are not one
+            % per patch: no patch calculation names a method, and the run
+            % says so
+            pc = patchCalculations(docs);
+            testCase.assertNotEmpty(pc);
+            named = cellfun(@(d) edgeAll(d, 'method_id'), pc, 'UniformOutput', false);
+            testCase.verifyEmpty([named{:}], 'no patch calculation names a method');
+            testCase.verifyTrue(any(contains(result.written{1}.geometry.skipped, ...
+                '4 lawnMethod name(s) but 1 patch(es)')));
         end
 
         function testTemplateAndThresholdAreBothSegmentation(testCase)
             % decision #154: a template-registered patch is a segmentation of
             % the frame too, so one plate with both still gets a method
-            [lawn, ~] = testCase.lawnMasksWith({'templateAdjusted', 'threshold'});
+            [lawn, ~, result] = testCase.lawnMasksWith({'templateAdjusted', 'threshold'});
             testCase.assertNotEmpty(lawn);
             testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'interaction', 'method').term.node, 'OBI:0003918'), lawn)), ...
                 'image segmentation');
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(ndi.v2.blockOf(d, 'statement', 'notes'), ['Each patch''s detection ' ...
-                'method, in patch order: templateAdjusted, threshold.']), lawn)));
+            md = result.lawnMethods.documents;
+            testCase.assertNumElements(md, 2);
+            verifyLawnMethod(testCase, md{1}, 'templateAdjusted');
+            verifyLawnMethod(testCase, md{2}, 'threshold');
+        end
+
+        function testEachPatchPointsAtItsMethodDocument(testCase)
+            % decision #160 (did-schema [Haley lawn methods are method
+            % documents], Jess Haley, 2026-12-15): with one name per patch,
+            % each patch's center, radius and circularity name its method
+            % document by `method_id`, the one document for that name
+            [lawn, docs, result] = testCase.lawnMasksWith({'manual'});
+            testCase.assertNotEmpty(lawn);
+            md = result.lawnMethods.documents;
+            testCase.assertNumElements(md, 1, 'one name, one document, whatever the number of videos');
+            verifyLawnMethod(testCase, md{1}, 'manual');
+            pc = patchCalculations(docs);
+            testCase.verifyNumElements(pc, 12, '4 videos x center, radius, circularity');
+            testCase.verifyEqual(cellfun(@(d) edge(d, 'method_id'), pc, 'UniformOutput', false), ...
+                repmat({ndi.document.idOf(md{1})}, size(pc)));
+            testCase.verifyEmpty(result.written{1}.geometry.skipped(contains( ...
+                result.written{1}.geometry.skipped, 'lawnMethod')));
         end
 
         function testADoseKeyWithNoTermIsAnError(testCase)
@@ -1057,6 +1094,33 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyTrue(noScale(kindCell1(circ{1}, 'score')), 'circularity has no scale');
             testCase.verifyEqual([kindCell1(circ{1}, 'score').scale_min, kindCell1(circ{1}, 'score').scale_max], [0 1]);
 
+            % the patch's detection method is a standalone `method` document,
+            % named by the source's name, its term image segmentation, no
+            % parameters; the patch's center, radius and circularity point at
+            % it by `method_id` (decision #160; did-schema [Haley lawn methods
+            % are method documents], Jess Haley, 2026-12-15). One document per
+            % name, shared by every video's patches, and dataset-level, so it
+            % is not among the session's own documents
+            md = result.lawnMethods.documents;
+            testCase.assertNumElements(md, 1, 'every patch was found by template: one name, one document');
+            verifyLawnMethod(testCase, md{1}, 'template');
+            if ~ndi.v2.sessionIsStated()
+                testCase.verifyEqual(ndi.v2.sessionIdOf(md{1}), result.datasetSessionId, ...
+                    'stored with the dataset');
+            end
+            mid = ndi.document.idOf(md{1});
+            for x = [center, radius, circ]
+                testCase.verifyEqual(edgeAll(x{1}, 'method_id'), {mid}, ...
+                    [x{1}.document_class.class_name ' names its patch''s method']);
+                testCase.verifyEqual(methodOf(x{1}), '', 'no inline method beside it');
+            end
+            testCase.verifyEmpty(docs(strcmp(classes, 'method')), ...
+                'the method documents are the dataset''s, not the session folder''s');
+            pc = patchCalculations(docs);
+            testCase.verifyNumElements(pc, 12, '4 videos x center, radius, circularity');
+            testCase.verifyEqual(cellfun(@(d) edge(d, 'method_id'), pc, 'UniformOutput', false), ...
+                repmat({mid}, size(pc)), 'every patch calculation names it');
+
             % its arena mask: a label calculation of the plate from the video,
             % run by the analysis package in MATLAB on macOS
             masks = docs(strcmp(classes, 'label_calculation'));
@@ -1122,6 +1186,8 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 && ~isempty(ndi.v2.blockOf(lawn{1}, 'interaction', 'method').parameters), ...
                 'the patches'' target diameter and spacing are statements, not parameters');
             testCase.verifyEqual(edgeAll(lawn{1}, 'input_id'), {ndi.document.idOf(video)});
+            testCase.verifyFalse(contains(char(ndi.v2.blockOf(lawn{1}, 'statement', 'notes', '')), ...
+                'detection method'), 'no list of detection methods in its notes ([notes are not storage])');
 
             % the registration fit: the overlap, from both the video and the lawn clip
             % a fraction ([four term fields bound], Jess Haley 2026-11-10)
@@ -1970,9 +2036,10 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
         end
 
-        function [lawn, docs] = lawnMasksWith(testCase, methods)
+        function [lawn, docs, result] = lawnMasksWith(testCase, methods)
             % the lawn masks written from a fresh fixture whose every video's
-            % patches carry METHODS (`lawnMethod`)
+            % patches carry METHODS (`lawnMethod`); DOCS the session's
+            % documents, RESULT the import's
             root = testCase.freshFixture();
             files = dir(fullfile(root, '**', 'experimentInfo.mat'));
             testCase.assertNotEmpty(files, 'the fixture has an experiment table');
@@ -2485,4 +2552,36 @@ function v = kindCell1(doc, kind)
 % either name (ndi.v2.valueCell; did-schema #414)
 v = ndi.v2.valueCell(doc, kind);
 v = v(1);
+end
+
+function verifyLawnMethod(testCase, m, name)
+% M is the standalone `method` document of the Haley patch detection method
+% NAME: that name, the term image segmentation, no parameters (decision #160;
+% did-schema [Haley lawn methods are method documents], Jess Haley, 2026-12-15)
+arguments
+    testCase
+    m (1,1) struct
+    name {mustBeText}
+end
+testCase.verifyEqual(m.document_class.class_name, 'method');
+testCase.verifyEqual(char(ndi.v2.blockOf(m, 'method', 'name')), name);
+t = ndi.v2.blockOf(m, 'method', 'term');
+testCase.verifyEqual(t.node, 'OBI:0003918', 'image segmentation');
+testCase.verifyEqual(t.name, 'image segmentation');
+testCase.verifyEmpty(ndi.v2.blockOf(m, 'method', 'parameters', []), 'no parameters');
+end
+
+function pc = patchCalculations(docs)
+% each patch's center, radius and circularity calculations
+% (geometryDocuments patchGeometry), from a session's documents
+arguments
+    docs cell
+end
+subj = docs(cellfun(@(d) strcmp(d.document_class.class_name, 'subject'), docs));
+patches = cellfun(@(d) ndi.document.idOf(d), subj(cellfun(@(d) contains(d.subject.local_identifier, ...
+    'assayPlate') && contains(d.subject.local_identifier, 'patch'), subj)), 'UniformOutput', false);
+pc = docs(cellfun(@(d) ismember(d.document_class.class_name, ...
+    {'position_calculation', 'length_calculation', 'score_calculation'}) ...
+    && ismember(edge(d, 'entity_id'), patches) ...
+    && ismember(ndi.v2.blockOf(d, 'statement', 'variable').name, {'position', 'radius', 'circularity'}), docs));
 end

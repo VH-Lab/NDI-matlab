@@ -50,8 +50,14 @@ function out = geometryDocuments(dataParentDir, session, R, subjectIds, options)
 %   spacing, built by an earlier stage); its method is the patches'
 %   image segmentation for every `lawnMethod` the source names (decision
 %   #154: each method, template registration and manual outlining included,
-%   produces a segmentation of the frame), and its notes list each patch's
-%   source name.
+%   produces a segmentation of the frame).
+%   Each `lawnMethod` source name is ONE standalone `method` document, its
+%   `name` the source name, its `term` image segmentation (OBI:0003918), no
+%   parameters, and each patch's center, radius and circularity point at
+%   their patch's by `method_id` (decision #160; did-schema
+%   did_v2_go_forward_class_audit.md [Haley lawn methods are method
+%   documents], Jess Haley, 2026-12-15). The names are no longer listed in
+%   the lawn mask's notes ([notes are not storage]).
 %   `lawnClosestOD600` (the closest map with each patch's OD600) and
 %   `firstFrame` (frame 0 of the video) are not stored: both are already in
 %   the dataset.
@@ -73,8 +79,19 @@ function out = geometryDocuments(dataParentDir, session, R, subjectIds, options)
 %                            (each patch's target diameter, the plate's target
 %                            spacing); inputs of the plate's lawn mask.
 %                            Default: none
+%     'LawnMethodIds'        containers.Map, `lawnMethod` source name -> the id
+%                            of its `method` document. A handle: a name not
+%                            in it gets a new `method` document (in
+%                            OUT.methodDocuments) and is added, so one map
+%                            shared by every session gives one document per
+%                            name. Default: a new, empty map
+%     'MethodSessionId'      the session id of the new `method` documents
+%                            (import_V2: the dataset's, as they are shared
+%                            by every session). Default: '' -- this
+%                            session's, and they are also in OUT.documents
 %
-%   OUT fields: documents (cell of structs), counts (struct), skipped (cellstr),
+%   OUT fields: documents (cell of structs), methodDocuments (the `method`
+%   documents this call made), counts (struct), skipped (cellstr),
 %   byEpoch (containers.Map, epoch -> struct of the ids part B needs:
 %   coordinate_system, lawn_mask, nearest_patch, pixel (metres per pixel)).
 
@@ -89,6 +106,8 @@ arguments
     options.InterpreterId (1,:) char = ''
     options.OperatingSystemId (1,:) char = ''
     options.TargetIds = containers.Map()
+    options.LawnMethodIds = containers.Map()
+    options.MethodSessionId (1,:) char = ''
 end
 if height(session) ~= 1
     error('ndi:setup:conv:haley:oneSession', 'Give exactly one session row.');
@@ -96,7 +115,7 @@ end
 sid = char(session.session_id{1});
 ref = char(session.local_identifier{1});
 folder = char(session.folder{1});
-out = struct('documents', {{}}, 'skipped', {{}}, 'counts', struct('coordinate_system', 0, ...
+out = struct('documents', {{}}, 'methodDocuments', {{}}, 'skipped', {{}}, 'counts', struct('coordinate_system', 0, ...
     'arena', 0, 'reference_mark', 0, 'lawn', 0, 'nearest_patch', 0, 'registration', 0, ...
     'patch_center', 0, 'patch_radius', 0, 'patch_circularity', 0), ...
     'byEpoch', containers.Map());
@@ -182,15 +201,17 @@ for k = 1:height(R)
         targets = reshape(cellstr(options.TargetIds(plate)), 1, []);
     end
     lawnArgs = [common, {'InputIds', [{videoId}, targets]}];
-    found = cellOr(d, 'lawnMethod');
-    if ~iscell(found), found = {}; end
-    found = found(cellfun(@(x) (ischar(x) || isstring(x)) && ~isempty(char(x)), found));
-    found = cellfun(@char, found, 'UniformOutput', false);
+    % each patch's detection method, in patch order ('' where none is named)
+    perPatch = cellOr(d, 'lawnMethod');
+    if ~iscell(perPatch), perPatch = {}; end
+    perPatch = cellfun(@methodName, reshape(perPatch, 1, []), 'UniformOutput', false);
+    found = unique(perPatch(~cellfun(@isempty, perPatch)), 'stable');
     if ~isempty(found)
         methods = cellfun(@detectionMethod, found, 'UniformOutput', false);
         lawnArgs = [lawnArgs, {'Method', methods{1}}]; %#ok<AGROW>
-        lawnArgs = [lawnArgs, {'Notes', sprintf('Each patch''s detection method, in patch order: %s.', ...
-            strjoin(found, ', '))}]; %#ok<AGROW>
+        for q = 1:numel(found)
+            lawnMethodId(found{q});   % one `method` document per source name
+        end
     end
     [docs, n, lawnMaskId] = mask(docs, d, 'lawnMask', 'bacterial patch', lawnArgs);
     out.counts.lawn = out.counts.lawn + n;
@@ -224,7 +245,7 @@ for k = 1:height(R)
     end
 
     % ---- each patch's center, radius and circularity ---------------------------
-    docs = patchGeometry(docs, d, plate, ndi.document.idOf(cs), pixel, calc);
+    docs = patchGeometry(docs, d, plate, ndi.document.idOf(cs), pixel, calc, perPatch);
 
     % ---- lawn clip registration ------------------------------------------------
     fit = colOr(d, 'lawnRegistration', NaN);
@@ -245,9 +266,31 @@ for k = 1:height(R)
     out.byEpoch(epoch) = ids;
 end
 out.documents = docs;
+if isempty(options.MethodSessionId)
+    % this session's own: written with its documents
+    out.documents = [out.documents, out.methodDocuments];
+end
 
 % =============================================================================
-    function docs = patchGeometry(docs, d, plate, csId, pixel, calc)
+    function id = lawnMethodId(name)
+        % the id of the `method` document for the source name NAME, made the
+        % first time a name is seen: its name the source name, its term the
+        % one detectionMethod gives (image segmentation), no parameters
+        % ([Haley lawn methods are method documents], 2026-12-15)
+        % (its variables are its own: none is named in the parent function)
+        known = options.LawnMethodIds;
+        if ~isKey(known, name)
+            methodSid = options.MethodSessionId;
+            if isempty(methodSid), methodSid = sid; end
+            methodDoc = did2.build.method(detectionMethod(name), [], 'Name', name, ...
+                'SessionId', methodSid);
+            out.methodDocuments{end+1} = methodDoc;
+            known(name) = ndi.document.idOf(methodDoc);
+        end
+        id = known(name);
+    end
+
+    function docs = patchGeometry(docs, d, plate, csId, pixel, calc, perPatch)
         centers = cellOr(d, 'lawnCenters');
         if isempty(centers)
             return;
@@ -261,19 +304,29 @@ out.documents = docs;
         end
         radii = cellOr(d, 'lawnRadii');
         circ = cellOr(d, 'lawnCircularity');
+        byPatch = numel(perPatch) == n;
+        if ~byPatch && ~isempty(perPatch)
+            out.skipped{end+1} = sprintf(['%s: %d lawnMethod name(s) but %d patch(es); ' ...
+                'the patch calculations name no method'], epoch, numel(perPatch), n);
+        end
         for j = 1:n
+            pc = calc;
+            if byPatch && ~isempty(perPatch{j})
+                % the patch's own detection method, by its `method` document
+                pc = [calc, {'MethodId', lawnMethodId(perPatch{j})}];
+            end
             xy = double(centers(j, 1:2)) - 0.5;
             if all(isfinite(xy))
                 docs{end+1} = did2.build.statement('calculation', pIds{j}, ...
                     haleyTerm('position'), struct('coordinates', xy), ...
-                    'Edges', struct('coordinate_system_id', csId), calc{:}, 'ValueKind', 'position'); %#ok<AGROW>
+                    'Edges', struct('coordinate_system_id', csId), pc{:}, 'ValueKind', 'position'); %#ok<AGROW>
                 out.counts.patch_center = out.counts.patch_center + 1;
             end
             if numel(radii) == n && isfinite(radii(j))
                 v = did2.build.valueCell('length', double(radii(j)) * pixel, ...
                     'SourceValue', double(radii(j)), 'SourceUnit', ndi.setup.V2.sourceUnit('pixel'), 'Approximate', true);
                 docs{end+1} = did2.build.statement('calculation', pIds{j}, ...
-                    haleyTerm('radius'), v, calc{:}, 'ValueKind', 'length'); %#ok<AGROW>
+                    haleyTerm('radius'), v, pc{:}, 'ValueKind', 'length'); %#ok<AGROW>
                 out.counts.patch_radius = out.counts.patch_radius + 1;
             end
             if numel(circ) == n && isfinite(circ(j))
@@ -281,7 +334,7 @@ out.documents = docs;
                 v = did2.build.valueCell('score', double(circ(j)), 'Fields', struct( ...
                     'scale_min', 0, 'scale_max', 1));
                 docs{end+1} = did2.build.statement('calculation', pIds{j}, ...
-                    haleyTerm('circularity'), v, calc{:}, 'ValueKind', 'score'); %#ok<AGROW>
+                    haleyTerm('circularity'), v, pc{:}, 'ValueKind', 'score'); %#ok<AGROW>
                 out.counts.patch_circularity = out.counts.patch_circularity + 1;
             end
         end
@@ -343,7 +396,8 @@ function t = detectionMethod(name)
 arguments
     name {mustBeText}
 end
-% (decision #154); the source name itself goes in the mask's notes
+% (decision #154); the source name itself is the `method` document's name
+% (decision #160)
 switch char(name)
     case {'threshold', 'thresholdB', 'thresholdBAdjusted', 'filter', 'filterAdjusted', ...
             'circle', 'circleB', 'circleAdjusted', 'manual', 'template', 'templateAdjusted'}
@@ -357,6 +411,15 @@ switch char(name)
 end
 end
 
+
+function n = methodName(x)
+% a `lawnMethod` entry as a name: '' when it is not text or is empty
+if (ischar(x) || isstring(x)) && ~isempty(char(x))
+    n = char(x);
+else
+    n = '';
+end
+end
 
 function e = epochOf(pre, name)
 % a recording's epoch id from the file name the table records

@@ -50,7 +50,8 @@ classdef TestLightsheetMigratedSession < matlab.unittest.TestCase
             decoy = ndi.v2.setBlockField(decoy, 'statement', 'notes', '');
             docs = {F.software('sw_ls_1'), ...
                 F.pyramid('pyr_ls_1', 'sw_ls_1'), decoy, ...
-                F.store('fref_store_1', 'pyr_ls_1'), ...
+                F.store('fref_store_1', 'pyr_ls_1', ...
+                    F.zarrStore(testCase.Dir, 'brain7.ome.zarr', 'mean', 'mean')), ...
                 F.level('lvl_0', 'pyr_ls_1', 1, '', {testCase.Member0, m1}), ...
                 F.level('lvl_max1', 'pyr_ls_1', 2, 'max', {}), ...
                 F.level('lvl_mean1', 'pyr_ls_1', 2, 'mean', {})};
@@ -95,10 +96,23 @@ classdef TestLightsheetMigratedSession < matlab.unittest.TestCase
             testCase.verifyEqual(f.id, 'pyr_ls_1');
             testCase.verifyEqual(f.axes_order, 'tczyx');
             testCase.verifyEqual(f.dtype, '<u2');
-            testCase.verifyEqual(f.pyramid_name, 'mean', 'parsed from the store body');
+            testCase.verifyEqual(f.pyramid_name, 'mean', ...
+                'read from the .zattrs of the store the store body records by location');
             testCase.verifyEqual(f.voxel_size_level0, [1 1 2 0.5 0.5], 'AbsTol', 1e-12);
             testCase.verifyEqual(f.translation_level0, [0 0 10 0 0], 'AbsTol', 1e-12);
             testCase.verifyEqual(sort(f.reductions(:)).', {'max', 'mean'});
+        end
+
+        function testTheNgffNameAndTypeComeFromTheStoresZattrs(testCase)
+            % [notes are not storage covers every notes field] (did-schema,
+            % Jess Haley, 2026-12-15): the NGFF multiscales name and type are
+            % read from the store's own .zattrs, at the location its body
+            % records, not from the body's notes
+            d = testCase.Session.database_search(ndi.v2.idQuery('exact_string', 'pyr_ls_1'));
+            testCase.assertNumElements(d, 1);
+            p = ndi.vintage.lightsheetPyramid(d{1}, testCase.Session);
+            testCase.verifyEqual(p.pyramid_name, 'mean');
+            testCase.verifyEqual(p.pyramid_type, 'mean');
         end
 
         function testTheReductionFilterKeepsLevelZero(testCase)

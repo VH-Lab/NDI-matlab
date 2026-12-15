@@ -267,6 +267,54 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             testCase.verifyEqual(p.label, '', 'no notes, no label');
         end
 
+        function testTheNgffNameAndTypeAreReadFromTheStoresZattrs(testCase)
+            % [notes are not storage covers every notes field] (did-schema,
+            % Jess Haley, 2026-12-15): pyramid_name and pyramid_type are the
+            % store's own .zattrs multiscales[0].name / .type, at the location
+            % the store body records; INVERTED: they were parsed out of the
+            % store body's notes ([pyramid type kept as text], 2026-10-25)
+            F = ndi.unittest.vintage.LightsheetFixtures;
+            pyr = ndi.document(F.pyramid('pyr_ls_1', 'sw_1'));
+            where = F.zarrStore(testCase.Dir, 'brain7.ome.zarr', 'brain 7', 'gaussian');
+            store = ndi.document(F.store('fref_store_1', 'pyr_ls_1', where));
+            S = ndi.unittest.vintage.FakeSearchSession(@(q) {store});
+            p = ndi.vintage.lightsheetPyramid(pyr, S);
+            testCase.verifyEqual(p.pyramid_name, 'brain 7');
+            testCase.verifyEqual(p.pyramid_type, 'gaussian', 'verbatim source text');
+            testCase.verifyEqual(p.axes_order, 'tczyx', 'the store body''s axes are still read');
+        end
+
+        function testTheStoreBodysNotesAreNotParsed(testCase)
+            % [notes are not storage covers every notes field]: notes that
+            % still hold the old 'NGFF multiscales name "..."' text are not
+            % read; with no readable .zattrs both stay ''
+            F = ndi.unittest.vintage.LightsheetFixtures;
+            pyr = ndi.document(F.pyramid('pyr_ls_1', 'sw_1'));
+            old = ['OME-Zarr store, not held in the database; ' ...
+                'NGFF multiscales name "mean"; NGFF multiscales type "mean"; ' ...
+                'recorded by location, not ingested'];
+            cases = {'', fullfile(testCase.Dir, 'no_such_store.ome.zarr')};
+            bad = fullfile(testCase.Dir, 'bad.ome.zarr');
+            mkdir(bad);
+            fid = fopen(fullfile(bad, '.zattrs'), 'w');
+            fwrite(fid, 'not json');
+            fclose(fid);
+            cases{end+1} = bad;
+            noMs = fullfile(testCase.Dir, 'nomultiscales.ome.zarr');
+            mkdir(noMs);
+            fid = fopen(fullfile(noMs, '.zattrs'), 'w');
+            fwrite(fid, '{"omero": {}}');
+            fclose(fid);
+            cases{end+1} = noMs;
+            for k = 1:numel(cases)
+                store = ndi.document(F.store('fref_store_1', 'pyr_ls_1', cases{k}, old));
+                S = ndi.unittest.vintage.FakeSearchSession(@(q) {store});
+                p = ndi.vintage.lightsheetPyramid(pyr, S);
+                testCase.verifyEqual(p.pyramid_name, '', sprintf('case %d', k));
+                testCase.verifyEqual(p.pyramid_type, '', sprintf('case %d', k));
+            end
+        end
+
         function testTheStoreAxesGiveChannelNamesAndUnits(testCase)
             F = ndi.unittest.vintage.LightsheetFixtures;
             [d, c] = F.axesOf(1, false);
