@@ -860,6 +860,14 @@ if isstruct(nav.epochprobemap_fileparameters) && isfield(nav.epochprobemap_filep
     pm = cellstr(nav.epochprobemap_fileparameters.filematch);
 end
 k = find(ismember(v1, pm), 1);
+if isempty(k)
+    % a probe map named by a pattern of its own (e.g. '(.*)epochprobemap.ndi'
+    % beside the file kind '#.epochprobemap.ndi'): the one kind in a probe
+    % list format, as DID-matlab's did2.convert.rigPlan places the
+    % navigator's id
+    k = find(cellfun(@(f) any(strcmp(f.node, {'EMPTY:0000551', 'EMPTY:0000552'})), formats));
+    if ~isscalar(k); k = []; end
+end
 if ~isempty(k) && isempty(ids{k}); ids{k} = nav.id(); end
 for j = 1:numel(sys.daqmetadatareader)
     m = sys.daqmetadatareader{j};
