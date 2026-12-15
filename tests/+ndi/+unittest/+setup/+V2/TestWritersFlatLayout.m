@@ -68,7 +68,11 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
 
         function testRecordingDocuments(testCase)
             [f, fIds] = testCase.recordingDocs();
-            testCase.assertEqual(numel(f), 5, 'the five documents a recording needs');
+            % the five documents a recording needs, and where membership is
+            % stated the epoch's `included_in` relation to its session
+            % (ndi.setup.V2.recordingDocuments, document 6)
+            testCase.assertEqual(numel(f), 5 + double(ndi.v2.sessionIsStated()), ...
+                'the documents a recording needs');
             testCase.verifyFlat(f);
             testCase.verifyJoins(f, fIds, 'flat');
         end
@@ -148,7 +152,7 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
         end
 
         function verifyJoins(testCase, docs, ids, layout)
-            [absRef, ep, relEpoch, st, body] = docs{:};
+            [absRef, ep, relEpoch, st, body] = docs{1:5};
             id = @(d) did2.document.idOf(d);
             testCase.verifyEqual(ids.time_reference_id, id(absRef), layout);
             testCase.verifyEqual(ids.epoch_id, id(ep), layout);
