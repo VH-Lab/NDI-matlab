@@ -7,6 +7,8 @@ classdef TestMetadataReaderWriterV2 < matlab.unittest.TestCase
 %   got: the configuration shape, which is gone with its tests (did-schema
 %   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
 %   shape removed]).
+%   That the metadata reader loads again under its own id from a stated rig is
+%   TestRigClasses/testAStatedRigTakesTheIdsOfTheDocumentsThatStateIt.
 %
 %   Filtered (never passed) when did2.build or a v2 schema with `entity` is
 %   missing.

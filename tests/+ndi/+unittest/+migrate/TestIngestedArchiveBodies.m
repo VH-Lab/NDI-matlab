@@ -22,9 +22,10 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             % the loaded schema (did-schema main). Until 2026-12-15 the class
             % ran on the configuration set (did-schema 8f79be1d) for four
             % tests whose rig was an acquisition configuration naming its
-            % device by `device_id`; that shape and those tests are gone
+            % device by `device_id`; that shape is gone
             % (did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
-            % [configuration shape removed])
+            % [configuration shape removed]) and those tests' rig is the
+            % stated rig's `device` entity (rigDevice, below)
             testCase.assumeTrue(~isempty(which('did2.schema.cache')) && ...
                 did2.schema.cache.shared().hasClass('entity'), ...
                 'no V_eta schema set (did-schema #88, `entity`) where did2.schema.cache looks');
@@ -282,6 +283,30 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             keep = ~cellfun(@(s) any(strcmp(ndi.document.idOf(s), removed)), out);
             res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
             testCase.verifyEmpty(res.quarantine);
+        end
+
+        function testEventsWiredToTheRigsDeviceAreUnpacked(testCase)
+            % [acquisition system is a device entity] (Jess Haley,
+            % 2026-11-19, did-schema docs/plans/did_v2_standing_wiring_plan.md):
+            % DID-matlab's migration wires a probe to the rig's device
+            % entity, which a stated rig is ([DAQ setup is statements about
+            % the rig], Jess Haley, 2026-12-10: the v1 daqsystem's id goes to
+            % it, and the recordings name it by `acquisition_system_id`). The
+            % events are unpacked, observing the wired probe.
+            o = struct('events', true, 'wired', true, 'wiredToDevice', true);
+            [structs, v1] = testCase.archive(false, true, 2, o);
+            [out, rep] = ndi.migrate.internal.ingestedArchiveBodies(structs, testCase.Dir, v1);
+            testCase.verifyEqual(rep.event_channels_seen, 2, 'denominator');
+            testCase.verifyEqual(rep.event_archives_unpacked, 1, rep.first_event_kept_reason);
+            testCase.verifyEqual(rep.event_channels_unpacked, 2);
+            testCase.verifyEqual(rep.event_kept_unwired, 0);
+            testCase.verifyEqual(rep.event_channels_rig_device, 0, 'wired, not the fallback');
+            added = out(numel(structs) + 1:end);
+            E = ndi.vintage.ingestedEventChannels(added, added);
+            testCase.assertEqual(numel(E), 2);
+            obsE = added{strcmp(cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false), E(1).statement_id)};
+            testCase.verifyEqual(edgeOf(obsE, 'entity_id'), {'stim_1'}, 'the wired probe');
+            testCase.verifyEqual(edgeOf(obsE, 'acquisition_system_id'), {'sys_1'});
         end
 
         function testUnwiredEventsAreLeftPacked(testCase)
@@ -1159,9 +1184,92 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
             testCase.verifyEqual(out2, structs, 'nothing changed');
         end
 
+        function testUnwiredEventsFallBackToTheRigsDevice(testCase)
+            % [event channel observes its wired device] (Jess Haley,
+            % 2026-11-17): "a channel with no wiring relation falls back to
+            % the acquisition system as its entity, counted"; the
+            % acquisition system as an entity is the rig's device, which a
+            % stated rig is: the `device` entity sys_1 keeping the v1
+            % daqsystem's id ([DAQ setup is statements about the rig], Jess
+            % Haley, 2026-12-10). testUnwiredEventsAreLeftPacked is the
+            % control: with no rig device in the batch the file stays packed
+            o = struct('events', true, 'wired', false, 'rigDevice', true);
+            [structs, v1] = testCase.archive(false, true, 0, o);
+            [out, rep, removed] = ndi.migrate.internal.ingestedArchiveBodies( ...
+                structs, testCase.Dir, v1);
+            testCase.verifyEqual(rep.event_channels_seen, 2, 'the denominator');
+            testCase.verifyEqual(rep.event_archives_unpacked, 1, rep.first_event_kept_reason);
+            testCase.verifyEqual(rep.event_channels_unpacked, 2);
+            testCase.verifyEqual(rep.event_channels_rig_device, 2, 'counted');
+            testCase.verifyEqual(rep.event_kept_unwired, 0);
+            testCase.verifyTrue(ismember('body_ev', removed));
+            added = out(numel(structs) + 1:end);
+            E = ndi.vintage.ingestedEventChannels(added, added);
+            testCase.assertEqual(numel(E), 2);
+            ids = cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false);
+            for k = 1:2
+                obs = added{strcmp(ids, E(k).statement_id)};
+                testCase.verifyEqual(edgeOf(obs, 'entity_id'), {'sys_1'}, 'the rig''s device');
+                testCase.verifyEqual(edgeOf(obs, 'acquisition_system_id'), {'sys_1'});
+            end
+            % validated without the fixture's rig device, which it builds
+            % alone (no "participates in" relation, no format assertions)
+            keep = ~cellfun(@(x) any(strcmp(ndi.document.idOf(x), [removed, {'sys_1'}])), out);
+            res = did2.convert.v1_to_v2(out(keep), 'Validate', true, 'TargetVersion', 'did_v2');
+            testCase.verifyEmpty(res.quarantine);
+        end
+
+        function testEventsWiredToSeveralDevicesObserveTheRigsDevice(testCase)
+            % [event channel on several devices observes the rig] (Jess
+            % Haley, 2026-11-26): a channel the `connected to` wiring names
+            % for several devices (stim_1 and stim_2) is an observation of
+            % the rig's device, the stated rig's `device` entity sys_1,
+            % counted
+            o = struct('events', true, 'wired', true, 'secondDevice', true, 'rigDevice', true);
+            [structs, v1] = testCase.archive(false, true, 0, o);
+            [out, rep, removed] = ndi.migrate.internal.ingestedArchiveBodies( ...
+                structs, testCase.Dir, v1);
+            testCase.verifyEqual(rep.event_channels_seen, 2, 'the denominator');
+            testCase.verifyEqual(rep.event_archives_unpacked, 1, rep.first_event_kept_reason);
+            testCase.verifyEqual(rep.event_channels_unpacked, 2);
+            testCase.verifyEqual(rep.event_channels_rig_device_several, 2, 'counted');
+            testCase.verifyEqual(rep.event_channels_rig_device, 0, 'wired, not the unwired fallback');
+            testCase.verifyEqual(rep.event_kept_several_devices, 0);
+            testCase.verifyTrue(ismember('body_ev', removed));
+            added = out(numel(structs) + 1:end);
+            E = ndi.vintage.ingestedEventChannels(added, added);
+            testCase.assertEqual(numel(E), 2);
+            ids = cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false);
+            for k = 1:2
+                obs = added{strcmp(ids, E(k).statement_id)};
+                testCase.verifyEqual(edgeOf(obs, 'entity_id'), {'sys_1'}, 'the rig''s device');
+                testCase.verifyEqual(edgeOf(obs, 'acquisition_system_id'), {'sys_1'});
+            end
+        end
+
+        function testEventsWiredToOneDeviceObserveThatDevice(testCase)
+            % the control: with the rig's device in the batch, a channel the
+            % wiring names for one device (stim_1) still observes that device
+            o = struct('events', true, 'wired', true, 'rigDevice', true);
+            [structs, v1] = testCase.archive(false, true, 0, o);
+            [out, rep] = ndi.migrate.internal.ingestedArchiveBodies(structs, testCase.Dir, v1);
+            testCase.verifyEqual(rep.event_channels_seen, 2, 'the denominator');
+            testCase.verifyEqual(rep.event_archives_unpacked, 1, rep.first_event_kept_reason);
+            testCase.verifyEqual(rep.event_channels_rig_device_several, 0);
+            testCase.verifyEqual(rep.event_channels_rig_device, 0);
+            added = out(numel(structs) + 1:end);
+            E = ndi.vintage.ingestedEventChannels(added, added);
+            testCase.assertEqual(numel(E), 2);
+            ids = cellfun(@(d) ndi.document.idOf(d), added, 'UniformOutput', false);
+            for k = 1:2
+                obs = added{strcmp(ids, E(k).statement_id)};
+                testCase.verifyEqual(edgeOf(obs, 'entity_id'), {'stim_1'}, 'the wired device');
+            end
+        end
+
         function testEventsWiredToSeveralDevicesWithNoRigDeviceStayPacked(testCase)
-            % the control: a system that names no device (`device_id`) has
-            % no rig device to fall back to, so the file stays, counted
+            % the control: with no rig device in the batch there is no rig
+            % device to fall back to, so the file stays, counted
             o = struct('events', true, 'wired', true, 'secondDevice', true);
             [~, rep, removed] = testCase.convertArchive(false, true, 0, o);
             testCase.verifyEqual(rep.event_archives_kept, 1);
@@ -1573,6 +1681,13 @@ classdef TestIngestedArchiveBodies < matlab.unittest.TestCase
                 end
                 s{end+1} = body('body_ev', 'evmktx_group1_seg.nbf_#', {'u_ev'});
                 uids{end+1} = 'u_ev';
+                if (isfield(o, 'rigDevice') && o.rigDevice) || ...
+                        (o.wired && isfield(o, 'wiredToDevice') && o.wiredToDevice)
+                    % the stated rig: its `device` entity sys_1, which the
+                    % recordings name by `acquisition_system_id` and the
+                    % wiring names as its parent
+                    s{end+1} = rigDevice('sys_1');
+                end
                 if isfield(o, 'secondDevice') && o.secondDevice
                     % a second device wired to the same channels
                     s{end+1} = wiring(false, 'sys_1', 'stim_2', 'rel_2');
@@ -1699,6 +1814,16 @@ rel = did2.build.directedRelation(child, parent, ...
     'TimeReferenceIds', {'tr_1'}, ...
     'Fields', struct('conditions', {did2.build.list(conds{:})}), ...
     'Id', id, 'SessionId', 'sess_1', 'Validate', false);
+end
+
+function dev = rigDevice(id)
+% the stated rig's `device` entity ID, keeping its v1 daqsystem's id, as
+% DID-matlab's +migrators_j/daqsystem.m and NDI's ndi.daq.system
+% statedDocuments write it ([DAQ setup is statements about the rig], Jess
+% Haley, 2026-12-10)
+d = ndi.setup.V2.entityDocuments('device', struct('name', 'rig_1'), struct(), ...
+    'SessionId', 'sess_1', 'Id', id);
+dev = d{1};
 end
 
 function obs = groupOwner(id, sysId)

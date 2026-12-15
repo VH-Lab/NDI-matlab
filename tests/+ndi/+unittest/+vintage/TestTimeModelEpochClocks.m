@@ -68,9 +68,9 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
 
             % the two rigs: their devices, and the format assertions their
             % readers' ids went to
-            rig = ndi.setup.V2.rigDevice('dab1', char(ndi.ido.unique_id()), sid);
+            rig = ndi.setup.V2.entityDocuments('device', struct('name', 'dab1'), struct(), 'SessionId', sid);
             sys = rig{1};
-            otherRig = ndi.setup.V2.rigDevice('other1', char(ndi.ido.unique_id()), sid);
+            otherRig = ndi.setup.V2.entityDocuments('device', struct('name', 'other1'), struct(), 'SessionId', sid);
             other = otherRig{1};
             dabMat = {struct('node', 'EMPTY:0000556', 'name', 'Dabrowska lab MAT layout')};
             sysFormat = ndi.setup.V2.rigFileFormatAssertions(ndi.document.idOf(sys), dabMat, ...

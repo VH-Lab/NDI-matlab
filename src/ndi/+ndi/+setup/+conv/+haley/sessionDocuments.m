@@ -16,23 +16,20 @@ function out = sessionDocuments(dataParentDir, session, S, R, options)
 %     time_reference          the session's extent (first recording start
 %                             to last recording end), framed by the session
 %                             (THE TIME MODEL, below)
-%     software                the three NDI classes an acquisition system is
-%                             rebuilt from (decision #29): ndi.daq.system.image,
-%                             ndi.file.navigator.bodies, ndi.daq.reader.image.ndr
-%     acquisition_reader      one per reader string: 'video' (cameras),
-%                             'tiffstack' (microscope)
-%     epoch_file_pattern      one per system: the file names that are its
-%                             recordings (the navigator filters bodies by it)
-%     acquisition_system      one per system in the session (camera1, camera2,
-%                             microscope; decision #28); device_id the
-%                             dataset-level camera / microscope entity when
-%                             'InstrumentIds' has it (decision #150), else
-%                             the system's own rig device (below)
-%     entity (device)         the rig device of a system whose instrument
-%                             'InstrumentIds' does not have: one per system,
-%                             `name` the system's name, nothing else
-%                             (ndi.setup.V2.rigDevice; did-schema [device id
-%                             required and named by the rig])
+%     entity (device)         per system in the session (camera1, camera2,
+%                             microscope; decision #28): the dataset-level
+%                             camera / microscope entity when 'InstrumentIds'
+%                             has it (decision #150), else a rig device of the
+%                             system's own, `name` the system's name, nothing
+%                             else (did-schema [device id required and named
+%                             by the rig])
+%     assertion               per system, its "epoch file format" about that
+%                             device, the file pattern its condition ([DAQ
+%                             setup is statements about the rig]; see
+%                             "acquisition systems" in the body). Until
+%                             2026-12-15 [configuration shape removed] this
+%                             was the software, acquisition_reader,
+%                             epoch_file_pattern and acquisition_system set.
 %   and per recording (R row):
 %     epoch                   local_identifier = R.epoch, which is also NDI's
 %                             epoch id (the navigator reads it from here)

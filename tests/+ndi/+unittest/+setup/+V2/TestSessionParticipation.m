@@ -15,10 +15,11 @@ classdef TestSessionParticipation < matlab.unittest.TestCase
 %   (did2.convert.writesParticipation: membership stated and the relation
 %   bound by the schema).
 %
-%   A test that nothing is written on a schema that stores the session ran
-%   only on the configuration set (did-schema 8f79be1d); that set and its
-%   tests are gone (did-schema did_v2_go_forward_class_audit.md, Jess
-%   Haley, 2026-12-15 [configuration shape removed]).
+%   That nothing is written on a schema that stores the session was tested
+%   on the configuration set (did-schema 8f79be1d), which is gone (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]); it is tested on a scratch schema whose root declares
+%   `session_id`, as TestMigrateSessionId does.
 %
 %   UNVERIFIED: written without MATLAB; CI is the first run.
 
@@ -49,6 +50,29 @@ classdef TestSessionParticipation < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function testNothingIsWrittenWhereTheMigrationWritesNone(testCase)
+            % a schema that stores the session (its root declares
+            % `session_id`, ndi.v2.sessionIsStated false): no relation, as
+            % DID-matlab's migration writes none there
+            sid = ndi.ido.unique_id();
+            org = entity('organism', 'm1', sid);
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+            fid = fopen(fullfile(root, 'base.json'), 'w');
+            fwrite(fid, jsonencode(struct('classname', 'base', 'fields', {{ ...
+                struct('name', 'id'), struct('name', 'session_id'), ...
+                struct('name', 'name'), struct('name', 'creation_timestamp')}})));
+            fclose(fid);
+            src = did2.schema.cache.shared().schemaPath;
+            did2.schema.cache.setSchemaPath(root);
+            testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
+            testCase.assertFalse(ndi.v2.sessionIsStated(), ...
+                'the scratch schema states membership: its root declares no session_id');
+            testCase.verifyFalse(writes());
+            testCase.verifyEmpty(ndi.setup.V2.sessionParticipation({org}, sid));
+        end
+
         function testCreateSessionStatesEverySubjectAndRig(testCase)
             testCase.assumeTrue(writes(), ...
                 'the loaded schema does not state membership with the relation bound');

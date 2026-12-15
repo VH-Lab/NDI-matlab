@@ -89,8 +89,8 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
 
             % each rig's device, named by the rig's name, and the format
             % assertion its reader's id went to
-            stimRig = ndi.setup.V2.rigDevice('vhvis_spike2', char(ndi.ido.unique_id()), sid);
-            intanRig = ndi.setup.V2.rigDevice('vhintan', char(ndi.ido.unique_id()), sid);
+            stimRig = ndi.setup.V2.entityDocuments('device', struct('name', 'vhvis_spike2'), struct(), 'SessionId', sid);
+            intanRig = ndi.setup.V2.entityDocuments('device', struct('name', 'vhintan'), struct(), 'SessionId', sid);
             stimSys = stimRig{1};
             intanSys = intanRig{1};
             stimFormat = ndi.setup.V2.rigFileFormatAssertions(ndi.document.idOf(stimSys), ...

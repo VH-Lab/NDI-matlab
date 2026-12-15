@@ -68,7 +68,7 @@ classdef TestProbeWiring < matlab.unittest.TestCase
             S = {'SessionId', sid, 'Validate', false};
 
             % the rig's device, named by the rig's name
-            rig = ndi.setup.V2.rigDevice('intan1', char(ndi.ido.unique_id()), sid);
+            rig = ndi.setup.V2.entityDocuments('device', struct('name', 'intan1'), struct(), 'SessionId', sid);
             sys = rig{1};
             % the time model (did-schema #449): the epoch's during time
             anchor = did2.convert.epochDuringTime('epoch_test', sid);
