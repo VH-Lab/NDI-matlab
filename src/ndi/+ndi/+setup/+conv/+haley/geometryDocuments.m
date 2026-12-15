@@ -306,6 +306,10 @@ end
         circ = cellOr(d, 'lawnCircularity');
         byPatch = numel(perPatch) == n;
         if ~byPatch && ~isempty(perPatch)
+            % not one name per patch: every name still gets its `method`
+            % document, no patch calculation names one, and the skipped list
+            % says so ([Haley lawn method placement] (b), Jess Haley,
+            % 2026-12-15, did-schema did_v2_go_forward_class_audit.md)
             out.skipped{end+1} = sprintf(['%s: %d lawnMethod name(s) but %d patch(es); ' ...
                 'the patch calculations name no method'], epoch, numel(perPatch), n);
         end

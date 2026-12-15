@@ -468,8 +468,8 @@ if isfield(result, 'metadata')
 end
 % one `method` document per Haley `lawnMethod` source name, shared by every
 % session: dataset-level, written with stage 2's documents at stage 13
-% (decision #160; did-schema [Haley lawn methods are method documents],
-% Jess Haley, 2026-12-15)
+% (decision #160; did-schema [Haley lawn methods are method documents] and
+% [Haley lawn method placement] (a), Jess Haley, 2026-12-15)
 lawnMethodIds = containers.Map();
 result.lawnMethods = struct('documents', {{}});
 if isfield(result, 'subjects') && isfield(result, 'recordings')
