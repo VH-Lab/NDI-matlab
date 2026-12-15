@@ -12,8 +12,7 @@ function name = flatFieldName(className, field, options)
 %   The renames (did-schema docs/plans/did_v2_go_forward_class_audit.md,
 %   Waltham-Data-Science/did-schema#414), in two groups:
 %
-%   1. Renames of one class's field (or the root's), read through CLASSNAME
-%      and checked against the schema's declaration:
+%   1. Renames of one class's field (or the root's), read through CLASSNAME:
 %        entity.type              -> entity_type
 %            (Decided by Jess Haley, 2026-12-01 [timestamps, entity_type and text_kind])
 %        value.data_body          -> external
@@ -26,10 +25,7 @@ function name = flatFieldName(className, field, options)
 %      CLASSNAME is the class FIELD is read through: the declaring class or
 %      one below it (an `entity` field read through `entity`, `value`'s
 %      through a value kind, the root's through any named class). With
-%      CLASSNAME '' (ndi.v2.fieldName) none of these applies. On a flat
-%      schema whose declaring class still declares the old name and not the
-%      new one, the old name is kept (a flat schema that has not yet renamed
-%      the field keeps working).
+%      CLASSNAME '' (ndi.v2.fieldName) none of these applies.
 %
 %   2. Renames of a field one class declares, made through that class:
 %        Decided by Jess Haley, 2026-12-01 [field renames for consistency]:
@@ -46,23 +42,21 @@ function name = flatFieldName(className, field, options)
 %          file_modified     -> file_modification_timestamp  (data_body)
 %      Each is routed through its declaring class. CLASSNAME is the class
 %      FIELD belongs to; with CLASSNAME '' (ndi.v2.fieldName(NAME)) it is
-%      the declaring class above. On a flat schema the old name becomes the
-%      new one only when CLASSNAME, or a class in its chain, declares the
-%      new name and none declares the old one: a field of another class
-%      that happens to share the name (a `filename` of a class that is not
-%      a data_body) keeps its name, and a flat schema that has not yet
-%      renamed the field keeps the old name.
+%      the declaring class above. The old name becomes the new one only
+%      when CLASSNAME, or a class in its chain, declares the new name: a
+%      field of another class that happens to share the name (a `filename`
+%      of a class that is not a data_body) keeps its name.
+%
+%   A new name is never turned back into the old one. A schema whose class
+%   still declared the old name (did-schema at 8f79be1d, which the
+%   configuration-shape tests read) was the only reason to; it is gone
+%   (did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+%   [configuration shape removed]).
 %
 %   NAME = ndi.v2.flatFieldName(CLASSNAME, FIELD, 'Declared', false) is the
 %   READ form (ndi.v2.blockOf): a group-2 rename is made whenever
 %   CLASSNAME's chain holds the declaring class, without asking what the
 %   schema declares, so a flat document is read under either spelling.
-%
-%   One rename of [field renames for consistency] changes the value too, so
-%   it is not here: epoch_parameter_reader.file_regex -> file_patterns (a
-%   one-entry list; ndi.daq.metadatareader). acquisition_reader keeps
-%   `reader_string` on the did-schema flat switch (the reader design is
-%   undecided); ndi.daq.readerStringOf still reads a `format` term.
 %
 %   See also ndi.v2.fieldName, ndi.v2.layoutPath,
 %   ndi.v2.classFieldQuery, ndi.v2.blockOf, ndi.v2.setBlockField,
@@ -88,24 +82,16 @@ catch
 end
 k = find(strcmp(head, old), 1);
 if ~isempty(k)
-    if renamedHere(c, className, declarer{k}, old{k}, new{k}, options.Declared)
+    if renamedHere(c, className, declarer{k}, new{k}, options.Declared)
         name = [new{k} rest];
     end
     return;
 end
-% a new name asked for on a schema whose declaring class still declares the
-% old name, and not the new one, is the old name: a flat schema that has not
-% renamed the field keeps it, whichever name the caller writes by (until the
-% nested-v2 code was removed, did-schema #414, a nested schema did this)
-k = find(strcmp(head, new), 1);
-if ~isempty(k)
-    if options.Declared && keepsOldName(c, className, declarer{k}, old{k}, new{k})
-        name = [old{k} rest];
-    end
-    return;
+if any(strcmp(head, new))
+    return;   % already the new name
 end
 
-% 1. renames of one class's field, checked against the declaration
+% 1. renames of one class's field (or the root's), read through CLASSNAME
 %           declaring class   old name               new name
 renames = {'entity',          'type',                'entity_type'; ...
            'value',           'data_body',           'external'; ...
@@ -125,11 +111,7 @@ for r = reshape(row, 1, [])
     elseif ~any(strcmp(chain, declarer))
         continue;
     end
-    newName = renames{r, 3};
-    if declaresOnly(c, declarer, head, newName)
-        return;   % this flat schema still declares the old name
-    end
-    name = [newName rest];
+    name = [renames{r, 3} rest];
     return;
 end
 end
@@ -195,24 +177,9 @@ if ~isempty(ndi.v2.entityTypesFor(className))
 end
 end
 
-function tf = keepsOldName(c, className, declarer, oldName, newName)
-% does CLASSNAME's chain (DECLARER's when CLASSNAME is '') hold DECLARER and
-% declare OLDNAME and not NEWNAME?
-if isempty(className)
-    className = declarer;
-end
-chain = chainOf(c, className);
-if ~any(strcmp(chain, declarer))
-    tf = false;
-    return;
-end
-names = declaredNames(c, chain);
-tf = any(strcmp(names, oldName)) && ~any(strcmp(names, newName));
-end
-
-function tf = renamedHere(c, className, declarer, oldName, newName, declared)
-% true when the group-2 rename OLDNAME -> NEWNAME applies to a field of
-% CLASSNAME ('' = the declaring class) on a flat schema
+function tf = renamedHere(c, className, declarer, newName, declared)
+% true when the group-2 rename to NEWNAME applies to a field of CLASSNAME
+% ('' = the declaring class)
 if isempty(className)
     className = declarer;
 end
@@ -222,7 +189,7 @@ if ~declared
     return;
 end
 names = declaredNames(c, chain);
-tf = any(strcmp(names, newName)) && ~any(strcmp(names, oldName));
+tf = any(strcmp(names, newName));
 end
 
 function names = declaredNames(c, chain)
@@ -278,12 +245,3 @@ catch
 end
 end
 
-function tf = declaresOnly(c, className, oldName, newName)
-% true when CLASSNAME declares OLDNAME and not NEWNAME
-tf = false;
-if isempty(c)
-    return;
-end
-names = ownFieldNames(c, className);
-tf = any(strcmp(names, oldName)) && ~any(strcmp(names, newName));
-end

@@ -60,13 +60,11 @@ try
         for i = 1:numel(docs)
             sids = [sids, configurationSessions(db, docs{i}.toStruct())]; %#ok<AGROW>
         end
-        if ndi.v2.rigsAreStated()
-            % a stated rig is its device and its "epoch file format"
-            % assertions ([DAQ setup is statements about the rig], Jess
-            % Haley, 2026-12-10; ndi.daq.rigFileFormats): its sessions are
-            % the device's
-            sids = [sids, statedRigSessions(db)]; %#ok<AGROW>
-        end
+        % a stated rig is its device and its "epoch file format"
+        % assertions ([DAQ setup is statements about the rig], Jess
+        % Haley, 2026-12-10; ndi.daq.rigFileFormats): its sessions are
+        % the device's
+        sids = [sids, statedRigSessions(db)]; %#ok<AGROW>
         clear c;
     end
 catch err

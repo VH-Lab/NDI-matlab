@@ -20,12 +20,12 @@ function docs = rigDevice(rigName, configurationId, sessionId)
 %   inside the context v1_to_v2 opens for the v1 daqsystem, keyed on its
 %   base.id (did2.convert.mintKey), and keeps that base.id as the
 %   configuration's id; both forms derive the id from (that id, 'rig device',
-%   1). So a session whose daq system ndi.daq.system/newdocumentV2 writes and
-%   the same session migrated from v1 hold the same device id.
+%   1).
 %
-%   The writers: ndi.daq.system/newdocumentV2 (every named system) and
-%   ndi.setup.conv.haley.sessionDocuments (a system whose instrument is not
-%   known).
+%   Its writers, ndi.daq.system/newdocumentV2 and the Haley import's
+%   configuration branch, wrote the configuration shape, which is gone
+%   (did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+%   [configuration shape removed]); tests still mint a rig's device with it.
 %
 %   See also: ndi.setup.V2.entityDocuments, did2.convert.mintId.
 

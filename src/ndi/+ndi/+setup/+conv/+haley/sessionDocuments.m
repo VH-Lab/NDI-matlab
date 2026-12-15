@@ -177,89 +177,34 @@ end
 
 % ---- acquisition systems ----------------------------------------------------
 systems = unique(R.system, 'stable');
-readers = containers.Map();
 systemIds = containers.Map();
 deviceIds = containers.Map();     % system -> the device whose clock counts its epochs
-statedRigs = ndi.v2.rigsAreStated();
-if statedRigs
-    % Once the schema retires the configuration classes (ndi.v2.rigsAreStated;
-    % did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ
-    % setup is statements about the rig]) a system is its device (the
-    % instrument stage 2 made, else a rig device named by the system) and one
-    % "epoch file format" assertion about it ([rig output file format
-    % assertions]): MPEG-4 (EDAM:format_3997) for a camera, TIFF
-    % (EDAM:format_3591) for the microscope ([image formats are the EDAM rows;
-    % Dab MAT layout] (1)), the file pattern its condition. NDI builds the
-    % reader in code from the format (ndi.daq.rigFormats). The recordings
-    % name the device by acquisition_system_id ([clock alignment edge names]
-    % (3)). Proposed (not decided): this importer's rigs as stated rigs.
-    for k = 1:numel(systems)
-        sys = systems{k};
-        [~, ~, format, statedPattern] = systemFiles(sys);
-        rig = {};
-        if isKey(options.InstrumentIds, instrumentFor(sys))
-            devId = options.InstrumentIds(instrumentFor(sys));
-        else
-            rig = ndi.setup.V2.entityDocuments('device', struct('name', sys), struct(), ...
-                'SessionId', sid);
-            devId = ndi.document.idOf(rig{1});
-        end
-        fa = ndi.setup.V2.rigFileFormatAssertions(devId, {format}, {statedPattern}, sid);
-        systemIds(sys) = devId;
-        deviceIds(sys) = devId;
-        docs = [docs, rig, fa]; %#ok<AGROW>
-    end
-    systems = {};
-end
-if ~isempty(systems)
-    sw = struct();
-    sw.system = softwareDoc('ndi.daq.system.image', sid);
-    sw.navigator = softwareDoc('ndi.file.navigator.bodies', sid);
-    sw.reader = softwareDoc('ndi.daq.reader.image.ndr', sid);
-    docs = [docs, {sw.system, sw.navigator, sw.reader}];
-end
+% A system is its device (the instrument stage 2 made, else a rig device named
+% by the system) and one "epoch file format" assertion about it (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ setup is
+% statements about the rig]; [rig output file format assertions]): MPEG-4
+% (EDAM:format_3997) for a camera, TIFF (EDAM:format_3591) for the microscope
+% ([image formats are the EDAM rows; Dab MAT layout] (1)), the file pattern its
+% condition. NDI builds the reader in code from the format (ndi.daq.rigFormats).
+% The recordings name the device by acquisition_system_id ([clock alignment
+% edge names] (3)). Proposed (not decided): this importer's rigs as stated
+% rigs. The configuration shape it wrote before is gone (2026-12-15
+% [configuration shape removed]).
 for k = 1:numel(systems)
     sys = systems{k};
-    [readerString, filePattern] = systemFiles(sys);
-    if ~isKey(readers, readerString)
-        d = did2.build.document('acquisition_reader', struct('reader_string', readerString), ...
-            'SessionId', sid, 'Edges', struct('software_id', ndi.document.idOf(sw.reader)));
-        readers(readerString) = ndi.document.idOf(d);
-        docs{end+1} = d; %#ok<AGROW>
-    end
-    pat = did2.build.document('epoch_file_pattern', struct( ...
-        ndi.v2.fieldName('file_pattern'), {{filePattern}}, ...
-        ndi.v2.fieldName('epoch_map_format'), 'ndi.epoch.epochprobemap_daqsystem'), ...
-        'SessionId', sid, 'Edges', struct('software_id', ndi.document.idOf(sw.navigator)));
-    % reader_id and epoch_file_pattern_id are REQUIRED (did-schema [required
-    % acquisition edges], Jess Haley 2026-10-22); device_id is the camera or
-    % microscope entity that produced the files, when stage 2 made it (did-schema
-    % [epoch to system link] and [instrument and device]: the same entity as
-    % the recording's instrument, because one device does both)
-    sysEdges = struct('software_id', ndi.document.idOf(sw.system), 'reader_id', readers(readerString), ...
-        'epoch_file_pattern_id', ndi.document.idOf(pat));
-    asysId = did.ido.unique_id();
+    [format, statedPattern] = systemFiles(sys);
     rig = {};
     if isKey(options.InstrumentIds, instrumentFor(sys))
-        sysEdges.device_id = options.InstrumentIds(instrumentFor(sys));
+        devId = options.InstrumentIds(instrumentFor(sys));
     else
-        % the instrument is not known (stage 2 did not run or has no entity
-        % for it): the system's own rig device, one per system per session,
-        % named with the system's name in `name` only, with the id
-        % DID-matlab's migration gives a rig device (ndi.setup.V2.rigDevice;
-        % did-schema did_v2_standing_wiring_plan.md [device id required and
-        % named by the rig], [local identifier required only where looked up])
-        rig = ndi.setup.V2.rigDevice(sys, asysId, sid);
-        sysEdges.device_id = ndi.document.idOf(rig{1});
+        rig = ndi.setup.V2.entityDocuments('device', struct('name', sys), struct(), ...
+            'SessionId', sid);
+        devId = ndi.document.idOf(rig{1});
     end
-    % the class the loaded schema holds ([acquisition configuration renamed],
-    % Jess Haley, 2026-11-19: `acquisition_configuration` once did-schema
-    % renames `acquisition_system`)
-    asys = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), struct('name', sys), 'SessionId', sid, ...
-        'Edges', sysEdges, 'Id', asysId);
-    systemIds(sys) = ndi.document.idOf(asys);
-    deviceIds(sys) = sysEdges.device_id;
-    docs = [docs, {pat, asys}, rig]; %#ok<AGROW>
+    fa = ndi.setup.V2.rigFileFormatAssertions(devId, {format}, {statedPattern}, sid);
+    systemIds(sys) = devId;
+    deviceIds(sys) = devId;
+    docs = [docs, rig, fa]; %#ok<AGROW>
 end
 
 % ---- recordings: epoch, times, statement, body, files -----------------------
@@ -350,10 +295,9 @@ out.subjectIds = subjectIds;
 end
 
 % -----------------------------------------------------------------------------
-function [readerString, filePattern, format, statedPattern] = systemFiles(sys)
-% the system's NDR reader string and v1 file pattern; once rigs are stated,
-% its files' format term and their rig file pattern (an I-Regexp matched
-% whole: [file patterns are I-Regexp], Jess Haley, 2026-12-11)
+function [format, statedPattern] = systemFiles(sys)
+% the system's files' format term and their rig file pattern (an I-Regexp
+% matched whole: [file patterns are I-Regexp], Jess Haley, 2026-12-11)
 arguments
     sys {mustBeText}
 end
@@ -361,13 +305,10 @@ mp4 = struct('node', 'EDAM:format_3997', 'name', 'MPEG-4');
 tif = struct('node', 'EDAM:format_3591', 'name', 'TIFF');
 switch sys
     case 'camera1'
-        readerString = 'video'; filePattern = '.*_1\.mp4\>';
         format = mp4; statedPattern = '.*_1\.mp4';
     case 'camera2'
-        readerString = 'video'; filePattern = '.*_2\.mp4\>';
         format = mp4; statedPattern = '.*_2\.mp4';
     case 'microscope'
-        readerString = 'tiffstack'; filePattern = '.*\.tiff\>';
         format = tif; statedPattern = '.*\.tiff';
     otherwise
         error('ndi:setup:conv:haley:unknownSystem', 'Unknown acquisition system "%s".', sys);
@@ -534,16 +475,6 @@ arguments
 end
 t.TimeZone = 'UTC';
 s = char(t, 'yyyy-MM-dd''T''HH:mm:ss''Z''');
-end
-
-function d = softwareDoc(name, sid)
-% a `software` entity (or, since 2026-10-08, an `entity` of type software)
-arguments
-    name {mustBeText}
-    sid {mustBeText}
-end
-d = ndi.setup.V2.entityDocuments('software', struct('name', name), struct(), 'SessionId', sid);
-d = d{1};
 end
 
 function n = noteOf(r)

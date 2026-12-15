@@ -235,62 +235,12 @@ classdef metadatareader < ndi.ido & ndi.documentservice
             %
             % DOC = NEWDOCUMENT(OBJ, NDI_SESSION_OBJ)
             %
-            % Writes for the database of NDI_SESSION_OBJ (a metadata reader
-            % holds no session; ndi.daq.system/newdocument passes its own).
-            % When that database is v2 (ndi.session/writesV2), DOC is a cell
-            % array of the v2 record: an `epoch_parameter_reader` whose id is
-            % the reader's id (`file_regex` the tab-separated file parameter;
-            % on a flat schema `file_patterns`, a one-entry list)
-            % and the `software` entity its `software_id` names, whose `name`
-            % is the reader's class, in the session -- the shape DID-matlab's
-            % +migrators_j/daqmetadatareader.m writes for a v1
-            % `daqmetadatareader`, and the one this constructor and
-            % ndi.vintage.objectClass already read. Decided by Jess Haley,
-            % 2026-10-29 [v1 writes into a V2 session] (did-schema
-            % did_v2_go_forward_class_audit.md): "the end state is that every
-            % NDI writer writes V2 documents".
+            % NDI_SESSION_OBJ is accepted for ndi.daq.system/newdocument, which
+            % passes its own. The v1 document is written for every database:
+            % the `epoch_parameter_reader` class a v2 database used to get is
+            % gone (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-15 [configuration shape removed]).
             %
-            % once the schema retires `epoch_parameter_reader`
-            % (ndi.v2.rigsAreStated; [DAQ setup is statements about the rig]) the
-            % v1 document
-            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2() ...
-                    && ~ndi.v2.rigsAreStated()
-                sid = ndi_session_obj.id();
-                cls = class(ndi_daqmetadatareader_obj);
-                sw = ndi.setup.V2.entityDocuments('software', ...
-                    struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
-                f = struct();
-                if ~isempty(ndi_daqmetadatareader_obj.tab_separated_file_parameter)
-                    % a one-entry list (did-schema [field renames for
-                    % consistency], Jess Haley, 2026-12-01: file_regex ->
-                    % file_patterns); a schema whose epoch_parameter_reader
-                    % still declares file_regex, and not file_patterns, keeps
-                    % the old name and its text (every v2 document is flat;
-                    % the name follows the declaration, not a layout)
-                    eprFields = {};
-                    try
-                        epr = did2.schema.cache.shared().getClass('epoch_parameter_reader');
-                        fl = epr.fields;
-                        if isstruct(fl)
-                            fl = num2cell(fl);
-                        end
-                        eprFields = cellfun(@(d) char(d.name), reshape(fl, 1, []), ...
-                            'UniformOutput', false);
-                    catch
-                    end
-                    if any(strcmp(eprFields, 'file_regex')) && ~any(strcmp(eprFields, 'file_patterns'))
-                        f.file_regex = char(ndi_daqmetadatareader_obj.tab_separated_file_parameter);
-                    else
-                        f.file_patterns = {char(ndi_daqmetadatareader_obj.tab_separated_file_parameter)};
-                    end
-                end
-                r = did2.build.document('epoch_parameter_reader', f, ...
-                    'Edges', struct('software_id', ndi.document.idOf(sw{1})), ...
-                    'Id', ndi_daqmetadatareader_obj.id(), 'SessionId', sid);
-                ndi_document_obj = [{ndi.document(r)}, ...
-                    cellfun(@(x) ndi.document(x), sw, 'UniformOutput', false)];
-                return;
-            end
             ndi_document_obj = ndi.document('daqmetadatareader',...
                 'daqmetadatareader.ndi_daqmetadatareader_class',class(ndi_daqmetadatareader_obj),...
                 'daqmetadatareader.tab_separated_file_parameter', ndi_daqmetadatareader_obj.tab_separated_file_parameter, ...

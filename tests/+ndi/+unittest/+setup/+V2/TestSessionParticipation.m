@@ -9,11 +9,16 @@ classdef TestSessionParticipation < matlab.unittest.TestCase
 %   session's rigs reads it"). ndi.setup.V2.createSession and
 %   ndi.session/database_add write, through
 %   ndi.setup.V2.sessionParticipation, one relation from each organism or
-%   culture, and from each device an acquisition configuration names, to the
-%   session; never twice; nothing for a tissue. The relation is written
-%   only where DID-matlab's migration writes it (did2.convert.writesParticipation:
-%   membership stated and the relation bound by the schema), and nothing
-%   anywhere else.
+%   culture, and from each rig's device (the device an "epoch file format"
+%   assertion is about), to the session; never twice; nothing for a tissue.
+%   The relation is written only where DID-matlab's migration writes it
+%   (did2.convert.writesParticipation: membership stated and the relation
+%   bound by the schema).
+%
+%   A test that nothing is written on a schema that stores the session ran
+%   only on the configuration set (did-schema 8f79be1d); that set and its
+%   tests are gone (did-schema did_v2_go_forward_class_audit.md, Jess
+%   Haley, 2026-12-15 [configuration shape removed]).
 %
 %   UNVERIFIED: written without MATLAB; CI is the first run.
 
@@ -23,14 +28,9 @@ classdef TestSessionParticipation < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function needV2(testCase)
-            % the rig is built in the shape the loaded schema holds: an
-            % acquisition configuration naming its device, or, where
-            % did-schema retires the configuration classes ([DAQ setup is
-            % statements about the rig], Jess Haley, 2026-12-10), the device's
-            % "epoch file format" assertion (rig(), below). The stated-
-            % membership tests need the schema that states membership, so
-            % the class is not pinned to the configuration schema (a pin made
-            % both of them filtered: V2 import run 48944971683)
+            % the rig is stated: the device's "epoch file format" assertion
+            % (rig(), below; [DAQ setup is statements about the rig], Jess
+            % Haley, 2026-12-10)
             testCase.assumeTrue(~isempty(which('did2.build.document')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             schemaPath = getenv('DID_SCHEMA_PATH');
@@ -49,26 +49,6 @@ classdef TestSessionParticipation < matlab.unittest.TestCase
     end
 
     methods (Test)
-
-        function testNothingIsWrittenWhereTheMigrationWritesNone(testCase)
-            % did-schema main (the session is stored), or a stated schema
-            % that does not bind the relation yet: no relation
-            % on a schema that writes the relation this case cannot arise;
-            % it is tested on the one that keeps the configuration classes
-            % and stores the session (did-schema main;
-            % ndi.unittest.flat.useConfigurationSchema), so it is not filtered
-            ndi.unittest.flat.useConfigurationSchema(testCase);
-            testCase.assumeFalse(writes(), 'the loaded schema writes the relation');
-            sid = ndi.ido.unique_id();
-            org = entity('organism', 'm1', sid);
-            testCase.verifyEmpty(ndi.setup.V2.sessionParticipation({org}, sid));
-            session = ndi.setup.V2.createSession(testCase.Dir, 'd1', 'SessionId', sid, ...
-                'Documents', {org}, 'Validate', false);
-            testCase.verifyEmpty(participation(session));
-            testCase.verifyEmpty(ndi.vintage.sessionRigConfigurations(session, ...
-                ndi.vintage.acquisitionConfigurationQuery()));
-        end
-
         function testCreateSessionStatesEverySubjectAndRig(testCase)
             testCase.assumeTrue(writes(), ...
                 'the loaded schema does not state membership with the relation bound');
@@ -107,14 +87,8 @@ classdef TestSessionParticipation < matlab.unittest.TestCase
             subs = session.getsubjects();
             testCase.verifyEqual(sort(idsOf(subs)), ...
                 sort({ndi.document.idOf(org), ndi.document.idOf(cul)}));
-            % the session's rigs: the configuration of the device that
-            % participates in it
+            % the session's participants: the subjects and the rig's device
             testCase.verifyEqual(sort(ndi.vintage.sessionParticipants(session)), want);
-            if ~ndi.v2.rigsAreStated()
-                cfgs = ndi.vintage.sessionRigConfigurations(session, ...
-                    ndi.vintage.acquisitionConfigurationQuery());
-                testCase.verifyEqual(idsOf(cfgs), {ndi.document.idOf(cfg)});
-            end
         end
 
         function testDatabaseAddStatesASubjectOnce(testCase)
@@ -169,20 +143,9 @@ end
 d = did2.build.document('entity', f, 'SessionId', sid, 'Validate', false);
 end
 
-function d = configuration(deviceId, sid)
-d = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), struct('name', 'intan1'), ...
-    'Edges', struct('device_id', deviceId, 'reader_id', ndi.ido.unique_id(), ...
-    'epoch_file_pattern_id', ndi.ido.unique_id()), 'SessionId', sid, 'Validate', false);
-end
-
 function d = rig(deviceId, sid)
-% the rig in the shape the loaded schema holds: its configuration, or, once
-% rigs are stated, the device's "epoch file format" (EMPTY:0000548)
+% the rig, stated: the device's "epoch file format" (EMPTY:0000548)
 % assertion, which ndi.setup.V2.sessionParticipation reads as a rig
-if ~ndi.v2.rigsAreStated()
-    d = configuration(deviceId, sid);
-    return;
-end
 d = did2.build.statement('assertion', deviceId, ...
     did2.build.term('EMPTY:0000548', 'epoch file format'), ...
     did2.build.term('EMPTY:0000549', 'Intan RHD format'), ...

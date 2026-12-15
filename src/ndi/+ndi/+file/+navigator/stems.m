@@ -11,7 +11,7 @@ classdef stems < ndi.file.navigator
     %   pattern of the file kind read as the probe map (see
     %   ndi.daq.rigClasses); either may be ''. OBJ = ndi.file.navigator.stems(
     %   ..., FORMATS) also keeps each kind's format term (a cell array in
-    %   pattern order), which ndi.daq.system/newdocumentV2 writes as the rig
+    %   pattern order), which ndi.daq.system/statedDocuments writes as the rig
     %   device's epoch file format assertions.
     %
     %   This is the navigator NDI builds in code from a rig's epoch file

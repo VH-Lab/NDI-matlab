@@ -11,7 +11,7 @@ classdef TestProbeWiring < matlab.unittest.TestCase
 %   `acquisition_system_id`.
 %
 %   The fixture is one v2 session written with ndi.setup.V2.createSession:
-%   an acquisition system 'intan1', an epoch anchor, a recording observation
+%   a rig 'intan1' (its device entity), an epoch anchor, a recording observation
 %   naming the system and its probe, and the probe's wiring relation (ai11-14
 %   and di1). The tests read it back as NDI's readers do:
 %   ndi.vintage.wiredDeviceString rebuilds v1's devicestring, and
@@ -43,15 +43,12 @@ classdef TestProbeWiring < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function writeSession(testCase, NumericShape)
-            % the fixture's rigs are in the configuration shape (written as
-            % acquisition configurations, or v1 daqsystems whose file kinds
-            % have no decided format term, so they are not stated), which
-            % did-schema retires on the flat-switch branch ([DAQ setup is
-            % statements about the rig], [clock alignment setup is statements
-            % about the rigs], Jess Haley, 2026-12-10); tested on a schema
-            % that keeps it, as the other configuration-shape fixtures are
-            % (NDI 08b7778dd, DID-matlab 5283210a)
-            ndi.unittest.flat.useConfigurationSchema(testCase);
+            % the rig is stated: its device entity, which the recording names
+            % by `acquisition_system_id` ([DAQ setup is statements about the
+            % rig], Jess Haley, 2026-12-10; [clock alignment edge names] (3)).
+            % Until 2026-12-15 it was an acquisition configuration naming the
+            % device, on the configuration set (did-schema 8f79be1d); that
+            % shape is gone ([configuration shape removed]).
             testCase.assumeTrue(~isempty(which('did2.build.directedRelation')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             if strcmp(NumericShape, 'new')
@@ -70,15 +67,9 @@ classdef TestProbeWiring < matlab.unittest.TestCase
             T = @(node) ndi.setup.V2.registeredTerm(node);
             S = {'SessionId', sid, 'Validate', false};
 
-            % the rig's device, as DID-matlab's migration mints it for a v1
-            % daqsystem and NDI's v2 writers write it (did-schema
-            % [device id required and named by the rig]: device_id required)
-            sysId = char(ndi.ido.unique_id());
-            rig = ndi.setup.V2.rigDevice('intan1', sysId, sid);
-            sys = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), struct('name', 'intan1'), ...
-                'Edges', struct('reader_id', 'reader_test', ...
-                'epoch_file_pattern_id', 'pattern_test', 'device_id', ndi.document.idOf(rig{1})), ...
-                'Id', sysId, S{:});
+            % the rig's device, named by the rig's name
+            rig = ndi.setup.V2.rigDevice('intan1', char(ndi.ido.unique_id()), sid);
+            sys = rig{1};
             % the time model (did-schema #449): the epoch's during time
             anchor = did2.convert.epochDuringTime('epoch_test', sid);
             probeId = 'probe_test';
@@ -93,13 +84,12 @@ classdef TestProbeWiring < matlab.unittest.TestCase
             conds = did2.build.list( ...
                 did2.build.condition(T('EMPTY:0000370'), 'Matrix', [11 12 13 14], shapeArgs{:}), ...
                 did2.build.condition(T('EMPTY:0000372'), 'Matrix', 1, shapeArgs{:}));
-            % the wiring names the rig's device, not the configuration
-            % (did-schema did_v2_standing_wiring_plan.md, Jess
-            % Haley, 2026-11-19 [acquisition system is a device entity]: "a
-            % probe's `connected to` wiring points at that device entity");
-            % where membership is stated the device states its session
-            % ([every rig states its session]) and the wiring takes it, while
-            % a configuration is in no session
+            % the wiring names the rig's device (did-schema
+            % did_v2_standing_wiring_plan.md, Jess Haley, 2026-11-19
+            % [acquisition system is a device entity]: "a probe's `connected
+            % to` wiring points at that device entity"); where membership is
+            % stated the device states its session ([every rig states its
+            % session]) and the wiring takes it
             wire = did2.build.directedRelation(probeId, ndi.document.idOf(rig{1}), ...
                 T('RO:0002170'), 'TimeReferenceIds', {ndi.document.idOf(anchor)}, ...
                 'Fields', struct('conditions', {conds}), S{:});
@@ -119,7 +109,7 @@ classdef TestProbeWiring < matlab.unittest.TestCase
 
             sessionDir = fullfile(testCase.Dir, 'session');
             mkdir(sessionDir);
-            docs = {sys, rig{1}, anchor, obs, wire};
+            docs = {sys, anchor, obs, wire};
             if ndi.v2.sessionIsStated()
                 % where membership is stated the recording is in the session
                 % through its time's frame, the epoch, which must then exist

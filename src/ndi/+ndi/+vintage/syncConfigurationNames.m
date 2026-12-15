@@ -41,7 +41,7 @@ function n = syncConfigurationNames(mode, cache)
 %   N = ndi.vintage.syncConfigurationNames('write', CACHE) asks the
 %   did2.schema.cache CACHE instead of the shared one.
 %
-%   See also: ndi.time.syncrule/newdocumentV2, ndi.vintage.syncruleParameters.
+%   See also: ndi.vintage.syncruleParameters.
 
 arguments
     mode (1,:) char {mustBeMember(mode, {'read', 'write'})} = 'write'

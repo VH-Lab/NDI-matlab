@@ -410,16 +410,13 @@ end
 
 function sids = statedRigSessions(db)
 %STATEDRIGSESSIONS The sessions of the rigs stated in the did2 database DB.
-%   Once did-schema retires the configuration classes ([DAQ setup is
-%   statements about the rig], Jess Haley, 2026-12-10) a rig is its device
+%   A rig is its device (did-schema [DAQ setup is statements about the
+%   rig], Jess Haley, 2026-12-10)
 %   and its "epoch file format" assertions (EMPTY:0000548); its sessions are
 %   the assertion's stored one where the schema stores one, else the
 %   device's from the session index ([every rig states its session]). The
 %   same reading as ndi.vintage.epochIndexBuild's local statedRigSessions.
 sids = {};
-if ~ndi.v2.rigsAreStated()
-    return;
-end
 field = ndi.v2.flatFieldName('statement', 'variable.node');   % every v2 document is flat
 docs = db.search(did2.query('', 'isa', 'assertion') & ...
     did2.query(field, 'exact_string', 'EMPTY:0000548'));

@@ -1,5 +1,5 @@
 classdef TestFlatFieldRenames < matlab.unittest.TestCase
-%TESTFLATFIELDRENAMES The fields renamed with the flat layout: old names on a nested schema, new names on a flat one.
+%TESTFLATFIELDRENAMES The fields renamed with the flat layout: NDI asks and reads them by their new names.
 %
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
 %   Haley, 2026-12-01 [field renames for consistency]: global_identifier ->
@@ -12,20 +12,22 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
 %   part: file_created -> file_creation_timestamp, file_modified ->
 %   file_modification_timestamp (Waltham-Data-Science/did-schema#414).
 %
-%   The class setup loads a set that keeps epoch_file_pattern
-%   (ndi.unittest.flat.useConfigurationSchema: did-schema `main` retires it,
-%   so CI reads did-schema at 8f79be1d, whose class files declare the old
-%   names) and takes two copies of it:
-%     Tmp   the renamed fields declared under their new names (entity.json,
-%           epoch_file_pattern.json, data_body.json), as did-schema `main`
-%           declares them;
-%     Kept  the old names declared.
-%   Each copy is renamed only where it does not already declare the name it
-%   is made to declare.
-%   A rename is routed through the class that declares the field and made
-%   only when that class declares the new name and not the old one, so a
-%   field of another class with the same name keeps its name, and Kept
-%   keeps the old names. These tests check NDI's choice of name
+%   The class setup takes a copy of the loaded set, Tmp, with the renamed
+%   fields declared under their new names (entity.json, data_body.json), as
+%   did-schema `main` declares them (a file that already declares the new
+%   name is left as it is). A rename is routed through the class that
+%   declares the field and made only when that class declares the new name,
+%   so a field of another class with the same name keeps its name.
+%
+%   Until 2026-12-15 the setup loaded the configuration set (did-schema
+%   8f79be1d, which keeps epoch_file_pattern and declares the old names),
+%   checked the epoch_file_pattern renames, and checked that a schema still
+%   declaring the old names kept them. The configuration shape and that
+%   old-name fallback are gone (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]), and those checks with them.
+%
+%   These tests check NDI's choice of name
 %   (ndi.v2.fieldName and the readers and writers that ask it), not a
 %   build against the switched schema; documents are built by hand. Until
 %   2026-12-12 the class also checked the old names on a nested schema set;
@@ -37,7 +39,6 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
     properties
         Src = ''   % the loaded schema set
         Tmp = ''   % its copy, the new names declared
-        Kept = ''  % its copy with the old names declared
     end
 
     methods (TestClassSetup)
@@ -48,7 +49,6 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-            ndi.unittest.flat.useConfigurationSchema(testCase);
             testCase.Src = did2.schema.cache.shared().schemaPath;
             pairs = renamePairs();
             tmp = tempname;
@@ -60,15 +60,6 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
                     pairs{k, 1}, pairs{k, 2});
             end
             testCase.Tmp = tmp;
-            kept = tempname;
-            mkdir(kept);
-            testCase.addTeardown(@() rmdir(kept, 's'));
-            did2.schema.cache.copySchemaSet(testCase.Src, kept);
-            for k = 1:size(pairs, 1)
-                renameDeclared(ndi.v2.schemaFile(kept, [pairs{k, 3} '.json']), ...
-                    pairs{k, 2}, pairs{k, 1});
-            end
-            testCase.Kept = kept;
             src = testCase.Src;
             testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
         end
@@ -105,20 +96,14 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
                     sprintf('%s.%s, through its declaring class', pairs{k, 3}, pairs{k, 1}));
                 testCase.verifyEqual(ndi.v2.fieldName(pairs{k, 1}, pairs{k, 3}), pairs{k, 2});
                 % a class that does not declare the field keeps the name
-                other = 'acquisition_reader';
+                other = 'assertion';
                 testCase.verifyEqual(ndi.v2.flatFieldName(other, pairs{k, 1}), pairs{k, 1}, ...
                     sprintf('%s.%s was renamed though %s does not declare %s', ...
                     other, pairs{k, 1}, other, pairs{k, 2}));
             end
             % a subclass of the declaring class is renamed
             testCase.verifyEqual(ndi.v2.flatFieldName('sampled_body', 'filename'), 'file_name');
-            % a flat schema that still declares the old names keeps them
-            testCase.onSchema(testCase.Kept);
-            for k = 1:size(pairs, 1)
-                testCase.verifyEqual(ndi.v2.fieldName(pairs{k, 1}), pairs{k, 1}, ...
-                    sprintf('%s: the schema still declares the old name', pairs{k, 1}));
-            end
-            % and a flat document is still read under either name
+            % a flat document is still read under either name
             e = flatEntity();
             e.global_identifiers = {'RRID:1'};
             testCase.verifyEqual(ndi.v2.blockOf(e, 'entity', 'global_identifier'), {'RRID:1'});
@@ -199,9 +184,6 @@ end
 function pairs = renamePairs()
 % {old name, new name, declaring class}
 pairs = {'global_identifier', 'global_identifiers',          'entity'; ...
-         'file_pattern',      'file_patterns',               'epoch_file_pattern'; ...
-         'epoch_map_pattern', 'probe_map_patterns',          'epoch_file_pattern'; ...
-         'epoch_map_format',  'probe_map_class',             'epoch_file_pattern'; ...
          'filename',          'file_name',                   'data_body'; ...
          'file_created',      'file_creation_timestamp',     'data_body'; ...
          'file_modified',     'file_modification_timestamp', 'data_body'};

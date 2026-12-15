@@ -226,34 +226,6 @@ classdef TestSyncruleParameters < matlab.unittest.TestCase
             testCase.verifyEqual(params.daqsystem_ch2, 'mk1');
         end
 
-        function testWriterNamesFollowTheSchema(testCase)
-            % the writer's names are the ones the schema declares: the old
-            % pair while the class declares it, the new pair once it does
-            old = fakeCache({'software_id', 'from_acquisition_system_id', 'to_acquisition_system_id'});
-            n = ndi.vintage.syncConfigurationNames('write', old);
-            testCase.verifyEqual({n.inputEdge, n.outputEdge}, ...
-                {'from_acquisition_system_id', 'to_acquisition_system_id'});
-            renamed = fakeCache({'software_id', 'input_id', 'output_id'});
-            n = ndi.vintage.syncConfigurationNames('write', renamed);
-            testCase.verifyEqual({n.inputEdge, n.outputEdge}, {'input_id', 'output_id'});
-            % the loaded schema's own answer is one of the two pairs, and
-            % it is a pair the class declares
-            % (the class is clock_alignment_configuration, which did-schema
-            % retires on the flat-switch branch, [clock alignment setup is
-            % statements about the rigs], Jess Haley, 2026-12-10: asked of a
-            % schema that keeps it)
-            ndi.unittest.flat.useConfigurationSchema(testCase);
-            n = ndi.vintage.syncConfigurationNames();
-            s = did2.schema.cache.shared().getClass('clock_alignment_configuration');
-            d = s.depends_on;
-            if isstruct(d); d = num2cell(d); end
-            declared = cellfun(@(x) char(x.name), d, 'UniformOutput', false);
-            testCase.verifyTrue(all(ismember({n.inputEdge, n.outputEdge}, declared)), ...
-                'the writer names edges the loaded schema declares');
-            testCase.verifyTrue(ismember(n.inputChannel, ...
-                {'input trigger channel', 'from trigger channel'}));
-        end
-
         function testTriggerChannelLabelsAreSpellingTolerant(testCase)
             % compared without case, spaces or underscores, as every
             % other method parameter here
@@ -395,13 +367,6 @@ if ~isstruct(clk); clk = struct('node', '', 'name', clockName); end
 p.clock_alignment_configuration = struct('clock', clk, ...
     'method', struct('parameters', {entries}));
 doc = ndi.document(p);
-end
-
-function c = fakeCache(edgeNames)
-% stands in for did2.schema.cache: getClass returns a class whose
-% depends_on names EDGENAMES
-s = struct('depends_on', struct('name', edgeNames));
-c = struct('getClass', @(~) s);
 end
 
 function doc = systemDoc(id, name)

@@ -89,7 +89,7 @@ classdef TestRigClasses < matlab.unittest.TestCase
             p = {'([^/]+)/reference\.txt', '([^/]+)/[^/]*\.rhd', '([^/]+)/vhintan_channelgrouping\.txt'};
             sys = ndi.daq.rigFromFormats([], 'vhintan', f, p);
             testCase.verifyEqual(sys.filenavigator.formats, f, ...
-                'newdocumentV2 writes them as the device''s epoch file format assertions');
+                'statedDocuments writes them as the device''s epoch file format assertions');
         end
 
         function testTheWriterStatesOneAssertionPerFileKind(testCase)
