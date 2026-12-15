@@ -21,8 +21,11 @@ classdef LightsheetFixtures
 %              migrator's BUILDER; no longer the finder's mark).
 %     store    the v1 fileReference as an UNHELD `opaque_body` owned by the
 %              observation, format EMPTY:0000259 OME-Zarr, carrying the
-%              full-resolution dimensions and covariates and a description holding the pyramid's
-%              NGFF multiscales name (no label, no type: Jess 2026-10-15).
+%              full-resolution dimensions and covariates; given a store
+%              folder, its member body_data_0 is recorded BY LOCATION at
+%              that folder, whose `.zattrs` holds the NGFF multiscales name
+%              and type ([notes are not storage covers every notes field],
+%              did-schema, Jess Haley, 2026-12-15: neither is in the notes).
 %     level    a `sampled_body` with the v1 level's id, owner_id = the
 %              observation; dimensions t,c,z,y,x (t in second, c named by channel,
 %              z/y/x converted to meter with the micrometre source kept);
@@ -71,10 +74,19 @@ classdef LightsheetFixtures
             s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
         end
 
-        function s = store(id, ownerId)
+        function s = store(id, ownerId, storeDir, notes)
+            %STORE The OME-Zarr store's unheld opaque_body. STOREDIR (default
+            %   '': none recorded) is the store folder its member body_data_0
+            %   is recorded at, by location. NOTES (default: the prose
+            %   DID-matlab's foldGenericFiles writes) is the body's notes.
             arguments
                 id {mustBeText}
                 ownerId {mustBeText}
+                storeDir {mustBeText} = ''
+                notes {mustBeText} = ['OME-Zarr store, not held in the database; ' ...
+                    'recorded by location, not ingested; the source record''s ' ...
+                    'checksum is of the directory''s .zattrs file only, not of its ' ...
+                    'contents, so it is not a content_hash']
             end
             s = ndi.unittest.vintage.LightsheetFixtures.etaDoc('opaque_body', ...
                 {'base', 'data_body'}, id);
@@ -84,11 +96,33 @@ classdef LightsheetFixtures
             s.data_body = struct( ...
                 'format', struct('node', 'EMPTY:0000259', 'name', 'OME-Zarr'), ...
                 'filename', 'brain7.ome.zarr', ...
-                'notes', ['OME-Zarr store, not held in the database; ' ...
-                    'NGFF multiscales name "mean"; recorded by location, not ' ...
-                    'ingested; .zattrs MD5 0123456789abcdef'], ...
+                'notes', notes, ...
                 'redundant', false);
+            if ~isempty(storeDir)
+                s.files = struct('file_list', {{'body_data_0'}}, 'file_info', ...
+                    struct('name', 'body_data_0', 'locations', ...
+                    ndi.unittest.vintage.LightsheetFixtures.byLocation(storeDir)));
+            end
             s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
+        end
+
+        function p = zarrStore(parentDir, name, ngffName, ngffType)
+            %ZARRSTORE A folder PARENTDIR/NAME holding only a `.zattrs` whose
+            %   multiscales[0] has NGFFNAME and NGFFTYPE (OME-NGFF 0.4, as
+            %   ndi.fun.doc.lightsheet.fromOMEZarr reads it). Returns its path.
+            arguments
+                parentDir {mustBeText}
+                name {mustBeText}
+                ngffName {mustBeText}
+                ngffType {mustBeText}
+            end
+            p = fullfile(parentDir, name);
+            if ~isfolder(p), mkdir(p); end
+            ms = struct('version', '0.4', 'name', ngffName, 'type', ngffType, ...
+                'axes', {{}}, 'datasets', {{}});
+            fid = fopen(fullfile(p, '.zattrs'), 'w');
+            fwrite(fid, jsonencode(struct('multiscales', {{ms}})));
+            fclose(fid);
         end
 
         function s = level(id, ownerId, factor, reduction, memberPaths)
