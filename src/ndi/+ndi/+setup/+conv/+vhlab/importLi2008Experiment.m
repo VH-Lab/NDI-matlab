@@ -5,7 +5,11 @@ function [S, report] = importLi2008Experiment(dirname, options)
 %
 % Imports the experiment directory DIRNAME (for example,
 % '/data/2008NaturePaper/2006-11-30') into an NDI session. The experiment
-% must be listed in ndi.setup.conv.vhlab.li2008ExperimentTable. The steps are:
+% must be listed in ndi.setup.conv.vhlab.li2008ExperimentTable or, with
+% 'Study' set to "VanHooser2012", in
+% ndi.setup.conv.vhlab.vanHooser2012ExperimentTable, which reads the
+% subject, the stack and the recordings from the experiment's own files.
+% The steps are:
 %
 %   1. Write 'subject.txt' in DIRNAME if it is not already there.
 %   2. Write the files that synchronize the two-photon frames with the
@@ -68,6 +72,9 @@ function [S, report] = importLi2008Experiment(dirname, options)
 % |                          | sync files, and the documents of step 9.           |
 % | 'ForceUpdate' (false)    | Remove and re-create the DAQ systems of the        |
 % |                          | session (needed if their definitions changed).     |
+% | 'Study' ("Li2008")       | The study the experiment is part of: "Li2008" or   |
+% |                          | "VanHooser2012" (see                               |
+% |                          | ndi.setup.conv.vhlab.studyExperimentTable).        |
 % |--------------------------|----------------------------------------------------|
 %
 % Example:
@@ -86,16 +93,38 @@ function [S, report] = importLi2008Experiment(dirname, options)
         options.ImageSize double = [512 512]
         options.Overwrite (1,1) logical = false
         options.ForceUpdate (1,1) logical = false
+        options.Study (1,1) string {mustBeMember(options.Study, ["Li2008" "VanHooser2012"])} = "Li2008"
     end
 
-    [~, expName] = fileparts(dirname);
-    [T, epochT] = ndi.setup.conv.vhlab.li2008ExperimentTable();
+    if any(dirname(end) == '/\')
+        dirname = dirname(1:end-1);
+    end
+    [parentDir, expName] = fileparts(dirname);
+    try
+        [T, epochT] = ndi.setup.conv.vhlab.studyExperimentTable(options.Study, parentDir, string(expName));
+    catch ME
+        if endsWith(ME.identifier, 'UnknownExperiment')
+            error('ndi:setup:conv:vhlab:importLi2008Experiment:UnknownExperiment', ...
+                'Experiment ''%s'' is not in the experiment table of the study %s.', expName, options.Study);
+        end
+        rethrow(ME);
+    end
     row = T(T.experimentDate == expName, :);
     if isempty(row)
         error('ndi:setup:conv:vhlab:importLi2008Experiment:UnknownExperiment', ...
-            'Experiment ''%s'' is not in li2008ExperimentTable.', expName);
+            'Experiment ''%s'' is not in the experiment table of the study %s.', expName, options.Study);
     end
     epochT = epochT(epochT.experimentDate == expName, :);
+    % A table that is read from the experiment says if the reading failed.
+    if ismember('readStatus', row.Properties.VariableNames) && row.readStatus ~= ""
+        error('ndi:setup:conv:vhlab:importLi2008Experiment:ExperimentNotRead', ...
+            'Experiment ''%s'' could not be read: %s', expName, row.readStatus);
+    end
+    if row.subjectIdentifier == "" || row.stackName == "" || isempty(epochT)
+        error('ndi:setup:conv:vhlab:importLi2008Experiment:IncompleteExperiment', ...
+            ['Experiment ''%s'' has no subject identifier, no stack, or no recordings in the ' ...
+            'experiment table of the study %s.'], expName, options.Study);
+    end
 
     stackFile = fullfile(dirname, 'analysis', 'scratch', char(row.stackName + ".stack"));
     for i = 1:height(epochT)
