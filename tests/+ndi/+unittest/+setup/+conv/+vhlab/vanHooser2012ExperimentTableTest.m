@@ -16,6 +16,7 @@ classdef vanHooser2012ExperimentTableTest < matlab.unittest.TestCase
             testCase.verifyEqual(sum(T.rearing == "light"), 7);
             testCase.verifyEqual(sum(T.rearing == "dark"), 12);
             testCase.verifyTrue(all(T.readStatus == "not read"));
+            testCase.verifyFalse(any(T.eyesOpenEstimated)); % only set when the experiments are read
             testCase.verifyEmpty(epochT);
             testCase.verifyEqual(epochT.Properties.VariableNames, {'experimentDate', 'epochid', 'epochType'});
         end
