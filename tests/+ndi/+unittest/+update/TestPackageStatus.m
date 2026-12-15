@@ -34,6 +34,32 @@ classdef TestPackageStatus < matlab.unittest.TestCase
             testCase.verifyFalse(rows(1).WillUpdate);
         end
 
+        function testDependencyNotAtPinnedVersion(testCase)
+            r = ndi.unittest.update.TestPackageStatus.gitResult();
+            r.UpdateAvailable = true;
+            r.Dependencies(1).Status = "offPin";
+            r.Dependencies(1).CurrentVersion = "v0.9.7-34-g048b729";
+            r.Dependencies(1).LatestVersion = "v0.12.0";
+            rows = ndi.update.packageStatus(r);
+            dep = rows(2);
+            testCase.verifyEqual(dep.Status, "Not at pinned version");
+            testCase.verifyTrue(dep.WillUpdate);
+            testCase.verifyEqual(dep.NoteLevel, "warning");
+            testCase.verifySubstring(dep.Notes(1), "v0.12.0");
+            testCase.verifySubstring(dep.Notes(1), "v0.9.7-34-g048b729");
+        end
+
+        function testDependencyAtPinnedVersion(testCase)
+            r = ndi.unittest.update.TestPackageStatus.gitResult();
+            r.Dependencies(1).Status = "pinned";
+            r.Dependencies(1).CurrentVersion = "v0.12.0";
+            r.Dependencies(1).LatestVersion = "v0.12.0";
+            rows = ndi.update.packageStatus(r);
+            dep = rows(2);
+            testCase.verifyFalse(dep.WillUpdate);
+            testCase.verifySubstring(dep.Notes(1), "v0.12.0");
+        end
+
         function testUntrackedFileInTheWayBlocks(testCase)
             r = ndi.unittest.update.TestPackageStatus.gitResult();
             r.UpdateAvailable = true;

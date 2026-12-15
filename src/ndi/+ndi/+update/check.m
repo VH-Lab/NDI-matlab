@@ -62,11 +62,20 @@ function result = check(options)
 %       Dependencies    - structure array, one entry per dependency (git
 %                         only), with fields Name, Path, Status
 %                         ("upToDate", "behind", "missing", "pinned",
-%                         "notFound", "notGit", or "unknown"),
+%                         "offPin", "notFound", "notGit", or "unknown"),
 %                         CommitsBehind, and CurrentVersion and
 %                         LatestVersion (short commit hashes, or ""), and
 %                         Url (the requirements.txt line; "" for
-%                         calculators)
+%                         calculators). A dependency whose
+%                         requirements.txt line ends in @VERSION is
+%                         pinned to that version: its Status is "pinned"
+%                         if the clone is at that version and "offPin" if
+%                         it is at any other, which counts as an update
+%                         (ndi.update.install moves it to the pinned
+%                         version). For these, LatestVersion is the
+%                         pinned version and CurrentVersion is what
+%                         'git describe --tags --always' says of the
+%                         clone
 %       Calculators     - structure array, one entry per NDIcalc-*-matlab
 %                         repository found that is not already among
 %                         Dependencies, with the fields of
@@ -216,7 +225,7 @@ function result = checkGit(result, info, options)
     result.HasModifications = ~isempty(mods);
     depsBehind = false(1, numel(result.Dependencies));
     for i = 1:numel(result.Dependencies)
-        depsBehind(i) = ismember(result.Dependencies(i).Status, ["behind", "missing"]);
+        depsBehind(i) = ismember(result.Dependencies(i).Status, ["behind", "missing", "offPin"]);
     end
 
     if result.CommitsBehind > 0
@@ -280,23 +289,24 @@ function [deps, mods] = checkDependencies(repo)
     deps = emptyRepos();
     for i = 1:numel(lines)
         url = lines(i);
-        pinned = contains(extractAfter(url, "://"), "@");
+        pinRef = string(regexp(url, '(?<=@)[^/@]*$', 'match', 'once'));
+        pinned = strlength(pinRef) > 0;
         name = regexprep(url, '@[^/]*$', '');
         name = regexprep(name, '\.git$', '');
         parts = split(name, "/");
         name = parts(end);
         depPath = fullfile(installDir, name);
 
-        if pinned
-            d = repoEntry(name, depPath);
-            d.Status = "pinned";
-        elseif ~isfolder(depPath)
+        if ~isfolder(depPath)
             d = repoEntry(name, depPath);
             if isNdiInstallLayout
                 d.Status = "missing";
             else
                 d.Status = "notFound";
             end
+        elseif pinned
+            [d, m] = checkPinnedClone(name, depPath, pinRef);
+            mods = [mods, m]; %#ok<AGROW>
         else
             [d, m] = checkClone(name, depPath);
             mods = [mods, m]; %#ok<AGROW>
@@ -372,6 +382,41 @@ function [d, mods] = checkClone(name, repoDir)
         else
             d.Status = "upToDate";
         end
+    end
+end
+
+function [d, mods] = checkPinnedClone(name, repoDir, pinRef)
+    % Compares a git clone with the version requirements.txt pins it to.
+    % The pin is still honored: the clone is never compared with its
+    % upstream branch, only with the pinned version.
+    d = repoEntry(name, repoDir);
+    d.LatestVersion = pinRef;
+    mods = emptyModifications();
+    if exist(fullfile(repoDir, '.git'), 'file') == 0
+        d.Status = "notGit";
+        return
+    end
+    [~, localHash] = runGit(repoDir, "rev-parse HEAD");
+    [s, described] = runGit(repoDir, "describe --tags --always");
+    if s == 0 && strlength(described) > 0
+        d.CurrentVersion = described;
+    else
+        d.CurrentVersion = shortHash(localHash);
+    end
+    % Fetch only if the clone does not know the pinned version yet.
+    [found, pinHash] = resolvePin(repoDir, pinRef);
+    if ~found
+        runGit(repoDir, "fetch --quiet --tags origin");
+        [found, pinHash] = resolvePin(repoDir, pinRef);
+    end
+    if ~found
+        return % Status stays "unknown"
+    end
+    if localHash == pinHash
+        d.Status = "pinned";
+    else
+        d.Status = "offPin";
+        mods = localModifications(name, repoDir, 0, incomingNewFiles(repoDir, pinHash));
     end
 end
 
