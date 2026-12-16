@@ -16,7 +16,11 @@ function [S, report] = importWang2026Experiment(dirname, options)
 %      Problems are listed in REPORT.validation; errors stop the import.
 %   3. Open (or create) the session with ndi.setup.vhlab, using the directory
 %      name as the session reference.
-%   4. Make the subject document (female ferret) if the session has none.
+%   4. Make the subject document (female ferret) if the session has none, and
+%      record its date of birth and the date of the terminal (non-survival)
+%      experiment (the directory name) as 'measurement' and 'treatment'
+%      documents. The virus injection is not yet recorded (its date and
+%      location are not in the ferret inventory).
 %   5. Record that the electrodes were in primary visual cortex
 %      ('probe_location' documents).
 %   6. Import the spike-sorted cells of 'analysis/experiment' as neuron
@@ -58,7 +62,8 @@ function [S, report] = importWang2026Experiment(dirname, options)
 % |                          | (the tuning epochs only), or "all".                |
 % | 'ComputeResponses' (true)| Perform steps 7-10.                                |
 % | 'ValidateOnly' (false)   | Stop after step 2; do not create a session.        |
-% | 'Overwrite' (false)      | Remake the documents of steps 7-10.                |
+% | 'Overwrite' (false)      | Remake the treatments of step 4 and the documents  |
+% |                          | of steps 7-10.                                     |
 % |--------------------------|----------------------------------------------------|
 %
 % Example:
@@ -146,6 +151,34 @@ function [S, report] = importWang2026Experiment(dirname, options)
         [stepName, stepStatus] = addStep(stepName, stepStatus, "subject", "made");
     else
         [stepName, stepStatus] = addStep(stepName, stepStatus, "subject", "exists");
+    end
+
+    % --- Step 4b: date of birth and the date of the terminal experiment ---
+    % The terminal (non-survival) electrophysiology experiment was on the day
+    % the animal was removed from the colony, which is the directory name.
+
+    oldTreatmentDocs = S.database_search(ndi.query('', 'isa', 'treatment') | ...
+        ndi.query('', 'isa', 'measurement'));
+    if ~isempty(oldTreatmentDocs) && options.Overwrite
+        S.database_rm(oldTreatmentDocs);
+        oldTreatmentDocs = {};
+    end
+    if isempty(oldTreatmentDocs)
+        treatmentType = ["measurement"; "treatment"];
+        treatment = ["EMPTY:date of birth"; "EMPTY:Treatment: Non-survival experiment time"];
+        stringValue = [row.dateOfBirth; string(expName)];
+        numericValue = [NaN; NaN];
+        treatmentT = table(repmat(string(S.getpath()), 2, 1), repmat(subjectIdentifier, 2, 1), ...
+            treatmentType, treatment, stringValue, numericValue, ...
+            'VariableNames', {'sessionPath', 'subjectIdentifier', 'treatmentType', 'treatment', 'stringValue', 'numericValue'});
+        if row.dateOfBirth == ""
+            treatmentT = treatmentT(2, :);
+        end
+        treatM = ndi.setup.NDIMaker.treatmentMaker();
+        treatM.addTreatmentsFromTable(S, treatmentT, 'doAdd', true);
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "treatments", sprintf("%d made", height(treatmentT)));
+    else
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "treatments", "exist");
     end
 
     % --- Step 5: probe locations (all recordings were in V1) ---
