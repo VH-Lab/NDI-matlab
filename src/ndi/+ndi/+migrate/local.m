@@ -1123,12 +1123,28 @@ function result = local(path, options)
         %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
         %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
         %   second pass's order from these and checks it.
-        %   BATCH-PASS-READS: epoch_bounded_reference, entity(epoch),
-        %       result.epoch_mint, ndi.bath_anchors, ndi.presentation_anchors
-        %   BATCH-PASS-ADDS: time_reference(epoch anchor)
-        %   BATCH-PASS-CHANGES: time_reference(bath anchor),
+        %   On the time model (did-schema #449, #306) the anchors a bath or a
+        %   presentation was given are the session's one shared time, which is
+        %   never moved: the documents that name it are re-pointed at their
+        %   epoch's time on v1's clock (their `time_reference_id` edge, and
+        %   their onset/offset covariates made offsets from that time's start),
+        %   and a bath or presentation whose epoch holds no one such time is
+        %   carried whole as v1 in place of those documents (carry-157,
+        %   carry-196; ndi.migrate.internal.epochAnchorFold). CHANGES lists
+        %   both outcomes, as did2.convert.epochMint's declaration does for
+        %   the bath. The folds of the old shape (`epoch_bounded_reference`
+        %   placeholders, `relative_time_reference` bath anchors) read classes
+        %   the time model retired, and are not declared.
+        %   BATCH-PASS-READS: entity(epoch), result.epoch_mint,
+        %       ndi.bath_anchors, ndi.presentation_anchors,
+        %       time_reference(epoch time on a clock), time_reference(bath anchor),
         %       time_reference(presentation anchor)
-        %   BATCH-PASS-REMOVES: epoch_bounded_reference
+        %   BATCH-PASS-ADDS: NONE -- it re-points or carries; the v1 documents
+        %       it carries replace the documents made from them (CHANGES)
+        %   BATCH-PASS-CHANGES: manipulation(bath), observation(bath),
+        %       formulation, chemical, manipulation(stimulus presentation)
+        %   BATCH-PASS-REMOVES: NONE -- a carried bath's or presentation's
+        %       documents give way to its v1 document (CHANGES)
         try
             % the bath anchors and, [presentation anchored to its epoch]
             % (Jess Haley, 2026-10-27), each presentation manipulation's
