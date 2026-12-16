@@ -19,13 +19,15 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
 %       presentation with no epoch time on its clock is carried], Jess Haley,
 %       2026-12-03); a row with no v1 document is left on the session's time
 %       and counted;
-%     - the refusals are counted as in today's shape.
+%     - the refusals are counted, and a row whose anchor is not a
+%       `time_reference` in the batch is refused (refused_anchor_not_a_time;
+%       the fold's move of a retired `relative_time_reference` anchor is gone,
+%       did-schema#569).
 %   The v2 bodies are FLAT (did-schema docs/plans/did_v2_go_forward_class_audit.md,
 %   Decided by Jess Haley, 2026-12-15 [no nested v2 governs stored
 %   documents]; Waltham-Data-Science/did-schema#569): `id` and each class's
 %   fields at the top level, the session a `session_id` edge. The v1 bodies a
-%   row carries (v1Bath, a stimulus_presentation) and today's-shape anchor
-%   keep their blocks.
+%   row carries (v1Bath, a stimulus_presentation) keep their blocks.
 %   ndi.migrate.local's carry of REPORT.carry is tested end to end by
 %   TestMigrateLocalEta/testABathOnAClockItsEpochHasNoTimeOnIsCarriedAsV1.
 %   And [many onsets are data] (Jess Haley, 2026-11-30, did-schema #306): a
@@ -143,20 +145,21 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
             testCase.verifyEqual(report.refused_total, 6);
         end
 
-        function testTodaysShapeAnchorIsNotRepointed(testCase)
-            % a row whose anchor is today's relative_time_reference is moved,
-            % as before, not re-pointed
+        function testARowWhoseAnchorIsNotATimeIsRefused(testCase)
+            % the fold reads the time model's shape only (did-schema#569):
+            % a row whose anchor is a relative_time_reference (a retired
+            % class nothing writes any more) is counted, not moved
             [structs, idx] = batch();
             old = struct('document_class', struct('class_name', 'relative_time_reference'), ...
-                'base', struct('id', 'old_anchor', 'session_id', 'sess'), ...
-                'depends_on', struct('name', 'referent_id', 'value', 'sessdoc'), ...
-                'relative_time_reference', struct('value', struct('relation', ...
-                struct('node', 'time:intervalDuring', 'name', 'intervalDuring'))));
+                'id', 'old_anchor', ...
+                'depends_on', [struct('name', 'referent_id', 'value', 'sessdoc'), ...
+                struct('name', 'session_id', 'value', 'sess')]);
             structs{end+1} = old;
             rows = row('old_anchor', 't00001', 'dev_local_time', {'dose_1'}, []);
             [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
-            testCase.assertNumElements(plan, 1);
-            testCase.verifyEqual(plan.source_id, 'old_anchor');
+            testCase.verifyEmpty(plan);
+            testCase.verifyEqual(report.refused_anchor_not_a_time, 1);
+            testCase.verifyEqual(report.refused_total, 1);
             testCase.verifyEqual(report.repointed_documents, 0);
         end
 
