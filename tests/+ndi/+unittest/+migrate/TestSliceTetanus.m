@@ -745,7 +745,7 @@ function b = entity(id, s, type)
 b = body('entity', id, s, struct('name', {}, 'value', {}));
 b.document_class.superclasses = struct('class_name', 'base', 'class_version', '1.0.0');
 b.entity = struct('type', struct('node', '', 'name', type), 'local_identifier', id);
-b = ndi.v2.layoutBody(b);   % as the generic stage writes it: the loaded schema's layout (did-schema #414)
+b = ndi.unittest.fixtures.flatBody(b);   % as the generic stage writes it: the loaded schema's layout (did-schema #414)
 end
 
 function b = body(cls, id, s, deps)
@@ -763,8 +763,7 @@ function r = asMigrated(r)
 %   ([early migration pieces fixed] (2), Jess Haley, 2026-10-26: "the builder
 %   produces a complete document"), so the simulated pass-1 output is complete.
 r.document_class = ndi.migrate.internal.etaShape.docClass(r.document_class.class_name);
-r = ndi.migrate.internal.etaShape.classBlocks(r);
-r = ndi.v2.layoutBody(r);   % the loaded schema's layout (did-schema #414)
+r = ndi.unittest.fixtures.flatBody(r);   % the loaded schema's layout (did-schema #414)
 end
 
 function v = v1dep(b, name)

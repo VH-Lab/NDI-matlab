@@ -132,7 +132,7 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
                         % a minted document is flat (every v2 document is,
                         % [no nested v2; layout switch is temporary]), and a
                         % flat document holds a stored session as its edge
-                        % (ndi.v2.layoutBody); until the nested-v2 code was
+                        % (ndi.unittest.fixtures.flatBody); until the nested-v2 code was
                         % removed it held a base.session_id field. Either
                         % way the session is on it once.
                         testCase.verifyEqual(double(isfield(ndi.v2.blockStruct(m, 'base'), 'session_id')) + ...

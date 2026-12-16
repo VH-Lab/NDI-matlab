@@ -17,7 +17,7 @@ function v = rootField(p, name, default)
 %   shape, never the schema, as ndi.document.idOf does.
 %   Waltham-Data-Science/did-schema#414.
 %
-%   See also ndi.document.idOf, ndi.v2.blockOf, ndi.v2.layoutBody.
+%   See also ndi.document.idOf, ndi.v2.blockOf.
 arguments
     p
     name {mustBeTextScalar}
