@@ -47,7 +47,7 @@ function body = layoutBody(body)
 arguments
     body
 end
-% NOT CLASSIFIED (did-schema#556, a question for the team): flattens the nested body the second pass assembles in memory; it reads no stored nested v2 document
+% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): flattens the nested body the second pass assembles in memory; it reads no stored nested v2 document
 if ~isstruct(body) || ~isscalar(body) || ~isfield(body, 'base') ...
         || ~isfield(body, 'document_class')
     return;

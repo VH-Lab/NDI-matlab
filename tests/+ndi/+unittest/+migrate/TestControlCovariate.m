@@ -265,21 +265,65 @@ classdef TestControlCovariate < matlab.unittest.TestCase
                 'only the spelling is carried');
         end
 
-        function testAnotherControlRuleKeepsTheDraftedLabelAndIsCarried(testCase)
-            % a rule [presentation and control method terms] does not name
-            % (here NDI's `hasfield` method; no corpus record holds one): the
-            % drafted label, no parameter, and the three fields carried
-            % (carry-202), as before that decision. Proposed (not decided)
-            ctl = controlDoc('cs_1', [2 2]);
-            ctl.control_stimulus_ids.control_stimulus_id_method.method = 'hasfield';
-            [~, ~, r, ~, calcs] = emit(ctl, [1 2]);
-            testCase.assertNumElements(calcs, 1);
-            testCase.verifyEqual(ndi.v2.blockOf(calcs{1}, 'interaction', 'method').term.name, ...
-                'control stimulus pairing');
-            testCase.verifyEmpty(paramsOf(calcs{1}));
-            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'method'), 'hasfield');
-            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid'), 'isblank');
-            testCase.verifyEqual(ruleCarried(r, 'cs_1', 'controlid_value'), 1);
+        function testAnotherControlRuleIsDeferredWithNoCalculation(testCase)
+            % INVERTED 2026-12-15 from
+            % testAnotherControlRuleKeepsTheDraftedLabelAndIsCarried, which
+            % asserted the Proposed (not decided) fallback (the drafted label
+            % 'control stimulus pairing', no parameter, the three rule fields
+            % carried under carry-202). Decided by Jess Haley, 2026-12-15
+            % [other control rules stay v1] (did-schema#500): a rule other
+            % than the decided one gets NO control calculation and no label;
+            % the record stays carried whole as v1 (carry-152) and is
+            % reported by id as deferred ([corpora first]). Each way a rule
+            % can differ from the decided one is tried
+            variants = { ...
+                struct('method', 'hasfield', 'controlid', 'isblank', 'controlid_value', 1), ...
+                struct('method', 'pseudorandom', 'controlid', 'isdark', 'controlid_value', 1), ...
+                struct('method', 'pseudorandom', 'controlid', 'isblank', 'controlid_value', 2), ...
+                struct('method', 'pseudorandom', 'controlid', 'isblank', 'controlid_value', 1, ...
+                    'extra', 'x'), ...
+                struct('method', 'psuedorandom', 'controlid', 'isblank', 'controlid_value', '1')};
+            % DENOMINATOR: the variants tried
+            fprintf('OTHER CONTROL RULES: %d variant(s) tried\n', numel(variants));
+            for v = 1:numel(variants)
+                ctl = withApp(controlDoc('cs_1', [2 2]));
+                ctl.control_stimulus_ids.control_stimulus_id_method = variants{v};
+                [m, ~, r, ~, calcs] = emit(ctl, [1 2]);
+                testCase.verifyEmpty(calcs, sprintf('variant %d: a calculation was written', v));
+                testCase.verifyEqual(r.control_calculations, 0);
+                testCase.verifyEmpty(r.control_converted_ids);
+                testCase.assertNumElements(r.control_carried, 1);
+                testCase.verifyEqual(r.control_carried{1}.id, 'cs_1');
+                why = r.control_carried{1}.reason;
+                testCase.verifyEqual(ndi.migrate.internal.carryRowOf(why), 'carry-152');
+                testCase.verifySubstring(why, 'deferred');
+                testCase.verifySubstring(why, '[corpora first]');
+                testCase.verifySubstring(why, '[other control rules stay v1]');
+                testCase.verifyFalse(contains(why, 'control stimulus pairing'), ...
+                    'the drafted label is not written anywhere');
+                % nothing of the record is carried as a field: it is
+                % carried whole
+                testCase.verifyEmpty(r.carried_fields(strcmp({r.carried_fields.document_id}, 'cs_1')));
+                % the covariate on the presentation is not the record's
+                % conversion and stays
+                testCase.verifyNotEmpty(covariateOf(m, 'control condition'));
+            end
+        end
+
+        function testTheDecidedRuleIsStillAPairingCalculation(testCase)
+            % the control for the test above: both spellings of the decided
+            % rule ([presentation and control method terms]) still give the
+            % calculation, and nothing is deferred
+            for method = {'pseudorandom', 'psuedorandom'}
+                ctl = withApp(controlDoc('cs_1', [2 2]));
+                ctl.control_stimulus_ids.control_stimulus_id_method.method = method{1};
+                [~, ~, r, ~, calcs] = emit(ctl, [1 2]);
+                testCase.assertNumElements(calcs, 1);
+                testCase.verifyEqual(ndi.v2.blockOf(calcs{1}, 'interaction', 'method').term.name, ...
+                    'same-repetition control trial pairing');
+                testCase.verifyEqual(calcParamTerm(calcs{1}, 'control stimulus kind'), 'blank screen');
+                testCase.verifyEmpty(r.control_carried);
+            end
         end
 
         function testTheControlRuleIsTheMethodAndRoundTrips(testCase)

@@ -230,13 +230,20 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %                      2026-12-11 [presentation and control method terms]
 %                      (2) and [terms owed by today's decisions] (6); the
 %                      three are new EMPTY terms written by name until
-%                      minted (controlRuleMethod). Any other rule keeps the
-%                      drafted label 'control stimulus pairing' and no
-%                      parameters, and its fields are CARRIED (carry-202,
-%                      option B on Waltham-Data-Science/did-schema#500):
-%                      REPORT.carried_fields lists each as the field
+%                      minted (controlRuleMethod). A `method` spelled
+%                      other than "pseudorandom" (B's and Dab's
+%                      "psuedorandom") is CARRIED (carry-202):
+%                      REPORT.carried_fields lists it as the field
 %                      'control_stimulus_ids.control_stimulus_id_method.
-%                      <key>' of the calculation, its v1 value verbatim
+%                      method' of the calculation, its v1 value verbatim.
+%                      Any other rule gets NO calculation: Decided by Jess
+%                      Haley, 2026-12-15 [other control rules stay v1]
+%                      (Waltham-Data-Science/did-schema#500): the record
+%                      stays carried whole as v1 (carry-152) and
+%                      REPORT.control_carried names it, deferred under
+%                      [corpora first] (controlRuleDeferred); it replaces
+%                      the Proposed fallback (the drafted label 'control
+%                      stimulus pairing', the rule's fields carried)
 %     value            kind `count`, one per trial along ONE dimension
 %                      'presentation of stimulus' (OBI:0000807, n = trials):
 %                      the 0-based position of that trial's control trial
@@ -250,7 +257,9 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %   (no subject), a frame sequence, an entry that is NaN / empty / not a
 %   trial number, an entry count other than the trials, a field or edge
 %   outside NDI's template (carry-100, [control record fields split], Jess
-%   Haley, 2026-10-27), or an app naming no program.
+%   Haley, 2026-10-27), an app naming no program, or a control rule other
+%   than the decided one (carry-152, deferred: [other control rules stay
+%   v1]).
 %   The `control condition` covariate stays on the presentation as a
 %   convenience (recoverable from the records), whatever becomes of them.
 %
@@ -331,7 +340,8 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %   registered term ([stimulus parameters by a closed mapping], Jess Haley,
 %   2026-12-04; carry-201), on the method document of its stimulus, or, for
 %   a Hartley generator key, on the presentation's manipulation; and a
-%   control rule field (carry-202) on its calculation. FIELD is
+%   control rule's `method` spelled other than "pseudorandom" (carry-202) on
+%   its calculation. FIELD is
 %   'stimuli.parameters.<key>' ('stimuli.parameters.dispprefs.<name>' for a
 %   display preference) or 'control_stimulus_ids.control_stimulus_id_method.
 %   <key>'; VALUE the v1 value unchanged. ndi.migrate.local lists them in
@@ -1408,6 +1418,15 @@ for r = 1:numel(records)
         % carry-register: carry-091
         why = '[carry-091] no base.id';
     end
+    if isempty(why)
+        % Decided by Jess Haley, 2026-12-15 [other control rules stay v1]
+        % (did-schema did_v2_go_forward_class_audit.md;
+        % Waltham-Data-Science/did-schema#500): a rule other than the one
+        % [presentation and control method terms] names gets no control
+        % calculation; the record stays carried whole (carry-152) and the
+        % run reports it by id as deferred ([corpora first])
+        why = controlRuleDeferred(rec);
+    end
     if ~isempty(why)
         report.control_carried{end+1} = struct('id', recId, 'reason', why);
         continue;
@@ -1420,9 +1439,9 @@ for r = 1:numel(records)
         report.carried_fields(end+1) = carriedField(recId, 'control_stimulus_ids', ...
             ['control_stimulus_ids.control_stimulus_id_method.' ruleCarried(k).field], ...
             ruleCarried(k).value, 'carry-202', ['[carry-202] needs_mapping: the ' ...
-            'control pairing rule''s field ' ruleCarried(k).field ' has no registered ' ...
-            'term, so it is carried with its v1 value (option B on ' ...
-            'Waltham-Data-Science/did-schema#500, 2026-12-09)']);
+            'control pairing rule''s field ' ruleCarried(k).field ' is spelled other ' ...
+            'than its registered term says ("pseudorandom"), so it is carried with ' ...
+            'its v1 value ([presentation and control method terms], 2026-12-11)']);
     end
     calcs{end+1} = c; %#ok<AGROW>
     software = [software, sw]; %#ok<AGROW>
@@ -1577,7 +1596,9 @@ function [c, software, carried] = controlCalculation(rec, recId, presentationId,
         nTrials, distributive)
 %CONTROLCALCULATION The calculation for one placeable record (CONTROL PAIRING).
 %   CARRIED is the rule's fields, {field, value}, each carried (carry-202)
-%   and written as no method parameter.
+%   and written as no method parameter: only a `method` spelled other than
+%   "pseudorandom" (only the decided rule reaches here, [other control rules
+%   stay v1]).
 sid = char(ndi.migrate.internal.sessionOf(rec));
 ts = '';
 if isfield(rec.base, 'datestamp'); ts = char(rec.base.datestamp); end
@@ -1600,35 +1621,24 @@ rule = struct();
 if isfield(blk, 'control_stimulus_id_method') && isstruct(blk.control_stimulus_id_method)
     rule = blk.control_stimulus_id_method;
 end
+% only the rule [presentation and control method terms] names reaches here:
+% any other is deferred by controlCalculations ([other control rules stay
+% v1], Jess Haley, 2026-12-15)
 [methodTerm, methodParams] = controlRuleMethod(rule);
-% The T19 TermRegistry check is left as the caller set it (armed by default)
-% for the rule [presentation and control method terms] names: its method
-% term, parameter variable and value are registered {node, name} (EMPTY:0000578,
-% EMPTY:0000583, EMPTY:0000575; empty-ontology #63) (VH-Lab/NDI-matlab#1399).
-% Any other rule keeps the drafted label 'control stimulus pairing', which no
-% registry row holds, so the check is off for that build only. Proposed (not
-% decided): that fallback. A did-schema whose registry does not hold the three
-% terms yet (main, before the flat switch) also builds with the check off.
-if isempty(methodParams) || ~controlTermsRegistered()
+% The T19 TermRegistry check is left as the caller set it (armed by default):
+% the method term, parameter variable and value are registered {node, name}
+% (EMPTY:0000578, EMPTY:0000583, EMPTY:0000575; empty-ontology #63)
+% (VH-Lab/NDI-matlab#1399). A did-schema whose registry does not hold the
+% three terms yet (main, before the flat switch) builds with the check off.
+if ~controlTermsRegistered()
     restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
 end
-if ~isempty(methodParams) && ~strcmp(char(rule.method), 'pseudorandom')
+if ~strcmp(char(rule.method), 'pseudorandom')
     % the term says "pseudorandom"; a v1 spelling other than that exact
-    % word (B's "psuedorandom") is kept verbatim as a carried field
+    % word (B's and Dab's "psuedorandom") is kept verbatim as a carried field
     % (carry-202), so the v1 record is rebuilt exactly. Proposed (not
     % decided): carrying the spelling
     carried(end+1) = struct('field', 'method', 'value', {rule.method});
-end
-if isempty(methodParams)
-    % a rule other than the one [presentation and control method terms]
-    % names: its fields have no decided home, so each is carried with its v1
-    % value verbatim and no method parameter is written (carry-202), as
-    % before that decision
-    fn = fieldnames(rule);
-    for k = 1:numel(fn)
-        if isempty(rule.(fn{k})); continue; end
-        carried(end+1) = struct('field', fn{k}, 'value', {rule.(fn{k})}); %#ok<AGROW>
-    end
 end
 ids = double(blk.control_stimulus_ids(:)');
 standIn = [recId '_time_reference_pending'];
@@ -1640,7 +1650,7 @@ args = {'Method', methodTerm, ...
         'presentation of stimulus dimension) of the control trial NDI''s ' ...
         'tuning_response paired it with (v1 control_stimulus_ids).'], ...
     'SessionId', sid, 'Id', recId, 'CreationTimestamp', ts, 'Validate', false};
-if ~isempty(methodParams);  args = [args, {'MethodParameters', methodParams}]; end
+args = [args, {'MethodParameters', methodParams}];
 if ~isempty(swId);          args = [args, {'SoftwareId', swId}]; end
 if ~isempty(osId);          args = [args, {'OperatingSystemId', osId}]; end
 if ~isempty(interpreterId); args = [args, {'InterpreterId', interpreterId}]; end
@@ -1661,7 +1671,8 @@ end
 
 function [term, params] = controlRuleMethod(rule)
 %CONTROLRULEMETHOD The control pairing calculation's method for the v1 rule
-%   RULE (control_stimulus_id_method: method, controlid, controlid_value).
+%   RULE (control_stimulus_id_method: method, controlid, controlid_value),
+%   which must be the decided rule (isDecidedControlRule).
 %   Decided by Jess Haley, 2026-12-11 [presentation and control method
 %   terms] (2) (did-schema did_v2_go_forward_class_audit.md;
 %   Waltham-Data-Science/did-schema#89): "the control pairing calculation's
@@ -1671,19 +1682,35 @@ function [term, params] = controlRuleMethod(rule)
 %   pairing"; its settings `controlid = isblank, controlid_value = 1` become
 %   one method parameter, control stimulus kind = "blank screen" ([stimulus
 %   kinds defined])". The variable is [terms owed by today's decisions] (6)
-%   "control stimulus kind". Every corpus record holds that rule (B's
-%   method spelled "psuedorandom"), so the method field is the term and the
-%   two settings the parameter (the caller carries a `method` spelled other
-%   than "pseudorandom" verbatim, carry-202).
-%   Any other rule (a `hasfield` method, another controlid or value) is not
-%   what the decision names: PARAMS is [] and the term the drafted label
-%   'control stimulus pairing', and the caller carries the rule's fields
-%   (carry-202), as before. Proposed (not decided): that fallback.
+%   "control stimulus kind". Every corpus record holds that rule (B's and
+%   Dab's method spelled "psuedorandom"), so the method field is the term
+%   and the two settings the parameter (the caller carries a `method`
+%   spelled other than "pseudorandom" verbatim, carry-202).
+%   Any other rule is deferred, not built: Decided by Jess Haley, 2026-12-15
+%   [other control rules stay v1] (it replaces the Proposed fallback that
+%   wrote the drafted label 'control stimulus pairing' and carried the
+%   rule's fields under carry-202). An error here is a caller bug.
 %   The three terms are the registered EMPTY terms, node and name
 %   (EMPTY:0000578, EMPTY:0000583, EMPTY:0000575; did-schema
 %   schemas/registry/did_v2_term_registry.json, empty-ontology #63).
-term = 'control stimulus pairing';
-params = [];
+if ~isDecidedControlRule(rule)
+    error('NDI:migrate:controlRuleNotDecided', ['controlRuleMethod was handed a ' ...
+        'control rule other than the decided one; controlCalculations defers it.']);
+end
+[mt, variable, kind] = controlRuleTerms();
+term = did2.build.term(mt.node, mt.name);
+params = did2.build.list(did2.build.parameter(variable, 'Term', kind));
+end
+
+function tf = isDecidedControlRule(rule)
+%ISDECIDEDCONTROLRULE Is RULE the control rule [presentation and control
+%   method terms] names: method pseudorandom (or B's and Dab's spelling
+%   psuedorandom), controlid isblank, controlid_value 1, and no other
+%   non-empty field?
+tf = false;
+if ~isstruct(rule) || ~isscalar(rule)
+    return;
+end
 method = lower(strtrim(textOf(rule, 'method')));
 controlid = textOf(rule, 'controlid');
 value = [];
@@ -1694,13 +1721,56 @@ end
 fn = fieldnames(rule);
 others = setdiff(fn(cellfun(@(f) ~isempty(rule.(f)), fn)), ...
     {'method', 'controlid', 'controlid_value'});
-if ~any(strcmp(method, {'pseudorandom', 'psuedorandom'})) ...
-        || ~strcmp(controlid, 'isblank') || ~isequal(value, 1) || ~isempty(others)
+tf = any(strcmp(method, {'pseudorandom', 'psuedorandom'})) ...
+    && strcmp(controlid, 'isblank') && isequal(value, 1) && isempty(others);
+end
+
+function why = controlRuleDeferred(rec)
+%CONTROLRULEDEFERRED '' when the record's control rule is the decided one;
+%   otherwise why the record is deferred.
+%   Decided by Jess Haley, 2026-12-15 [other control rules stay v1]
+%   (did-schema did_v2_go_forward_class_audit.md;
+%   Waltham-Data-Science/did-schema#500): "for a control rule other than the
+%   decided one (method pseudorandom/psuedorandom, controlid isblank, value
+%   1), NDI's second pass writes NO control calculation and no "control
+%   stimulus pairing" label; the v1 `control_stimulus_ids` stays carried
+%   whole (carry-152) and the run reports it by id as deferred under
+%   [corpora first]". No corpus record holds another rule (2,670 of 2,670
+%   hold the decided one).
+why = '';
+rule = struct();
+blk = rec.control_stimulus_ids;
+if isfield(blk, 'control_stimulus_id_method') && isstruct(blk.control_stimulus_id_method)
+    rule = blk.control_stimulus_id_method;
+end
+if isDecidedControlRule(rule)
     return;
 end
-[mt, variable, kind] = controlRuleTerms();
-term = did2.build.term(mt.node, mt.name);
-params = did2.build.list(did2.build.parameter(variable, 'Term', kind));
+% carry-register: carry-152
+why = ['[carry-152] not_modelled: deferred ([corpora first]; [other control ' ...
+    'rules stay v1]): the control pairing rule (' controlRuleText(rule) ') is ' ...
+    'not the one [presentation and control method terms] names, so no control ' ...
+    'calculation is written and the record stays carried whole as v1'];
+end
+
+function t = controlRuleText(rule)
+%CONTROLRULETEXT The rule's fields as 'name = value' text, for the report.
+fn = fieldnames(rule);
+parts = cell(1, numel(fn));
+for k = 1:numel(fn)
+    v = rule.(fn{k});
+    if ischar(v) || (isstring(v) && isscalar(v))
+        v = ['"' char(v) '"'];
+    else
+        v = strtrim(jsonencode(v));
+    end
+    parts{k} = [fn{k} ' = ' v];
+end
+if isempty(parts)
+    t = 'no rule fields';
+else
+    t = strjoin(parts, ', ');
+end
 end
 
 function [method, variable, value] = controlRuleTerms()
