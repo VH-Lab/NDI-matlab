@@ -118,6 +118,50 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
             testCase.verifyEqual(F.hidden.v3, reshape(setdiff(F.hidden.v1, F.hidden.deleted), 1, []), ...
                 'reading the migrated session wrote a hidden epoch-id file');
         end
+
+        function testAWiringFramedByItsEpochGroupIsInTheSession(testCase)
+            % [the walk fills in only; group-framed statements] (Jess Haley,
+            % 2026-12-11, did-schema docs/plans/did_v2_go_forward_class_audit.md,
+            % item 2; did-schema #414): a time whose frame is a group (a
+            % probe wiring framed by its epoch group, [one epoch group per
+            % distinct epoch set]) is in the group's sessions, as one framed
+            % by a session or an epoch is in its own; the wiring timed by it
+            % takes them. Item 1: the group, which states no session of its
+            % own, gets its sessions by the relation walk. Here ctx is wired
+            % to intan1:ai1 in e1 and e3 and stim to intan1:di1 in e1 and e2,
+            % so each of those wirings is held by an epoch group's time.
+            % DID-matlab builds the rule (did2.database.deriveSessionMembership,
+            % VIA frame); this reads the migrated session's index, and checks
+            % that the session's own search finds the time and the wiring.
+            F = testCase.ready();
+            G = F.groupFrames;
+            testCase.assumeTrue(G.measured, ['membership is not stated, or the ' ...
+                'database keeps no session index: not measured']);
+            testCase.assertEmpty(G.err, ['reading the group frames raised: ' G.err]);
+            fprintf(['  DENOMINATOR: %d `connected to` relation(s), %d timed by a time ' ...
+                'framed by an epoch group\n'], G.nWiring, numel(G.rows));
+            testCase.assertNotEmpty(G.rows, ...
+                'no wiring is timed by a time framed by an epoch group (nothing measured)');
+            for k = 1:numel(G.rows)
+                r = G.rows(k);
+                fprintf('    wiring %s, time %s, group %s: sessions of the time %s (via %s), of the wiring %s, of the group %s\n', ...
+                    r.wiring, r.time, r.group, strjoin(r.timeSessions, ', '), strjoin(r.timeVia, ', '), ...
+                    strjoin(r.wiringSessions, ', '), strjoin(r.groupSessions, ', '));
+                testCase.verifyTrue(ismember(G.session, r.groupSessions), sprintf( ...
+                    'the epoch group %s is in no session of its epochs (the walk)', r.group));
+                testCase.verifyTrue(all(ismember(r.groupSessions, r.timeSessions)) ...
+                    && ~isempty(r.groupSessions), sprintf( ...
+                    'the time %s is not in its group''s sessions', r.time));
+                testCase.verifyTrue(ismember('frame', r.timeVia), sprintf( ...
+                    'the time %s is in the session via %s, not by its frame', r.time, strjoin(r.timeVia, ', ')));
+                testCase.verifyTrue(ismember(G.session, r.wiringSessions), sprintf( ...
+                    'the wiring %s timed by %s is not in the session', r.wiring, r.time));
+                testCase.verifyTrue(r.timeFound, sprintf( ...
+                    'the session''s own search does not find the time %s', r.time));
+                testCase.verifyTrue(r.wiringFound, sprintf( ...
+                    'the session''s own search does not find the wiring %s', r.wiring));
+            end
+        end
     end
 
     methods (Access = private)
@@ -210,6 +254,7 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
             S2 = ndi.session.dir(root);
             F.isV2 = ndi.daq.reader.isv2database(S2);
             [F.wiring, F.epochEntities] = P.readWiring(S2);
+            F.groupFrames = P.readGroupFrames(S2);
             F.v2 = P.readSession(S2);
             F.hidden.v2 = P.hiddenFiles(root);
             clear S2
@@ -332,6 +377,70 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
             end
             fprintf('  DENOMINATOR: %d directed_relation(s), %d `connected to`; %d entities, %d recording epoch(s)\n', ...
                 nAll, numel(rels), numel(ents), numel(epochIds));
+        end
+
+        function G = readGroupFrames(S)
+            % Every `connected to` wiring timed by a time whose frame_id is
+            % an epoch group (NCIT:C43359), read unscoped from the session's
+            % database, with the session index's sessions (and the time's
+            % via) for the wiring, the time and the group, and whether the
+            % session's own (member_of_session) search finds the time and
+            % the wiring. MEASURED is false where membership is not stated
+            % or the database keeps no session index.
+            G = struct('measured', false, 'err', '', 'session', char(S.id()), 'nWiring', 0, ...
+                'rows', struct('wiring', {}, 'time', {}, 'group', {}, 'timeSessions', {}, ...
+                'timeVia', {}, 'wiringSessions', {}, 'groupSessions', {}, 'timeFound', {}, ...
+                'wiringFound', {}));
+            % the session's own database, opened as a reader (ndi.session
+            % keeps its handle private)
+            db = ndi.database.fun.opendatabase(fullfile(S.getpath(), '.ndi'), S.id());
+            if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionMembership')
+                return;
+            end
+            G.measured = true;
+            P = ndi.unittest.migrate.TestSessionFolderWiring;
+            try
+                index = db.sessionMembership();
+                rels = db.search(ndi.query('', 'isa', 'directed_relation', ''));
+                rels = rels(cellfun(@(d) ndi.unittest.vintage.TestStimulatorRowFromWiring.isWiring(d), rels));
+                G.nWiring = numel(rels);
+                for k = 1:numel(rels)
+                    wid = char(rels{k}.id());
+                    times = ndi.vintage.edgeTargets(rels{k}, 'time_reference_id');
+                    for a = 1:numel(times)
+                        t = P.unscopedById(db, times{a});
+                        if isempty(t); continue; end
+                        frames = ndi.vintage.edgeTargets(t, 'frame_id');
+                        for f = 1:numel(frames)
+                            g = P.unscopedById(db, frames{f});
+                            if isempty(g) || ~ndi.v2.hasBlock(g.document_properties, 'entity'); continue; end
+                            ty = ndi.v2.blockOf(g.document_properties, 'entity', 'type', []);   % entity_type flat
+                            if ~(isstruct(ty) && isfield(ty, 'node') && strcmpi(char(ty.node), 'NCIT:C43359'))
+                                continue;
+                            end
+                            tid = char(t.id());
+                            gid = char(g.id());
+                            onTime = strcmp({index.document_id}, tid);
+                            G.rows(end+1) = struct('wiring', wid, 'time', tid, 'group', gid, ...
+                                'timeSessions', {reshape(db.sessionsOf(tid), 1, [])}, ...
+                                'timeVia', {reshape(unique({index(onTime & strcmp({index.session_id}, G.session)).via}), 1, [])}, ...
+                                'wiringSessions', {reshape(db.sessionsOf(wid), 1, [])}, ...
+                                'groupSessions', {reshape(db.sessionsOf(gid), 1, [])}, ...
+                                'timeFound', ~isempty(S.database_search(ndi.v2.idQuery('exact_string', tid, ''))), ...
+                                'wiringFound', ~isempty(S.database_search(ndi.v2.idQuery('exact_string', wid, '')))); %#ok<AGROW>
+                        end
+                    end
+                end
+            catch ME
+                G.err = sprintf('%s (%s)%s', ME.message, ME.identifier, ndi.unittest.migrate.TestSessionFolderWiring.where(ME));
+            end
+        end
+
+        function d = unscopedById(db, id)
+            % the document ID in database DB, whatever its sessions ([] when absent)
+            d = [];
+            found = db.search(ndi.v2.idQuery('exact_string', char(id), ''));
+            if ~isempty(found); d = found{1}; end
         end
 
         function lids = memberEpochs(S, groupId)
