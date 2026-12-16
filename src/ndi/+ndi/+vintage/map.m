@@ -121,136 +121,23 @@ e = struct('concept', {}, 'v1_class', {}, 'eta_class', {}, ...
     'isa_bridges', {}, 'edges', {}, 'fields', {});
 k = 0;
 
-% ---- daqsystem -> acquisition_configuration --------------------------
-% (`acquisition_system` until Jess Haley's decision of 2026-11-19
-% [acquisition configuration renamed], did-schema
-% docs/plans/did_v2_standing_wiring_plan.md: the class is how a device's
-% recordings are read. Documents written before the rename still carry the
-% old name, so both are listed, current name first.)
-% Edge names from schemas/V_eta/stable/acquisition_system.json (did-schema
-% 152157d; acquisition_system <- base, not entity)
-%   deps = software_id, reader_id (required), epoch_file_pattern_id
-%          (required; Jess Haley 2026-10-22 [required acquisition edges]),
-%          epoch_parameter_reader_id (one repeated name, T15; the numbered
-%          `acquisition_metadata_reader_#` family before #73), device_id
-% and from +migrators_j/daqsystem.m's own "THE EDGE MAPPING" table.
-% NOTE the two software edges are NOT interchangeable, and the migrator
-% says which is which: `software_id` is "the rig's OWN implementation --
-% what this document IS"; `reader_id` is "a DIFFERENT component's
-% identity, from v1 daqreader_id". Taking `reader_id` as the object key
-% would construct the reader's class instead of the system's.
-k = k + 1;
-e(k).concept      = 'daqsystem';
-e(k).v1_class     = 'daqsystem';
-e(k).eta_class    = {'acquisition_configuration', 'acquisition_system'};
-e(k).object_field = 'ndi_daqsystem_class';
-e(k).object_edge  = 'software_id';
-e(k).object_assertion = '';
-e(k).isa_bridges  = true;
-e(k).edges        = {'daqreader_id',         'reader_id'; ...
-                     'filenavigator_id',     'epoch_file_pattern_id'; ...
-                     'daqmetadatareader_id', {'epoch_parameter_reader_id', ...
-                                              'acquisition_metadata_reader'}};
-e(k).fields       = cell(0,2);
-
-% ---- filenavigator -> epoch_file_pattern -----------------------------
-% Field mapping quoted from +migrators_j/filenavigator.m:34-36.
-k = k + 1;
-e(k).concept      = 'filenavigator';
-e(k).v1_class     = 'filenavigator';
-e(k).eta_class    = 'epoch_file_pattern';
-e(k).object_field = 'ndi_filenavigator_class';
-e(k).object_edge  = 'software_id';
-e(k).object_assertion = '';
-e(k).isa_bridges  = true;
-e(k).edges        = cell(0,2);
-% The last candidate of each row is the field's name on a flat schema
-% (did-schema [field renames for consistency], Jess Haley, 2026-12-01;
-% ndi.v2.fieldName).
-e(k).fields       = {'fileparameters',               {'file_pattern', 'data_file_pattern', 'file_patterns'}; ...
-                     'epochprobemap_fileparameters', {'epoch_map_pattern', 'probe_map_patterns'}; ...
-                     'epochprobemap_class',          {'epoch_map_format', 'probe_map_class'}};
-
-% ---- daqmetadatareader -> epoch_parameter_reader ---------------------
-% (`acquisition_metadata_reader` until did-schema #73's review; documents
-% written before it still carry that name, so both are listed)
-k = k + 1;
-e(k).concept      = 'daqmetadatareader';
-e(k).v1_class     = 'daqmetadatareader';
-e(k).eta_class    = {'epoch_parameter_reader', 'acquisition_metadata_reader'};
-e(k).object_field = 'ndi_daqmetadatareader_class';
-e(k).object_edge  = 'software_id';
-e(k).object_assertion = '';
-e(k).isa_bridges  = true;
-e(k).edges        = cell(0,2);
-% `file_patterns` is the field on a flat schema (did-schema [field renames
-% for consistency], Jess Haley, 2026-12-01): a ONE-ENTRY LIST where
-% `file_regex` was text, so the reader (ndi.daq.metadatareader) unwraps it.
-e(k).fields       = {'tab_separated_file_parameter', {'file_regex', 'metadata_file_pattern', 'file_patterns'}};
-
-% ---- daqreader -> acquisition_reader ---------------------------------
-% `daqreader_ndr` folds into this too (the reader subtype was encoded in
-% the class name and is already discriminated by the class string).
-% v1 `daqreader.reader_string` keeps its name on acquisition_reader, so
-% there is no field row -- only the object key moves, from the field to
-% the software entity.
-k = k + 1;
-e(k).concept      = 'daqreader';
-e(k).v1_class     = 'daqreader';
-e(k).eta_class    = 'acquisition_reader';
-e(k).object_field = 'ndi_daqreader_class';
-e(k).object_edge  = 'software_id';
-e(k).object_assertion = '';
-e(k).isa_bridges  = true;
-e(k).edges        = cell(0,2);
-% BOTH v1 READER CLASSES LAND HERE, so both their field spellings are
-% listed on this one row. `daqreader.reader_string` keeps its name;
-% `daqreader_ndr.ndr_reader_string` becomes `reader_string` too
-% (+migrators_j/daqreader_ndr.m: "ndr_reader_string ->
-% daqreader.reader_string"). A v1 `daqreader_ndr` document matches no
-% entry at all -- it is not any row's v1_class -- so ndi.vintage.field
-% falls through to reading the block named after its own class, which is
-% exactly the untouched v1 behaviour.
-e(k).fields       = {'ndr_reader_string', 'reader_string'};
-
-% ---- syncgraph -> clock_alignment_policy -----------------------------
-k = k + 1;
-e(k).concept      = 'syncgraph';
-e(k).v1_class     = 'syncgraph';
-e(k).eta_class    = 'clock_alignment_policy';
-e(k).object_field = 'ndi_syncgraph_class';
-e(k).object_edge  = 'software_id';
-e(k).object_assertion = '';
-e(k).isa_bridges  = true;
-e(k).edges        = {'syncrule_id', {'clock_alignment_configuration_id', ...
-                                    'clock_alignment_configuration'}};
-e(k).fields       = cell(0,2);
-
-% ---- syncrule -> clock_alignment_configuration -----------------------
-% `parameters` is NOT a field rename: V_eta exploded the bag into typed
-% fields and links the device pair as `input_id` / `output_id` (Decided by
-% Jess Haley, 2026-11-10 [sync configuration edges are input and output];
-% before did-schema renames them, `from_acquisition_system_id` /
-% `to_acquisition_system_id`; earlier still, two `acquisition_channels`
-% documents). ndi.vintage.syncruleParameters does that reassembly, reading
-% both shapes; there is no one-to-one row to put here.
-k = k + 1;
-e(k).concept      = 'syncrule';
-e(k).v1_class     = 'syncrule';
-e(k).eta_class    = 'clock_alignment_configuration';
-e(k).object_field = 'ndi_syncrule_class';
-e(k).object_edge  = 'software_id';
-e(k).object_assertion = '';
-e(k).isa_bridges  = true;
-e(k).edges        = {'acquisition_channels', {'acquisition_channels_id', ...
-                                             'acquisition_channels'}};
-e(k).fields       = cell(0,2);
+% ---- the six rig and clock configuration rows are gone ---------------
+% daqsystem, filenavigator, daqmetadatareader, daqreader, syncgraph and
+% syncrule had rows here for the classes V_eta once migrated them to
+% (acquisition_configuration / acquisition_system, epoch_file_pattern,
+% epoch_parameter_reader / acquisition_metadata_reader, acquisition_reader,
+% clock_alignment_policy, clock_alignment_configuration). Those classes are
+% removed (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+% 2026-12-15 [configuration shape removed]): a rig is its device entity and
+% the facts stated about it, and no document of those classes is written or
+% read. A v1 document of the six classes reads as before, through the v1
+% path every reader takes for a class with no row.
 
 % ---- element -> subject (+ satellites) -------------------------------
 % THE ONE ENTRY WHOSE `isa_bridges` IS FALSE, and the reason is the whole
-% difference between this row and the six above. Those six renamed a class
-% to a class NDI uses for nothing else, so `isa acquisition_system` finds
-% daq systems and only daq systems. `element` became `subject` -- and NOT
+% difference between this row and the others. They renamed a class to a
+% class NDI uses for nothing else, so bridging `isa` finds that concept
+% and only it. `element` became `subject` -- and NOT
 % every subject was an element. In PRED, migrating 2 elements plus 1
 % animal yields THREE subject documents, so bridging `isa element` onto
 % `isa subject` would return the animal as a probe.
@@ -334,11 +221,13 @@ e(k).fields       = cell(0,2);   % see above -- a shape change, not a rename
 % did-schema #88, Decided by Jess Haley, 2026-10-22 [ingested epochs found]
 % (V_eta_epoch_plan.md, "B1a"): the classic navigator's
 % `isa epochfiles_ingested & depends_on filenavigator_id` query must find a
-% migrated `ingestion_manifest`, which points at the SAME id by
-% `epoch_file_pattern_id` (the navigator's epoch_file_pattern keeps its v1
-% id). ndi.vintage.ingestedQuery builds that query from this row.
-% NOT AN NDI OBJECT TYPE (no object_field): the row is the class rename,
-% the edge rename, and `files`, which keeps its name. The epoch id and the
+% migrated `ingestion_manifest`. A manifest names its rig's device by
+% `acquisition_system_id` (ndi.vintage.ingestedQuery's SYSTEMID); the
+% `epoch_file_pattern_id` edge it once carried is gone with the
+% configuration shape ([configuration shape removed], 2026-12-15), so the
+% row renames no edge.
+% NOT AN NDI OBJECT TYPE (no object_field): the row is the class rename
+% and `files`, which keeps its name. The epoch id and the
 % probe map are SHAPE changes, not renames -- the id moved to the `epoch`
 % entity the `epoch_id` edge names, and the probe map was decomposed into
 % statements -- so they are read by ndi.vintage.ingestedEpochs, not by
@@ -351,7 +240,7 @@ e(k).object_field = '';
 e(k).object_edge  = '';
 e(k).object_assertion = '';
 e(k).isa_bridges  = true;   % ingestion_manifest is the target of nothing else
-e(k).edges        = {'filenavigator_id', 'epoch_file_pattern_id'};
+e(k).edges        = cell(0,2);
 e(k).fields       = {'files', 'files'};
 
 cached = e;

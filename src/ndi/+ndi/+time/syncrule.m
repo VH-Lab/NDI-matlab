@@ -18,19 +18,9 @@ classdef syncrule < ndi.ido & ndi.documentservice
             %
             parameters = [];
             if nargin==2 & isa(varargin{1},'ndi.session') & isa(varargin{2},'ndi.document')
-                % BOTH VINTAGES, and this one is not a rename. V_eta
-                % EXPLODES the `parameters` bag: four entries become typed
-                % fields on `clock_alignment_configuration`, the device
-                % pair moves out into two `acquisition_channels`
-                % documents, and `errorOnFailure` is dropped outright. The
-                % v1 read below is what ndi.vintage.syncruleParameters
-                % performs unchanged for a v1 document, so nothing about
-                % the old path moves.
-                %
-                % `class(ndi_syncrule_obj)` is the CONCRETE SUBCLASS here
-                % even though this is the superclass constructor, which is
-                % what lets the reconstruction build the exact parameter
-                % set that subclass's `isvalidparameters` demands.
+                % a v1 syncrule document (ndi.vintage.syncruleParameters;
+                % the V_eta clock_alignment_configuration is gone,
+                % [configuration shape removed], 2026-12-15)
                 parameters = ndi.vintage.syncruleParameters(varargin{2}, ...
                     varargin{1}, class(ndi_syncrule_obj));
                 ndi_syncrule_obj.identifier = ndi.document.idOf(varargin{2}.document_properties);

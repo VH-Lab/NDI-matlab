@@ -93,8 +93,7 @@ end
 end
 
 function k = spellingKey(name)
-% compared without case, spaces, hyphens or underscores, as
-% ndi.vintage.syncruleParameters compares method parameter labels
+% compared without case, spaces, hyphens or underscores
 k = lower(regexprep(char(name), '[\s_-]', ''));
 end
 

@@ -245,10 +245,7 @@ for k = 1:numel(docs)
     if ~isempty(epochDoc)
         epochId = localIdentifier(epochDoc.document_properties);
     end
-    patternId = docs{k}.dependency_value('epoch_file_pattern_id', 'ErrorIfNotFound', 0);
-    if isempty(patternId)
-        patternId = docs{k}.dependency_value('filenavigator_id', 'ErrorIfNotFound', 0);
-    end
+    patternId = docs{k}.dependency_value('filenavigator_id', 'ErrorIfNotFound', 0);
     if isempty(patternId)
         % once rigs are stated the manifest names its rig's device
         % (`acquisition_system_id`; [clock alignment edge names] (2), Jess
@@ -675,8 +672,10 @@ cache.subjectString(sId) = s;
 end
 
 function [tf, cache] = isOwnSystem(S, sysId, acId, patternId, cache)
-% Is the row's acquisition system the one whose epoch file pattern is
-% PATTERNID? True when either is not stated.
+% Is the row's acquisition system the one whose file navigator (a v1
+% daqsystem's) or device (a stated rig's) is PATTERNID? True when either is
+% not stated. (No configuration names an epoch file pattern: [configuration
+% shape removed], 2026-12-15.)
 % The system is read first, whatever PATTERNID (systemDoc), so the
 % row's devicestring (deviceString, ndi.vintage.wiredDeviceString) finds it
 % in the cache.
@@ -691,10 +690,7 @@ end
 if isempty(patternId) || isempty(sys)
     return;
 end
-p = sys.dependency_value('epoch_file_pattern_id', 'ErrorIfNotFound', 0);
-if isempty(p)
-    p = sys.dependency_value('filenavigator_id', 'ErrorIfNotFound', 0);
-end
+p = sys.dependency_value('filenavigator_id', 'ErrorIfNotFound', 0);
 if isempty(p) && ~ndi.v2.hasBlock(sys.document_properties, 'daqsystem')
     % a stated rig: the wiring's parent is the rig's device, which the
     % manifest names by `acquisition_system_id` (PATTERNID then); a row is

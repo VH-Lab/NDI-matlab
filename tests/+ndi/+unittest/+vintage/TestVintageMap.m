@@ -27,11 +27,12 @@ classdef TestVintageMap < matlab.unittest.TestCase
             % (struct('fields',{cell(0,2)}) yields a 0x2 EMPTY struct array,
             % which is why map.m assigns field by field).
             m = ndi.vintage.map();
-            testCase.verifyEqual(numel(m), 9, sprintf( ...
+            % (9 until the six rig and clock configuration rows went with
+            % their classes, [configuration shape removed], 2026-12-15)
+            testCase.verifyEqual(numel(m), 3, sprintf( ...
                 ['ndi.vintage.map declares %d concept(s); this test was ' ...
-                 'written against 9 (daqsystem, filenavigator, ' ...
-                 'daqmetadatareader, daqreader, syncgraph, syncrule, ' ...
-                 'element, element_epoch, epochfiles_ingested)'], numel(m)));
+                 'written against 3 (element, element_epoch, ' ...
+                 'epochfiles_ingested)'], numel(m)));
             for i = 1:numel(m)
                 testCase.verifyNotEmpty(m(i).concept);
                 testCase.verifyNotEmpty(m(i).eta_class);
@@ -133,26 +134,25 @@ classdef TestVintageMap < matlab.unittest.TestCase
                  'keeping `subject` being a mapped name harmless']);
         end
 
-        function testDaqreaderIsMappedBecauseTheNAMESURVIVINGIsNotTheTest(testCase)
-            % THIS ASSERTION USED TO SAY THE OPPOSITE, and the inversion is
-            % the point. `daqreader` was left out of the map on the
-            % reasoning that V_eta "keeps the class name and keeps
-            % ndi_daqreader_class as a field" -- both true of
-            % schemas/V_eta/stable/daqreader.json, which is the v1
-            % TOMBSTONE, and neither true of a migrated document. The
-            % migrator emits `acquisition_reader`
-            % (+migrators_j/daqreader.m:159).
-            %
-            % So the test is not "is the name still in V_eta" but "what
-            % does the migrator emit", and it is written that way round
-            % here so the old reasoning cannot come back.
-            [entry, vintage] = ndi.vintage.entryFor('acquisition_reader');
-            testCase.verifyNotEmpty(entry, ...
-                ['acquisition_reader is unmapped -- ndi.daq.system follows ' ...
-                 'reader_id to one of these and needs its object class']);
-            testCase.verifyEqual(vintage, 'V_eta');
-            testCase.verifyEqual(entry.concept, 'daqreader');
-            testCase.verifyEqual(entry.object_edge, 'software_id');
+        function testTheRetiredConfigurationClassesHaveNoRow(testCase)
+            % did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-15 [configuration shape removed]: the six rig and clock
+            % configuration classes are gone, so neither their v1 concepts
+            % nor their V_eta names have a row, and a v1 document of the six
+            % reads through the v1 path.
+            for c = {'daqsystem', 'filenavigator', 'daqmetadatareader', 'daqreader', ...
+                    'syncgraph', 'syncrule', 'acquisition_configuration', ...
+                    'acquisition_system', 'epoch_file_pattern', 'epoch_parameter_reader', ...
+                    'acquisition_metadata_reader', 'acquisition_reader', ...
+                    'clock_alignment_policy', 'clock_alignment_configuration'}
+                testCase.verifyEmpty(ndi.vintage.entryFor(c{1}), ...
+                    sprintf('%s still has a map row', c{1}));
+            end
+            % the daq system's isa query is the v1 class alone
+            q = ndi.vintage.isaQuery('daqsystem');
+            plain = ndi.query('', 'isa', 'daqsystem', '');
+            testCase.verifyEqual(numel(q.searchstructure), 1);
+            testCase.verifyEqual(q.searchstructure(1).param1, plain.searchstructure(1).param1);
         end
 
         function testIsaQueryRefusesToBridgeElement(testCase)
@@ -170,7 +170,7 @@ classdef TestVintageMap < matlab.unittest.TestCase
         end
 
         function testIsaQueryAsksForBothVintages(testCase)
-            q = ndi.vintage.isaQuery('daqsystem');
+            q = ndi.vintage.isaQuery('epochfiles_ingested');
             % `did.query` IS the right expectation and `ndi.query` is not,
             % because of an asymmetry inside did.query that this test found
             % by asserting the wrong one first:
@@ -190,32 +190,8 @@ classdef TestVintageMap < matlab.unittest.TestCase
             % the NAMES rather than the structure shape keeps this readable
             % if did.query ever flattens differently.
             txt = jsonencode(ss);
-            testCase.verifySubstring(txt, 'daqsystem');
-            testCase.verifySubstring(txt, 'acquisition_system');
-        end
-
-        function testAcquisitionConfigurationReadsAsTheOldName(testCase)
-            % Decided by Jess Haley, 2026-11-19 [acquisition configuration
-            % renamed] (did-schema docs/plans/did_v2_standing_wiring_plan.md):
-            % `acquisition_system` is renamed `acquisition_configuration`.
-            % NDI reads both names before did-schema renames the class.
-            % (ndi.vintage.acquisitionConfigurationNames and
-            % acquisitionConfigurationQuery are gone with their last callers,
-            % [configuration shape removed], 2026-12-15; the map row stays.)
-            % the daq system's isa query finds v1 and both V2 names
-            txt = jsonencode(ndi.vintage.isaQuery('daqsystem').searchstructure);
-            testCase.verifySubstring(txt, 'daqsystem');
-            testCase.verifySubstring(txt, 'acquisition_system');
-            testCase.verifySubstring(txt, 'acquisition_configuration');
-            % a document of the new class is the daq system's V2 record:
-            % its edges translate and its name is read from its own block
-            cur = ndi.unittest.vintage.TestVintageMap.doc('acquisition_configuration', ...
-                'acquisition_configuration', struct('name', 'intan1'));
-            [entry, vintage] = ndi.vintage.entryFor(cur);
-            testCase.verifyEqual(entry.concept, 'daqsystem');
-            testCase.verifyEqual(vintage, 'V_eta');
-            testCase.verifyEqual(ndi.vintage.edgeName(cur, 'daqreader_id'), 'reader_id');
-            testCase.verifyEqual(ndi.vintage.objectName(cur), 'intan1');
+            testCase.verifySubstring(txt, 'epochfiles_ingested');
+            testCase.verifySubstring(txt, 'ingestion_manifest');
         end
 
         function testIsaQueryOnAnUnrenamedConceptIsUnchanged(testCase)
@@ -231,38 +207,22 @@ classdef TestVintageMap < matlab.unittest.TestCase
                 plain.searchstructure(1).param1);
         end
 
-        function testEdgeNamesTranslateOnlyForEtaDocuments(testCase)
+        function testEdgeNamesPassThroughWithNoRenamedEdge(testCase)
+            % No row renames an edge since [configuration shape removed]
+            % (2026-12-15): a v1 document, and a V_eta document of a mapped
+            % class, are both read by the name asked for.
             v1  = ndi.unittest.vintage.TestVintageMap.doc('daqsystem');
-            eta = ndi.unittest.vintage.TestVintageMap.doc('acquisition_system');
-
             testCase.verifyEqual( ...
                 ndi.vintage.edgeName(v1, 'daqreader_id'), 'daqreader_id', ...
                 'a v1 document must be read exactly as before');
+            man = ndi.unittest.vintage.TestVintageMap.doc('ingestion_manifest');
             testCase.verifyEqual( ...
-                ndi.vintage.edgeName(eta, 'daqreader_id'), 'reader_id');
+                ndi.vintage.edgeName(man, 'filenavigator_id'), 'filenavigator_id');
             testCase.verifyEqual( ...
-                ndi.vintage.edgeName(eta, 'filenavigator_id'), ...
-                'epoch_file_pattern_id');
-            % A row with several V_eta candidates answers with the CURRENT
-            % name when the document carries none of them...
-            testCase.verifyEqual( ...
-                ndi.vintage.edgeName(eta, 'daqmetadatareader_id'), ...
-                'epoch_parameter_reader_id');
-            % ...and with the name the document actually carries otherwise:
-            % the migrators still write the numbered pre-#73 family.
-            older = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'acquisition_system', '', [], ...
-                struct('name', {'acquisition_metadata_reader_1'}, 'value', {'r1'}));
-            testCase.verifyEqual( ...
-                ndi.vintage.edgeName(older, 'daqmetadatareader_id'), ...
-                'acquisition_metadata_reader');
-            % An edge with no row passes through untouched.
-            testCase.verifyEqual( ...
-                ndi.vintage.edgeName(eta, 'something_else_id'), ...
-                'something_else_id');
+                ndi.vintage.edgeName(man, 'something_else_id'), 'something_else_id');
         end
 
-        function testFieldReadsAcrossBothBlockAndFieldRenames(testCase)
+        function testFieldReadsAV1Block(testCase)
             v1blk = struct();
             v1blk.fileparameters = '{''a.rhd''}';
             v1blk.epochprobemap_class = 'ndi.epoch.epochprobemap_daqsystem';
@@ -271,145 +231,17 @@ classdef TestVintageMap < matlab.unittest.TestCase
             [val, found] = ndi.vintage.field(v1, 'epochprobemap_class');
             testCase.verifyTrue(found);
             testCase.verifyEqual(val, 'ndi.epoch.epochprobemap_daqsystem');
-
-            etablk = struct();
-            etablk.data_file_pattern = {'a.rhd'};
-            etablk.epoch_map_format = 'ndi.epoch.epochprobemap_daqsystem';
-            eta = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'epoch_file_pattern', 'epoch_file_pattern', etablk);
-            % BOTH halves move: the BLOCK is epoch_file_pattern and the
-            % FIELD is epoch_map_format. A translation that fixed only one
-            % would read nothing and report `found` false.
-            [val2, found2] = ndi.vintage.field(eta, 'epochprobemap_class');
-            testCase.verifyTrue(found2, ...
-                'the V_eta field did not resolve through both renames');
-            testCase.verifyEqual(val2, 'ndi.epoch.epochprobemap_daqsystem');
-
-            % Absence is DATA, not a fault: v1 leaves these empty for a
-            % navigator with no pattern, so `found` must be false rather
-            % than an error.
-            %
-            % THE FIELD ASKED FOR HERE MATTERS, and the first version of
-            % this test got it wrong in a way worth keeping a note about:
-            % it asked for `fileparameters` and expected false. But
-            % `fileparameters` MAPS to `data_file_pattern`, which the block
-            % above does carry -- so `found` was correctly true and the
-            % test was asserting that the translation had failed. The right
-            % probe is a field whose V_eta counterpart is genuinely absent:
-            % `epochprobemap_fileparameters` -> `epoch_map_pattern`, which
-            % this block does not set.
-            [~, found3] = ndi.vintage.field(eta, 'epochprobemap_fileparameters');
-            testCase.verifyFalse(found3, ...
-                'a field absent from the block must report found=false');
-
-            % ...and the mapped-and-present case is asserted alongside it,
-            % so "false" here can never be produced by a translation that
-            % simply stopped working.
-            [val4, found4] = ndi.vintage.field(eta, 'fileparameters');
-            testCase.verifyTrue(found4, ...
-                'fileparameters -> data_file_pattern did not resolve');
-            testCase.verifyEqual(val4, {'a.rhd'});
-        end
-
-        function testFlatLayoutNamesResolve(testCase)
-            % The names a flat schema gives (did-schema
-            % docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
-            % Haley, 2026-12-01 [field renames for consistency]):
-            % file_patterns, probe_map_patterns, probe_map_class, and
-            % epoch_parameter_reader's file_patterns (a one-entry list).
-            % The map lists them as candidates, so the v1 names read them.
-            efp = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'epoch_file_pattern', 'epoch_file_pattern', ...
-                struct('file_patterns', {{'#.rhd'}}, 'probe_map_patterns', {{'#.epm'}}, ...
-                'probe_map_class', 'ndi.epoch.epochprobemap_daqsystem'));
-            [v, found] = ndi.vintage.field(efp, 'fileparameters');
-            testCase.verifyTrue(found, 'fileparameters -> file_patterns did not resolve');
-            testCase.verifyEqual(v, {'#.rhd'});
-            [v, found] = ndi.vintage.field(efp, 'epochprobemap_fileparameters');
-            testCase.verifyTrue(found, 'epochprobemap_fileparameters -> probe_map_patterns did not resolve');
-            testCase.verifyEqual(v, {'#.epm'});
-            [v, found] = ndi.vintage.field(efp, 'epochprobemap_class');
-            testCase.verifyTrue(found, 'epochprobemap_class -> probe_map_class did not resolve');
-            testCase.verifyEqual(v, 'ndi.epoch.epochprobemap_daqsystem');
-
-            epr = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'epoch_parameter_reader', 'epoch_parameter_reader', ...
-                struct('file_patterns', {{'.*\.tsv\>'}}));
-            [v, found] = ndi.vintage.field(epr, 'tab_separated_file_parameter');
-            testCase.verifyTrue(found, 'tab_separated_file_parameter -> file_patterns did not resolve');
-            testCase.verifyEqual(v, {'.*\.tsv\>'});
-        end
-
-        function testCurrentSchemaNamesResolve(testCase)
-            % did-schema's #73 review renamed what the read path asks for
-            % AFTER the migrators were written: data_file_pattern ->
-            % file_pattern, acquisition_metadata_reader ->
-            % epoch_parameter_reader, metadata_file_pattern -> file_regex.
-            % A document built to today's schema (did2.build, import_V2)
-            % carries the new names; a migrated one carries the old. Both
-            % must read.
-            cur = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'epoch_file_pattern', 'epoch_file_pattern', ...
-                struct('file_pattern', {{'#.mp4'}}));
-            [v, found] = ndi.vintage.field(cur, 'fileparameters');
-            testCase.verifyTrue(found, 'fileparameters -> file_pattern did not resolve');
-            testCase.verifyEqual(v, {'#.mp4'});
-
-            % When a block somehow carries both, the CURRENT name wins.
-            both = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'epoch_file_pattern', 'epoch_file_pattern', ...
-                struct('file_pattern', {{'new'}}, 'data_file_pattern', {{'old'}}));
-            [v, ~] = ndi.vintage.field(both, 'fileparameters');
-            testCase.verifyEqual(v, {'new'});
-
-            [entry, vintage] = ndi.vintage.entryFor('epoch_parameter_reader');
-            testCase.verifyNotEmpty(entry, 'epoch_parameter_reader has no map row');
-            testCase.verifyEqual(entry.concept, 'daqmetadatareader');
-            testCase.verifyEqual(vintage, 'V_eta');
-            [entry2, ~] = ndi.vintage.entryFor('acquisition_metadata_reader');
-            testCase.verifyEqual(entry2.concept, 'daqmetadatareader', ...
-                'the pre-#73 class name must still resolve');
-
-            epr = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'epoch_parameter_reader', 'epoch_parameter_reader', ...
-                struct('file_regex', '.*\.tsv\>'));
-            [v, found] = ndi.vintage.field(epr, 'tab_separated_file_parameter');
-            testCase.verifyTrue(found, 'tab_separated_file_parameter -> file_regex did not resolve');
-            testCase.verifyEqual(v, '.*\.tsv\>');
-
-            % isaQuery asks for the v1 class AND every V_eta name.
-            txt = jsonencode(ndi.vintage.isaQuery('daqmetadatareader').searchstructure);
-            testCase.verifySubstring(txt, '"daqmetadatareader"');
-            testCase.verifySubstring(txt, '"epoch_parameter_reader"');
-            testCase.verifySubstring(txt, '"acquisition_metadata_reader"');
-        end
-
-        function testARepeatedEdgeNameIsAFamily(testCase)
-            % did-schema T15: a family is ONE name repeated, not `_1`, `_2`.
-            % dependency_value_n alone returns only the first of these.
-            deps = struct('name', {'clock_alignment_configuration_id', ...
-                'clock_alignment_configuration_id', 'software_id'}, ...
-                'value', {'c1', 'c2', 's1'});
-            pol = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'clock_alignment_policy', '', [], deps);
-            ids = ndi.vintage.edge_n(pol, 'syncrule_id');
-            testCase.verifyEqual(ids, {'c1', 'c2'});
-
-            % ...while the numbered form the migrators write still reads.
-            deps = struct('name', {'clock_alignment_configuration_1', ...
-                'clock_alignment_configuration_2'}, 'value', {'c1', 'c2'});
-            old = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'clock_alignment_policy', '', [], deps);
-            testCase.verifyEqual(ndi.vintage.edge_n(old, 'syncrule_id'), {'c1', 'c2'});
         end
 
         function testObjectNameReadsEitherHome(testCase)
-            % #73 item 54 moved a system's name from base.name to
-            % acquisition_system.name.
+            % #73 item 54 moved a name from base.name to the class's own
+            % name field (the fixture class is `entity`: the
+            % acquisition_system it once was is gone, [configuration shape
+            % removed], 2026-12-15).
             cur = ndi.unittest.vintage.TestVintageMap.doc( ...
-                'acquisition_system', 'acquisition_system', struct('name', 'camera1'));
+                'entity', 'entity', struct('name', 'camera1'));
             testCase.verifyEqual(ndi.vintage.objectName(cur), 'camera1');
-            old = ndi.unittest.vintage.TestVintageMap.doc('acquisition_system', ...
+            old = ndi.unittest.vintage.TestVintageMap.doc('entity', ...
                 '', [], [], 'intan1');
             testCase.verifyEqual(ndi.vintage.objectName(old), 'intan1');
         end
@@ -419,12 +251,12 @@ classdef TestVintageMap < matlab.unittest.TestCase
             % 2026-10-27): a v2 document's name is read from the class's own
             % name field; base.name is the fallback for documents migrated
             % before. A document carrying both reads the own field.
-            both = ndi.unittest.vintage.TestVintageMap.doc('acquisition_system', ...
-                'acquisition_system', struct('name', 'camera1'), [], 'stale_base_name');
+            both = ndi.unittest.vintage.TestVintageMap.doc('entity', ...
+                'entity', struct('name', 'camera1'), [], 'stale_base_name');
             testCase.verifyEqual(ndi.vintage.objectName(both), 'camera1');
             % an empty own name falls back to base.name
-            emptyOwn = ndi.unittest.vintage.TestVintageMap.doc('acquisition_system', ...
-                'acquisition_system', struct('name', ''), [], 'intan1');
+            emptyOwn = ndi.unittest.vintage.TestVintageMap.doc('entity', ...
+                'entity', struct('name', ''), [], 'intan1');
             testCase.verifyEqual(ndi.vintage.objectName(emptyOwn), 'intan1');
             % v1 `daqsystem` has no own name field: base.name
             v1 = ndi.unittest.vintage.TestVintageMap.doc('daqsystem', ...
@@ -453,12 +285,6 @@ classdef TestVintageMap < matlab.unittest.TestCase
                 'daqsystem', struct('something', 'else'));
             testCase.verifyError(@() ndi.vintage.objectClass(v1, []), ...
                 'NDI:vintage:noObjectClassField');
-
-            % ...and a V_eta document with no software edge says which edge
-            % is missing rather than constructing nothing.
-            eta = ndi.unittest.vintage.TestVintageMap.doc('acquisition_system');
-            testCase.verifyError(@() ndi.vintage.objectClass(eta, []), ...
-                'NDI:vintage:noSoftwareEdge');
         end
 
     end
