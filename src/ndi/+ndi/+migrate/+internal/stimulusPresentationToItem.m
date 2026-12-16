@@ -301,14 +301,17 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %         every trial along the presentation dimension (OBI:0000807), beside
 %         `onset time` and `offset time`": 'setup start time' and 'shutdown
 %         end time' ([terms owed by today's decisions] (2) and (3)), in
-%         om:second-Time, by name until minted. A setup or shutdown time
+%         om:second-Time, written by node (EMPTY:0000579, EMPTY:0000580)
+%         with the T19 check left as the caller set it ([term check stays
+%         on in NDI's second pass], 2026-12-16). A setup or shutdown time
 %         that is not a finite number is not written (REPORT.setup_shutdown).
 %     (b) "`stimevents` become observations about the stimulator (the
 %         presentation's `instrument_id` device entity), one per event
 %         channel, holding the event times in a data body with the trial
 %         each event was collected for as a covariate": channel 1 'display
 %         frame time', channel 2 'display refresh time' ([terms owed by
-%         today's decisions] (4), (5)). This function plans them
+%         today's decisions] (4), (5); EMPTY:0000581, EMPTY:0000582). This
+%         function plans them
 %         (REPORT.stimulus_events: per channel the raw event times and the
 %         0-based trial positions); ndi.migrate.local writes them after the
 %         epoch fold, on the manipulation's time and with the onsets' shift
@@ -753,7 +756,7 @@ report.trial_positions = value.item;
 [timing, report] = presentationTimes(block, ...
     options.PresentationTimeFile, numel(order), report);
 [control, report] = controlCovariate(options.ControlRecords, numel(order), true, report);
-[dims, covs, pending] = presentationAxes(numel(order), timing.onsets, timing.offsets, ...
+[dims, covs] = presentationAxes(numel(order), timing.onsets, timing.offsets, ...
     control, timing.setups, timing.shutdowns);
 [softwareBodies, swIds, report] = presentationSoftware(v1Body, report);
 [controlCalcs, calcSoftware, report] = controlCalculations( ...
@@ -762,7 +765,7 @@ softwareBodies = [softwareBodies, calcSoftware];
 
 manipBody = itemBody(report.standalone, presentationId, sessionId, datestamp, ...
     entityId, stimulatorId, itemIds, value, dims, covs, report.distributive, ...
-    notesText, swIds, [], pending);
+    notesText, swIds, []);
 report = stimulusEventPlan(timing, report, stimulatorId);
 report = inlineTimingNotPlaced(block, report);
 [manipBody, report] = carryFiles(manipBody, v1Body, report);
@@ -1070,7 +1073,7 @@ end
 
 function b = itemBody(standalone, presentationId, sessionId, datestamp, ...
         entityId, stimulatorId, itemIds, value, dims, covs, distributive, notes, ...
-        swIds, methodParams, pending)
+        swIds, methodParams)
 if nargin < 12
     notes = '';
 end
@@ -1080,16 +1083,10 @@ end
 if nargin < 14
     methodParams = [];
 end
-if nargin < 15
-    pending = false;
-end
-restore = onCleanup(@() []); %#ok<NASGU>
-if pending
-    % the covariates name a decided term still to be registered (the setup
-    % start and shutdown end times, [terms owed by today's decisions]): the
-    % T19 check is off while this document is built (VH-Lab/NDI-matlab#1399)
-    restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
-end
+% The T19 TermRegistry check is left as the caller set it: every term this
+% document carries is registered and written by node ([term check stays on
+% in NDI's second pass], Jess Haley, 2026-12-16, did-schema
+% did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1399).
 if standalone
     b = standaloneItem(presentationId, sessionId, datestamp, itemIds, value, dims, covs);
 else
@@ -1228,7 +1225,7 @@ m = removeEdge(m, 'time_reference_id');
 m = addEdge(m, did2.convert.mintSessionDuring('marker'), presentationId);
 end
 
-function [dims, covs, pending] = presentationAxes(n, onsets, offsets, control, setups, shutdowns)
+function [dims, covs] = presentationAxes(n, onsets, offsets, control, setups, shutdowns)
 %PRESENTATIONAXES The item value's one dimension (a presentation, N of them)
 %   and its covariates along it (did-schema data_body plan AMENDMENT 6): onset
 %   time and offset time (seconds) when known, setup start time and shutdown
@@ -1237,14 +1234,13 @@ function [dims, covs, pending] = presentationAxes(n, onsets, offsets, control, s
 %   placed. Terms: Decided by Jess Haley, 2026-10-22 [presentation dimension
 %   term] (OBI:0000807) and [onset and offset terms] (EMPTY:0000368 /
 %   EMPTY:0000369), did-schema V_eta_data_body_model_plan.md. The unit is
-%   the registered om:second-Time, node and name, so the T19 TermRegistry
-%   check is left as the caller set it (VH-Lab/NDI-matlab#1399), except for
-%   the setup and shutdown covariates: their variables are decided ([terms
-%   owed by today's decisions] (2) and (3), Jess Haley, 2026-12-11) and not
-%   yet registered, so they are built by name with the check off, and
-%   PENDING is true so the document holding them is built the same way.
+%   the registered om:second-Time, node and name. The setup and shutdown
+%   covariates' variables ([terms owed by today's decisions] (2) and (3),
+%   Jess Haley, 2026-12-11) are registered as EMPTY:0000579 and
+%   EMPTY:0000580 and written by node, so the T19 TermRegistry check is left
+%   as the caller set it for every covariate ([term check stays on in NDI's
+%   second pass], Jess Haley, 2026-12-16; VH-Lab/NDI-matlab#1399).
 dims = did2.build.list(did2.build.dimension(presentationTerm(), n));
-pending = false;
 c = {};
 if ~isempty(onsets)
     c{end+1} = did2.build.covariate(onsetTimeTerm(), 0, ...
@@ -1255,13 +1251,10 @@ if ~isempty(offsets)
         'Value', double(offsets(:)'), 'Unit', secondTerm());
 end
 if ~isempty(setups) && ~isempty(shutdowns)
-    restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
     c{end+1} = did2.build.covariate(setupStartTimeTerm(), 0, ...
         'Value', double(setups(:)'), 'Unit', secondTerm());
     c{end+1} = did2.build.covariate(shutdownEndTimeTerm(), 0, ...
         'Value', double(shutdowns(:)'), 'Unit', secondTerm());
-    clear restore
-    pending = true;
 end
 if ~isempty(control)
     c{end+1} = did2.build.covariate(controlConditionTerm(), 0, ...

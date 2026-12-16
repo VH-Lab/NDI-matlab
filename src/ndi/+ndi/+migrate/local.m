@@ -4492,9 +4492,13 @@ function [convertResult, report] = resolveStimulatorEvents(convertResult, plans,
 %   would put one event in two trials)"; and [presentation file decoded]:
 %   "the v1 binary is no longer carried on `manipulation` or `item`". The
 %   variables are [terms owed by today's decisions] (4) "display frame time"
-%   (channel 1) and (5) "display refresh time" (channel 2), new EMPTY terms
-%   written by name until minted, so the T19 check is off while they are
-%   built.
+%   (channel 1) and (5) "display refresh time" (channel 2), registered as
+%   EMPTY:0000581 and EMPTY:0000582 and written by node; the T19
+%   TermRegistry check is left as the caller set it while they are built
+%   and validated ([term check stays on in NDI's second pass], Jess Haley,
+%   2026-12-16, did-schema did_v2_go_forward_class_audit.md;
+%   VH-Lab/NDI-matlab#1399), so a term the registry refuses errors and the
+%   presentation is left as it was and counted in `reverted`.
 %
 %   For each plan (stimulusPresentationToItem REPORT.stimulus_events) whose
 %   manipulation is in the batch:
@@ -4582,7 +4586,6 @@ for p = 1:numel(plans)
     written = {};
     nEvents = 0;
     try
-        restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
         for c = 1:numel(plan.channels)
             ch = plan.channels(c);
             key = sprintf('%s|%d', plan.presentation_id, ch.channel);
@@ -4615,7 +4618,6 @@ for p = 1:numel(plans)
             made = [made, {obs, body}]; %#ok<AGROW>
             nEvents = nEvents + n;
         end
-        clear restore
         ndi.migrate.internal.bodySessions('record', made, sid);
         if isfield(m, 'files')
             files = ndi.migrate.internal.withoutAttachedFile(m.files, 'presentation_time.bin');
@@ -4625,15 +4627,12 @@ for p = 1:numel(plans)
                 m.files = files;
             end
         end
-        restore = ndi.migrate.internal.termRegistryOff(); %#ok<NASGU>
         sub = did2.convert.v1_to_v2([{m}, made], ...
             'Validate', options.Validate, ...
             'SchemaCache', options.SchemaCache, ...
             'TargetVersion', options.TargetVersion, ...
             'Verbose', false);
-        clear restore
     catch ME
-        clear restore
         deleteWritten(written);
         report.reverted = report.reverted + 1;
         report.reverted_reasons{end+1} = [plan.presentation_id ': ' ME.message];
