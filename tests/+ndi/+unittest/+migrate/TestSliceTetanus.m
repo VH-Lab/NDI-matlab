@@ -195,7 +195,10 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
             verifyNumElements(testCase, refs, 4);
             for k = 1:numel(ms)
                 ref = refs{cellfun(@(x) strcmp(ndi.document.idOf(x), dep(ms{k}, 'time_reference_id')), refs)};
-                v = ref.relative_time_reference.value;
+                % the writer writes it flat (UPDATED 2026-12-16: read as a
+                % nested block until [no nested v2 governs stored documents],
+                % Jess Haley, 2026-12-15; did-schema#569)
+                v = ndi.v2.blockStruct(ref, 'relative_time_reference').value;
                 ndi.unittest.migrate.verifyClock(testCase, v.clock, 'exp_global_time');   % by node [clock terms get nodes]
                 verifyGreaterThan(testCase, v.start.seconds, 0);
                 verifyGreaterThan(testCase, v.duration.seconds, 0);
