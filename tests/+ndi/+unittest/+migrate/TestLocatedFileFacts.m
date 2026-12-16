@@ -30,9 +30,9 @@ classdef TestLocatedFileFacts < matlab.unittest.TestCase
             testCase.verifyEqual(rep.bodies_by_location, 1);
             testCase.verifyEqual(rep.files_present, 1);
             testCase.verifyEqual(rep.changed_ids, {'b1'});
-            testCase.verifyEqual(out{1}.data_body.size_bytes, 10);
-            testCase.verifyEqual(out{1}.data_body.content_hash, ndi.fun.file.MD5(p));
-            testCase.verifyEqual(out{1}.data_body.hash_algorithm, 'MD5');
+            testCase.verifyEqual(out{1}.size_bytes, 10);
+            testCase.verifyEqual(out{1}.content_hash, ndi.fun.file.MD5(p));
+            testCase.verifyEqual(out{1}.hash_algorithm, 'MD5');
         end
 
         function testAnAbsentFileIsCountedAndLeftAsRecorded(testCase)
@@ -54,10 +54,15 @@ classdef TestLocatedFileFacts < matlab.unittest.TestCase
 end
 
 function b = locatedBody(id, path)
+% a flat opaque_body recorded by location (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+% 2026-12-15 [no nested v2 governs stored documents]; did-schema#569): `id`
+% and data_body's fields at the top level, under their flat names
 b = struct();
 b.document_class = struct('class_name', 'opaque_body');
-b.base = struct('id', id);
-b.data_body = struct('filename', 'f', 'content_hash', '');
+b.id = id;
+b.(ndi.v2.flatFieldName('data_body', 'filename')) = 'f';
+b.content_hash = '';
 b.files = struct('file_list', {{'body_data_0'}}, 'file_info', struct('name', 'body_data_0', ...
     'locations', struct('delete_original', 0, 'uid', 'u', 'location', path, ...
     'parameters', '', 'location_type', 'file', 'ingest', 0)));

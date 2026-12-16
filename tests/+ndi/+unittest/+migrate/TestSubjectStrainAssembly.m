@@ -1018,15 +1018,24 @@ classdef TestSubjectStrainAssembly < matlab.unittest.TestCase
         function testPreEightyEightAssertionsAreStillRead(testCase)
             % pass-1 output from a pre-#88 DID-matlab: term_assertion,
             % subject_id, subject_statement. Read the same way; written #88.
+            % The fixture's #88 assertions are flat; the pre-#88 body is
+            % nested (base, subject_statement and term blocks), so it is
+            % built here from each one's fields.
             [v1, mig] = twoRatsSameGenotype();
             for k = 1:numel(mig)
                 if strcmp(mig{k}.document_class.class_name, 'assertion')
-                    mig{k}.document_class.class_name = 'term_assertion';
-                    mig{k}.document_class.superclasses = struct( ...
+                    a = mig{k};
+                    pre = struct();
+                    pre.document_class = a.document_class;
+                    pre.document_class.class_name = 'term_assertion';
+                    pre.document_class.superclasses = struct( ...
                         'class_name', 'subject_assertion', 'class_version', '1.0.0');
-                    mig{k}.depends_on = dep('subject_id', depValue(mig{k}, 'entity_id'));
-                    mig{k}.subject_statement = ndi.v2.blockStruct(mig{k}, 'statement');
-                    mig{k} = rmfield(mig{k}, 'statement');
+                    pre.depends_on = dep('subject_id', depValue(a, 'entity_id'));
+                    pre.base = struct('id', a.id, 'session_id', sessionOf(a), ...
+                        'creation_timestamp', a.(stampName(a)));
+                    pre.subject_statement = struct('variable', a.variable);
+                    pre.term = struct('value', a.(ndi.v2.valueCellName('term')));
+                    mig{k} = pre;
                 end
             end
             [~, minted, report] = ndi.migrate.internal.subjectStrainAssembly(v1, mig);
@@ -1370,57 +1379,70 @@ switch typeName
 end
 end
 
+% The migrated (v2) fixtures below are FLAT documents (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+% 2026-12-15 [no nested v2 governs stored documents];
+% Waltham-Data-Science/did-schema#569): the envelope, the root's `id` and
+% creation timestamp, and each class's fields at the top level under the
+% names the loaded schema gives them (ndi.v2.flatFieldName,
+% ndi.v2.valueCellName). The session each was written in is a `session_id`
+% edge, which ndi.v2.sessionIdOf reads. The did_v1 bodies (omDoc) keep their
+% class blocks: a v1 document is nested.
+
 function b = assertionDoc(id, sessionId, subjectId, variableName, node, name)
 %ASSERTIONDOC What did2.convert.migrators_j.openminds_subject emits on
-%   did-schema #88: an `assertion` with the `term` value kind, the source id
-%   PRESERVED (the join this pass depends on), ONE `entity_id` edge to the
-%   subject, the variable on the `statement` block and the value on the `term`
-%   block.
-b = struct();
-b.document_class = dc('assertion', {'statement', 'base', 'term', 'value', 'data'});
+%   did-schema #88, flat: an `assertion` with the `term` value kind, the
+%   source id PRESERVED (the join this pass depends on), ONE `entity_id` edge
+%   to the subject, the statement's variable and the `term` cell.
+b = flatDoc('assertion', {'statement', ndi.v2.rootClassName(), 'term', 'value', 'data'}, ...
+    id, [dep('entity_id', subjectId), sessionEdge(sessionId)]);
 b.document_class.schema_version = 'did_v2';
-b.depends_on = dep('entity_id', subjectId);
-b.base = struct('id', id, 'session_id', sessionId, ...
-    'creation_timestamp', '2024-06-01T12:00:00.000Z');
-b.statement = struct('variable', struct('node', '', 'name', variableName));
-b.term = struct('value', struct('node', node, 'name', name));
+b.variable = struct('node', '', 'name', variableName);
+b.(ndi.v2.valueCellName('term')) = struct('node', node, 'name', name);
 end
 
 function d = datasetEntity(id)
-%DATASETENTITY A did-schema #88 `entity` of type dataset (its id is the
-%   dataset's session id).
-d = struct();
-d.document_class = dc('entity', {'base'});
+%DATASETENTITY A did-schema #88 `entity` of type dataset, flat. Its id is
+%   the dataset's session id: ndi.v2.sessionIdOf reads a dataset entity's own
+%   id as its session.
+d = flatDoc('entity', {ndi.v2.rootClassName()}, id, struct('name', {}, 'value', {}));
 d.document_class.schema_version = 'did_v2';
-d.depends_on = struct('name', {}, 'value', {});
-d.base = struct('id', id, 'session_id', id, ...
-    'creation_timestamp', '2024-06-01T12:00:00.000Z');
-d.entity = struct('type', struct('node', '', 'name', 'dataset'), 'name', 'ds');
+d.(ndi.v2.flatFieldName('entity', 'type')) = struct('node', 'NCIT:C47824', 'name', 'dataset');
+d.name = 'ds';
 end
 
 function b = subjectDoc(id)
-%SUBJECTDOC What did2.convert.migrators_j.subject emits on #88: an `entity`
-%   of type `organism`, id preserved.
-b = struct();
-b.document_class = dc('entity', {'base'});
+%SUBJECTDOC What did2.convert.migrators_j.subject emits on #88, flat: an
+%   `entity` of type `organism`, id preserved.
+b = flatDoc('entity', {ndi.v2.rootClassName()}, id, sessionEdge('sess_A'));
 b.document_class.schema_version = 'did_v2';
-b.depends_on = struct('name', {}, 'value', {});
-b.base = struct('id', id, 'session_id', 'sess_A', ...
-    'creation_timestamp', '2024-06-01T12:00:00.000Z');
-b.entity = struct('type', struct('node', '', 'name', 'organism'), ...
-    'local_identifier', id);
+b.(ndi.v2.flatFieldName('entity', 'type')) = struct('node', '', 'name', 'organism');
+b.local_identifier = id;
 end
 
 function b = relationDoc(id, sessionId, targetId)
 %RELATIONDOC Any document with an inbound edge onto TARGETID -- the "pinned"
-%   case. Nothing is removed that anything points at.
+%   case. Nothing is removed that anything points at. Flat.
+b = flatDoc('directed_relation', {'relation', ndi.v2.rootClassName()}, id, ...
+    [dep('child_id', targetId), dep('parent_id', 'someone_else'), sessionEdge(sessionId)]);
+b.relation = struct('node', 'BFO:0000050', 'name', 'part_of');
+end
+
+function b = flatDoc(className, supers, id, deps)
+%FLATDOC The envelope and the root's fields of a flat v2 document.
 b = struct();
-b.document_class = dc('directed_relation', {'relation', 'base'});
-b.depends_on = [dep('child_id', targetId), dep('parent_id', 'someone_else')];
-b.base = struct('id', id, 'session_id', sessionId, ...
-    'creation_timestamp', '2024-06-01T12:00:00.000Z');
-b.directed_relation = struct('relation', ...
-    struct('node', 'BFO:0000050', 'name', 'part_of'));
+b.document_class = dc(className, supers);
+b.depends_on = deps;
+b.id = id;
+b.(ndi.v2.flatFieldName('base', 'creation_timestamp')) = '2024-06-01T12:00:00.000Z';
+end
+
+function e = sessionEdge(sessionId)
+%SESSIONEDGE The `session_id` edge to SESSIONID (none when it is empty).
+e = struct('name', {}, 'value', {});
+if ~isempty(sessionId)
+    e = dep('session_id', sessionId);
+end
 end
 
 function d = dep(name, value)
@@ -1521,9 +1543,13 @@ end
 end
 
 function mig = resubject(mig, id, subjectId)
+% the assertion's `entity_id` edge names SUBJECTID; its other edges (its
+% session) stay
 for k = 1:numel(mig)
     if strcmp(ndi.document.idOf(mig{k}), id)
-        mig{k}.depends_on = dep('entity_id', subjectId);
+        d = mig{k}.depends_on;
+        d(strcmp({d.name}, 'entity_id')) = [];
+        mig{k}.depends_on = [dep('entity_id', subjectId), d];
         return;
     end
 end
