@@ -58,8 +58,9 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
             end
             [ev, epochName] = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.projectorEvents(epochfiles);
 
-            timestamps = {};
-            data = {};
+            timestamps = cell(1,numel(channel));
+            data = cell(1,numel(channel));
+            isEvent = true(1,numel(channel)); % metadata (md) channels return nothing
             for i=1:numel(channel)
                 switch (ndi.daq.system.mfdaq.mfdaq_prefix(channeltype{i}))
                     case 'mk'
@@ -77,28 +78,31 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
                                 error('ndi:setup:daq:reader:mfdaq:stimulus:vhlabprojectorspike2:UnknownChannel', ...
                                     'Unknown marker channel mk%d in epoch %s.', channel(i), epochName);
                         end
-                        timestamps{end+1} = time1(:); %#ok<AGROW>
-                        data{end+1} = data1(:); %#ok<AGROW>
+                        timestamps{i} = time1(:);
+                        data{i} = data1(:);
                     case 'e'
                         switch channel(i)
                             case 1
-                                timestamps{end+1} = ev.frames(:); %#ok<AGROW>
+                                timestamps{i} = ev.frames(:);
                             case 2
-                                timestamps{end+1} = zeros(0,1); %#ok<AGROW>
+                                timestamps{i} = zeros(0,1);
                             case 3
-                                timestamps{end+1} = ev.setup(:); %#ok<AGROW>
+                                timestamps{i} = ev.setup(:);
                             otherwise
                                 error('ndi:setup:daq:reader:mfdaq:stimulus:vhlabprojectorspike2:UnknownChannel', ...
                                     'Unknown event channel e%d in epoch %s.', channel(i), epochName);
                         end
-                        data{end+1} = ones(size(timestamps{end})); %#ok<AGROW>
+                        data{i} = ones(size(timestamps{i}));
                     case 'md'
+                        isEvent(i) = false;
                     otherwise
                         error('ndi:setup:daq:reader:mfdaq:stimulus:vhlabprojectorspike2:UnknownChannel', ...
                             'Unknown channel type %s.', channeltype{i});
                 end
             end
 
+            timestamps = timestamps(isEvent);
+            data = data(isEvent);
             for i=1:numel(timestamps)
                 inds_here = find(timestamps{i}>=t0 & timestamps{i}<=t1);
                 timestamps{i} = timestamps{i}(inds_here);
