@@ -41,7 +41,7 @@ classdef NewStimStims < ndi.daq.metadatareader
             % see ndi.daq.metadatareader.NewStimStims.imageNameParameters.
             [parentdir,filename,ext] = fileparts(file);
             if strcmp([filename ext], 'stims.mat')
-                [ss,mti]=getstimscript(parentdir);
+                ss = getstimscript(parentdir);
             else
                 g = load(file, '-mat');
                 ss = g.saveScript;

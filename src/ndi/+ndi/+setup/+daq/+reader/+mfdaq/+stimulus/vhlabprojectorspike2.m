@@ -46,7 +46,7 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
             obj = obj@ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2(varargin{:});
         end % vhlabprojectorspike2()
 
-        function [timestamps,data] = readevents_epochsamples_native(obj, channeltype, channel, epochfiles, t0, t1)
+        function [timestamps,data] = readevents_epochsamples_native(~, channeltype, channel, epochfiles, t0, t1)
             %  READEVENTS_EPOCHSAMPLES_NATIVE - read events or markers of specified channels for a specified epoch
             %
             %  [TIMESTAMPS, DATA] = READEVENTS_EPOCHSAMPLES_NATIVE(SELF, CHANNELTYPE, CHANNEL, EPOCHFILES, T0, T1)
@@ -109,7 +109,7 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
                 data{i} = data{i}(inds_here);
             end
 
-            if numel(data)==1 % if only 1 channel entry to return, make it non-cell
+            if isscalar(data) % if only 1 channel entry to return, make it non-cell
                 timestamps = timestamps{1};
                 data = data{1};
             end
