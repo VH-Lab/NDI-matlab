@@ -651,14 +651,22 @@ end
 
 function s = dropCondition(s, k)
 %DROPCONDITION S without its K-th condition (the field goes when none is left).
-c = ndi.v2.blockOf(s, 'statement', 'conditions', []);   % either layout
+%   S is a flat v2 statement. A body with class blocks is refused
+%   ('ndi:migrate:pathSPromotion:notFlat'), as ndi.v2.setBlockField refuses
+%   one: no v2 document is nested (Decided by Jess Haley, 2026-12-15 [no
+%   nested v2 governs stored documents]; Waltham-Data-Science/did-schema#569),
+%   and no writer on the migration path hands this pass one.
+if ~ndi.v2.isFlatDocument(s)
+    error('ndi:migrate:pathSPromotion:notFlat', ...
+        ['pathSPromotion drops a site condition from a flat v2 statement ' ...
+         '(top-level `id` and `document_class`, no `base` block); the body ' ...
+         '"%s" is not one (did-schema [no nested v2 governs stored documents]).'], ...
+        char(ndi.document.idOf(s)));
+end
+c = ndi.v2.blockOf(s, 'statement', 'conditions', []);
 c(k) = [];
 if isempty(c)
-    if ndi.v2.isFlatDocument(s)
-        s = rmfield(s, 'conditions');
-    else
-        s.statement = rmfield(s.statement, 'conditions');
-    end
+    s = rmfield(s, 'conditions');
 else
     s = ndi.v2.setBlockField(s, 'statement', 'conditions', c);
 end
