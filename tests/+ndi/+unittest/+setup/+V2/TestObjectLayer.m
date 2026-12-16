@@ -1207,6 +1207,89 @@ classdef TestObjectLayer < matlab.unittest.TestCase
                 nDiffer, numel(ids), nEta, first));
         end
 
+        function testACalendarDatedUnframedTimeIsInItsEntitysSessions(testCase)
+            % [a calendar-dated unframed time belongs to its entity's
+            % sessions] (Jess Haley, 2026-12-11, did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md; did-schema #414),
+            % widening [a bare-date manipulation belongs to its entity's
+            % sessions]: an interaction whose time has no frame and is
+            % calendar-dated, directly or by counting from a calendar-dated
+            % time, belongs to every session of the entity it is about. The
+            % line's two Haley cases, both written by the import unchanged:
+            %   - a plate's nematode growth medium pour, known only to be
+            %     before its seeding: a time with an origin (the seeding
+            %     time), "precedes", no number and no frame
+            %     (+haley/manipulationDocuments.m, beforeTime);
+            %   - the readings of a plate filmed more than once (plate 11,
+            %     two videos): an unframed UTC window from the first video's
+            %     start to the last one's end (+haley/observationDocuments.m,
+            %     window).
+            % DID-matlab builds the rule (did2.database.deriveSessionMembership,
+            % VIA bare_date_manipulation); this reads the written session's
+            % session index for both, and checks that the session's own
+            % search finds them.
+            S = testCase.Session;
+            db = S.database;
+            testCase.assumeTrue(ndi.v2.sessionIsStated() && ismethod(db, 'sessionMembership'), ...
+                'membership is not stated, or the database keeps no session index: not measured');
+            sid = S.id();
+            rows = db.sessionMembership();
+            inter = db.search(ndi.query('', 'isa', 'interaction', ''));   % unscoped
+            pours = {};
+            plate11 = {};
+            nUnframed = 0;
+            for k = 1:numel(inter)
+                p = inter{k}.document_properties;
+                [unframed, t] = unframedTime(db, p);
+                if ~unframed
+                    continue;
+                end
+                nUnframed = nUnframed + 1;
+                about = ndi.v2.edgeIds(p, 'entity_id');
+                lid = '';
+                if ~isempty(about)
+                    e = docIn(db, about{1});
+                    if ~isempty(e)
+                        lid = char(ndi.v2.blockOf(e.document_properties, 'entity', 'local_identifier', ''));
+                    end
+                end
+                st = ndi.statement.fromDocument(S, inter{k});
+                var = lower(char(st.variable_name()));
+                if strcmp(var, 'nematode growth medium') && ~isempty(ndi.v2.edgeIds(t, 'origin_id'))
+                    pours{end+1} = inter{k}; %#ok<AGROW>
+                elseif strcmp(lid, 'concentration_assayPlate0011') && isa(st, 'ndi.observation') ...
+                        && isempty(ndi.v2.edgeIds(t, 'origin_id'))
+                    plate11{end+1} = inter{k}; %#ok<AGROW>
+                end
+            end
+            fprintf(['  DENOMINATOR: %d interaction(s), %d timed with no frame; pours timed ' ...
+                'before a dated time %d; plate 11''s window readings %d\n'], ...
+                numel(inter), nUnframed, numel(pours), numel(plate11));
+            testCase.assertNotEmpty(pours, ...
+                'no pour is timed only as before a dated time (nothing measured)');
+            testCase.assertNotEmpty(plate11, ...
+                'plate 11, filmed twice, has no reading on an unframed window (nothing measured)');
+            cases = [pours, plate11];
+            for k = 1:numel(cases)
+                d = cases{k};
+                id = char(d.id());
+                about = ndi.v2.edgeIds(d.document_properties, 'entity_id');
+                testCase.assertNotEmpty(about, sprintf('%s names no entity', id));
+                own = db.sessionsOf(id);
+                ofEntity = db.sessionsOf(about{1});
+                testCase.verifyNotEmpty(ofEntity, sprintf('the entity %s is in no session', about{1}));
+                testCase.verifyTrue(all(ismember(ofEntity, own)), sprintf( ...
+                    '%s is not in every session of its entity (its: %s; the entity''s: %s)', ...
+                    id, strjoin(own, ', '), strjoin(ofEntity, ', ')));
+                testCase.verifyTrue(ismember(sid, own), sprintf('%s is not in the session', id));
+                via = {rows(strcmp({rows.document_id}, id) & strcmp({rows.session_id}, sid)).via};
+                testCase.verifyTrue(ismember('bare_date_manipulation', via), sprintf( ...
+                    '%s is in the session via %s, not by its calendar-dated time', id, strjoin(via, ', ')));
+                testCase.verifyNotEmpty(S.database_search(ndi.v2.idQuery('exact_string', id, '')), ...
+                    sprintf('the session''s own search does not find %s', id));
+            end
+        end
+
         function testInteractionIsAbstract(testCase)
             testCase.verifyTrue(meta.class.fromName('ndi.interaction').Abstract);
         end
@@ -1283,5 +1366,40 @@ if ndi.v2.isFlatDocument(p)
     p = rmfield(p, 'method');
 else
     p.interaction = rmfield(p.interaction, 'method');
+end
+end
+
+function [unframed, t] = unframedTime(db, p)
+% UNFRAMED is true when the interaction P has a time and no frame names it:
+% neither P (an inline time's frame) nor the one shared time P names by
+% time_reference_id has a frame_id. T is that time's properties (P for an
+% inline time); [] when P has no time.
+t = [];
+unframed = false;
+if ~isempty(ndi.v2.edgeIds(p, 'frame_id'))
+    return;
+end
+tid = ndi.v2.edgeIds(p, 'time_reference_id');
+if isempty(tid)
+    if isempty(ndi.v2.blockOf(p, 'interaction', 'time_reference', []))
+        return;
+    end
+    t = p;
+else
+    d = docIn(db, tid{1});
+    if isempty(d)
+        return;
+    end
+    t = d.document_properties;
+end
+unframed = isempty(ndi.v2.edgeIds(t, 'frame_id'));
+end
+
+function d = docIn(db, id)
+% the document ID in database DB, unscoped by session ([] when absent)
+d = [];
+found = db.search(ndi.v2.idQuery('exact_string', char(id), ''));
+if ~isempty(found)
+    d = found{1};
 end
 end
