@@ -8,8 +8,10 @@ classdef TestLinkedSessions < matlab.unittest.TestCase
 %   session -> dataset `included_in` relation (did-schema
 %   V_eta_go_forward_class_audit.md, Jess Haley 2026-10-29 [linked session
 %   link on a direct dataset relation], [linked session link details],
-%   [linked session pathname]): "database linking" with "software class" and
-%   Pathname, or "database ingestion"; converting replaces it. The
+%   [linked session pathname]): "database linking" with its Pathname, or
+%   "database ingestion"; converting replaces it. No "software class" is
+%   written, and every session opens with ndi.session.dir (Jess Haley
+%   2026-12-16 [session membership stores no software class]). The
 %   `linked_session` document is withdrawn ([linked_session withdrawn]) and
 %   not read (Jess Haley 2026-10-31 [older linked_session reader deleted]). Writes
 %   TestHaleyRecordings' synthetic concentration_0001 into a dataset once,
@@ -137,7 +139,10 @@ classdef TestLinkedSessions < matlab.unittest.TestCase
             link = ndi.v2.sessionLinkOf(links{1});
             testCase.verifyEqual(link.parent_id, datasetDocId(testCase.Dataset), ...
                 'the link is on the session -> dataset relation');
-            testCase.verifyEqual(link.software_class, 'ndi.session.dir');
+            % [session membership stores no software class] (Jess Haley,
+            % 2026-12-16) replaced the "software class" this test read here
+            testCase.verifyEmpty(link.software_class, ...
+                'the link stores no "software class" ([session membership stores no software class])');
             testCase.verifyEqual(link.path, ndi.v2.linkPath(folder, testCase.Path));
             testCase.verifyTrue(isAbsolutePath(link.path), ...
                 'a folder outside the dataset''s is recorded absolute');
@@ -230,7 +235,8 @@ classdef TestLinkedSessions < matlab.unittest.TestCase
                 'an ingested session gets the direct relation, method "database ingestion"');
             link = ndi.v2.sessionLinkOf(links{1});
             testCase.verifyEqual(link.parent_id, datasetDocId(ds));
-            testCase.verifyEqual(link.software_class, 'ndi.session.dir');
+            testCase.verifyEmpty(link.software_class, ...
+                'the link stores no "software class" ([session membership stores no software class])');
             testCase.verifyEmpty(link.path, 'an ingested session has no Pathname');
             [refs, ids] = ds.session_list();
             testCase.verifyEqual(sort(refs), sort({'concentration_0001', 'ingested_extra'}));
@@ -239,6 +245,45 @@ classdef TestLinkedSessions < matlab.unittest.TestCase
             S = ds.open_session(ids{strcmp(refs, 'ingested_extra')});
             testCase.verifyEqual(canonical(S.path), canonical(testCase.Path), ...
                 'An ingested session opens from the dataset''s folder.');
+        end
+
+        function testALinkWrittenWithASoftwareClassStillReads(testCase)
+            % Jess Haley 2026-12-16 [session membership stores no software
+            % class] (did-schema did_v2_go_forward_class_audit.md): a link
+            % written before that line holds "software class" (EMPTY:0000401);
+            % it still reads, and the session opens with ndi.session.dir
+            % whatever class the parameter names
+            folder = fullfile(testCase.Root, ['old_' char(ndi.ido.unique_id())]);
+            mkdir(folder);
+            S2 = ndi.setup.V2.createSession(folder, 'old_link');
+            testCase.Dataset.add_linked_session(S2);
+            links = linkRelations(testCase.Dataset, S2.id());
+            testCase.verifyNumElements(links, 1);
+            link = ndi.v2.sessionLinkOf(links{1});
+            testCase.verifyEmpty(link.software_class);
+            % the same link as a writer before the line stored it, naming a
+            % class that does not exist
+            params = did2.build.list( ...
+                did2.build.parameter(ndi.setup.V2.registeredTerm('EMPTY:0000401', ...
+                'software class'), 'Text', 'ndi.session.notAClass'), ...
+                did2.build.parameter(ndi.setup.V2.registeredTerm('NCIT:C47922', ...
+                'Pathname'), 'Text', link.path));
+            old = did2.build.directedRelation(link.child_id, link.parent_id, ...
+                ndi.v2.vocabTerm('relation', 'included_in'), ...
+                'Method', ndi.setup.V2.registeredTerm('EMPTY:0000400', 'database linking'), ...
+                'MethodParameters', params, 'SessionId', testCase.Dataset.id());
+            testCase.Dataset.database_rm(links{1});
+            testCase.Dataset.database_add(ndi.document(old));
+            ds = ndi.dataset.dir(testCase.Path);
+            links = linkRelations(ds, S2.id());
+            testCase.verifyNumElements(links, 1);
+            testCase.verifyEqual(ndi.v2.sessionLinkOf(links{1}).software_class, ...
+                'ndi.session.notAClass', 'the stored parameter still reads');
+            [refs, ids] = ds.session_list();
+            testCase.verifyTrue(ismember('old_link', refs), strjoin(refs, ', '));
+            S = ds.open_session(ids{strcmp(refs, 'old_link')});
+            testCase.verifyClass(S, 'ndi.session.dir', ...
+                'opened with ndi.session.dir, not the class the old link names');
         end
 
         function testAFolderInsideTheDatasetIsRecordedRelative(testCase)
