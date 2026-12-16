@@ -20,6 +20,12 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
 %       2026-12-03); a row with no v1 document is left on the session's time
 %       and counted;
 %     - the refusals are counted as in today's shape.
+%   The v2 bodies are FLAT (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley, 2026-12-15 [no nested v2 governs stored
+%   documents]; Waltham-Data-Science/did-schema#569): `id` and each class's
+%   fields at the top level, the session a `session_id` edge. The v1 bodies a
+%   row carries (v1Bath, a stimulus_presentation) and today's-shape anchor
+%   keep their blocks.
 %   ndi.migrate.local's carry of REPORT.carry is tested end to end by
 %   TestMigrateLocalEta/testABathOnAClockItsEpochHasNoTimeOnIsCarriedAsV1.
 %   And [many onsets are data] (Jess Haley, 2026-11-30, did-schema #306): a
@@ -260,8 +266,8 @@ function [structs, idx] = onsetBatch(t0, asCell)
 [structs, idx] = batch();
 for k = 1:numel(structs)
     if strcmp(ndi.document.idOf(structs{k}), 't_dev')
-        structs{k}.time_reference.value.start.seconds = t0;
-        structs{k}.time_reference.value.('end').seconds = t0 + 9;
+        structs{k}.value.start.seconds = t0;
+        structs{k}.value.('end').seconds = t0 + 9;
     end
 end
 on = struct('variable', struct('node', 'EMPTY:0000368', 'name', 'onset time'), ...
@@ -273,16 +279,16 @@ structs(6) = [];
 if asCell
     ctl = struct('variable', struct('node', 'XCO:0000099', 'name', 'control condition'), ...
         'along', 0, 'logical', [false true]);
-    m.data = struct('covariates', {{on, off, ctl}});
+    m.covariates = {on, off, ctl};
 else
-    m.data = struct('covariates', [on, off]);
+    m.covariates = [on, off];
 end
 structs{end+1} = m;
 end
 
 function v = covariateNumbers(b, node)
 v = [];
-c = b.data.covariates;
+c = b.covariates;
 if ~iscell(c); c = num2cell(c); end
 for k = 1:numel(c)
     if strcmp(c{k}.variable.node, node)
@@ -294,7 +300,7 @@ end
 
 function c = covariateByName(b, name)
 c = [];
-cs = b.data.covariates;
+cs = b.covariates;
 if ~iscell(cs); cs = num2cell(cs); end
 for k = 1:numel(cs)
     if strcmp(cs{k}.variable.name, name)
@@ -323,14 +329,20 @@ dev = time('t_dev', 'ep_1', struct('start', struct('seconds', 0), 'end', struct(
     {'origin_id', 'ep_1'; 'clock_owner_id', 'dev_1'}, dur, []);
 utc5 = time('t_utc5', 'ep_1', struct('start', struct('datetime', '2021-07-23T16:28:23.123456Z'), ...
     'end', struct('datetime', '2021-07-23T16:29:23.123456Z')), {}, dur, 5);
-dose = struct('document_class', struct('class_name', 'manipulation'), ...
-    'base', struct('id', 'dose_1', 'session_id', 'sess'), ...
+% a manipulation with the dose value kind: `data` (where covariates are
+% declared) is in its chain, as the kind's mixins are listed after the
+% direction's (did-schema V_eta_entity_composition_plan.md sec. 1)
+dose = struct('document_class', struct('class_name', 'manipulation', ...
+    'superclasses', struct('class_name', {'interaction', 'statement', ...
+    ndi.v2.rootClassName(), 'dose', 'value', 'data'})), ...
+    'id', 'dose_1', ...
     'depends_on', [struct('name', 'time_reference_id', 'value', 'sess_time'), ...
-    struct('name', 'value_id', 'value', 'form_1')]);
+    struct('name', 'value_id', 'value', 'form_1'), ...
+    struct('name', 'session_id', 'value', 'sess')]);
 manip = dose;
-manip.base.id = 'manip_1';
+manip.id = 'manip_1';
 form = struct('document_class', struct('class_name', 'formulation'), ...
-    'base', struct('id', 'form_1', 'session_id', 'sess'), ...
+    'id', 'form_1', ...
     'depends_on', struct('name', 'session_id', 'value', 'sessdoc'));
 structs = {sess, during, dev, utc5, dose, manip, form};
 idx = struct('session_id', 'sess', 'local_identifier', 't00001', 'epoch_document_id', 'ep_1');
@@ -339,15 +351,16 @@ end
 function t = time(id, frame, value, edges, rel, tol)
 t = struct();
 t.document_class = struct('class_name', 'time_reference');
-t.base = struct('id', id, 'session_id', 'sess');
+t.id = id;
 dep = struct('name', 'frame_id', 'value', frame);
 for k = 1:size(edges, 1)
     dep(end+1) = struct('name', edges{k, 1}, 'value', edges{k, 2}); %#ok<AGROW>
 end
+dep(end+1) = struct('name', 'session_id', 'value', 'sess');
 t.depends_on = dep;
-t.time_reference = struct('origin_relation', rel);
-if ~isempty(fieldnames(value)); t.time_reference.value = value; end
-if ~isempty(tol); t.time_reference.clock_tolerance = struct('seconds', tol); end
+t.origin_relation = rel;
+if ~isempty(fieldnames(value)); t.value = value; end
+if ~isempty(tol); t.clock_tolerance = struct('seconds', tol); end
 end
 
 function r = row(anchorId, epochString, clockName, ids, v1)
