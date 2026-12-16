@@ -16,8 +16,8 @@ function [T, cellT] = wang2026ExperimentTable()
 % T has one row per experiment and the variables:
 %
 %   experimentDate    : the experiment directory name (YYYY-MM-DD)
-%   subjectIdentifier : the ferret's local identifier, "" if not yet known
-%   dateOfBirth       : the ferret's date of birth (YYYY-MM-DD), "" if not known
+%   subjectIdentifier : the ferret's local identifier
+%   dateOfBirth       : the ferret's date of birth (YYYY-MM-DD)
 %   biologicalSex     : "female" (all animals of the study were female)
 %   numCells          : the number of cells of the paper from this day
 %
@@ -35,19 +35,20 @@ function [T, cellT] = wang2026ExperimentTable()
 % wangetal2026.explore.cellRunMap in vhlab-ssncontext-matlab). The ref of cell
 % 15 (2017-06-02) and the sorted unit of each cell are not yet confirmed.
 %
-% The subject identifiers and dates of birth have not been looked up in the
-% VH Lab ferret inventory yet; until they are, pass 'SubjectIdentifier' and
-% 'DateOfBirth' to ndi.setup.conv.vhlab.importWang2026Experiment, or let it
-% use a placeholder identifier.
+% Subjects were matched to experiments from the VH Lab ferret inventory
+% (Ferrets-2026-12-16): in each case exactly one ferret owned by Shen Wang
+% (SW) was removed from the colony on the experiment date, and each of these
+% animals is marked 'virus injection'. The animals were 113-149 days old.
+% The inventory does not record sex; the animals are taken to be female.
 %
 % See also: ndi.setup.conv.vhlab.importWang2026Experiment, ndi.setup.conv.vhlab.importWang2026Study
 
     data = { ...
-        '2017-02-17', "", "", "female", 2; ...
-        '2017-05-19', "", "", "female", 6; ...
-        '2017-05-30', "", "", "female", 6; ...
-        '2017-06-02', "", "", "female", 3; ...
-        '2017-06-08', "", "", "female", 6; ...
+        '2017-02-17', "ferret_307.1343@vhlab.org", "2016-10-27", "female", 2; ...
+        '2017-05-19', "ferret_313.1366@vhlab.org", "2016-12-21", "female", 6; ...
+        '2017-05-30', "ferret_315.1373@vhlab.org", "2017-01-05", "female", 6; ...
+        '2017-06-02', "ferret_315.1374@vhlab.org", "2017-01-04", "female", 3; ...
+        '2017-06-08', "ferret_316.1375@vhlab.org", "2017-01-18", "female", 6; ...
         };
     T = cell2table(data, 'VariableNames', ...
         {'experimentDate', 'subjectIdentifier', 'dateOfBirth', 'biologicalSex', 'numCells'});
