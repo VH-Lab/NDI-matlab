@@ -107,22 +107,44 @@ classdef vhprojectorSpike2Test < matlab.unittest.TestCase
         function testProjectorEventsArePairedWithVisualTriggers(testCase)
             r = fullfile(testCase.sessionDir, 't00001');
             mkdir(r);
-            % visual stimulus onsets in Spike2 time (stimid, onset, frame times)
-            ndi.unittest.setup.daq.vhprojectorSpike2Test.writeText(fullfile(r, 'stimtimes.txt'), ...
-                sprintf('3 100.0 100.0 100.1\n1 105.0 105.0 105.1\n2 110.0 110.0 110.1\n'));
-            % the projector's own clock is 5000 s ahead, with a little jitter
-            MTI2 = ndi.unittest.setup.daq.vhprojectorSpike2Test.makeMTI([3 1 2], 5000 + [100.02 105.03 110.01]);
+            % six visual stimulus onsets in Spike2 time (stimid, onset, frame times)
+            onsets = 100 + 10.8*(0:5);
+            ids = [3 1 2 3 1 2];
+            txt = '';
+            for i = 1:numel(onsets)
+                txt = [txt sprintf('%d %.4f %.4f\n', ids(i), onsets(i), onsets(i))]; %#ok<AGROW>
+            end
+            ndi.unittest.setup.daq.vhprojectorSpike2Test.writeText(fullfile(r, 'stimtimes.txt'), txt);
+            % the projector's clock is 5000 s ahead and runs slow by 1 part in 10^4;
+            % its 4th stimulus started 0.9 s after its trigger
+            late = [0 0 0 0.9 0 0];
+            toAlt = @(t) (t + 5000) * (1 - 1e-4);
+            MTI2 = ndi.unittest.setup.daq.vhprojectorSpike2Test.makeMTI(ids, toAlt(onsets + late));
             saveScript = []; start = 0; %#ok<NASGU>
             save(fullfile(r, 'stims_alt.mat'), 'saveScript', 'MTI2', 'start');
             files = {fullfile(r, 'stimtimes.txt'), fullfile(r, 'stims_alt.mat')};
             ev = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.projectorEvents(files);
-            testCase.verifyEqual(ev.onset, [100; 105; 110], 'AbsTol', 1e-9);
-            testCase.verifyEqual(ev.offset, [101; 106; 111], 'AbsTol', 1e-9);
-            testCase.verifyEqual(ev.setup, [99.5; 104.5; 109.5], 'AbsTol', 1e-9);
-            testCase.verifyEqual(ev.clear, [101.1; 106.1; 111.1], 'AbsTol', 1e-9);
-            testCase.verifyEqual(ev.stimid, [3; 1; 2]);
-            testCase.verifyEqual(numel(ev.frames), 12);
-            testCase.verifyEqual(ev.frames(5:8), 105 + (0:0.25:0.75)', 'AbsTol', 1e-9);
+            % durations are measured on the projector's (slow) clock
+            k = 1 / (1 - 1e-4);
+            testCase.verifyEqual(ev.onset, (onsets + late)', 'AbsTol', 1e-6);
+            testCase.verifyEqual(ev.offset, (onsets + late)' + k, 'AbsTol', 1e-6);
+            testCase.verifyEqual(ev.setup, (onsets + late)' - 0.5*k, 'AbsTol', 1e-6);
+            testCase.verifyEqual(ev.clear, (onsets + late)' + 1.1*k, 'AbsTol', 1e-6);
+            testCase.verifyEqual(ev.stimid, ids');
+            testCase.verifyEqual(ev.residual, -late', 'AbsTol', 1e-6);
+            testCase.verifyEqual(ev.clockFit(1), k, 'RelTol', 1e-9);
+            testCase.verifyEqual(numel(ev.frames), 24);
+            testCase.verifyEqual(ev.frames(13:16), onsets(4) + 0.9 + k*(0:0.25:0.75)', 'AbsTol', 1e-6);
+        end
+
+        function testClockFitIgnoresLateStimuli(testCase)
+            spike2 = (0:20)' * 10.8;
+            alt = spike2 + 3;
+            alt(1) = alt(1) + 9.3;   % the first stimulus started 9.3 s late
+            [p, residual] = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.fitClock(alt, spike2);
+            testCase.verifyEqual(p, [1 -3], 'AbsTol', 1e-9);
+            testCase.verifyEqual(residual(1), -9.3, 'AbsTol', 1e-9);
+            testCase.verifyEqual(residual(2:end), zeros(20,1), 'AbsTol', 1e-9);
         end
 
         function testMismatchedProjectorRecordIsAnError(testCase)

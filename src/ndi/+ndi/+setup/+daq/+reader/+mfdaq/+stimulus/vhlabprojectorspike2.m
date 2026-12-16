@@ -11,12 +11,17 @@
 % (saveScript, MTI2, start) in the epoch directory, next to the visual stimulus
 % computer's 'stims.mat'.
 %
-% The projector computer's clock is not recorded by Spike2, so each projector
-% stimulus is placed by pairing it with the visual stimulus with the same index:
-% its onset is the visual stimulus's onset in 'stimtimes.txt' (Spike2 time), and
-% its offset, setup, clear and frame times are the projector computer's own times
-% relative to its onset. The latency of the trigger from the visual stimulus
-% computer to the projector (a frame or so) is not measured and is not included.
+% The projector computer's clock is not recorded by Spike2. Each projector
+% stimulus is paired with the visual stimulus with the same index (the counts and
+% stimulus ids must agree), and the projector computer's clock is mapped to Spike2
+% time with a straight line (offset and rate) fit to the pairs of projector onsets
+% and visual stimulus triggers ('stimtimes.txt'). The fit is robust: pairs more
+% than 0.1 s off the line are left out of it. Each projector time (onset, offset,
+% setup, clear, frames) is then mapped through the line, so a projector stimulus
+% that started late (the projector computer did not always start on its trigger;
+% in 2017-02-17 t00013 the first stimulus started about 9 s late) is placed where
+% it happened, not on the trigger. The latency from the trigger to the projector's
+% onset (a frame or so) is in the fitted offset and is not measured.
 %
 % This device produces the following event channels in each epoch:
 %
@@ -114,7 +119,10 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
             % [EV, EPOCHNAME] = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.projectorEvents(EPOCHFILES)
             %
             % EV is a structure with the fields onset, offset, setup, clear (one entry
-            % per stimulus presentation), stimid, and frames (all frame times).
+            % per stimulus presentation), stimid, frames (all frame times), clockFit
+            % (the line [rate offset] from the projector clock to Spike2 time) and
+            % residual (the visual trigger minus the fitted projector onset; a
+            % projector stimulus that started late has a negative residual).
             % EPOCHFILES must include 'stimtimes.txt' and 'stims_alt.mat'.
             %
             [~, names, exts] = cellfun(@fileparts, epochfiles, 'UniformOutput', false);
@@ -149,12 +157,8 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
                     'stimtimes.txt has %d triggers.'], epochName, n, numel(stimtimes));
             end
 
-            ev.onset = stimtimes(:);
-            ev.offset = nan(n,1);
-            ev.setup = nan(n,1);
-            ev.clear = nan(n,1);
             ev.stimid = nan(n,1);
-            frames = cell(n,1);
+            altOnset = nan(n,1);
             for i=1:n
                 if stimid(i) ~= mod(mti{i}.stimid, 256)
                     error('ndi:setup:daq:reader:mfdaq:stimulus:vhlabprojectorspike2:StimulusMismatch', ...
@@ -163,16 +167,81 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
                         epochName, i, stimid(i), mti{i}.stimid);
                 end
                 ev.stimid(i) = mti{i}.stimid;
-                % spike2time = projector computer time + timeshift
-                timeshift = stimtimes(i) - mti{i}.startStopTimes(2);
-                ev.offset(i) = mti{i}.startStopTimes(3) + timeshift;
-                ev.setup(i) = mti{i}.startStopTimes(1) + timeshift;
-                ev.clear(i) = mti{i}.startStopTimes(4) + timeshift;
+                altOnset(i) = mti{i}.startStopTimes(2);
+            end
+
+            [p, ev.residual] = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.fitClock(altOnset, stimtimes(:));
+            toSpike2 = @(t) p(1)*t + p(2);
+            ev.clockFit = p;
+
+            ev.onset = toSpike2(altOnset);
+            ev.offset = nan(n,1);
+            ev.setup = nan(n,1);
+            ev.clear = nan(n,1);
+            frames = cell(n,1);
+            for i=1:n
+                ev.setup(i) = toSpike2(mti{i}.startStopTimes(1));
+                ev.offset(i) = toSpike2(mti{i}.startStopTimes(3));
+                ev.clear(i) = toSpike2(mti{i}.startStopTimes(4));
                 if isfield(mti{i}, 'frameTimes')
-                    frames{i} = mti{i}.frameTimes(:) + timeshift;
+                    frames{i} = toSpike2(mti{i}.frameTimes(:));
                 end
             end
             ev.frames = cat(1, frames{:});
         end % projectorEvents()
+
+        function [p, residual] = fitClock(altTimes, spike2Times, tolerance)
+            % FITCLOCK - robust straight-line map from the projector clock to Spike2 time
+            %
+            % [P, RESIDUAL] = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.fitClock(ALTTIMES, SPIKE2TIMES, [TOLERANCE])
+            %
+            % Fits SPIKE2TIMES = P(1)*ALTTIMES + P(2) to paired times, leaving out of
+            % the fit the pairs that are more than TOLERANCE (default 0.1 s) off the
+            % line (e.g., projector stimuli that started late). RESIDUAL is
+            % SPIKE2TIMES minus the fitted line, for every pair; a projector stimulus
+            % that started late has a negative residual.
+            arguments
+                altTimes (:,1) double
+                spike2Times (:,1) double
+                tolerance (1,1) double {mustBePositive} = 0.1
+            end
+            n = numel(altTimes);
+            if n == 0
+                p = [1 0];
+                residual = zeros(0,1);
+                return;
+            elseif n == 1
+                p = [1 spike2Times - altTimes];
+                residual = 0;
+                return;
+            end
+            % first guess: the median rate over consecutive pairs, robust to a few late stimuli
+            rate = median(diff(spike2Times) ./ diff(altTimes));
+            if ~isfinite(rate) || rate <= 0
+                rate = 1;
+            end
+            offset = median(spike2Times - rate*altTimes);
+            keep = abs(spike2Times - (rate*altTimes + offset)) <= tolerance;
+            for iteration = 1:3
+                if sum(keep) >= 3
+                    p = polyfit(altTimes(keep), spike2Times(keep), 1);
+                else
+                    p = [rate median(spike2Times(keep) - rate*altTimes(keep))];
+                end
+                r = spike2Times - (p(1)*altTimes + p(2));
+                newKeep = abs(r) <= tolerance;
+                if isequal(newKeep, keep) || sum(newKeep) < 2
+                    break;
+                end
+                keep = newKeep;
+            end
+            p = p(:)';
+            residual = spike2Times - (p(1)*altTimes + p(2));
+            if sum(keep) < n/2
+                warning('ndi:setup:daq:reader:mfdaq:stimulus:vhlabprojectorspike2:PoorClockFit', ...
+                    ['Only %d of %d projector stimuli are within %g s of the fitted clock; the projector ' ...
+                    'times may be wrong.'], sum(keep), n, tolerance);
+            end
+        end % fitClock()
     end % static methods
 end
