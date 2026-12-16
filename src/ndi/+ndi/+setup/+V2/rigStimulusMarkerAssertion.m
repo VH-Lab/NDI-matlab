@@ -7,7 +7,7 @@ function docs = rigStimulusMarkerAssertion(deviceId, sessionId)
 %   digital input channel: variable "stimulus marker signal" (EMPTY:0000586),
 %   value "active-low pulse" (EMPTY:0000587), one condition, variable
 %   digital input channel (EMPTY:0000372), count 1. ndi.daq.system's
-%   newdocumentV2 writes it for a rig read by
+%   statedDocuments writes it for a rig read by
 %   ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries ("Digital input
 %   1 idles high (logical 1) and pulses low (logical 0) during a stimulus
 %   presentation"), as the migration writes it for PRED's stimulus rig.

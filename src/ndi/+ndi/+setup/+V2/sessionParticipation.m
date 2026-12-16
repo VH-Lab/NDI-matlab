@@ -84,9 +84,9 @@ for k = 1:numel(docs)
         want = [want, dev]; %#ok<AGROW>
         report.rigs = report.rigs + numel(dev);
     elseif strcmp(cls, 'assertion') && contains(jsonencode(p), 'EMPTY:0000548')
-        % once rigs are stated (ndi.v2.rigsAreStated) a rig is the device its
-        % "epoch file format" assertions are about ([DAQ setup is statements
-        % about the rig], Jess Haley, 2026-12-10): no configuration names it
+        % a rig is the device its "epoch file format" assertions are about
+        % ([DAQ setup is statements about the rig], Jess Haley, 2026-12-10):
+        % no configuration names it
         dev = ndi.vintage.edgeTargets(p, 'entity_id');
         dev = dev(~ismember(dev, want));
         want = [want, dev]; %#ok<AGROW>

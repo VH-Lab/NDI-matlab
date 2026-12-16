@@ -22,20 +22,26 @@ classdef TestMigrateSessionId < matlab.unittest.TestCase
     methods (TestMethodSetup)
         function scratchSchema(testCase)
             % the premise is a schema whose membership is not stated (the
-            % session a field or an edge, ndi.v2.sessionIsStated false):
-            % did-schema main states it, so did-schema 8f79be1d (the
-            % configuration set the workflows assemble,
-            % DID_CONFIGURATION_SCHEMA_PATH, whose root declares the
-            % session_id edge), read flat, is the shared schema; until the
-            % nested-v2 code was removed (did-schema #414) the nested set was
-            p = getenv('DID_CONFIGURATION_SCHEMA_PATH');
-            testCase.assertTrue(~isempty(p) && isfolder(p), ...
-                'DID_CONFIGURATION_SCHEMA_PATH names no folder: no schema keeps the session on the document');
+            % session a field or an edge, ndi.v2.sessionIsStated false).
+            % did-schema main states it, so the shared schema is a scratch
+            % set whose root, `base`, declares the session_id field. Until
+            % 2026-12-15 it was the configuration set, did-schema 8f79be1d
+            % (DID_CONFIGURATION_SCHEMA_PATH), which is gone (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+            % [configuration shape removed]).
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+            fid = fopen(fullfile(root, 'base.json'), 'w');
+            fwrite(fid, jsonencode(struct('classname', 'base', 'fields', {{ ...
+                struct('name', 'id'), struct('name', 'session_id'), ...
+                struct('name', 'name'), struct('name', 'creation_timestamp')}})));
+            fclose(fid);
             src = did2.schema.cache.shared().schemaPath;
-            did2.schema.cache.setSchemaPath(p);
+            did2.schema.cache.setSchemaPath(root);
             testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
             testCase.assertFalse(ndi.v2.sessionIsStated(), ...
-                'the loaded schema states membership: no schema keeps the session on the document');
+                'the scratch schema states membership: its root declares no session_id');
             testCase.Dir = tempname;
             mkdir(testCase.Dir);
             testCase.addTeardown(@() rmdir(testCase.Dir, 's'));

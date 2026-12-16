@@ -90,9 +90,9 @@ fprintf(['\n  [%s] software merge after pass 1: %d documents inspected, %d softw
     rEarly.secondPass.softwareDedup.software_merged_away, ...
     rEnd.secondPass.softwareDedup.software_seen, ...
     rEnd.secondPass.softwareDedup.software_merged_away);
-if strcmp(name, 'PRED') && ndi.v2.rigsAreStated()
+if strcmp(name, 'PRED')
     % PRED's software entities were its rig's (daqreader, daqsystem, file
-    % navigator). Once rigs are stated a rig has no relation to the software
+    % navigator). A stated rig has no relation to the software
     % that reads its files ([PRED rigs settled] (2), Jess Haley, 2026-12-11),
     % so PRED mints none: the early merge is tested on 20211116, and here
     % the two runs must still agree

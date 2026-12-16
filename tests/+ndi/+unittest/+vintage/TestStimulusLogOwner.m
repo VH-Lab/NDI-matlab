@@ -57,13 +57,14 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function writeSession(testCase)
-            % the fixture's rigs are written as acquisition configurations:
-            % the configuration shape, which did-schema retires on the
-            % flat-switch branch ([DAQ setup is statements about the rig],
-            % [clock alignment setup is statements about the rigs], Jess
-            % Haley, 2026-12-10); tested on a schema that keeps it, as the
-            % other configuration-shape fixtures are (08b7778dd)
-            ndi.unittest.flat.useConfigurationSchema(testCase);
+            % the fixture's rigs are stated: each is its device entity, and
+            % its reader's id is the id of the "epoch file format" assertion
+            % about that device ([DAQ setup is statements about the rig],
+            % Jess Haley, 2026-12-10; [rig v1 ids by own file; syncgraph
+            % rebuilt] (1); ndi.vintage.readerSystems). Until 2026-12-15 they
+            % were acquisition configurations on the configuration set
+            % (did-schema 8f79be1d); that shape is gone ([configuration shape
+            % removed]).
             testCase.assumeTrue(~isempty(which('did2.build.timeReference')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             testCase.assumeTrue(~isempty(which('did2.convert.registeredTerm')), ...
@@ -86,20 +87,18 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
             T = @(node) ndi.setup.V2.registeredTerm(node);
             S = {'SessionId', sid, 'Validate', false};
 
-            % the rig's device, as DID-matlab's migration mints it for a v1
-            % daqsystem and NDI's v2 writers write it (did-schema
-            % [device id required and named by the rig]: device_id required)
-            stimSysId = char(ndi.ido.unique_id());
-            stimRig = ndi.setup.V2.rigDevice('vhvis_spike2', stimSysId, sid);
-            intanSysId = char(ndi.ido.unique_id());
-            intanRig = ndi.setup.V2.rigDevice('vhintan', intanSysId, sid);
-            stimSys = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), struct('name', 'vhvis_spike2'), ...
-                'Edges', struct('reader_id', readerId, 'epoch_file_pattern_id', 'pattern_stim', ...
-                'device_id', ndi.document.idOf(stimRig{1})), 'Id', stimSysId, S{:});
-            intanSys = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), struct('name', 'vhintan'), ...
-                'Edges', struct('reader_id', P.IntanReaderId, ...
-                'epoch_file_pattern_id', 'pattern_intan', 'device_id', ndi.document.idOf(intanRig{1})), ...
-                'Id', intanSysId, S{:});
+            % each rig's device, named by the rig's name, and the format
+            % assertion its reader's id went to
+            stimRig = ndi.setup.V2.entityDocuments('device', struct('name', 'vhvis_spike2'), struct(), 'SessionId', sid);
+            intanRig = ndi.setup.V2.entityDocuments('device', struct('name', 'vhintan'), struct(), 'SessionId', sid);
+            stimSys = stimRig{1};
+            intanSys = intanRig{1};
+            stimFormat = ndi.setup.V2.rigFileFormatAssertions(ndi.document.idOf(stimSys), ...
+                {struct('node', 'openminds:contentTypes/application_vnd.spike2.sonpy.son', ...
+                'name', 'application/vnd.spike2.sonpy.son')}, {'.*\.smr'}, sid, 'Ids', {readerId});
+            intanFormat = ndi.setup.V2.rigFileFormatAssertions(ndi.document.idOf(intanSys), ...
+                {struct('node', 'EMPTY:0000549', 'name', 'Intan RHD format')}, {'.*\.rhd'}, sid, ...
+                'Ids', {P.IntanReaderId});
             epochType = did2.convert.registeredTerm( ...
                 did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch');
 
@@ -112,7 +111,7 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
             fwrite(fid, zeros(1, 8), 'double');
             fclose(fid);
 
-            docs = {stimSys, intanSys, stimRig{1}, intanRig{1}};
+            docs = [{stimSys, intanSys}, stimFormat, intanFormat];
             for e = {'epoch_s1', 'epoch_s10'}
                 lid = e{1};
                 epoch = did2.build.document('entity', ...

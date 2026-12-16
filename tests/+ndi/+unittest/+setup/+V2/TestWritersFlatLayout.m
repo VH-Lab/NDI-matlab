@@ -34,12 +34,10 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
             testCase.assumeTrue(~isempty(schemaPath) && ...
                 isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity` (did-schema #88)');
-            % the set these writers were written against (the five documents
-            % of a recording, the configuration classes): did-schema main
-            % retires the configuration classes, so the configuration set
-            % (did-schema 8f79be1d) is loaded, read flat; until 2026-12-12 it
-            % was the nested set, beside a flat copy of it
-            ndi.unittest.flat.useConfigurationSchema(testCase);
+            % the loaded schema (did-schema main); until 2026-12-15 these ran
+            % on the configuration set, did-schema 8f79be1d, which is gone
+            % (did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+            % [configuration shape removed])
             prev = did2.schema.cache.strictMode('TermRegistry', false);
             testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
             d = tempname;
@@ -70,7 +68,11 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
 
         function testRecordingDocuments(testCase)
             [f, fIds] = testCase.recordingDocs();
-            testCase.assertEqual(numel(f), 5, 'the five documents a recording needs');
+            % the five documents a recording needs, and where membership is
+            % stated the epoch's `included_in` relation to its session
+            % (ndi.setup.V2.recordingDocuments, document 6)
+            testCase.assertEqual(numel(f), 5 + double(ndi.v2.sessionIsStated()), ...
+                'the documents a recording needs');
             testCase.verifyFlat(f);
             testCase.verifyJoins(f, fIds, 'flat');
         end
@@ -150,7 +152,7 @@ classdef TestWritersFlatLayout < matlab.unittest.TestCase
         end
 
         function verifyJoins(testCase, docs, ids, layout)
-            [absRef, ep, relEpoch, st, body] = docs{:};
+            [absRef, ep, relEpoch, st, body] = docs{1:5};
             id = @(d) did2.document.idOf(d);
             testCase.verifyEqual(ids.time_reference_id, id(absRef), layout);
             testCase.verifyEqual(ids.epoch_id, id(ep), layout);

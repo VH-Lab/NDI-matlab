@@ -65,11 +65,11 @@ classdef bodies < ndi.file.navigator
         function obj = withDevice(obj, deviceId)
             % WITHDEVICE - the same navigator, for the rig device DEVICEID
             %
-            % Once rigs are stated (ndi.v2.rigsAreStated; did-schema
-            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ
-            % setup is statements about the rig]) no `acquisition_configuration`
-            % names this navigator: the recording statements name the rig's
-            % device by `acquisition_system_id` (readRecordings).
+            % A rig is stated (did-schema did_v2_go_forward_class_audit.md,
+            % Jess Haley, 2026-12-10 [DAQ setup is statements about the
+            % rig]), so no configuration document names this navigator: the
+            % recording statements name the rig's device by
+            % `acquisition_system_id` (readRecordings).
             obj.device_id = char(deviceId);
         end
 

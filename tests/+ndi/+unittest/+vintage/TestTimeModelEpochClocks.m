@@ -40,15 +40,14 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function writeSession(testCase)
-            % the fixture's rigs are in the configuration shape (written as
-            % acquisition configurations, or v1 daqsystems whose file kinds
-            % have no decided format term, so they are not stated), which
-            % did-schema retires on the flat-switch branch ([DAQ setup is
-            % statements about the rig], [clock alignment setup is statements
-            % about the rigs], Jess Haley, 2026-12-10); tested on a schema
-            % that keeps it, as the other configuration-shape fixtures are
-            % (NDI 08b7778dd, DID-matlab 5283210a)
-            ndi.unittest.flat.useConfigurationSchema(testCase);
+            % the fixture's rigs are stated: each is its device entity, and
+            % its reader's id is the id of the "epoch file format" assertion
+            % about that device ([DAQ setup is statements about the rig],
+            % Jess Haley, 2026-12-10; [rig v1 ids by own file; syncgraph
+            % rebuilt] (1); ndi.vintage.readerSystems). Until 2026-12-15 they
+            % were acquisition configurations on the configuration set
+            % (did-schema 8f79be1d); that shape is gone ([configuration shape
+            % removed]).
             testCase.assumeTrue(~isempty(which('did2.convert.epochTime')) ...
                 && ~isempty(which('did2.convert.timeModel')), ...
                 'did2.convert.epochTime (DID-matlab V2, #580) is not on the path');
@@ -67,19 +66,17 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
             S = {'SessionId', sid, 'Validate', false};
             P = ndi.unittest.vintage.TestTimeModelEpochClocks;
 
-            % the two rigs and their devices
-            sysId = char(ndi.ido.unique_id());
-            rig = ndi.setup.V2.rigDevice('dab1', sysId, sid);
-            sys = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), struct('name', 'dab1'), ...
-                'Edges', struct('reader_id', P.ReaderId, ...
-                'epoch_file_pattern_id', 'pattern_test', 'device_id', ndi.document.idOf(rig{1})), ...
-                'Id', sysId, S{:});
-            otherId = char(ndi.ido.unique_id());
-            otherRig = ndi.setup.V2.rigDevice('other1', otherId, sid);
-            other = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), struct('name', 'other1'), ...
-                'Edges', struct('reader_id', 'reader_other', ...
-                'epoch_file_pattern_id', 'pattern_other', 'device_id', ndi.document.idOf(otherRig{1})), ...
-                'Id', otherId, S{:});
+            % the two rigs: their devices, and the format assertions their
+            % readers' ids went to
+            rig = ndi.setup.V2.entityDocuments('device', struct('name', 'dab1'), struct(), 'SessionId', sid);
+            sys = rig{1};
+            otherRig = ndi.setup.V2.entityDocuments('device', struct('name', 'other1'), struct(), 'SessionId', sid);
+            other = otherRig{1};
+            dabMat = {struct('node', 'EMPTY:0000556', 'name', 'Dabrowska lab MAT layout')};
+            sysFormat = ndi.setup.V2.rigFileFormatAssertions(ndi.document.idOf(sys), dabMat, ...
+                {'.*\.mat'}, sid, 'Ids', {P.ReaderId});
+            otherFormat = ndi.setup.V2.rigFileFormatAssertions(ndi.document.idOf(other), dabMat, ...
+                {'.*\.mat'}, sid, 'Ids', {'reader_other'});
 
             epochType = did2.convert.registeredTerm( ...
                 did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch');
@@ -107,7 +104,7 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
                 'Fields', struct(ndi.v2.fieldName('filename'), 'ai_group1_seg.nbf_#'), S{:});
             body = ndi.setup.V2.attachFile(body, 'body_data_0', bytes);
 
-            docs = [{sys, rig{1}, other, otherRig{1}, epoch, during, oth, exp, loc}, {obs, body}];
+            docs = [{sys, other}, sysFormat, otherFormat, {epoch, during, oth, exp, loc}, {obs, body}];
             % the epoch's session, as the writers state it where membership is
             % stated (ndi.setup.V2.epochSessionLink; nothing otherwise)
             docs = [docs, ndi.setup.V2.epochSessionLink(epoch, sid)];

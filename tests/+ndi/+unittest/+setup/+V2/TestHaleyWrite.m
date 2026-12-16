@@ -17,20 +17,14 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
 
     methods (TestClassSetup)
         function fixture(testCase)
-            % the Haley import's rigs: the configuration shape on a schema that
-            % keeps it, stated rigs where did-schema retires it ([DAQ setup is
-            % statements about the rig], [clock alignment setup is statements
-            % about the rigs], Jess Haley, 2026-12-10). The stated rigs' MPEG-4
-            % and TIFF epoch file formats are in the closed value list of
-            % "epoch file format" ([MPEG-4 and TIFF are epoch file formats],
-            % did_v2_go_forward_class_audit.md), so the import runs on the
-            % schema DID_SCHEMA_PATH names, whichever shape it declares. Where
-            % a count names the rig's documents it is written for both shapes
-            % (ndi.v2.rigsAreStated): the configuration documents
-            % (acquisition_system or acquisition_configuration,
-            % acquisition_reader, the rig devices they name), or each rig's
-            % device and its one "epoch file format" assertion (import
-            % run 48923516771 on the stated schema).
+            % the Haley import's rigs are stated ([DAQ setup is statements
+            % about the rig], [clock alignment setup is statements about the
+            % rigs], Jess Haley, 2026-12-10): each rig's device and its one
+            % "epoch file format" assertion, MPEG-4 or TIFF, which are in the
+            % closed value list of "epoch file format" ([MPEG-4 and TIFF are
+            % epoch file formats], did_v2_go_forward_class_audit.md). The
+            % configuration shape, and its counts here, are gone (2026-12-15
+            % [configuration shape removed]).
             testCase.assumeTrue(~isempty(which('did2.build.document')), ...
                 'did2.build (DID-matlab V2) is not on the path');
             schemaPath = getenv('DID_SCHEMA_PATH');
@@ -142,61 +136,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(sum(strcmp(how, 'EMPTY:0000348')), 2);
             testCase.verifyEqual(count('opaque_body'), 6);
             testCase.verifyEqual(count('session'), 1);
-            if ndi.v2.rigsAreStated()
-                testCase.verifyStatedCameras(docs, classes, io);
-            else
-                testCase.verifyEqual(count(ndi.vintage.acquisitionConfigurationClass()), 2, 'camera1 and camera2');
-                % did-schema [required acquisition edges]: every system names its
-                % reader and its epoch file pattern; [epoch to system link]: its
-                % device is the camera the recordings name as their instrument
-                asys = docs(strcmp(classes, ndi.vintage.acquisitionConfigurationClass()));
-                for k = 1:numel(asys)
-                    testCase.verifyNotEmpty(edge(asys{k}, 'reader_id'), 'reader_id is required');
-                    testCase.verifyNotEmpty(edge(asys{k}, 'epoch_file_pattern_id'), ...
-                        'epoch_file_pattern_id is required');
-                end
-                instruments = unique(cellfun(@(d) edge(d, 'instrument_id'), io, 'UniformOutput', false));
-                instruments = instruments(~cellfun(@isempty, instruments));
-                devices = cellfun(@(d) edge(d, 'device_id'), asys, 'UniformOutput', false);
-                % did-schema [device id required and named by the rig]: every
-                % system names its device
-                testCase.verifyFalse(any(cellfun(@isempty, devices)), 'device_id is required');
-                testCase.verifyEmpty(setdiff(instruments, devices), ...
-                    'each camera the recordings name as instrument is its system''s device_id (A1)');
-                % a system whose instrument is not known names its own rig device:
-                % an entity of type device, named with the system's name only, in
-                % the session, one per system
-                ids = cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false);
-                for k = 1:numel(asys)
-                    if ismember(devices{k}, instruments)
-                        continue;
-                    end
-                    hit = docs(strcmp(ids, devices{k}));
-                    testCase.assertNumElements(hit, 1, 'the device_id names a document of the session');
-                    rig = hit{1};
-                    testCase.verifyEqual(rig.document_class.class_name, 'subject', 'a physical entity');
-                    testCase.verifyEqual(ndi.v2.vocabHandle('entity_type', rig.subject.type), 'device');
-                    testCase.verifyEqual(char(rig.subject.name), char(ndi.v2.blockOf(asys{k}, ndi.vintage.acquisitionConfigurationClass(), 'name')));
-                    testCase.verifyFalse(isfield(rig.subject, 'local_identifier'), 'the rig device writes name only');
-                    if ndi.v2.sessionIsStated()
-                        % no v2 document stores its session; the rig states it
-                        % by "participates in" ([every rig states its session],
-                        % Jess Haley, 2026-12-11), where the migration writes it
-                        testCase.verifyEmpty(edge(rig, 'session_id'));
-                        if did2.convert.writesParticipation()
-                            testCase.verifyTrue(participatesIn(docs, ndi.document.idOf(rig)), ...
-                                'the rig states its session');
-                        end
-                    else
-                        testCase.verifyEqual(edge(rig, 'session_id'), edge(asys{k}, 'session_id'), ...
-                            'in the system''s session');
-                        testCase.verifyNotEmpty(edge(rig, 'session_id'));
-                    end
-                    testCase.verifyEqual(ndi.document.idOf(rig), rigDeviceId(ndi.document.idOf(asys{k})), ...
-                        'the id DID-matlab''s migration mints for a rig device');
-                end
-                testCase.verifyNumElements(unique(devices), numel(devices), 'one device per system');
-            end
+            testCase.verifyStatedCameras(docs, classes, io);
 
             s = docs{strcmp(classes, 'session')};
             if ndi.v2.sessionIsStated()
@@ -486,16 +426,12 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 cellfun(@(d) ndi.document.idOf(d), subj, 'UniformOutput', false));
             byLocal = containers.Map(cellfun(@(d) d.subject.local_identifier, subj, 'UniformOutput', false), subj);
             ta = docs(strcmp(classes, 'term_assertion'));
-            % once rigs are stated each camera states its epoch file format,
+            % each camera states its epoch file format,
             % a term assertion about its rig device ([rig output file format
             % assertions], [MPEG-4 and TIFF are epoch file formats]); the
             % counts below are the subjects'
             isFormat = cellfun(@isRigFormat, ta);
-            if ndi.v2.rigsAreStated()
-                testCase.verifyEqual(sum(isFormat), 2, 'one epoch file format per camera');
-            else
-                testCase.verifyEqual(sum(isFormat), 0, 'the configuration shape states none');
-            end
+            testCase.verifyEqual(sum(isFormat), 2, 'one epoch file format per camera');
             ta = ta(~isFormat);
             about = @(local, variable) ta(cellfun(@(a) strcmp(edge(a, 'entity_id'), idOf(local)) ...
                 && strcmpi(ndi.v2.blockOf(a, 'statement', 'variable').name, variable), ta));
@@ -1444,26 +1380,17 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(sum(strcmp(classes, 'epoch')), 4, ...
                 'raw images 2, 3, background 9 and brightfield image 1 (decision #97)');
             session = ndi.session.dir(result.sessions.path{1});
-            if ndi.v2.rigsAreStated()
-                % the microscope is its device and one "epoch file format"
-                % assertion, TIFF ([image formats are the EDAM rows; Dab MAT
-                % layout] (1)); NDI chooses the NDR reader from the format in
-                % code ([reader lookup in NDI code]; ndi.daq.rigFormats)
-                fa = docs(cellfun(@isRigFormat, docs));
-                testCase.verifyNumElements(fa, 1, 'the microscope');
-                testCase.verifyEqual(ndi.v2.valueCell(fa{1}, 'term').node, 'EDAM:format_3591');
-                testCase.verifyEqual(sum(strcmp(classes, 'acquisition_reader')), 0, ...
-                    'no reader document: the reader is chosen in code');
-                sys = session.daqsystem_load();
-                testCase.verifyEqual(sys.daqreader.ndr_reader_string, 'tiffstack');
-            else
-                testCase.verifyEqual(sum(strcmp(classes, ndi.vintage.acquisitionConfigurationClass())), 1, 'the microscope');
-                r = docs(strcmp(classes, 'acquisition_reader'));
-                % `reader_string` on the configuration schema
-                testCase.verifyEqual(ndi.v2.blockOf(r{1}, 'acquisition_reader', 'reader_string'), 'tiffstack');
-                testCase.verifyEqual(ndi.daq.readerStringOf(ndi.document(r{1})), 'tiffstack');
-                sys = session.daqsystem_load();
-            end
+            % the microscope is its device and one "epoch file format"
+            % assertion, TIFF ([image formats are the EDAM rows; Dab MAT
+            % layout] (1)); NDI chooses the NDR reader from the format in
+            % code ([reader lookup in NDI code]; ndi.daq.rigFormats)
+            fa = docs(cellfun(@isRigFormat, docs));
+            testCase.verifyNumElements(fa, 1, 'the microscope');
+            testCase.verifyEqual(ndi.v2.valueCell(fa{1}, 'term').node, 'EDAM:format_3591');
+            testCase.verifyEqual(sum(strcmp(classes, 'acquisition_reader')), 0, ...
+                'no reader document: the reader is chosen in code');
+            sys = session.daqsystem_load();
+            testCase.verifyEqual(sys.daqreader.ndr_reader_string, 'tiffstack');
             et = sys.filenavigator.epochtable();
             testCase.verifyEqual(sort({et.epoch_id}), ...
                 {'ecoli_image0001', 'ecoli_image0002', 'ecoli_image0003', 'ecoli_image0009'});
@@ -2253,23 +2180,18 @@ end
 
 function tf = rigDevices(docs, classes)
 % the rig devices among DOCS (CLASSES their newNames class names): the
-% entities an acquisition configuration names by `device_id` that write no
+% entities a rig's "epoch file format" assertions are about that write no
 % local_identifier (did-schema [device id required and named by the rig]:
 % minted per system when its instrument is not known, `name` only)
 arguments
     docs cell
     classes cell
 end
-if ndi.v2.rigsAreStated()
-    % once rigs are stated no configuration names the rig device: it is the
-    % entity its "epoch file format" assertions are about ([DAQ setup is
-    % statements about the rig], Jess Haley, 2026-12-10)
-    named = cellfun(@(d) edge(d, 'entity_id'), docs(cellfun(@isRigFormat, docs)), ...
-        'UniformOutput', false);
-else
-    cls = ndi.vintage.acquisitionConfigurationClass();
-    named = cellfun(@(d) edge(d, 'device_id'), docs(strcmp(classes, cls)), 'UniformOutput', false);
-end
+% no configuration names the rig device: it is the
+% entity its "epoch file format" assertions are about ([DAQ setup is
+% statements about the rig], Jess Haley, 2026-12-10)
+named = cellfun(@(d) edge(d, 'entity_id'), docs(cellfun(@isRigFormat, docs)), ...
+    'UniformOutput', false);
 tf = cellfun(@(d, c) strcmp(c, 'subject') && ismember(ndi.document.idOf(d), named) ...
     && ~isfield(d.subject, 'local_identifier'), docs, classes);
 end
@@ -2283,16 +2205,6 @@ if ~ndi.v2.hasBlock(d, 'statement')
 end
 v = ndi.v2.blockOf(d, 'statement', 'variable');
 tf = isstruct(v) && isfield(v, 'node') && strcmp(char(v.node), 'EMPTY:0000548');
-end
-
-function id = rigDeviceId(configurationId)
-% the id DID-matlab's migration gives the rig device of a v1 daqsystem of id
-% CONFIGURATIONID: did2.convert.mintId('rig device') in the context v1_to_v2
-% opens keyed on that id
-depth = did2.convert.mintId('-depth');
-did2.convert.mintId('-push', configurationId);
-id = did2.convert.mintId('rig device');
-did2.convert.mintId('-popto', depth);
 end
 
 function tf = participatesIn(docs, entityId)

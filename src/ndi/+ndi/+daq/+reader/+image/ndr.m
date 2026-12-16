@@ -472,18 +472,10 @@ classdef ndr < ndi.daq.reader.image
             %     NDI_DOCUMENT_OBJ - an ndi.document of type 'daqreader_ndr'.
             %
             %   See also: ndi.document, ndi.daq.reader.image.ndr/ndr
-            % With NDI_SESSION_OBJ whose database is v2 (ndi.session/writesV2),
-            % the v2 record instead: an `acquisition_reader` whose
-            % `reader_string` is the NDR reader string, and its `software`
-            % entity (ndi.daq.reader/newdocumentV2).
-            % once the schema retires `acquisition_reader` (ndi.v2.rigsAreStated;
-            % [DAQ setup is statements about the rig]) the v1 document
-            if nargin>1 && ~isempty(ndi_session_obj) && ndi_session_obj.writesV2() ...
-                    && ~ndi.v2.rigsAreStated()
-                ndi_document_obj = ndi_daqreader_obj.newdocumentV2(ndi_session_obj, ...
-                    ndi_daqreader_obj.ndr_reader_string);
-                return;
-            end
+            % The v1 document is written for every database (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+            % [configuration shape removed]: the `acquisition_reader` class a
+            % v2 database used to get is gone).
             ndi_document_obj = ndi.document('daqreader_ndr',...
                 'daqreader.ndi_daqreader_class',class(ndi_daqreader_obj),...
                 'daqreader_ndr.ndr_reader_string', ndi_daqreader_obj.ndr_reader_string,...

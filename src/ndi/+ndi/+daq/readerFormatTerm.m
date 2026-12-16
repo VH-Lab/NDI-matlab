@@ -15,7 +15,7 @@ function [term, found] = readerFormatTerm(readerString, options)
 %   acquisition_reader.reader_string -> format, a file-format term. The
 %   table, and the readers with no term yet, are in private/readerFormats.m.
 %
-%   See also ndi.daq.readerStringOf, ndi.daq.reader/newdocumentV2.
+%   See also ndi.daq.readerStringOf.
 
 arguments
     readerString {mustBeTextScalar}

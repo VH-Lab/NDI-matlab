@@ -594,39 +594,20 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 ndi_document_obj_set{3} = ndi_document_obj_set{3}.add_dependency_value_n('daqmetadatareader_id',...
                     ndi_daqsystem_obj.daqmetadatareader{i}.id());
             end
-            % a component writing into a v2 database returns its v2 record as
-            % a cell array of documents (ndi.file.navigator/newdocument,
-            % ndi.daq.reader/newdocument, ndi.daq.metadatareader/newdocument);
-            % the set is flat
-            if ~isempty(ndi_daqsystem_obj.session) && ndi_daqsystem_obj.session.writesV2() ...
-                    && ndi.v2.rigsAreStated()
-                % Once the schema retires the configuration classes
-                % (ndi.v2.rigsAreStated; did-schema
-                % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ
-                % setup is statements about the rig]) a rig built from its
-                % epoch file formats is written as its device and the facts
-                % stated about it (statedDocuments); any other rig, whose
-                % formats NDI cannot state, keeps its v1 documents
-                % (Proposed, not decided).
+            % In a v2 database a rig built from its epoch file formats is
+            % written as its device and the facts stated about it
+            % (statedDocuments; did-schema did_v2_go_forward_class_audit.md,
+            % Jess Haley, 2026-12-10 [DAQ setup is statements about the
+            % rig]); any other rig, whose formats NDI cannot state, keeps its
+            % v1 documents (Proposed, not decided). The configuration shape
+            % (`acquisition_configuration` and its parts) is gone (2026-12-15
+            % [configuration shape removed]).
+            if ~isempty(ndi_daqsystem_obj.session) && ndi_daqsystem_obj.session.writesV2()
                 stated = ndi_daqsystem_obj.statedDocuments();
                 if ~isempty(stated)
                     ndi_document_obj_set = stated;
                     return;
                 end
-            elseif ~isempty(ndi_daqsystem_obj.session) && ndi_daqsystem_obj.session.writesV2()
-                % A v2 database gets the v2 record of the system itself: an
-                % `acquisition_system` whose id is the system's id and whose
-                % `name` is its name, with `software_id` naming a `software`
-                % entity whose `name` is the system's class, and `reader_id`,
-                % `epoch_file_pattern_id` and `epoch_parameter_reader_id`
-                % naming its components by their ids -- the shape DID-matlab's
-                % +migrators_j/daqsystem.m writes for a v1 `daqsystem`, and the
-                % one this constructor, ndi.vintage.objectClass and
-                % daqsystem_load already read. Decided by Jess Haley,
-                % 2026-10-29 [v1 writes into a V2 session] (did-schema
-                % did_v2_go_forward_class_audit.md): "the end state is that
-                % every NDI writer writes V2 documents".
-                ndi_document_obj_set{3} = ndi_daqsystem_obj.newdocumentV2();
             end
             flat = {};
             for i=1:numel(ndi_document_obj_set)
@@ -638,72 +619,6 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             end
             ndi_document_obj_set = flat;
         end  % newdocument()
-
-        function docs = newdocumentV2(ndi_daqsystem_obj)
-            % NEWDOCUMENTV2 - the v2 record of the system itself (see NEWDOCUMENT)
-            %
-            % DOCS = NEWDOCUMENTV2(NDI_DAQSYSTEM_OBJ)
-            %
-            % Returns {acquisition_configuration, software entity, device
-            % entity} as ndi.document objects, in the system's session (no
-            % device entity for a system with no name). The components' own
-            % records are made by their newdocument methods.
-            %
-            sid = ndi_daqsystem_obj.session.id();
-            cls = class(ndi_daqsystem_obj);
-            sw = ndi.setup.V2.entityDocuments('software', ...
-                struct('name', cls, 'local_identifier', cls), struct(), 'SessionId', sid);
-            edges = struct('software_id', ndi.document.idOf(sw{1}), ...
-                'reader_id', ndi_daqsystem_obj.daqreader.id(), ...
-                'epoch_file_pattern_id', ndi_daqsystem_obj.filenavigator.id());
-            if ~isempty(ndi_daqsystem_obj.daqmetadatareader)
-                edges.epoch_parameter_reader_id = cellfun(@(m) m.id(), ...
-                    ndi_daqsystem_obj.daqmetadatareader, 'UniformOutput', false);
-            end
-            f = struct();
-            if ~isempty(ndi_daqsystem_obj.name)
-                f.name = ndi_daqsystem_obj.name;
-            end
-            % THE RIG'S DEVICE, named by `device_id` (did-schema
-            % docs/plans/did_v2_standing_wiring_plan.md [acquisition system
-            % is a device entity], [device id required and named by the
-            % rig]): one device entity per rig per session, named with the
-            % rig's name in `name` only ([local identifier required only
-            % where looked up]), as DID-matlab's +migrators_j/daqsystem.m
-            % mints it for a v1 daqsystem. Its id is the migration's: derived
-            % from the system's id (which is the v1 daqsystem's id when
-            % migrated) and the role 'rig device' (did2.convert.mintId), so a
-            % session written here and the same session migrated from v1
-            % hold the same device id. A rig with no name mints no device,
-            % as in the migration.
-            dev = ndi.setup.V2.rigDevice(ndi_daqsystem_obj.name, ndi_daqsystem_obj.id(), sid);
-            if ~isempty(dev)
-                edges.device_id = ndi.document.idOf(dev{1});
-            end
-            % the class the loaded schema holds: `acquisition_configuration`
-            % once did-schema renames `acquisition_system` ([acquisition
-            % configuration renamed], Jess Haley, 2026-11-19)
-            a = did2.build.document(ndi.vintage.acquisitionConfigurationClass(), f, 'Edges', edges, ...
-                'Id', ndi_daqsystem_obj.id(), 'SessionId', sid);
-            docs = [{ndi.document(a)}, ...
-                cellfun(@(x) ndi.document(x), [sw, dev], 'UniformOutput', false)];
-            % a rig built from its epoch file formats (ndi.daq.rigFromFormats)
-            % states them about its device ([rig output file format
-            % assertions], Jess Haley, 2026-12-11), as the migration does
-            nav = ndi_daqsystem_obj.filenavigator;
-            if ~isempty(dev) && isa(nav, 'ndi.file.navigator.stems') && ~isempty(nav.formats)
-                fa = ndi.setup.V2.rigFileFormatAssertions(edges.device_id, nav.formats, ...
-                    nav.fileparameters.filematch, sid);
-                docs = [docs, cellfun(@(x) ndi.document(x), fa, 'UniformOutput', false)];
-                % and how its stimulus presentations are marked, for the
-                % reader NDI chooses from it ([stimulus marker signal
-                % terms], Jess Haley, 2026-12-11)
-                if isa(ndi_daqsystem_obj.daqreader, 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries')
-                    sm = ndi.setup.V2.rigStimulusMarkerAssertion(edges.device_id, sid);
-                    docs = [docs, cellfun(@(x) ndi.document(x), sm, 'UniformOutput', false)];
-                end
-            end
-        end % newdocumentV2()
 
         function docs = statedDocuments(ndi_daqsystem_obj)
             % STATEDDOCUMENTS - the rig as its device and the facts stated about it
@@ -945,6 +860,14 @@ if isstruct(nav.epochprobemap_fileparameters) && isfield(nav.epochprobemap_filep
     pm = cellstr(nav.epochprobemap_fileparameters.filematch);
 end
 k = find(ismember(v1, pm), 1);
+if isempty(k)
+    % a probe map named by a pattern of its own (e.g. '(.*)epochprobemap.ndi'
+    % beside the file kind '#.epochprobemap.ndi'): the one kind in a probe
+    % list format, as DID-matlab's did2.convert.rigPlan places the
+    % navigator's id
+    k = find(cellfun(@(f) any(strcmp(f.node, {'EMPTY:0000551', 'EMPTY:0000552'})), formats));
+    if ~isscalar(k); k = []; end
+end
 if ~isempty(k) && isempty(ids{k}); ids{k} = nav.id(); end
 for j = 1:numel(sys.daqmetadatareader)
     m = sys.daqmetadatareader{j};

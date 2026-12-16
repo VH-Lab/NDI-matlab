@@ -1744,10 +1744,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     end
                 end
             else
-                % The v2 set (ndi.time.syncgraph/newdocumentV2) also holds
-                % the `software` entity each record names by `software_id`.
-                % A rule whose record is already stored keeps it, and the
-                % software entity built with the new copy is not added.
+                % A record that names a `software` entity by `software_id`
+                % (the clock alignment records a v2 database got until
+                % did-schema [configuration shape removed], Jess Haley,
+                % 2026-12-15; ndi.time.syncgraph/newdocument now writes v1
+                % documents, which name none) keeps it: the software entity
+                % of a rule whose record is already stored is not added.
                 skip = storedRuleIds;
                 for i=2:numel(newdocs)
                     if any(strcmp(newdocs{i}.id(),storedRuleIds))

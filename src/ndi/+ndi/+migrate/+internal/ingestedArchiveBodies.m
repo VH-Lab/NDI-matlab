@@ -1416,9 +1416,12 @@ function [ev, docs, written, rows] = unpackEvents(structs, idx, kinds, ci, t0, s
 %   each with entity_id the wired device or, for a channel no relation wires,
 %   the rig's device ([event channel observes its wired device]: "a channel
 %   with no wiring relation falls back to the acquisition system as its
-%   entity, counted"; the acquisition system as an entity is the system's
-%   `device_id`, [acquisition system is a device entity], Jess Haley,
-%   2026-11-19; counted `event_channels_rig_device`), or, for a channel the
+%   entity, counted"; the acquisition system as an entity is the rig's
+%   device, [acquisition system is a device entity], Jess Haley, 2026-11-19,
+%   which a stated rig is: the `device` entity that keeps the v1 daqsystem's
+%   id and that `acquisition_system_id` names, [DAQ setup is statements about
+%   the rig], Jess Haley, 2026-12-10; counted `event_channels_rig_device`),
+%   or, for a channel the
 %   `connected to` wiring names for several devices, the rig's device too
 %   ([event channel on several devices observes the rig], Jess Haley,
 %   2026-11-26; counted `event_channels_rig_device_several`),
@@ -1446,11 +1449,10 @@ function [ev, docs, written, rows] = unpackEvents(structs, idx, kinds, ci, t0, s
 %                      guard
 %     unwired          a channel (event, marker or text) no `connected to`
 %                      relation of the epoch wires, when the acquisition
-%                      system names no rig device (`device_id`) to fall back
-%                      to (a batch migrated before DID-matlab #498)
+%                      system is no rig device in the batch to fall back to
 %     several_devices  a channel several `connected to` relations wire to
-%                      different devices, when the acquisition system names
-%                      no rig device (`device_id`) to fall back to
+%                      different devices, when the acquisition system is no
+%                      rig device in the batch to fall back to
 %     empty_channel    a channel with no event
 %     not_exact        the channels read back (ndi.vintage.ingestedEventData,
 %                      the reader's rule) or NDI's own round trip
@@ -1591,27 +1593,27 @@ for i = 1:numel(ct)
         % [event channel observes its wired device] (Jess Haley,
         % 2026-11-17): "a channel with no wiring relation falls back to the
         % acquisition system as its entity, counted"; the acquisition system
-        % as an entity is the rig's device, the system's `device_id`
-        % ([acquisition system is a device entity], Jess Haley, 2026-11-19)
+        % as an entity is the rig's device ([acquisition system is a device
+        % entity], Jess Haley, 2026-11-19), the stated rig's `device` entity
         entity = rigDevice;
         ev.rigDeviceChannels = ev.rigDeviceChannels + 1;
     elseif n == 0
         ev = left(ev, 'unwired', sprintf(['%s channel %d is wired to no device by a ' ...
-            '`connected to` relation of the epoch, and its acquisition system %s names ' ...
-            'no device (`device_id`) to fall back to'], type, num, sysIds{1}));
+            '`connected to` relation of the epoch, and its acquisition system %s is ' ...
+            'no rig device in the batch to fall back to'], type, num, sysIds{1}));
         return;
     elseif n > 1 && ~isempty(rigDevice)
         % [event channel on several devices observes the rig] (Jess Haley,
         % 2026-11-26): a channel the `connected to` wiring names for several
-        % devices is an observation of the rig's device, the system's
-        % `device_id`, counted, as [channel group owners details] (c) does
-        % for channel groups
+        % devices is an observation of the rig's device (the stated rig's
+        % `device` entity), counted, as [channel group owners details] (c)
+        % does for channel groups
         entity = rigDevice;
         ev.rigDeviceSeveralChannels = ev.rigDeviceSeveralChannels + 1;
     elseif n > 1
         ev = left(ev, 'several_devices', sprintf(['%s channel %d is wired to %d devices ' ...
             'by `connected to` relations of the epoch, and its acquisition system %s ' ...
-            'names no device (`device_id`) to fall back to'], type, num, n, sysIds{1}));
+            'is no rig device in the batch to fall back to'], type, num, n, sysIds{1}));
         return;
     end
     plan(end+1) = struct('type', type, 'number', num, 'name', char(ci(r).name), ...
@@ -1671,21 +1673,23 @@ function [entity, n, rigDevice] = wiredDevice(structs, sysId, anchors, type, num
 % the child of the `connected to` (RO:0002170) relations to SYSID, timed by
 % one of ANCHORS, whose condition of TYPE's channel-type term lists NUM
 % (did2.convert.resolveEpochProbemap mkWiring); N how many devices;
-% RIGDEVICE the system's `device_id` ('' when it names none). The
-% relation's parent is the rig's device entity, the system's `device_id`
-% (Jess Haley 2026-11-19 [acquisition system is a device entity], did-schema
-% docs/plans/did_v2_standing_wiring_plan.md), or, in a batch migrated before,
-% SYSID itself: both are read.
+% RIGDEVICE SYSID when SYSID is the rig's `device` entity in STRUCTS ('' when
+% the batch holds no such entity). A stated rig is its device: the v1
+% daqsystem's id goes to the rig's `device` entity, which the recordings name
+% by `acquisition_system_id` and the wiring names as its parent (Jess Haley
+% 2026-11-19 [acquisition system is a device entity], did-schema
+% docs/plans/did_v2_standing_wiring_plan.md; 2026-12-10 [DAQ setup is
+% statements about the rig], 2026-12-11 [rig v1 ids go to their
+% assertions]). Until 2026-12-15 [configuration shape removed] the rig's
+% device was the `device_id` of an acquisition configuration with id SYSID;
+% that shape is gone.
 node = struct('event', 'EMPTY:0000376', 'marker', 'EMPTY:0000377', 'text', 'EMPTY:0000410');
 want = node.(type);
 parents = {sysId};
 rigDevice = '';
 for k = 1:numel(structs)
-    if any(strcmp(className(structs{k}), ndi.vintage.acquisitionConfigurationNames())) ...
-            && strcmp(baseId(structs{k}), sysId)
-        dev = edgeValues(structs{k}, 'device_id');
-        parents = [parents, dev]; %#ok<AGROW>
-        if isscalar(dev); rigDevice = dev{1}; end
+    if strcmp(baseId(structs{k}), sysId) && isDeviceEntity(structs{k})
+        rigDevice = sysId;
         break;
     end
 end
@@ -2380,6 +2384,12 @@ if isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
         && isfield(b.document_class, 'class_name')
     c = char(b.document_class.class_name);
 end
+end
+
+function tf = isDeviceEntity(b)
+% B is an `entity` of type device
+tf = strcmp(className(b), 'entity') && ...
+    strcmp(ndi.v2.vocabHandle('entity_type', did2.document.entityTypeOf(b)), 'device');
 end
 
 function id = baseId(b)

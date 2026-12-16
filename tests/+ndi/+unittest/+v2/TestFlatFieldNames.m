@@ -9,15 +9,8 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
 %   document_creation_timestamp); 2026-11-30 [flat document layout is the
 %   target].
 %
-%   did-schema `main` declares the flat names. The class setup makes two
-%   copies of the loaded set:
-%     FLAT     the three declarations renamed BACK to the old names, in the
-%              copy only (entity.json `entity_type`, value.json `external`,
-%              the root's `document_creation_timestamp`): a flat schema
-%              that has not renamed them;
-%     RENAMED  the loaded set as it is.
-%   The tests check that
-%     - on FLAT the old names are kept (the schema declares them);
+%   did-schema `main` declares the flat names. The class setup makes a copy
+%   of the loaded set, RENAMED (the set as it is). The tests check that
 %     - on RENAMED the flat names are used: by ndi.v2.flatFieldName, by the
 %       query paths (layoutPath, classFieldQuery, vocabQuery), by
 %       ndi.v2.layoutBody when it writes a hand-built body flat, and
@@ -25,13 +18,16 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
 %     - a field of another class with the same name is not renamed.
 %   Until 2026-12-12 the class also checked the old names on a nested
 %   schema set; that layout's code is removed ([no nested v2; layout switch
-%   is temporary]).
+%   is temporary]). Until 2026-12-15 it checked that a copy with the three
+%   declarations renamed back kept the old names: ndi.v2.flatFieldName's
+%   old-name fallback, which is removed (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]).
 %
 %   Filtered (never passed) without did2.build or a v2 DID_SCHEMA_PATH.
 
     properties
         Src = ''          % the loaded schema set
-        Flat = ''         % its copy with the old names
         Renamed = ''      % its copy as it is (the flat names)
         Entity = struct() % a hand-built entity body in blocks, as layoutBody takes it
     end
@@ -56,11 +52,6 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
                 'base', struct('id', f.id, 'creation_timestamp', f.document_creation_timestamp), ...
                 'entity', struct('type', f.entity_type, 'local_identifier', f.local_identifier));
 
-            testCase.Flat = copyOf(testCase, testCase.Src);
-            renameDeclared(ndi.v2.schemaFile(testCase.Flat, 'entity.json'), 'entity_type', 'type');
-            renameDeclared(ndi.v2.schemaFile(testCase.Flat, 'value.json'), 'external', 'data_body');
-            renameDeclared(ndi.v2.schemaFile(testCase.Flat, 'document.json'), ...
-                'document_creation_timestamp', 'creation_timestamp');
             testCase.Renamed = copyOf(testCase, testCase.Src);
             src = testCase.Src;
             testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
@@ -68,19 +59,6 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
     end
 
     methods (Test)
-
-        function testAFlatSchemaThatStillDeclaresTheOldNamesKeepsThem(testCase)
-            testCase.onSchema(testCase.Flat);
-            names = renamedFields();
-            for k = 1:size(names, 1)
-                testCase.verifyEqual(ndi.v2.flatFieldName(names{k, 1}, names{k, 2}), names{k, 2}, ...
-                    sprintf('%s.%s: the schema still declares it', names{k, 1}, names{k, 2}));
-            end
-            testCase.verifyEqual(ndi.v2.layoutPath('entity', 'type.node'), 'type.node');
-            f = ndi.v2.layoutBody(testCase.Entity);
-            testCase.verifyTrue(isfield(f, 'type') && ~isfield(f, 'entity_type'));
-        end
-
         function testTheRenamedSchemaUsesTheFlatNames(testCase)
             testCase.onSchema(testCase.Renamed);
             names = renamedFields();
@@ -187,22 +165,6 @@ for k = 1:numel(ss)
         out{end+1} = ss(k).field; %#ok<AGROW>
     end
 end
-end
-
-function renameDeclared(file, oldName, newName)
-% rename the field OLDNAME the class file declares (a text edit of its one
-% `"name": "<old>"`; the file must hold exactly one)
-if ~isfile(file)
-    error('TestFlatFieldNames:anchor', 'no class file %s', file);
-end
-txt = fileread(file);
-pat = ['"name": "' oldName '"'];
-n = numel(strfind(txt, pat));
-if n ~= 1
-    error('TestFlatFieldNames:anchor', '%s holds %d of %s, not 1', file, n, pat);
-end
-txt = strrep(txt, pat, ['"name": "' newName '"']);
-writeText(file, txt);
 end
 
 function writeText(file, txt)

@@ -18,7 +18,7 @@ function [sys, C] = rigFromFormats(session, name, formats, patterns, markers, id
 %   stems]); the probe map is read from the probe-map format's file kind, and
 %   each metadata reader from its format's file kind. Nothing is written to
 %   the database; when the rig is added to a session, ndi.daq.system's
-%   newdocumentV2 writes the formats and patterns as the rig device's epoch
+%   statedDocuments writes the formats and patterns as the rig device's epoch
 %   file format assertions (ndi.setup.V2.rigFileFormatAssertions). The
 %   objects take new identifiers, unless IDS says otherwise (below).
 %
