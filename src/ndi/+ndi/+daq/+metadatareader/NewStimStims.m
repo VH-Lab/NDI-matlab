@@ -34,9 +34,48 @@ classdef NewStimStims < ndi.daq.metadatareader
             [parentdir,filename,ext] = fileparts(file);
             [ss,mti]=getstimscript(parentdir);
             for i=1:numStims(ss)
-                parameters{i} = getparameters(get(ss,i));
+                parameters{i} = ndi.daq.metadatareader.NewStimStims.stimParameters(get(ss,i));
             end
         end % readmetadatafromfile()
+
+    end % methods
+
+    methods (Static)
+
+        function p = stimParameters(stim)
+            % STIMPARAMETERS - the parameters of a NewStim stimulus, also for stale objects
+            %
+            % P = ndi.daq.metadatareader.NewStimStims.stimParameters(STIM)
+            %
+            % Returns GETPARAMETERS(STIM). Stimulus objects saved by an older
+            % version of NewStim can lack fields that the current class's
+            % GETPARAMETERS reads (for example, 'imageType'), so it fails on
+            % them. In that case the parameters are read directly from the
+            % saved object: the first structure-valued field with more than
+            % 3 fields (for example, PSparams of a periodicstim).
+            try
+                p = getparameters(stim);
+            catch ME
+                p = [];
+                warnState = warning('off', 'MATLAB:structOnObject');
+                restoreWarning = onCleanup(@() warning(warnState));
+                s = struct(stim);
+                fn = fieldnames(s);
+                for k = 1:numel(fn)
+                    v = s.(fn{k});
+                    if isstruct(v) && isscalar(v) && numel(fieldnames(v)) > 3
+                        p = v;
+                        break;
+                    end
+                end
+                if isempty(p)
+                    rethrow(ME);
+                end
+                warning('ndi:daq:metadatareader:NewStimStims:StaleStimulus', ...
+                    'getparameters failed for a %s stimulus (%s); read its saved parameters instead.', ...
+                    class(stim), ME.message);
+            end
+        end % stimParameters()
 
     end % methods
 
