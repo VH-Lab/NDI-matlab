@@ -165,6 +165,15 @@ jobs:
           command: |
             addpath(genpath("src"));
             addpath(genpath("tests"));
+            % The assembled schema, as the stimulus fold step below loads it:
+            % ndi.migrate.internal.withSessionId refuses a run with no schema
+            % that states session membership (did-schema [session membership
+            % is stated, not stored]; its no-schema base.session_id branch is
+            % removed, did-schema#556), and every assembler test that mints a
+            % body reaches it. run-tests.yml runs these tests on the same set.
+            addpath(genpath(fullfile(pwd, "did-matlab", "src")));
+            setenv("DID_SCHEMA_PATH", fullfile(pwd, "eta-schemas"));
+            did2.schema.cache.setSchemaPath(fullfile(pwd, "eta-schemas"));
             % Parse-check local.m: its second-pass wiring (resolveDeferred /
             % resolveStimulusPresentations / resolvePathS) is NOT exercised by the
             % struct-assembly unit tests below, so force MATLAB to parse the whole
