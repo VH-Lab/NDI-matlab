@@ -60,7 +60,7 @@ classdef LightsheetFixtures
             s.interaction = struct('method', struct('term', ndi.vintage.lightsheetMethod()));   % did-schema #88
             s.value = struct('data_type', 'uint16', 'source_data_type', '<u2', ...
                 'data_body', true);
-            s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
+            s = ndi.unittest.fixtures.flatBody(s);   % the loaded schema's layout (did-schema #414)
         end
 
         function s = software(id)
@@ -71,7 +71,7 @@ classdef LightsheetFixtures
             s.depends_on = struct('name', {}, 'document_id', {});
             s.entity = struct('type', struct('node', '', 'name', 'software'), ...
                 'name', 'NDI lightsheet pyramid builder (ndi.fun.doc.lightsheet.makePyramid)');
-            s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
+            s = ndi.unittest.fixtures.flatBody(s);   % the loaded schema's layout (did-schema #414)
         end
 
         function s = store(id, ownerId, storeDir, notes)
@@ -103,7 +103,7 @@ classdef LightsheetFixtures
                     struct('name', 'body_data_0', 'locations', ...
                     ndi.unittest.vintage.LightsheetFixtures.byLocation(storeDir)));
             end
-            s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
+            s = ndi.unittest.fixtures.flatBody(s);   % the loaded schema's layout (did-schema #414)
         end
 
         function p = zarrStore(parentDir, name, ngffName, ngffType)
@@ -169,7 +169,7 @@ classdef LightsheetFixtures
                 s.files = struct('file_list', {{'body_data'}}, 'file_series', {{'body_data'}}, ...
                     'file_info', struct('name', names, 'locations', locs));
             end
-            s = ndi.v2.layoutBody(s);   % the loaded schema's layout (did-schema #414)
+            s = ndi.unittest.fixtures.flatBody(s);   % the loaded schema's layout (did-schema #414)
         end
 
         function [d, c] = axesOf(factor, withChunks)

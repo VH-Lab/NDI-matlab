@@ -342,14 +342,12 @@ for i = 1:numel(mixture)
     c = struct();
     c.document_class = S.docClass('chemical');
     c.depends_on = S.noEdges();
-    c.base = S.baseBlock('', datestamp);
+    c = S.rootFields(c, '', datestamp);
     % [bath chemicals take ChEBI] (Jess Haley, 2026-11-30), through
     % DID-matlab's table ([NDI's bath converter uses the same tables])
     sub = did2.convert.bathTermCorrections('chemical', chem.node, chem.name);
-    c.chemical = struct('value', struct('substance', sub));
-    c = S.classBlocks(c);
+    c = S.put(c, 'chemical', struct('value', struct('substance', sub)));   % flat (did-schema #569)
     c = ndi.migrate.internal.withSessionId(c, sessionId);
-    c = ndi.v2.layoutBody(c);   % flat on a flat schema (did-schema #414)
     extra{end+1} = c; %#ok<AGROW>
     ids{end+1} = ndi.document.idOf(c); %#ok<AGROW>
     e = struct();
@@ -387,16 +385,14 @@ f.depends_on = S.noEdges();
 for k = 1:numel(ids)
     f = S.addEdge(f, 'ingredient_id', ids{k});
 end
-f.base = S.baseBlock('', datestamp);
+f = S.rootFields(f, '', datestamp);
 % `ingredients` is a STRUCT ARRAY, as the schema declares it and as did2.build
 % writes it. Left a cell of per-row structs, the value rule
 % (value_inline_or_body) reads it as blank and quarantines the formulation, so
 % the bath's `value_id` names nothing (e2e run 39668356516).
 fv.ingredients = rowsToStructArray(entries);
-f.formulation = struct('value', fv);
-f = S.classBlocks(f);
+f = S.put(f, 'formulation', struct('value', fv));   % flat (did-schema #569)
 f = ndi.migrate.internal.withSessionId(f, sessionId);
-f = ndi.v2.layoutBody(f);   % flat on a flat schema (did-schema #414)
 extra{end+1} = f;
 % the gaps go in the run's migration report under the formulation's id
 % ([gap accepted when the report lists it]), as did2.build.document's 'Gaps'

@@ -13,7 +13,7 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
 %   of the loaded set, RENAMED (the set as it is). The tests check that
 %     - on RENAMED the flat names are used: by ndi.v2.flatFieldName, by the
 %       query paths (layoutPath, classFieldQuery, vocabQuery), by
-%       ndi.v2.layoutBody when it writes a hand-built body flat, and
+%       ndi.unittest.fixtures.flatBody when it writes a hand-built body flat, and
 %       ndi.v2.blockOf and ndi.v2.isExternal read either name;
 %     - a field of another class with the same name is not renamed.
 %   Until 2026-12-12 the class also checked the old names on a nested
@@ -29,7 +29,7 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
     properties
         Src = ''          % the loaded schema set
         Renamed = ''      % its copy as it is (the flat names)
-        Entity = struct() % a hand-built entity body in blocks, as layoutBody takes it
+        Entity = struct() % a hand-built entity body in blocks, as ndi.unittest.fixtures.flatBody takes it
     end
 
     methods (TestClassSetup)
@@ -46,7 +46,7 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
             f = did2.build.document('entity', struct( ...
                 'type', did2.build.term('', 'organism'), ...
                 'local_identifier', 'mouse 7@flat.lab'), 'SessionId', char(did.ido.unique_id()));
-            % the same entity as a hand-built body in blocks (ndi.v2.layoutBody's input)
+            % the same entity as a hand-built body in blocks (ndi.unittest.fixtures.flatBody's input)
             testCase.Entity = struct('document_class', f.document_class, ...
                 'depends_on', f.depends_on, ...
                 'base', struct('id', f.id, 'creation_timestamp', f.document_creation_timestamp), ...
@@ -87,7 +87,7 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
         function testLayoutBodyWritesTheFlatNames(testCase)
             testCase.onSchema(testCase.Renamed);
             n = testCase.Entity;
-            f = ndi.v2.layoutBody(n);
+            f = ndi.unittest.fixtures.flatBody(n);
             testCase.verifyTrue(isfield(f, 'entity_type'), 'entity.type is written entity_type');
             testCase.verifyFalse(isfield(f, 'type'));
             testCase.verifyEqual(f.entity_type, n.entity.type);
@@ -109,7 +109,7 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
                 'depends_on', struct('name', {}, 'value', {}), ...
                 'base', struct('id', 'v1', 'creation_timestamp', '2026-12-10T00:00:00.000Z'), ...
                 'value', struct('data_body', true));
-            fv = ndi.v2.layoutBody(v);
+            fv = ndi.unittest.fixtures.flatBody(v);
             testCase.verifyTrue(isfield(fv, 'external') && isequal(fv.external, true), ...
                 'value.data_body is written external');
             testCase.verifyFalse(isfield(fv, 'data_body'));
@@ -119,7 +119,7 @@ classdef TestFlatFieldNames < matlab.unittest.TestCase
 
         function testFindNewestReadsTheFlatStamp(testCase)
             testCase.onSchema(testCase.Renamed);
-            a = ndi.v2.layoutBody(testCase.Entity);
+            a = ndi.unittest.fixtures.flatBody(testCase.Entity);
             b = a;
             b.id = 'later';
             b.document_creation_timestamp = '2099-01-01T00:00:00.000Z';

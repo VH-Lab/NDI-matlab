@@ -742,8 +742,9 @@ for r = 1:numel(runKeys)
         ws = lb.t1 + tv.start.seconds / 86400;
         we = lb.t1 + tv.('end').seconds / 86400;
     else
-    ws = lb.t0 + ref.relative_time_reference.value.start.seconds / 86400;
-    we = ws + ref.relative_time_reference.value.duration.seconds / 86400;
+    rv = ndi.v2.blockStruct(ref, 'relative_time_reference').value;   % flat (did-schema #569)
+    ws = lb.t0 + rv.start.seconds / 86400;
+    we = ws + rv.duration.seconds / 86400;
     end
     allOk = true;
     for q = 1:numel(rows)
