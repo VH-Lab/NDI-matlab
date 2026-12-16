@@ -1156,6 +1156,7 @@ function result = local(path, options)
             stimulusSequenceReport = tallyPresentationAnchors( ...
                 stimulusSequenceReport, presentationAnchors, epochAnchorReport);
             printOnsetOffsets(epochAnchorReport);
+            printEpochTimeLookups(epochAnchorReport);
             if isstruct(stimulusSequenceReport) ...
                     && isstruct(stimulusSequenceReport.epoch_anchor) ...
                     && stimulusSequenceReport.epoch_anchor.anchors_left_on_session > 0
@@ -1308,6 +1309,11 @@ function result = local(path, options)
                 ME.message);
         end
         tStep = migrateStepMark('resolveRecordingAttribution', tStart, tStep, convertResult);
+        % VH-Lab/NDI-matlab#1446: the fold's epoch-time lookups, done again
+        % before and after resolveEpochProbemap (which also writes epoch
+        % times), to measure whether the fold ran before a time it needed
+        epochAnchorReport = recheckEpochTimeLookups(epochAnchorReport, ...
+            convertResult, 'before_probemap', 'before resolveEpochProbemap');
         try
             % THE SAME FUNCTION the three DID-side call sites run, in the same
             % order (after epochMint) so the two
@@ -1346,6 +1352,8 @@ function result = local(path, options)
         for kl = 1:numel(keepLines)
             fprintf('[migrate step]   resolveEpochProbemap %s\n', keepLines{kl});
         end
+        epochAnchorReport = recheckEpochTimeLookups(epochAnchorReport, ...
+            convertResult, 'after_probemap', 'after resolveEpochProbemap');
         tStep = migrateStepMark('resolveEpochProbemap', tStart, tStep, convertResult);
         % [no observes relation in v2] (Decided by Jess Haley, 2026-11-26,
         % did-schema did_v2_standing_wiring_plan.md; it supersedes the
@@ -3827,6 +3835,70 @@ function printOnsetOffsets(report)
         o.start_zero, o.unshifted_no_start, o.unshifted_date_clock, ...
         o.unshifted_unreadable, o.unshifted_refused, o.unshifted_carried, ...
         o.unshifted_not_repointed, o.unshifted_refold_reverted);
+end
+
+function printEpochTimeLookups(report)
+%PRINTEPOCHTIMELOOKUPS The epoch anchor fold's epoch-time lookups, counted and
+%   timestamped (VH-Lab/NDI-matlab#1446): how many rows looked an epoch's time
+%   on a clock up, and how many found exactly one, none or more than one.
+    stamp = char(datetime('now', 'Format', 'yyyy-MM-dd''T''HH:mm:ss'));
+    if ~isstruct(report) || ~isfield(report, 'epoch_time_lookups')
+        fprintf(['[migrate step] %s epoch anchor fold epoch-time lookups: not ' ...
+            'measured (the fold reported nothing)\n'], stamp);
+        return;
+    end
+    fprintf(['[migrate step] %s epoch anchor fold epoch-time lookups: %d looked ' ...
+        'up; found %d, not found %d (none %d, more than one %d)\n'], stamp, ...
+        report.epoch_time_lookups, report.epoch_time_found, ...
+        report.epoch_time_not_found_none + report.epoch_time_not_found_many, ...
+        report.epoch_time_not_found_none, report.epoch_time_not_found_many);
+end
+
+function report = recheckEpochTimeLookups(report, convertResult, field, label)
+%RECHECKEPOCHTIMELOOKUPS The fold's epoch-time lookups repeated on the batch as
+%   it is now (ndi.migrate.internal.epochTimeRecheck), stored in the fold's
+%   REPORT.recheck_<FIELD> and printed with a timestamp, denominator first
+%   (VH-Lab/NDI-matlab#1446). Reads only the batch's time_reference documents.
+    stamp = char(datetime('now', 'Format', 'yyyy-MM-dd''T''HH:mm:ss'));
+    if ~isstruct(report) || ~isfield(report, 'epoch_time_lookup_rows')
+        fprintf(['[migrate step] %s epoch-time lookups re-checked %s: not ' ...
+            'measured (the fold reported nothing)\n'], stamp, label);
+        return;
+    end
+    try
+        structs = {};
+        docs = convertResult.migrated;
+        for k = 1:numel(docs)
+            try
+                isTime = strcmp(docs{k}.className(), 'time_reference');
+            catch
+                isTime = false;   % no class name: not a time
+            end
+            if isTime
+                structs{end+1} = docs{k}.toStruct(); %#ok<AGROW>
+            end
+        end
+        r = ndi.migrate.internal.epochTimeRecheck(structs, ...
+            report.epoch_time_lookup_rows);
+    catch ME
+        fprintf(['[migrate step] %s epoch-time lookups re-checked %s: not ' ...
+            'measured (%s)\n'], stamp, label, ME.message);
+        return;
+    end
+    report.(['recheck_' field]) = r;
+    fprintf(['[migrate step] %s epoch-time lookups re-checked %s: of %d lookup(s), ' ...
+        'the fold missed %d (now found %d, still missed %d) and found %d (same %d, ' ...
+        'now another %d, now none %d, now more than one %d); %d time_reference ' ...
+        'document(s) read\n'], stamp, label, r.lookups, r.missed, r.missed_now_found, ...
+        r.missed_still_missed, r.found, r.found_same, r.found_now_other, ...
+        r.found_now_none, r.found_now_many, numel(structs));
+    for k = 1:numel(r.changed_rows)
+        c = r.changed_rows(k);
+        fprintf(['[migrate step]   changed lookup: anchor %s epoch %s clock "%s" ' ...
+            'tolerance %g: fold %d hit(s) [%s], now %d hit(s) [%s]\n'], ...
+            c.anchor_id, c.epoch_document_id, c.clock, c.clock_tolerance_seconds, ...
+            c.hits, c.found_id, c.now_hits, c.now_id);
+    end
 end
 
 function rows = anchorRows(a)

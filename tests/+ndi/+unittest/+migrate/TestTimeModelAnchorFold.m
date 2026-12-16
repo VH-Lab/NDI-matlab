@@ -244,6 +244,69 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
             verifyOnsetsAddUp(testCase, report.onsets);
         end
 
+        function testTheEpochTimeLookupsAreCounted(testCase)
+            % VH-Lab/NDI-matlab#1446: every row that reaches the lookup is
+            % counted as found, not found (none) or not found (more than
+            % one), and listed for ndi.migrate.internal.epochTimeRecheck
+            [structs, idx] = batch();
+            structs{end+1} = time('t_dev2', 'ep_1', struct('start', struct('seconds', 0), ...
+                'end', struct('seconds', 9)), {'origin_id', 'ep_1'; 'clock_owner_id', 'dev_2'}, ...
+                struct('node', 'RO:0002092', 'name', 'happens during'), []);
+            rows = [row('sess_time', 't00001', 'approx_utc', {'dose_1'}, []), ...
+                row('sess_time', 't00001', 'utc', {'form_1'}, []), ...
+                row('sess_time', 't00001', 'dev_local_time', {'manip_1'}, []), ...
+                row('sess_time', 't00009', 'utc', {'manip_1'}, [])];
+            [~, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            % the fourth row stops before the lookup (no epoch document)
+            testCase.verifyEqual(report.epoch_time_lookups, 3);
+            testCase.verifyEqual(report.epoch_time_found, 1);
+            testCase.verifyEqual(report.epoch_time_not_found_none, 1);
+            testCase.verifyEqual(report.epoch_time_not_found_many, 1);
+            testCase.verifyEqual(report.epoch_time_lookups, report.epoch_time_found ...
+                + report.epoch_time_not_found_none + report.epoch_time_not_found_many);
+            lr = report.epoch_time_lookup_rows;
+            testCase.assertNumElements(lr, 3);
+            testCase.verifyEqual({lr.found_id}, {'t_utc5', '', ''});
+            testCase.verifyEqual([lr.hits], [1 0 2]);
+            testCase.verifyEqual({lr.epoch_document_id}, {'ep_1', 'ep_1', 'ep_1'});
+        end
+
+        function testARecheckSeesTimesWrittenAfterTheFold(testCase)
+            % VH-Lab/NDI-matlab#1446: the same lookups on the batch as it is
+            % later: a missed time written since is found, a found time with
+            % a second one on its clock is now more than one
+            [structs, idx] = batch();
+            rows = [row('sess_time', 't00001', 'utc', {'form_1'}, []), ...
+                row('sess_time', 't00001', 'dev_local_time', {'manip_1'}, []), ...
+                row('sess_time', 't00001', 'approx_utc', {'dose_1'}, [])];
+            [~, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, rows);
+            testCase.verifyEqual(report.epoch_time_not_found_none, 1);
+            testCase.verifyEqual(report.epoch_time_found, 2);
+            % nothing written since: nothing changes
+            r0 = ndi.migrate.internal.epochTimeRecheck(structs, report.epoch_time_lookup_rows);
+            testCase.verifyEqual([r0.lookups r0.missed r0.missed_now_found r0.found r0.found_same], ...
+                [3 1 0 2 2]);
+            testCase.verifyEmpty(r0.changed_rows);
+            dur = struct('node', 'RO:0002092', 'name', 'happens during');
+            later = [structs, {time('t_utc', 'ep_1', struct('start', struct('datetime', ...
+                '2021-07-23T16:28:23.123456Z'), 'end', struct('datetime', ...
+                '2021-07-23T16:29:23.123456Z')), {}, dur, []), ...
+                time('t_dev2', 'ep_1', struct('start', struct('seconds', 0), ...
+                'end', struct('seconds', 9)), {'origin_id', 'ep_1'; 'clock_owner_id', 'dev_2'}, dur, [])}];
+            r = ndi.migrate.internal.epochTimeRecheck(later, report.epoch_time_lookup_rows);
+            testCase.verifyEqual(r.lookups, 3);
+            testCase.verifyEqual(r.missed, 1);
+            testCase.verifyEqual(r.missed_now_found, 1);
+            testCase.verifyEqual(r.missed_still_missed, 0);
+            testCase.verifyEqual(r.found, 2);
+            testCase.verifyEqual(r.found_same, 1);
+            testCase.verifyEqual(r.found_now_many, 1);
+            testCase.verifyEqual(r.found_now_other + r.found_now_none, 0);
+            testCase.assertNumElements(r.changed_rows, 2);
+            testCase.verifyEqual({r.changed_rows.now_id}, {'t_utc', ''});
+            testCase.verifyEqual([r.changed_rows.now_hits], [1 2]);
+        end
+
         function testOnsetsNoRowReachesAreCountedAsNotRepointed(testCase)
             [structs, idx] = onsetBatch(5, true);
             [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx);

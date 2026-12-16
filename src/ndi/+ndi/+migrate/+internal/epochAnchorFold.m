@@ -392,6 +392,14 @@ report = struct( ...
                                           'document_ids', {}, 'v1_body', {}, ...
                                           'row', {}, 'note', {}), ...
     'refused_total',                  0, ...
+    'epoch_time_lookups',             0, ...  % rows that looked an epoch time up (#1446)
+    'epoch_time_found',               0, ...  % ... and found exactly one
+    'epoch_time_not_found_none',      0, ...  % ... and found none
+    'epoch_time_not_found_many',      0, ...  % ... and found more than one
+    'epoch_time_lookup_rows',         struct('anchor_id', {}, ...
+                                          'epoch_document_id', {}, 'clock', {}, ...
+                                          'clock_tolerance_seconds', {}, ...
+                                          'found_id', {}, 'hits', {}), ...
     'onsets',                         onsetReport(), ...
     'changed',                        false);
 
@@ -575,27 +583,16 @@ if isempty(rows) || ~isfield(rows, 'document_ids')
     return;
 end
 byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
-timesOf = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch -> struct array
 for k = 1:numel(structs)
     b = structs{k};
     if ~isstruct(b) || ~isscalar(b); continue; end
     id = baseField(b, 'id');
     if isempty(id); continue; end
     byId(id) = k;
-    if ~strcmp(classNameOf(b), 'time_reference'); continue; end
-    r = ndi.v2.timeClock(b);
-    if ~strcmp(r.shape, 'new') || ~isscalar(r.onto); continue; end
-    tol = 0;
-    ct = ndi.v2.blockOf(b, 'time_reference', 'clock_tolerance', []);   % either layout
-    if isstruct(ct) && isfield(ct, 'seconds') && ~isempty(ct.seconds); tol = double(ct.seconds); end
-    clk = '';
-    if r.ok; clk = r.clock; end
-    t0 = [];
-    if r.ok; t0 = r.t0; end
-    e = struct('id', id, 'clock', clk, 'reading', r.reading, 'tol', tol, 't0', {t0});
-    if isKey(timesOf, r.onto{1}); timesOf(r.onto{1}) = [timesOf(r.onto{1}), e];
-    else; timesOf(r.onto{1}) = e; end
 end
+% epoch -> its times, read the way ndi.migrate.internal.epochTimeRecheck
+% reads them again after resolveEpochProbemap (VH-Lab/NDI-matlab#1446)
+timesOf = ndi.migrate.internal.epochTimesByEpoch(structs);
 changed = containers.Map('KeyType', 'char', 'ValueType', 'any');
 epochOf = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch time -> {epoch, clock, tol}
 for k = 1:numel(rows)
@@ -647,16 +644,26 @@ for k = 1:numel(rows)
             continue;
     end
     epochDocId = epochByPair(key);
-    hit = {};
-    if isKey(timesOf, epochDocId)
-        cand = timesOf(epochDocId);
-        if isempty(clockName)
-            sel = ~[cand.reading];
-        else
-            sel = strcmp({cand.clock}, clockName) & [cand.tol] == toleranceSeconds;
-        end
-        hit = unique({cand(sel).id});
+    [hit, cand] = ndi.migrate.internal.epochTimeHits(timesOf, epochDocId, ...
+        clockName, toleranceSeconds);
+    % THE LOOKUP, counted (VH-Lab/NDI-matlab#1446): every row that reaches
+    % it, whether it found the epoch's one time on the clock, and the row
+    % itself, which ndi.migrate.local looks up again after
+    % resolveEpochProbemap (ndi.migrate.internal.epochTimeRecheck)
+    report.epoch_time_lookups = report.epoch_time_lookups + 1;
+    found = '';
+    if isscalar(hit)
+        report.epoch_time_found = report.epoch_time_found + 1;
+        found = hit{1};
+    elseif isempty(hit)
+        report.epoch_time_not_found_none = report.epoch_time_not_found_none + 1;
+    else
+        report.epoch_time_not_found_many = report.epoch_time_not_found_many + 1;
     end
+    report.epoch_time_lookup_rows(end+1) = struct('anchor_id', anchorId, ...
+        'epoch_document_id', epochDocId, 'clock', clockName, ...
+        'clock_tolerance_seconds', toleranceSeconds, 'found_id', found, ...
+        'hits', numel(hit));
     if ~isscalar(hit)
         v1 = [];
         if isfield(a, 'v1_body'); v1 = a.v1_body; end
