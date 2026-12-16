@@ -19,8 +19,11 @@ function [S, report] = importWang2026Experiment(dirname, options)
 %   4. Make the subject document (female ferret) if the session has none, and
 %      record its date of birth and the date of the terminal (non-survival)
 %      experiment (the directory name) as 'measurement' and 'treatment'
-%      documents. The virus injection is not yet recorded (its date and
-%      location are not in the ferret inventory).
+%      documents, and the injection of the ChR2 virus
+%      (AAV9.CamKIIa.hChR2(E123T/T159C).mCherry.WPRE.hGH) as a 'treatment'
+%      (EMPTY:0000592, 'treatment: virus injection'; if the installed EMPTY
+%      ontology does not have it yet, a warning is given and it is left out).
+%      The injection date and sites were not recorded with the data.
 %   5. Record that the electrodes were in primary visual cortex
 %      ('probe_location' documents).
 %   6. Import the spike-sorted cells of 'analysis/experiment' as neuron
@@ -174,6 +177,16 @@ function [S, report] = importWang2026Experiment(dirname, options)
         if row.dateOfBirth == ""
             treatmentT = treatmentT(2, :);
         end
+        virusTerm = 'EMPTY:Treatment: Virus injection';
+        if haveTerm(virusTerm)
+            treatmentT(end+1, :) = {string(S.getpath()), subjectIdentifier, "treatment", ...
+                string(virusTerm), "AAV9.CamKIIa.hChR2(E123T/T159C).mCherry.WPRE.hGH", NaN};
+        else
+            warning('ndi:setup:conv:vhlab:importWang2026Experiment:NoVirusTerm', ...
+                ['The ontology term ''%s'' (EMPTY:0000592) was not found, so the virus injection ' ...
+                'is not recorded. It must be in the main or development branch of the EMPTY ' ...
+                'ontology (Waltham-Data-Science/empty-ontology); then run again with ''Overwrite'', true.'], virusTerm);
+        end
         treatM = ndi.setup.NDIMaker.treatmentMaker();
         treatM.addTreatmentsFromTable(S, treatmentT, 'doAdd', true);
         [stepName, stepStatus] = addStep(stepName, stepStatus, "treatments", sprintf("%d made", height(treatmentT)));
@@ -285,6 +298,15 @@ function [S, report] = importWang2026Experiment(dirname, options)
 
     report.steps = table(stepName, stepStatus, 'VariableNames', {'step', 'status'});
     disp(report.steps);
+end
+
+function tf = haveTerm(term)
+% HAVETERM - is the term in the installed ontologies?
+    tf = false;
+    try
+        tf = ~isempty(ndi.ontology.lookup(term));
+    catch
+    end
 end
 
 function [names, statuses] = addStep(names, statuses, name, status)
