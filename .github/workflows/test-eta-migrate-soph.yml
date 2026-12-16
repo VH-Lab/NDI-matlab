@@ -304,9 +304,25 @@ jobs:
             % 0 quarantine / 0 orphans, that the session opens on the
             % did2sqlite backend, and calculator id-preservation. It SKIPS
             % (never fails) when the corpus download is impossible.
+            % THE TEST'S OUTPUT, ALSO TO A FILE (VH-Lab/NDI-matlab#1442): run
+            % 49746855657 was cancelled at the job limit and its live log came
+            % back BlobNotFound, so which step took the time was lost. The
+            % diary is uploaded below even when the job is cancelled.
+            diary(fullfile(getenv("RUNNER_TEMP"), "soph-e2e-output.txt"));
+            disp("[soph e2e] test start " + string(datetime("now", "TimeZone", "UTC", "Format", "yyyy-MM-dd'T'HH:mm:ss'Z'")));
             results = runtests('ndi.unittest.migrate.TestMigrateLocalEtaSoph');
+            disp("[soph e2e] test end " + string(datetime("now", "TimeZone", "UTC", "Format", "yyyy-MM-dd'T'HH:mm:ss'Z'")));
             disp(results);
+            diary off;
             assertSuccess(results);
+
+      - name: Upload the test output (also when the job is cancelled)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soph-e2e-output
+          path: ${{ runner.temp }}/soph-e2e-output.txt
+          if-no-files-found: warn
 
       - name: Print the memory samples (when the runner survived)
         if: always()
