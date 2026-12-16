@@ -62,7 +62,7 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
         end
 
         function validDirectoryPasses(testCase)
-            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
             [S, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
             testCase.verifyEmpty(S);
             testCase.verifyEmpty(report.validation);
@@ -70,7 +70,7 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
         end
 
         function missingFilesAreErrors(testCase)
-            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
             delete(fullfile(d, 't00006', 'stims.mat'));
             delete(fullfile(d, 't00006', '*.rhd'));
             delete(fullfile(d, 't00013', 'intan_st_*.txt'));
@@ -87,7 +87,7 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
         end
 
         function experimentFileWithoutCellsIsAnError(testCase)
-            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
             other = 1; %#ok<NASGU>
             tmpFile = fullfile(d, 'analysis', 'tmp.mat');
             save(tmpFile, 'other');
@@ -97,7 +97,7 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
         end
 
         function missingEpochIsAnError(testCase)
-            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
             rmdir(fullfile(d, 't00013'), 's');
             [~, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
             testCase.verifyTrue(any(report.validation.location == "t00013" & ...
@@ -105,7 +105,7 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
         end
 
         function mismatchedSubjectFileIsAnError(testCase)
-            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
             % the first run writes subject.txt; a different identifier then disagrees with it
             ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
             testCase.verifyError(@() ndi.setup.conv.vhlab.importWang2026Experiment(d, ...
@@ -124,8 +124,8 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
         end
 
         function studyValidationReportsEachExperiment(testCase)
-            Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
-            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-05-19");
+            ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-05-19");
             delete(fullfile(d, 't00008', 'stimtimes.txt'));
             results = ndi.setup.conv.vhlab.importWang2026Study(testCase.TempFolder, ...
                 'Experiments', ["2017-02-17"; "2017-05-19"; "2017-06-08"], 'ValidateOnly', true);

@@ -139,19 +139,19 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
             pathname = fileparts(epochfiles{timesIndex});
             [~, epochName] = fileparts(pathname);
 
-            [stimid, stimtimes] = read_stimtimes_txt(pathname);
+            [stimid, stimtimes] = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.readStimtimes(epochfiles{timesIndex});
             g = load(epochfiles{altIndex}, '-mat');
             mti = g.MTI2;
             mappingfile1 = fullfile(pathname, 'stimtimes2stimtimes_mapping.txt');
             if isfile(mappingfile1)
                 mapping = load(mappingfile1, '-ascii');
-                stimid = stimid(vlt.data.dropnan(mapping));
-                stimtimes = stimtimes(vlt.data.dropnan(mapping));
+                stimid = stimid(mapping(~isnan(mapping)));
+                stimtimes = stimtimes(mapping(~isnan(mapping)));
             end
             mappingfile2 = fullfile(pathname, 'mti2stimtimes_mapping.txt');
             if isfile(mappingfile2)
                 mapping = load(mappingfile2, '-ascii');
-                mti = mti(vlt.data.dropnan(mapping));
+                mti = mti(mapping(~isnan(mapping)));
             end
 
             n = numel(mti);
@@ -247,5 +247,31 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
                     'times may be wrong.'], sum(keep), n, tolerance);
             end
         end % fitClock()
+
+        function [stimid, stimtimes] = readStimtimes(filename)
+            % READSTIMTIMES - read the stimulus numbers and onsets from a stimtimes.txt file
+            %
+            % [STIMID, STIMTIMES] = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.readStimtimes(FILENAME)
+            %
+            % Each line of a stimtimes.txt file holds a stimulus number, its onset
+            % in Spike2 time and the times of its frames. STIMID and STIMTIMES are
+            % column vectors with one entry per line that has at least 2 numbers.
+            arguments
+                filename (1,:) char {mustBeFile}
+            end
+            lines = splitlines(fileread(filename));
+            stimid = nan(numel(lines),1);
+            stimtimes = nan(numel(lines),1);
+            for i=1:numel(lines)
+                v = sscanf(lines{i}, '%f');
+                if numel(v) >= 2
+                    stimid(i) = v(1);
+                    stimtimes(i) = v(2);
+                end
+            end
+            keep = ~isnan(stimid);
+            stimid = stimid(keep);
+            stimtimes = stimtimes(keep);
+        end % readStimtimes()
     end % static methods
 end
