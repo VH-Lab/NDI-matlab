@@ -7,7 +7,11 @@ classdef TestHartleyFrameTimes < matlab.unittest.TestCase
 %   file is readable] (did-schema did_v2_go_forward_class_audit.md), building
 %   [calculator gaps closed] (3) and keeping [hartley copies kept while files
 %   absent]. Drives ndi.migrate.internal.hartleyFrameTimes on hand-written
-%   structs in the nested layout: a receptive_field_calculation whose method
+%   flat v2 structs (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley, 2026-12-15 [no nested v2 governs stored
+%   documents]; Waltham-Data-Science/did-schema#569: `id` and the class's
+%   fields at the top level, the session a `session_id` edge): a
+%   receptive_field_calculation whose method
 %   holds the frame times as DID-matlab's hartley_calc writes them (variable
 %   EMPTY:0000368 "onset time", the v1 vector as JSON text), and a stimulator
 %   event plan as ndi.migrate.local's resolveStimulusPresentations makes it.
@@ -71,22 +75,23 @@ classdef TestHartleyFrameTimes < matlab.unittest.TestCase
             s = struct();
             s.document_class = struct('class_name', 'receptive_field_calculation', ...
                 'superclasses', struct('class_name', {'calculation', 'interaction', 'statement'}));
-            s.base = struct('id', id, 'session_id', 'sess');
+            s.id = id;
             s.depends_on = [struct('name', 'entity_id', 'value', 'el_1'), ...
-                struct('name', 'input_id', 'value', presentationId)];
+                struct('name', 'input_id', 'value', presentationId), ...
+                struct('name', 'session_id', 'value', 'sess')];
             p1 = struct('variable', struct('node', 'EMPTY:0000368', 'name', 'onset time'), ...
                 'text', jsonencode(frameTimes(:)'));
             p2 = struct('variable', struct('node', 'EMPTY:0000999', 'name', 'X sample'), ...
                 'text', '4');
-            s.interaction = struct('method', struct('term', struct('node', 'EDAM:operation_2945', ...
-                'name', 'Data analysis'), 'parameters', [p1, p2]));
+            s.method = struct('term', struct('node', 'EDAM:operation_2945', ...
+                'name', 'Data analysis'), 'parameters', [p1, p2]);
         end
 
         function b = body(id, ownerId)
             b = struct();
             b.document_class = struct('class_name', 'sampled_body');
-            b.base = struct('id', id, 'session_id', 'sess');
-            b.depends_on = struct('name', 'owner_id', 'value', ownerId);
+            b.id = id;
+            b.depends_on = struct('name', {'owner_id', 'session_id'}, 'value', {ownerId, 'sess'});
         end
 
         function p = plan(presentationId, frameTimes)

@@ -16,6 +16,13 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
 %   testPreEightyEightShapeStillResolves feeds the pre-#88 spelling
 %   (`term_observation`, `subject_id`, `time_reference_1`).
 %
+%   The #88 fixtures are described by their classes' blocks and written FLAT
+%   through ndi.unittest.fixtures.flatBody, as a writer stores them
+%   (did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+%   Haley, 2026-12-15 [no nested v2 governs stored documents];
+%   Waltham-Data-Science/did-schema#569). The pre-#88 fixtures are built from
+%   the blocks (treatmentWithSiteBlocks), since a pre-#88 body is nested.
+%
 %   HISTORY: the notes below are about the pre-#88 `term_assertion` block,
 %   kept because they record why the value is read from the `term` block.
 %
@@ -135,8 +142,9 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             kind.base = base(ids.kind);
             kind.statement = struct('variable', term('UBERON:0000061', 'anatomical structure'));
             kind.term = struct('value', term('UBERON:0001880', 'bed nucleus of stria terminalis'));
+            kind = flat(kind);
             rel = partOf(ids.part, 'animal_1');
-            rel.base = base(ids.relation);
+            rel.id = ids.relation;
             structs = [{organism('animal_1'), device('probe_1'), part, kind, rel}, ...
                 probeWithSite('anch_p', 'probe_1', 'UBERON:0001880', 'BNST'), ...
                 recording('rec_1', 'animal_1', 'probe_1', 'anch_r')];
@@ -189,7 +197,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
         function testPreEightyEightShapeStillResolves(testCase)
             % pass-1 output from a pre-#88 DID-matlab, read the same way;
             % the minted documents are #88 regardless
-            structs = pre88(treatmentWithSite('anch_1', 'animal_1', ...
+            structs = pre88(treatmentWithSiteBlocks('anch_1', 'animal_1', ...
                 'uberon:0002436', 'primary visual cortex'));
             [kept, minted, changed] = ndi.migrate.internal.pathSPromotion(structs);
 
@@ -289,7 +297,7 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
         end
 
         function testPreCompositeSiteBlockStillResolves(testCase)
-            structs = withPreCompositeSite(pre88(treatmentWithSite('anch_1', ...
+            structs = withPreCompositeSite(pre88(treatmentWithSiteBlocks('anch_1', ...
                 'animal_1', 'uberon:0002436', 'primary visual cortex')));
             [~, minted, changed] = ndi.migrate.internal.pathSPromotion(structs);
 
@@ -802,7 +810,7 @@ bath.depends_on = [dep('entity_id', subjectId), dep('instrument_id', 'stim_1'), 
 bath.base = base('bath_1');
 bath.statement = struct('variable', term('CHEBI:6904', 'muscimol'));
 site = siteObs(anchorId, subjectId, siteNode, siteName, ['site_' anchorId]);
-s = {bath, site, makeAnchor(anchorId)};
+s = {flat(bath), site, makeAnchor(anchorId)};
 end
 
 function s = recording(id, subjectId, probeId, anchorId)
@@ -813,7 +821,7 @@ r.depends_on = [dep('entity_id', subjectId), dep('instrument_id', probeId), ...
     dep('time_reference_id', anchorId)];
 r.base = base(id);
 r.statement = struct('variable', term('', 'voltage'));
-s = {r, makeAnchor(anchorId)};
+s = {flat(r), makeAnchor(anchorId)};
 end
 
 function o = labelObs(id, subjectId, node, anchorId)
@@ -824,6 +832,7 @@ o.depends_on = [dep('entity_id', subjectId), dep('time_reference_id', anchorId)]
 o.base = base(id);
 o.statement = struct('variable', term('', 'label'));
 o.term = struct('value', term(node, ''));
+o = flat(o);
 end
 
 function r = partOf(childId, parentId)
@@ -832,6 +841,7 @@ r.document_class = dc('directed_relation', {'relation', 'base'});
 r.depends_on = [dep('child_id', childId), dep('parent_id', parentId)];
 r.base = base(['rel_' childId]);
 r.directed_relation = struct('relation', term('BFO:0000050', 'part_of'));
+r = flat(r);
 end
 
 function out = assertionsAbout(bodies, id)
@@ -862,6 +872,7 @@ a.depends_on = dep('entity_id', entityId);
 a.base = base(['etype_' entityId]);
 a.statement = struct('variable', term('', 'element type'));
 a.term = struct('value', term('', type));
+a = flat(a);
 end
 
 function a = deviceKind(entityId, node)
@@ -873,6 +884,7 @@ a.depends_on = dep('entity_id', entityId);
 a.base = base(['ekind_' entityId]);
 a.statement = struct('variable', term('NCIT:C178920', 'Equipment Type'));
 a.term = struct('value', term(node, ''));
+a = flat(a);
 end
 
 function e = organism(id)
@@ -893,6 +905,7 @@ e.document_class = dc('entity', {'base'});
 e.depends_on = struct('name', {}, 'value', {});
 e.base = base(id);
 e.entity = struct('type', term('', type), 'local_identifier', id);
+e = flat(e);
 end
 
 function b = byId(bodies, id)
@@ -906,6 +919,11 @@ end
 
 
 function s = treatmentWithSite(anchorId, animalId, siteNode, siteName)
+s = flat(treatmentWithSiteBlocks(anchorId, animalId, siteNode, siteName));
+end
+
+function s = treatmentWithSiteBlocks(anchorId, animalId, siteNode, siteName)
+% treatmentWithSite described by its classes' blocks (what pre88 rewrites)
 manip = struct();
 manip.document_class = dc('manipulation', ...
     {'interaction', 'statement', 'base', 'dose', 'value', 'data'});
@@ -916,7 +934,7 @@ manip.statement = struct('variable', term('chebi:1', 'muscimol'));
 manip.interaction = struct('method', struct('term', term('', 'injection')));
 manip.dose = struct('value', struct());
 
-site = siteObs(anchorId, animalId, siteNode, siteName, ['site_' anchorId]);
+site = siteObsBlocks(anchorId, animalId, siteNode, siteName, ['site_' anchorId]);
 anchor = makeAnchor(anchorId);
 s = {manip, site, anchor};
 end
@@ -928,6 +946,10 @@ s = {site, anchor};
 end
 
 function site = siteObs(anchorId, subjectId, siteNode, siteName, baseId)
+site = flat(siteObsBlocks(anchorId, subjectId, siteNode, siteName, baseId));
+end
+
+function site = siteObsBlocks(anchorId, subjectId, siteNode, siteName, baseId)
 site = struct();
 site.document_class = dc('observation', ...
     {'interaction', 'statement', 'base', 'term', 'value', 'data'});
@@ -1052,4 +1074,16 @@ o.statement = struct('variable', term('NCIT:C221750', 'Imaging Signal Intensity'
     'conditions', struct('variable', term('NCIT:C13717', 'Anatomic Site'), ...
         'term', term(node, name)));
 o.value = struct('data_body', true);
+o = flat(o);
+end
+
+function s = flat(s)
+%FLAT A fixture described by its classes' blocks, written flat as a writer
+%   stores it (ndi.unittest.fixtures.flatBody; a cell of them, each). A body
+%   whose class the loaded schema does not hold keeps its blocks.
+if iscell(s)
+    s = cellfun(@(b) ndi.unittest.fixtures.flatBody(b), s, 'UniformOutput', false);
+else
+    s = ndi.unittest.fixtures.flatBody(s);
+end
 end
