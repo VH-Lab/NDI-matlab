@@ -1508,6 +1508,14 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             % +ndi/+app/+stimulus/decoder.m calls it). The corpora carry no
             % binaries, so this is the only end-to-end proof that the pass
             % reaches the bytes.
+            %
+            % [term check stays on in NDI's second pass] (Jess Haley,
+            % 2026-12-16, did-schema did_v2_go_forward_class_audit.md;
+            % VH-Lab/NDI-matlab#1399): the run is made with DID's T19 term
+            % check armed (its default, armed here explicitly), and the setup,
+            % shutdown and event-channel terms are written by node.
+            prevTerms = did2.schema.cache.strictMode('TermRegistry', true);
+            testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prevTerms));
             subjId  = 'aabb1122ccdd3344_5500000000000020';
             recElem = 'aabb1122ccdd3344_5500000000000021';
             stimEl  = 'aabb1122ccdd3344_5500000000000022';
@@ -1562,6 +1570,8 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             sd = covs{strcmp(names, 'shutdown end time')};
             verifyEqual(testCase, su.numeric(:)', [0.5 6.5]);
             verifyEqual(testCase, sd.numeric(:)', [3.5 9.5]);
+            verifyEqual(testCase, char(su.variable.node), 'EMPTY:0000579');
+            verifyEqual(testCase, char(sd.variable.node), 'EMPTY:0000580');
             % (b): the stimevents, channel 1 at each onset and channel 2 at
             % each offset, are two observations about the stimulator, on the
             % presentation's time, the times in a data body with each event's
@@ -1578,6 +1588,14 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             refresh = obs(strcmp(vars, 'display refresh time'));
             verifyNumElements(testCase, frame, 1);
             verifyNumElements(testCase, refresh, 1);
+            if ~isempty(frame) && ~isempty(refresh)
+                verifyEqual(testCase, ...
+                    char(ndi.v2.blockOf(frame{1}, 'statement', 'variable').node), 'EMPTY:0000581');
+                verifyEqual(testCase, ...
+                    char(ndi.v2.blockOf(refresh{1}, 'statement', 'variable').node), 'EMPTY:0000582');
+            end
+            verifyTrue(testCase, logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the term check is still armed after the run');
             if ~isempty(frame)
                 verifyEqual(testCase, depValue(frame{1}, 'entity_id'), ...
                     depValue(manip, 'instrument_id'), 'the observation is about the stimulator');

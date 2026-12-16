@@ -1790,6 +1790,42 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             end
         end
 
+        function testSetupAndShutdownAreWrittenByNodeWithTheTermCheckArmed(testCase)
+            % [term check stays on in NDI's second pass] (Jess Haley,
+            % 2026-12-16, did-schema did_v2_go_forward_class_audit.md;
+            % VH-Lab/NDI-matlab#1399): the setup start and shutdown end
+            % covariates (EMPTY:0000579 / EMPTY:0000580) are built with DID's
+            % strictMode 'TermRegistry' armed, by node, and the event plan
+            % names the two channel variables the stimulator's observations
+            % are written with (EMPTY:0000581 / EMPTY:0000582 in the registry)
+            armTermCheck(testCase);
+            pres = presentationBody('pres_armed_setup', [1 2], ...
+                { gratingStim(0, 0.04, 0.5), gratingStim(45, 0.04, 0.5) });
+            t = [trialTime(1, 2) trialTime(5, 6)];
+            t(1).stimopen = 0.5; t(1).stimclose = 2.5; t(1).stimevents = [1 1; 2 2];
+            t(2).stimopen = 4.5; t(2).stimclose = 6.5; t(2).stimevents = [5 1; 6 2];
+            pres.stimulus_presentation.presentation_time = t;
+            [m, ~, report] = emit(testCase, pres);
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed after the build');
+            testCase.verifyEmpty(report.reason);
+            testCase.verifyEqual(report.setup_shutdown, 'written');
+            su = covariateOf(m, 'setup start time');
+            sd = covariateOf(m, 'shutdown end time');
+            testCase.assertNotEmpty(su);
+            testCase.assertNotEmpty(sd);
+            testCase.verifyEqual(char(su.variable.node), 'EMPTY:0000579');
+            testCase.verifyEqual(char(sd.variable.node), 'EMPTY:0000580');
+            testCase.verifyEqual(su.numeric(:)', [0.5 4.5]);
+            testCase.verifyEqual(sd.numeric(:)', [2.5 6.5]);
+            ev = report.stimulus_events;
+            testCase.verifyEqual({ev.variable}, {'display frame time', 'display refresh time'});
+            testCase.verifyEqual(ndi.migrate.internal.registryNode('display frame time'), ...
+                'EMPTY:0000581');
+            testCase.verifyEqual(ndi.migrate.internal.registryNode('display refresh time'), ...
+                'EMPTY:0000582');
+        end
+
         function testWithTheStimulusTermCheckOnAnUnregisteredKindIsRefused(testCase)
             % [unreadable presentation file stays attached; term check after
             % nodes] (2) (Jess Haley, 2026-12-11): once the term check at

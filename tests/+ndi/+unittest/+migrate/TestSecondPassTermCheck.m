@@ -7,11 +7,14 @@ classdef TestSecondPassTermCheck < matlab.unittest.TestCase
 %   writes a term the registry does not hold: the stimulus-kind method terms
 %   (stimulusMethod), the control pairing's drafted label for a rule the
 %   decision does not name (stimulusPresentationToItem controlCalculation;
-%   the decided rule builds armed, TestControlCovariate), and, only when written,
-%   the setup start and shutdown end covariates of a presentation and the
-%   stimulator's event observations (itemBody, ndi.migrate.local
-%   resolveStimulatorEvents): decided terms still to be minted ([terms owed
-%   by today's decisions], Jess Haley, 2026-12-11). The manipulation's
+%   the decided rule builds armed, TestControlCovariate). The setup start and
+%   shutdown end covariates of a presentation and the stimulator's event
+%   observations (stimulusPresentationToItem itemBody and presentationAxes,
+%   ndi.migrate.local resolveStimulatorEvents) build armed since their terms
+%   were registered (EMPTY:0000579-0582): [term check stays on in NDI's
+%   second pass] (Jess Haley, 2026-12-16, did-schema
+%   did_v2_go_forward_class_audit.md) says item 3 of [early migration pieces
+%   fixed] covers NDI's second pass. The manipulation's
 %   inline method is the registered OBI:0000807 since [presentation and
 %   control method terms] (2026-12-11), so itemManipulation builds with the
 %   check as the caller set it.
@@ -43,6 +46,50 @@ classdef TestSecondPassTermCheck < matlab.unittest.TestCase
                 testCase.verifyFalse(any(contains(code, 'termRegistryOff(')), ...
                     sprintf('%s turns the term check off', f{1}));
             end
+        end
+
+        function testThePresentationAndEventBuildersDoNotTurnTheCheckOff(testCase)
+            % [term check stays on in NDI's second pass]: the four calls that
+            % turned the check off (itemBody's `pending` path, presentationAxes'
+            % setup and shutdown covariates, and the two in
+            % resolveStimulatorEvents) are gone, and so is the `pending` path
+            spi = fileread(which('ndi.migrate.internal.stimulusPresentationToItem'));
+            loc = fileread(which('ndi.migrate.local'));
+            for f = {{spi, 'itemBody'}, {spi, 'presentationAxes'}, ...
+                    {loc, 'resolveStimulatorEvents'}}
+                code = functionCode(f{1}{1}, f{1}{2});
+                testCase.assertNotEmpty(code, sprintf('%s was not found', f{1}{2}));
+                testCase.verifyFalse(any(contains(code, 'termRegistryOff(')), ...
+                    sprintf('%s turns the term check off', f{1}{2}));
+                testCase.verifyFalse(any(contains(code, 'pending')), ...
+                    sprintf('%s still has a `pending` path', f{1}{2}));
+            end
+        end
+
+        function testAnUnregisteredEventVariableIsRefusedWithTheCheckArmed(testCase)
+            % the control for resolveStimulatorEvents: built as it builds a
+            % channel's observation (the variable's node from the registry in
+            % use), a variable the registry does not hold is refused with the
+            % check armed, so that presentation is reverted and reported
+            % rather than written with an unregistered term (item 3 of [early
+            % migration pieces fixed]); a registered one builds
+            armTermCheck(testCase);
+            name = 'a made-up stimulator event channel';
+            testCase.verifyEqual(ndi.migrate.internal.registryNode(name), '');
+            testCase.verifyError(@() did2.build.statement('observation', 'stim_1', ...
+                struct('node', ndi.migrate.internal.registryNode(name), 'name', name), [], ...
+                'ValueKind', 'time', 'DataBody', true, 'DatumType', 'float64', ...
+                'SessionId', 'sess_1', 'Validate', false), ...
+                'did2:build:unregisteredTerm');
+            obs = did2.build.statement('observation', 'stim_1', ...
+                struct('node', ndi.migrate.internal.registryNode('display frame time'), ...
+                    'name', 'display frame time'), [], ...
+                'ValueKind', 'time', 'DataBody', true, 'DatumType', 'float64', ...
+                'SessionId', 'sess_1', 'Validate', false);
+            testCase.verifyEqual(char(ndi.v2.blockOf(obs, 'statement', 'variable').node), ...
+                'EMPTY:0000581');
+            testCase.verifyTrue(logical(did2.schema.cache.strictMode('TermRegistry')), ...
+                'the check is still armed');
         end
 
         function testASoftwareEntityIsBuiltWithTheCheckArmed(testCase)
@@ -89,4 +136,24 @@ testCase.assumeTrue(did2.schema.termIndex().present, ...
     'the schema in use has no term registry: nothing to check against');
 prev = did2.schema.cache.strictMode('TermRegistry', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+end
+
+function lines = functionCode(src, name)
+% the code lines (comments aside) of the local function NAME in the source
+% text SRC: from its `function` line to the next `function` line
+srcLines = strtrim(splitlines(src));
+starts = find(startsWith(srcLines, 'function '));
+k = starts(~cellfun(@isempty, regexp(srcLines(starts), ['=\s*' name '\s*\('], 'once')));
+lines = {};
+if isempty(k)
+    return;
+end
+next = starts(starts > k(1));
+if isempty(next)
+    last = numel(srcLines);
+else
+    last = next(1) - 1;
+end
+lines = srcLines(k(1):last);
+lines = lines(~startsWith(lines, '%'));
 end
