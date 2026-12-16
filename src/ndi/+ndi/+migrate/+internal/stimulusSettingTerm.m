@@ -58,8 +58,8 @@ function t = stimulusSettingTerm(name)
 %
 %   Every row is checked against the registry by
 %   ndi.unittest.migrate.TestStimulusRecipe (testEveryStimulusSettingTermIsRegistered).
-%   The rows still open in #89 are not here: T45 and its value, T59, T64
-%   and the six glider values. T25, T26, T27's alignment and
+%   The rows still open in #89 are not here: T45 and its value and the six
+%   glider values. T25, T26, T27's alignment and
 %   central-region variables, T72, T73 and the unit "fraction of the
 %   low-to-high color range" are decided and PENDING (above).
 
@@ -142,6 +142,7 @@ if isempty(rows)
         'center radius',                        'EMPTY:0000529';
         'surround radius',                      'EMPTY:0000530';
         'center color',                         'EMPTY:0000531';
+        'surround color',                       'EMPTY:0000590';   % T59 (empty-ontology #66)
         'center onset lag',                     'EMPTY:0000532';
         'center offset lag',                    'EMPTY:0000533';
         'surround onset lag',                   'EMPTY:0000534';
@@ -151,6 +152,7 @@ if isempty(rows)
         'figure offset',                        'EMPTY:0000538';
         'figure offset across orientation',     'EMPTY:0000539';
         'removed figure points',                'EMPTY:0000540';
+        'foreground color',                     'EMPTY:0000591';   % T64 (empty-ontology #66)
         % ---- value terms ([waveform values from Wikidata], [glider, order, figure and bar profile values])
         'Uniform',                              'NCIT:C73944';
         'square wave',                          'wikidata:Q1136640';
