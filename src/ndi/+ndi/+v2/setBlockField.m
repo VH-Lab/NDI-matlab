@@ -8,11 +8,22 @@ function p = setBlockField(p, block, field, value)
 %   2026-11-30 [flat document layout is the target]); a value kind's
 %   `value` is written under the name the schema gives its cell
 %   (ndi.v2.valueCellName; [a quantity cell is named for its kind],
-%   2026-12-02). For every other document (every did_v1 document, and a v2
-%   body still built with blocks) it sets P.(BLOCK).(FIELD), as the callers
-%   did before. Waltham-Data-Science/did-schema#414.
+%   2026-12-02), and a field renamed with the flat layout under its new name
+%   (ndi.v2.flatFieldName). BLOCK names the class FIELD belongs to.
 %
-%   See also ndi.v2.blockOf, ndi.v2.layoutBody, ndi.v2.valueCell.
+%   For a body with class blocks it sets P.(BLOCK).(FIELD), as the callers
+%   did before. No source writer hands it one: the second pass writes its
+%   bodies flat (ndi.migrate.internal.etaShape) and assembles no nested body
+%   in memory (Decided by Jess Haley, 2026-12-15 [no nested v2 governs
+%   stored documents]; Waltham-Data-Science/did-schema#569). The nested
+%   branch is reached by hand-built test fixtures with class blocks: a run
+%   that refused a nested body (NDI test suite run 49749487374, 3551 passed,
+%   14 failed) failed 14 tests in TestPathSPromotion, TestSoftwareDedup
+%   (pre-#88 `software` blocks), TestSubjectStrainAssembly,
+%   TestHartleyFrameTimes, TestLocatedFileFacts and TestTimeModelAnchorFold.
+%   It goes when they are flat.
+%
+%   See also ndi.v2.blockOf, ndi.v2.valueCell, ndi.v2.isFlatDocument.
 arguments
     p (1,1) struct
     block {mustBeTextScalar}
@@ -32,7 +43,7 @@ if ndi.v2.isFlatDocument(p)
     p.(field) = value;
     return;
 end
-% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): writes a nested body the second pass assembles in memory (ndi.migrate.internal.etaShape) before ndi.v2.layoutBody flattens it; every caller names a V_eta block
+% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reached by hand-built test fixtures with class blocks only, no source writer (see above)
 if ~isfield(p, block) || ~isstruct(p.(block))
     p.(block) = struct();
 end
