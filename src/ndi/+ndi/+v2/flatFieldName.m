@@ -60,7 +60,7 @@ function name = flatFieldName(className, field, options)
 %
 %   See also ndi.v2.fieldName, ndi.v2.layoutPath,
 %   ndi.v2.classFieldQuery, ndi.v2.blockOf, ndi.v2.setBlockField,
-%   ndi.v2.layoutBody.
+%   ndi.migrate.internal.etaShape.
 arguments
     className {mustBeTextScalar}
     field {mustBeTextScalar}

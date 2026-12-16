@@ -1,7 +1,16 @@
-function body = layoutBody(body)
-%LAYOUTBODY A hand-built v2 document body in the layout the loaded schema uses.
+function body = flatBody(body)
+%FLATBODY A test's hand-built v2 fixture body, with class blocks, written flat.
 %
-%   BODY = ndi.v2.layoutBody(BODY) returns BODY unchanged on a nested schema
+%   TEST FIXTURES ONLY. This was ndi.v2.layoutBody, which the second pass
+%   called to flatten the nested bodies it assembled in memory. The second
+%   pass now writes its bodies flat (ndi.migrate.internal.etaShape;
+%   did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+%   Haley, 2026-12-15 [no nested v2 governs stored documents];
+%   Waltham-Data-Science/did-schema#569), so no source file calls it; tests
+%   that describe a fixture by its classes' blocks use it to write the flat
+%   document a writer would.
+%
+%   BODY = ndi.unittest.fixtures.flatBody(BODY) returns BODY unchanged on a nested schema
 %   (did-schema `main` today), for a body that is already flat, and for a
 %   body whose class the v2 schema does not hold (a did_v1 document stays
 %   nested on either layout). On a flat schema a body built
@@ -18,7 +27,7 @@ function body = layoutBody(body)
 %       datestamp) is written under the name the root class declares;
 %     - every other block's fields move to the top level, one namespace; a
 %       name two blocks hold with different values is an error
-%       ('ndi:v2:layoutBody:ambiguousField'), as did2.build refuses it;
+%       ('ndi:unittest:fixtures:flatBody:ambiguousField'), as did2.build refuses it;
 %     - `base.session_id` becomes the root's field where the root declares
 %       it, which no schema that states membership does, so it is dropped,
 %       with any `session_id` edge: membership is stated, never stored
@@ -43,17 +52,14 @@ function body = layoutBody(body)
 %     - the creation timestamp is document_creation_timestamp
 %       ([document_creation_timestamp], 2026-12-01).
 %
-%   It is for the writers that assemble a v2 body by hand (the second-pass
-%   assemblers' ndi.migrate.internal.etaShape, and the bodies they edit):
-%   each calls it last, so it writes the layout the schema says. A body
-%   built with did2.build is already in that layout.
+%   A body built with did2.build, or by ndi.migrate.internal.etaShape, is
+%   already in that layout.
 %
 %   See also ndi.v2.isFlatDocument, ndi.v2.valueCellName,
 %   ndi.v2.blockOf.
 arguments
     body
 end
-% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): flattens the nested body the second pass assembles in memory; it reads no stored nested v2 document
 if ~isstruct(body) || ~isscalar(body) || ~isfield(body, 'base') ...
         || ~isfield(body, 'document_class')
     return;
@@ -109,7 +115,7 @@ for i = 1:numel(names)
     end
     blk = body.(blockName);
     if ~isstruct(blk) || ~isscalar(blk)
-        error('ndi:v2:layoutBody:notABlock', ...
+        error('ndi:unittest:fixtures:flatBody:notABlock', ...
             'Body of class "%s" holds "%s", which is not a class block.', ...
             className, blockName);
     end
@@ -126,13 +132,13 @@ for i = 1:numel(names)
             target = ndi.v2.flatFieldName(blockName, fn);
         end
         if any(strcmp(target, envelope))
-            error('ndi:v2:layoutBody:ambiguousField', ...
+            error('ndi:unittest:fixtures:flatBody:ambiguousField', ...
                 ['Field "%s" of block "%s" is named like an envelope key; a ' ...
                  'flat document cannot hold it.'], fn, blockName);
         end
         if isfield(flat, target)
             if ~isequal(flat.(target), blk.(fn))
-                error('ndi:v2:layoutBody:ambiguousField', ...
+                error('ndi:unittest:fixtures:flatBody:ambiguousField', ...
                     ['Field "%s" is held by blocks %s and %s with different ' ...
                      'values; a flat document holds one.'], target, ...
                     from.(target), blockName);
