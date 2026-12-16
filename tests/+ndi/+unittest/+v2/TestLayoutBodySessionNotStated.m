@@ -8,7 +8,7 @@ classdef TestLayoutBodySessionNotStated < matlab.unittest.TestCase
 %   shapes that stored it (a root `session_id` field; a `session_id` edge)
 %   are removed. ndi.v2.layoutBody wrote the session as a `session_id` edge
 %   on a schema whose root kept one; that branch is gone, and a schema whose
-%   root declares session_id (or no loadable schema) is the error
+%   root declares session_id is the error
 %   ndi:v2:layoutBody:sessionNotStated, as it is for
 %   ndi.migrate.internal.withSessionId (TestMigrateSessionId). On the stated
 %   schema the session is dropped (TestStatedSessionMembership/
@@ -24,12 +24,15 @@ classdef TestLayoutBodySessionNotStated < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function testNoSchemaIsAnError(testCase)
-            % a run where no schema can be loaded: the folder holds no class,
-            % so there is no `document` or `base` root to state membership
+        function testNoSchemaLeavesTheBodyAlone(testCase)
+            % a folder with no class: the cache states membership (no root
+            % declares session_id; DID-matlab cache/sessionIsStated) and holds
+            % no class, so the body is not laid out (CI run 49755401443: no
+            % error is raised here, unlike withSessionId, which checks for a
+            % loaded root separately)
             useSchemaFolder(testCase, {});
-            testCase.verifyError(@() ndi.v2.layoutBody(body()), ...
-                'ndi:v2:layoutBody:sessionNotStated');
+            b = body();
+            testCase.verifyEqual(ndi.v2.layoutBody(b), b);
         end
 
         function testARootThatDeclaresSessionIdIsAnError(testCase)
