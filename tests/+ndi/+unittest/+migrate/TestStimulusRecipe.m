@@ -396,10 +396,13 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             testCase.verifyEqual(entryOf(r, 'center radius').value, 50);
             testCase.verifyEqual(entryOf(r, 'center color').value, [255 255 255]);
             testCase.verifyEqual(entryOf(r, 'center color').unit.node, 'NCIT:C75765');
-            % FGs: row T59 "surround color" is still open, so it is carried
-            % (INVERTED 2026-12-09: the label 'surround colour' was pinned)
+            % FGs: T59 "surround color" ([center-surround and polygon rows];
+            % INVERTED 2026-12-16: FGs was pinned as carried while T59 was open)
+            testCase.verifyEqual(entryOf(r, 'surround color').value, [0 0 0]);
+            testCase.verifyEqual(entryOf(r, 'surround color').variable.node, 'EMPTY:0000590');
+            testCase.verifyEqual(entryOf(r, 'surround color').unit.node, 'NCIT:C75765');
             testCase.verifyEmpty(entryOf(r, 'surround colour'));
-            verifyCarried(testCase, r, 'FGs', [0 0 0]);
+            verifyNotCarried(testCase, r, 'FGs');
             testCase.verifyEqual(entryOf(r, 'Duration').value, 0.5);
             testCase.verifyEqual(entryOf(r, 'Duration').unit.node, 'om:second-Time');
             testCase.verifyEqual(entryOf(r, 'center onset lag').unit.node, 'om:second-Time');
@@ -414,9 +417,9 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             verifyCarried(testCase, r, 'surrradius', -1);
             verifyCarried(testCase, r, 'lagoff', -1);
             verifyCarried(testCase, r, 'surrlagoff', -1);
-            % 12 fields + color depth (dispprefs empty: no entry), less the 4
-            % carried (FGs and the three sentinels)
-            testCase.verifyEqual(numel(r.parameters), 13 - 4);
+            % 12 fields + color depth (dispprefs empty: no entry), less the 3
+            % carried sentinels
+            testCase.verifyEqual(numel(r.parameters), 13 - 3);
             % a real surround and a real offset lag take their units and terms
             p.surrradius = 80; p.lagoff = 0.25; p.surrlagoff = 0.3;
             r = ndi.migrate.internal.stimulusRecipe(p, 'centersurroundstim');
@@ -474,18 +477,22 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
                 struct('node', 'om:degree', 'name', 'degree'));
             testCase.verifyEqual(entryOf(r, 'viewing distance').unit.node, 'om:centimetre');
             testCase.verifyEqual(entryOf(r, 'Duration').value, 5);
-            % foreground: row T64 is still open, so it is carried (INVERTED
-            % 2026-12-09: the label 'foreground colour' was pinned)
+            % foreground: T64 "foreground color" ([center-surround and polygon
+            % rows]; INVERTED 2026-12-16: it was pinned as carried while T64
+            % was open)
+            testCase.verifyEqual(entryOf(r, 'foreground color').value, [255 255 255]);
+            testCase.verifyEqual(entryOf(r, 'foreground color').variable.node, 'EMPTY:0000591');
+            testCase.verifyEqual(entryOf(r, 'foreground color').unit.node, 'NCIT:C75765');
             testCase.verifyEmpty(entryOf(r, 'foreground colour'));
-            verifyCarried(testCase, r, 'foreground', [255 255 255]);
+            verifyNotCarried(testCase, r, 'foreground');
             testCase.verifyEqual(entryOf(r, 'polygon figure type').value, ...
                 struct('node', 'NCIT:C48347', 'name', 'Rectangle'));
             % [center-surround and polygon rows]: `units` is not its own entry;
             % the offsets' unit says it
             testCase.verifyEmpty(entryOf(r, 'offset units'));
             testCase.verifyEmpty(entryOf(r, 'units'));
-            % 15 fields - units + color depth - the carried foreground
-            testCase.verifyEqual(numel(r.parameters), 15 - 1);
+            % 15 fields - units + color depth
+            testCase.verifyEqual(numel(r.parameters), 15);
             p.units = 1;
             r = ndi.migrate.internal.stimulusRecipe(p, 'polygonstim');
             testCase.verifyEqual(entryOf(r, 'figure offset').unit.node, 'om:pixel', 'units 1: pixels');
@@ -744,7 +751,7 @@ classdef TestStimulusRecipe < matlab.unittest.TestCase
             % "a v1 field outside the table is not written as a variable but
             % kept on the stimulus as a carried v1 field and counted, so
             % nothing is lost and no unregistered name is written". Rows still
-            % open in #89 (T25, T26, T27's split, T45, T59, T64, T72, T73) and
+            % open in #89 (T25, T26, T27's split, T45, T72, T73) and
             % the fields decided to be carried are in recipe.carried (carry-201)
             p = bar(); p.stimnum = 7;
             r = ndi.migrate.internal.stimulusRecipe(p, 'periodicstim_bars');
@@ -1111,6 +1118,11 @@ if isscalar(hit)
 end
 end
 
+function verifyNotCarried(testCase, r, field)
+% FIELD is written as an entry, so it is not in recipe.carried (carry-201)
+testCase.verifyFalse(any(strcmp({r.carried.field}, field)), [field ' is carried']);
+end
+
 function f = reportFields(carried)
 % recipe.carried as the migration report stores its carried fields (JSON)
 f = struct('field', cellfun(@(x) ['stimuli.parameters.' x], {carried.field}, ...
@@ -1317,6 +1329,7 @@ rows = [ ...
          'surrradius', 'surround radius', 'EMPTY:0000530'; ...
          'BG', 'stimulus background color', 'EMPTY:0000492'; ...
          'FGc', 'center color', 'EMPTY:0000531'; ...
+         'FGs', 'surround color', 'EMPTY:0000590'; ...
          'contrast', 'Contrast', 'NCIT:C70754'; ...
          'lagon', 'center onset lag', 'EMPTY:0000532'; ...
          'lagoff', 'center offset lag', 'EMPTY:0000533'; ...
@@ -1340,6 +1353,7 @@ rows = [ ...
          'howlong', 'Duration', 'NCIT:C25330'; ...
          'backdrop', 'stimulus backdrop color', 'EMPTY:0000493'; ...
          'background', 'stimulus background color', 'EMPTY:0000492'; ...
+         'foreground', 'foreground color', 'EMPTY:0000591'; ...
          'contrast', 'Contrast', 'NCIT:C70754'; ...
          'remove', 'removed figure points', 'EMPTY:0000540'; ...
          'smooth', 'image smoothing width', 'EMPTY:0000499'}); ...
