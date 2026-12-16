@@ -13,7 +13,8 @@ classdef TestSecondPassWritesFlat < matlab.unittest.TestCase
 %       `base` and no class block, each field under the name the loaded
 %       schema gives it (`entity_type`, the kind's cell);
 %     - ndi.v2.setBlockField writes a flat document's field at its top
-%       level;
+%       level, and refuses a body with class blocks
+%       ('ndi:v2:setBlockField:notFlat') rather than writing into a block;
 %     - no source file holds ndi.v2.layoutBody any more (it is the test
 %       fixture ndi.unittest.fixtures.flatBody).
 %
@@ -80,6 +81,29 @@ classdef TestSecondPassWritesFlat < matlab.unittest.TestCase
             out = ndi.v2.setBlockField(flat, 'entity', 'local_identifier', 'x');
             testCase.verifyEqual(out.local_identifier, 'x');
             testCase.verifyFalse(isfield(out, 'entity'), 'no entity block is made');
+        end
+
+        function testSetBlockFieldRefusesANestedBody(testCase)
+            % [no nested v2 governs stored documents] (Jess Haley,
+            % 2026-12-15; did-schema#569): a body with class blocks is not
+            % written into, in either of its blocks
+            nested = struct('document_class', struct('class_name', 'entity'), ...
+                'depends_on', struct('name', {}, 'value', {}), ...
+                'base', struct('id', 'e1', 'creation_timestamp', '2026-12-16T00:00:00.000Z'), ...
+                'entity', struct('local_identifier', 'old'));
+            testCase.verifyError(@() ndi.v2.setBlockField(nested, 'entity', ...
+                'local_identifier', 'x'), 'ndi:v2:setBlockField:notFlat');
+            testCase.verifyError(@() ndi.v2.setBlockField(nested, 'statement', ...
+                'notes', 'x'), 'ndi:v2:setBlockField:notFlat', ...
+                'a block the body does not hold yet is not made either');
+            % a body with a top-level `id` beside a `base` block is not flat
+            mixed = nested;
+            mixed.id = 'e1';
+            testCase.verifyError(@() ndi.v2.setBlockField(mixed, 'entity', ...
+                'local_identifier', 'x'), 'ndi:v2:setBlockField:notFlat');
+            % a struct with no envelope is not a document
+            testCase.verifyError(@() ndi.v2.setBlockField(struct('id', 'e1'), ...
+                'entity', 'local_identifier', 'x'), 'ndi:v2:setBlockField:notFlat');
         end
 
         function testNoSourceFileHoldsLayoutBody(testCase)
