@@ -16,9 +16,12 @@ function p = setBlockField(p, block, field, value)
 %   bodies flat (ndi.migrate.internal.etaShape) and assembles no nested body
 %   in memory (Decided by Jess Haley, 2026-12-15 [no nested v2 governs
 %   stored documents]; Waltham-Data-Science/did-schema#569). The nested
-%   branch is reached by hand-built test fixtures with class blocks (CI run
-%   49749455385: TestPathSPromotion, TestSoftwareDedup,
-%   TestSubjectStrainAssembly) and goes when they are flat.
+%   branch is reached by hand-built test fixtures with class blocks: a run
+%   that refused a nested body (NDI test suite run 49749487374, 3551 passed,
+%   14 failed) failed 14 tests in TestPathSPromotion, TestSoftwareDedup
+%   (pre-#88 `software` blocks), TestSubjectStrainAssembly,
+%   TestHartleyFrameTimes, TestLocatedFileFacts and TestTimeModelAnchorFold.
+%   It goes when they are flat.
 %
 %   See also ndi.v2.blockOf, ndi.v2.valueCell, ndi.v2.isFlatDocument.
 arguments
