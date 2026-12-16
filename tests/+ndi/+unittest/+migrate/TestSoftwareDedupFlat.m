@@ -114,7 +114,7 @@ end
 function s = flatSoftware(id, sessionId, name, stamp)
 % a did-schema #88 `entity` of type software as the flat layout holds it:
 % the envelope, the root's id and timestamp, the entity's fields top-level,
-% and the session as an edge (ndi.v2.layoutBody)
+% and the session as an edge (ndi.unittest.fixtures.flatBody)
 s = struct();
 s.document_class = struct('class_name', 'entity', 'class_version', '1.0.0', ...
     'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'), ...

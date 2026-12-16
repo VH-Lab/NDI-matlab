@@ -11,10 +11,10 @@ function S = evaluatingSession(bodies)
 %
 %   See also ndi.unittest.vintage.FakeSearchSession.
 
-% the bodies in the loaded schema's layout (ndi.v2.layoutBody: unchanged on
+% the bodies in the loaded schema's layout (ndi.unittest.fixtures.flatBody: unchanged on
 % a nested schema, flat on a flat one, did-schema #414), as a database built
 % on that schema holds them, so the queries the readers build match them
-held = cellfun(@(p) ndi.document(ndi.v2.layoutBody(p)), bodies, 'UniformOutput', false);
+held = cellfun(@(p) ndi.document(ndi.unittest.fixtures.flatBody(p)), bodies, 'UniformOutput', false);
 S = ndi.unittest.vintage.FakeSearchSession(@(q) answer(q, held));
 end
 

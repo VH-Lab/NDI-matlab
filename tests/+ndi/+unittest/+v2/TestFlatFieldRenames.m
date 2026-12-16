@@ -132,7 +132,7 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
             b.depends_on = struct('name', {}, 'value', {});
             b.base = struct('id', 'e_1', 'creation_timestamp', '2026-12-10T00:00:00Z');
             b.entity = struct('name', 'x', 'global_identifier', {{'RRID:1'}});
-            f = ndi.v2.layoutBody(b);
+            f = ndi.unittest.fixtures.flatBody(b);
             testCase.verifyTrue(isfield(f, 'global_identifiers'));
             testCase.verifyFalse(isfield(f, 'global_identifier'));
         end

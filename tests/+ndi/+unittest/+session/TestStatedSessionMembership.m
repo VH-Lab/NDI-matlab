@@ -6,7 +6,7 @@ classdef TestStatedSessionMembership < matlab.unittest.TestCase
 %   [session query is member_of_session]; Waltham-Data-Science/did-schema#414.
 %   On a flat schema whose root declares no `session_id` field or edge
 %   (ndi.v2.sessionIsStated), the writers that put a session id on a v2 body
-%   (ndi.migrate.internal.withSessionId, ndi.v2.layoutBody,
+%   (ndi.migrate.internal.withSessionId, ndi.unittest.fixtures.flatBody,
 %   ndi.document/set_session_id) write none, ndi.session/database_add takes a
 %   v2 document with none, and the readers' extra session terms
 %   (ndi.v2.sessionScopeQuery) leave the scoping to database_search's
@@ -82,7 +82,7 @@ classdef TestStatedSessionMembership < matlab.unittest.TestCase
                 'creation_timestamp', '2024-01-01T00:00:00.000Z');
             b.entity = struct('local_identifier', 'animal_1', ...
                 'type', ndi.v2.vocabTerm('entity_type', 'organism'));
-            out = ndi.v2.layoutBody(b);
+            out = ndi.unittest.fixtures.flatBody(b);
             testCase.verifyFalse(isfield(out, 'base'), 'the body is flat');
             testCase.verifyEqual(out.id, 'e_1');
             testCase.verifyFalse(isfield(out, 'session_id'), 'no session_id field');
