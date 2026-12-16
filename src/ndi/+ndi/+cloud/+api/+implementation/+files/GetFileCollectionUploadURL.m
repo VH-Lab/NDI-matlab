@@ -49,11 +49,33 @@ classdef GetFileCollectionUploadURL < ndi.cloud.api.call
             apiResponse = send(request, apiURL);
             
             if (apiResponse.StatusCode == 200 || apiResponse.StatusCode == 201)
-                b = true;
                 data = apiResponse.Body.Data;
+                if ~isstruct(data) || ~isfield(data, 'url') || isempty(data.url)
+                    % A success status without an upload URL leaves the
+                    % caller nothing to upload to: report it as a failure,
+                    % with what the server sent, rather than erroring on
+                    % data.url below.
+                    answer = struct('message', sprintf(['Server returned status %d ' ...
+                        'but no upload ''url''. %s'], ...
+                        double(apiResponse.StatusCode), describeBody(data)));
+                    return;
+                end
+                b = true;
                 jobId = "";
                 if isfield(data, 'jobId') && ~isempty(data.jobId)
                     jobId = string(data.jobId);
+                else
+                    % Uploads that do not wait for the server's extraction
+                    % job work without a jobId, so this is a warning, not an
+                    % error. But putFiles with waitForCompletion=true needs
+                    % one, and used to fail several layers later with only
+                    % NDI:CloudApi:PutFiles:MissingJobId to go on. Say here
+                    % what the server actually returned.
+                    warning('NDI:CloudApi:GetFileCollectionUploadURL:MissingJobId', ...
+                        ['Server returned status %d with an upload URL but no ' ...
+                        'usable ''jobId''; waiting for the bulk upload job will ' ...
+                        'not be possible. %s'], ...
+                        double(apiResponse.StatusCode), describeBody(data));
                 end
                 answer = struct('url', string(data.url), 'jobId', jobId);
             else
@@ -67,3 +89,20 @@ classdef GetFileCollectionUploadURL < ndi.cloud.api.call
     end
 end
 
+function d = describeBody(data)
+%DESCRIBEBODY One line describing a response body: its class, its field
+%   names if it is a struct, and up to 500 characters of its JSON.
+    fields = "<not a struct>";
+    if isstruct(data)
+        fields = strjoin(string(fieldnames(data)), ',');
+    end
+    try
+        preview = string(jsonencode(data));
+    catch
+        preview = "<not JSON-encodable>";
+    end
+    if strlength(preview) > 500
+        preview = extractBefore(preview, 501) + "...";
+    end
+    d = sprintf('Body class=%s, fields=%s, body=%s', class(data), fields, preview);
+end
