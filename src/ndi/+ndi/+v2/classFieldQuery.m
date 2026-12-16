@@ -27,9 +27,14 @@ function q = classFieldQuery(className, fieldPath, op, param1, param2)
 %   THE `isa`. A nested '<class>.<field>' matches only documents that hold
 %   the <class> block, which are exactly the documents of that class (or a
 %   subclass). The flat form keeps that meaning with `isa <class>`, so the
-%   rewrite returns the same documents. ([shared-name query allowed], Jess
-%   Haley, 2026-12-01, allows a shared-name query with no `isa`; these call
-%   sites asked for one class, so they keep it.)
+%   rewrite returns the same documents. Jess Haley, 2026-12-02 [a
+%   one-class query names its class] (same document): "a query that means
+%   one class keeps its `isa <class>` filter (it states intent, stays
+%   correct if another class later gains the field name, and uses the class
+%   index); a query leaves `isa` out only when it is meant to span classes
+%   ([shared-name query allowed])". These call sites asked for one class,
+%   so they keep it; ndi.unittest.v2.TestOneClassQueryNamesItsClass checks
+%   NDI's code for a one-class query without it.
 %
 %   A field renamed for the flat layout is named by its old (nested) name
 %   and written under its flat name on a flat schema: the first segment of
