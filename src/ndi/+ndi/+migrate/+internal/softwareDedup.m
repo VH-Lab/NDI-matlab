@@ -6,9 +6,16 @@ function [kept, report] = softwareDedup(structs)
 %   an `entity` of type `software`; its name is `entity.name`, its handle
 %   `entity.local_identifier` (NAME@VERSION) and its version a TEXT ASSERTION
 %   about it (variable `version number`, IAO:0000129 -- what DID-side
-%   jSoftware writes). This pass reads both spellings: the pre-#88 `software`
-%   class with its `software` block, and the #88 entity with its version
-%   assertion. On #88 two more edge names are SOFTWARE REFERENCES rather than
+%   jSoftware writes). This pass reads that entity, flat, with its version
+%   assertion. It no longer reads the pre-#88 `software` class with its
+%   `software` block, nor a pre-#88 {scheme, value} global identifier: the
+%   class is retired (did-schema tools/veta_record.py RETIRED_CLASSES), and
+%   every writer of a software entity on the migration path (DID-matlab
+%   jSoftware, jSoftwareComponent, migrationRecord, lightsheet_zarr_pyramid;
+%   NDI ndi.migrate.internal.softwareEntity) writes the #88 entity with its
+%   identifiers as strings (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley, 2026-12-15 [no nested v2 governs stored documents];
+%   Waltham-Data-Science/did-schema#569). On #88 two more edge names are SOFTWARE REFERENCES rather than
 %   pins -- a calculation's `interpreter_id` and `operating_system_id` (the run
 %   environment became two software edges, #73 item 53) -- and a merged-away
 %   entity's own version assertion is dropped with it (the survivor carries an
@@ -148,13 +155,13 @@ function [kept, report] = softwareDedup(structs)
 %     are different software. Names come from class() and from the app block;
 %     inventing an equivalence is the ground-truth fabrication this repo keeps
 %     paying for. Only an EXACT match merges.
-%   - An entity with an EMPTY software.name is never merged with anything, in
+%   - An entity with an EMPTY entity name is never merged with anything, in
 %     either direction, and is counted (REPORT.unnamed_seen). "Both nameless"
 %     is not evidence of being the same program.
 %   - `entity.global_identifier` is UNIONED onto the survivor rather than
 %     dropped or overwritten: two mints of one program can carry different URLs
 %     (a homepage from one app block, a repository from another) and both are
-%     facts. Duplicate {scheme, value} pairs collapse; nothing is invented.
+%     facts. Duplicate identifiers collapse; nothing is invented.
 %
 %   STATUS: authored without local MATLAB. The unit tests
 %   (tests/+ndi/+unittest/+migrate/TestSoftwareDedup.m) have NOT been run.
@@ -177,7 +184,7 @@ report = struct();
 report.documents_inspected       = numel(structs);
 report.edges_examined            = 0;
 report.software_seen             = 0;
-report.unnamed_seen              = 0;   % software.name empty -> never merged
+report.unnamed_seen              = 0;   % entity name empty -> never merged
 report.software_pinned           = 0;   % inbound edge not named software_id
 report.merge_groups              = 0;   % keys with >1 mergeable entity
 report.software_merged_away      = 0;
@@ -237,12 +244,7 @@ for i = 1:n
 end
 for i = 1:n
     idOf{i} = baseField(structs{i}, 'id', '');
-    if strcmp(classNameOf(structs{i}), 'software')
-        isSoftware(i)  = true;
-        sessOf{i} = ndi.migrate.internal.sessionOf(structs{i});
-        nameOf{i} = blockField(structs{i}, 'software', 'name', '');
-        versOf{i} = blockField(structs{i}, 'software', 'version', '');
-    elseif S.isEntity(structs{i}, {'software'})
+    if S.isEntity(structs{i}, {'software'})
         isSoftware(i)  = true;
         sessOf{i} = ndi.migrate.internal.sessionOf(structs{i});
         nameOf{i} = blockField(structs{i}, 'entity', 'name', '');
@@ -619,54 +621,31 @@ end
 
 function s = unionGlobalIdentifiers(s, other)
 %UNIONGLOBALIDENTIFIERS The survivor keeps every identifier either carried.
-%   #88 writes a list of CURIE / IRI strings; before #88, an array of
-%   {scheme, value}. Union in whichever shape the survivor has.
+%   #88 writes a list of CURIE / IRI strings (global_identifiers on a flat
+%   schema). A pre-#88 {scheme, value} array is not read: no writer on the
+%   migration path writes one (see the header), so a survivor or member
+%   holding one is left as it is.
 add = gidsOf(other);
-if isempty(add)
+if isempty(add) || ~iscell(add)
     return;
 end
 have = gidsOf(s);
-if iscell(have) || (isempty(have) && iscell(add))
-    out = reshape(have, 1, []);
-    if ~iscell(out); out = {}; end
-    addc = add;
-    if ~iscell(addc)
-        addc = arrayfun(@(e) gidKey(e), addc, 'UniformOutput', false);
-    end
-    for k = 1:numel(addc)
-        if ~any(strcmp(out, addc{k}))
-            out{end+1} = addc{k}; %#ok<AGROW>
-        end
-    end
-    s = ndi.v2.setBlockField(s, 'entity', 'global_identifier', out);   % either layout
+if ~iscell(have) && ~isempty(have)
     return;
 end
-if iscell(add)
-    return;     % a mixed pair: leave the survivor as it is
-end
-seen = {};
-for k = 1:numel(have)
-    seen{end+1} = gidKey(have(k)); %#ok<AGROW>
-end
-out = have;
+out = reshape(have, 1, []);
+if ~iscell(out); out = {}; end
 for k = 1:numel(add)
-    key = gidKey(add(k));
-    if any(strcmp(seen, key))
-        continue;
-    end
-    seen{end+1} = key; %#ok<AGROW>
-    if isempty(out)
-        out = add(k);
-    else
-        out(end+1) = add(k); %#ok<AGROW>
+    if ~any(strcmp(out, add{k}))
+        out{end+1} = add{k}; %#ok<AGROW>
     end
 end
-s = ndi.v2.setBlockField(s, 'entity', 'global_identifier', out);   % either layout
+s = ndi.v2.setBlockField(s, 'entity', 'global_identifier', out);
 end
 
 function g = gidsOf(s)
-g = struct('scheme', {}, 'value', {});
-x = ndi.v2.blockOf(s, 'entity', 'global_identifier', []);   % either layout
+g = {};
+x = ndi.v2.blockOf(s, 'entity', 'global_identifier', []);   % global_identifiers when flat
 if ~isempty(x)
     if isstruct(x) || iscell(x)
         g = x;
@@ -676,21 +655,20 @@ if ~isempty(x)
 end
 end
 
-function k = gidKey(entry)
-scheme = ''; value = '';
-if isfield(entry, 'scheme'); scheme = char(entry.scheme); end
-if isfield(entry, 'value');  value  = char(entry.value);  end
-k = [scheme '|' value];
-end
-
 function tf = mergeLosesNothing(structs, m, survivor, name, version, versionAssertion, idOf)
 %MERGELOSESNOTHING Merging member M into SURVIVOR writes nowhere only its
 %   global identifiers (unioned) and its version assertions (dropped), and
 %   recomputes a derived handle. True when nothing else of M would be lost:
-%   its software/entity block equals the survivor's except for
+%   its entity fields equal the survivor's except for
 %   global_identifier and a derived local_identifier, and its version
-%   assertions all state the survivor's version text.
+%   assertions all state the survivor's version text. A member whose
+%   identifiers are not strings (a pre-#88 {scheme, value} array, which
+%   unionGlobalIdentifiers does not read) is not merged, so they are not lost.
 tf = false;
+g = gidsOf(structs{m});
+if ~isempty(g) && ~iscell(g)
+    return;
+end
 a = contentBlock(structs{m});
 b = contentBlock(structs{survivor});
 if isfield(a, 'local_identifier') && isDerivedHandle(structs{m}, name, version)
@@ -721,13 +699,10 @@ function c = contentBlock(s)
 %   block holds. Two mints of one program always differ in their ids, so
 %   comparing the whole flat document would never merge any.
 c = struct();
-for blk = {'software', 'entity'}
-    if ndi.v2.hasBlock(s, blk{1}) && isscalar(ndi.v2.blockStruct(s, blk{1}))
-        c = ndi.v2.blockStruct(s, blk{1});
-        if ndi.v2.isFlatDocument(s)
-            c = declaredFields(c, blk{1});
-        end
-        break;
+if ndi.v2.hasBlock(s, 'entity') && isscalar(ndi.v2.blockStruct(s, 'entity'))
+    c = ndi.v2.blockStruct(s, 'entity');
+    if ndi.v2.isFlatDocument(s)
+        c = declaredFields(c, 'entity');
     end
 end
 % under either name (global_identifiers on a flat schema, ndi.v2.fieldName)
@@ -755,14 +730,7 @@ end
 function tf = isDerivedHandle(s, name, version)
 %ISDERIVEDHANDLE The local_identifier is empty, NAME, or NAME@VERSION (what
 %   private/jSoftware.m writes), so recomputing it loses nothing.
-have = '';
-for blk = {'software', 'entity'}
-    if ndi.v2.hasBlock(s, blk{1}) && isscalar(ndi.v2.blockStruct(s, blk{1})) ...
-            && isfield(ndi.v2.blockStruct(s, blk{1}), 'local_identifier')
-        have = char(ndi.v2.blockStruct(s, blk{1}).local_identifier);
-        break;
-    end
-end
+have = char(ndi.v2.blockOf(s, 'entity', 'local_identifier', ''));
 tf = isempty(have) || strcmp(have, name) || strcmp(have, [name '@' version]);
 end
 
@@ -779,16 +747,12 @@ want = name;
 if ~isempty(version)
     want = [name '@' version];
 end
-% the handle lives on the `software` block before #88, `entity` on #88
-blk = 'software';
-if ~isfield(s, 'software') && (isfield(s, 'entity') || ndi.v2.isFlatDocument(s))
-    blk = 'entity';
-end
-have = char(ndi.v2.blockOf(s, blk, 'local_identifier', ''));   % either layout
+% the entity's handle (did-schema #88)
+have = char(ndi.v2.blockOf(s, 'entity', 'local_identifier', ''));
 if strcmp(have, want)
     return;
 end
-s = ndi.v2.setBlockField(s, blk, 'local_identifier', want);
+s = ndi.v2.setBlockField(s, 'entity', 'local_identifier', want);
 fixed = 1;
 end
 
