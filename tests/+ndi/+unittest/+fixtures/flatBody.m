@@ -34,7 +34,7 @@ function body = flatBody(body)
 %       (ndi.v2.sessionIsStated: the root declares no `session_id` field or
 %       edge; [session membership is stated, not stored], 2026-11-30). A
 %       schema whose root declares either is the
-%       error 'ndi:v2:layoutBody:sessionNotStated', as it is for
+%       error 'ndi:unittest:fixtures:flatBody:sessionNotStated', as it is for
 %       ndi.migrate.internal.withSessionId: the shapes that stored the
 %       session on a v2 body are removed ([configuration shape removed],
 %       [no nested v2 governs stored documents], 2026-12-15).
@@ -65,7 +65,7 @@ if ~isstruct(body) || ~isscalar(body) || ~isfield(body, 'base') ...
     return;
 end
 if ~ndi.v2.sessionIsStated()
-    error('ndi:v2:layoutBody:sessionNotStated', ...
+    error('ndi:unittest:fixtures:flatBody:sessionNotStated', ...
         ['The loaded v2 schema''s root declares session_id (DID_SCHEMA_PATH ''%s''): ' ...
         'a v2 document''s session is stated, never stored (did-schema [session ' ...
         'membership is stated, not stored]), so no layout stores it.'], getenv('DID_SCHEMA_PATH'));

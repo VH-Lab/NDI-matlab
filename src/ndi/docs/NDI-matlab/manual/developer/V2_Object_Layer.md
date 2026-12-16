@@ -482,9 +482,9 @@ only shape NDI's writers build.
   Since then membership is stated, not stored (did-schema [session membership
   is stated, not stored], Jess Haley, 2026-11-30): the root (`document`)
   declares no `session_id` field or edge (`ndi.v2.sessionIsStated`), and the
-  second pass's writers (`ndi.migrate.internal.withSessionId`,
-  `ndi.v2.layoutBody`) store no session on a v2 document and refuse a schema
-  whose root declares one (`...:sessionNotStated`).
+  second pass (`ndi.migrate.internal.withSessionId`) stores no session on a
+  v2 document and refuses a schema whose root declares one
+  (`ndi:migrate:withSessionId:sessionNotStated`).
   A query on `base.session_id` needs no change: DID answers it from either
   (`did2sqlite` translates query terms one for one, no field is rewritten).
   `createSession` gives the session entity the session id as its id

@@ -1,15 +1,15 @@
-classdef TestLayoutBodySessionNotStated < matlab.unittest.TestCase
-%TESTLAYOUTBODYSESSIONNOTSTATED ndi.v2.layoutBody refuses a schema that does not state session membership.
+classdef TestFlatBodySessionNotStated < matlab.unittest.TestCase
+%TESTFLATBODYSESSIONNOTSTATED ndi.unittest.fixtures.flatBody (was ndi.v2.layoutBody) refuses a schema that does not state session membership.
 %
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
 %   Haley, 2026-11-30 [session membership is stated, not stored]; 2026-12-15
 %   [configuration shape removed] and [no nested v2 governs stored
 %   documents]: a v2 document's session is stated, never stored, so the
 %   shapes that stored it (a root `session_id` field; a `session_id` edge)
-%   are removed. ndi.v2.layoutBody wrote the session as a `session_id` edge
+%   are removed. The layout fixture (ndi.v2.layoutBody until NDI-matlab #1432) wrote the session as a `session_id` edge
 %   on a schema whose root kept one; that branch is gone, and a schema whose
 %   root declares session_id is the error
-%   ndi:v2:layoutBody:sessionNotStated, as it is for
+%   ndi:unittest:fixtures:flatBody:sessionNotStated, as it is for
 %   ndi.migrate.internal.withSessionId (TestMigrateSessionId). On the stated
 %   schema the session is dropped (TestStatedSessionMembership/
 %   testLayoutBodyStoresNoSession).
@@ -32,7 +32,7 @@ classdef TestLayoutBodySessionNotStated < matlab.unittest.TestCase
             % loaded root separately)
             useSchemaFolder(testCase, {});
             b = body();
-            testCase.verifyEqual(ndi.v2.layoutBody(b), b);
+            testCase.verifyEqual(ndi.unittest.fixtures.flatBody(b), b);
         end
 
         function testARootThatDeclaresSessionIdIsAnError(testCase)
@@ -41,8 +41,8 @@ classdef TestLayoutBodySessionNotStated < matlab.unittest.TestCase
             useSchemaFolder(testCase, {struct('name', 'id'), ...
                 struct('name', 'session_id'), struct('name', 'creation_timestamp')});
             testCase.assertFalse(ndi.v2.sessionIsStated());
-            testCase.verifyError(@() ndi.v2.layoutBody(body()), ...
-                'ndi:v2:layoutBody:sessionNotStated');
+            testCase.verifyError(@() ndi.unittest.fixtures.flatBody(body()), ...
+                'ndi:unittest:fixtures:flatBody:sessionNotStated');
         end
     end
 end
