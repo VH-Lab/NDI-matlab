@@ -814,7 +814,7 @@ function result = local(path, options)
         %   v1 bodies, through the resolver).
         %   BATCH-PASS-READS: stimulus_bath
         %   BATCH-PASS-ADDS: manipulation(bath), formulation, chemical,
-        %       relative_time_reference(bath anchor),
+        %       time_reference(bath anchor),
         %       epoch_bounded_reference(bath anchor), ndi.bath_anchors,
         %       stimulus_bath(carried as v1)
         %   BATCH-PASS-CHANGES: NONE -- the assembled baths are appended; their
@@ -925,7 +925,7 @@ function result = local(path, options)
         %   BATCH-PASS-ADDS: method(stimulus), manipulation(stimulus
         %       presentation), entity(group), directed_relation(member_of),
         %       calculation(control pairing), opaque_body(stimulus presentation
-        %       data), relative_time_reference(presentation anchor),
+        %       data), time_reference(presentation anchor),
         %       ndi.presentation_anchors
         %   BATCH-PASS-CHANGES: daqmetadatareader_epochdata_ingested(stimulus
         %       presentation data)
@@ -1125,9 +1125,9 @@ function result = local(path, options)
         %   second pass's order from these and checks it.
         %   BATCH-PASS-READS: epoch_bounded_reference, entity(epoch),
         %       result.epoch_mint, ndi.bath_anchors, ndi.presentation_anchors
-        %   BATCH-PASS-ADDS: relative_time_reference(epoch anchor)
-        %   BATCH-PASS-CHANGES: relative_time_reference(bath anchor),
-        %       relative_time_reference(presentation anchor)
+        %   BATCH-PASS-ADDS: time_reference(epoch anchor)
+        %   BATCH-PASS-CHANGES: time_reference(bath anchor),
+        %       time_reference(presentation anchor)
         %   BATCH-PASS-REMOVES: epoch_bounded_reference
         try
             % the bath anchors and, [presentation anchored to its epoch]
