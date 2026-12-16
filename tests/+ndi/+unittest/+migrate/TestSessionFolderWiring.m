@@ -393,7 +393,9 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                 'rows', struct('wiring', {}, 'time', {}, 'group', {}, 'timeSessions', {}, ...
                 'timeVia', {}, 'wiringSessions', {}, 'groupSessions', {}, 'timeFound', {}, ...
                 'wiringFound', {}));
-            db = S.database;
+            % the session's own database, opened as a reader (ndi.session
+            % keeps its handle private)
+            db = ndi.database.fun.opendatabase(fullfile(S.getpath(), '.ndi'), S.id());
             if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionMembership')
                 return;
             end

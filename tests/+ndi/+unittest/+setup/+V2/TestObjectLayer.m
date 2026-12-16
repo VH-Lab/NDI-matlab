@@ -1229,7 +1229,9 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             % session index for both, and checks that the session's own
             % search finds them.
             S = testCase.Session;
-            db = S.database;
+            % the session's own database, opened as a reader (ndi.session keeps
+            % its handle private)
+            db = ndi.database.fun.opendatabase(fullfile(S.getpath(), '.ndi'), S.id());
             testCase.assumeTrue(ndi.v2.sessionIsStated() && ismethod(db, 'sessionMembership'), ...
                 'membership is not stated, or the database keeps no session index: not measured');
             sid = S.id();
