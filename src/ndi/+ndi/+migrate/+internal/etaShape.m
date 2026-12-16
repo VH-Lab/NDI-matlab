@@ -17,8 +17,8 @@ classdef etaShape
 %     * `method {term, parameters}` replaces `method` + `method_parameters`;
 %       `time_reference_id` (repeated) replaces `time_reference_1, _2, ...`;
 %       a directed relation's ends are `child_id` / `parent_id`.
-%     * `base.session_id` is the `session_id` edge (withSessionId decides
-%       which, from the schema in use).
+%     * `base.session_id` is not stored: membership is stated
+%       (withSessionId removes it from a v2 body).
 %
 %   This class is pure struct assembly: no schema cache, no converter, no
 %   database. Every minted body is tagged schema_version 'did_v2' and is
