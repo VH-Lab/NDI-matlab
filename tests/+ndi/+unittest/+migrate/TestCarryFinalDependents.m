@@ -117,6 +117,29 @@ classdef TestCarryFinalDependents < matlab.unittest.TestCase
                 did2.schema.v2Stamp());
         end
 
+        function testTheSweepIsLinearInTheDocuments(testCase)
+            % VH-Lab/NDI-matlab#1442: the sweep found each carried source,
+            % and each of its pass-1 outputs, with find(strcmp(ids, ...)) over
+            % every document, so its time grew as documents x carries (about
+            % two hours of the Soph end-to-end: 201,797 documents, 80,494
+            % carried). One carried source with M outputs, at M and 4M: the
+            % time may grow about 4x (linear), not 16x (quadratic). The bound
+            % is 8x, half way, so runner noise does not fail a linear sweep.
+            % The documents are plain structs, which the sweep reads as it
+            % reads did2.document, so the per-document cost is small and a
+            % quadratic step is what shows.
+            small = 10000;
+            timeOneCarry(100);   % warm up, so the first timing is not the load
+            [t1, rep1] = timeOneCarry(small);
+            [t4, rep4] = timeOneCarry(4 * small);
+            testCase.verifyEqual(rep1.outputs_dropped, small);
+            testCase.verifyEqual(rep4.outputs_dropped, 4 * small);
+            testCase.verifyEqual(rep4.carried_by_sweep, 1);
+            testCase.verifyLessThan(t4, 8 * t1, sprintf(['%d outputs took %.2f s, ' ...
+                '%d took %.2f s (%.1fx for 4x the documents)'], small, t1, ...
+                4 * small, t4, t4 / t1));
+        end
+
         function testNothingCarriedReportsItsDenominators(testCase)
             a = v1Body('a', {});
             [out, rep] = ndi.migrate.internal.carryFinalDependents({v2Of(a)}, {a});
@@ -187,6 +210,34 @@ for k = 1:numel(bodies)
         'class_name', 'demo_a', 'done', true, 'carried', false, ...
         'output_ids', {[{ndi.document.idOf(bodies{k})}, extraOutputs{k}]}); %#ok<AGROW>
 end
+end
+
+function [t, rep] = timeOneCarry(m)
+% subj ends as v1; sub (converted, source 2) names it and minted M outputs,
+% which nothing else names: sub carries and its M outputs are dropped.
+subj = v1Body('subj', {});
+sub = v1Body('sub', {'subject_id', idOf('subj')});
+outIds = arrayfun(@(k) sprintf('aabb1122ccdd3344_%016x', k), 1:m, ...
+    'UniformOutput', false);
+docs = cell(1, m + 2);
+docs{1} = stampedStruct(subj, 'did_v1');
+docs{2} = v2Of(sub).toStruct();
+v2 = did2.schema.v2Stamp();
+for k = 1:m
+    b = v1Body('out', {});
+    b.base.id = outIds{k};
+    b.document_class.schema_version = v2;
+    b.depends_on = struct('name', {}, 'document_id', {});
+    docs{k + 2} = b;
+end
+so = sourceOutputs({subj, sub}, {{}, outIds});
+tic;
+[~, rep] = ndi.migrate.internal.carryFinalDependents(docs, {subj, sub}, so);
+t = toc;
+end
+
+function b = stampedStruct(b, stamp)
+b.document_class.schema_version = stamp;
 end
 
 function d = findById(docs, id)

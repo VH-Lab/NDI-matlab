@@ -170,6 +170,18 @@ for k = 1:n
     ids{k} = idOf(docs{k});
     isV1(k) = did2.schema.isV1Stamp(docs{k}, 'Explicit', true);
 end
+% WHERE EACH ID IS, built once (VH-Lab/NDI-matlab#1442): the sweep looked
+% each carried source up with find(strcmp(ids, sid)) over every document, and
+% each of its pass-1 outputs the same way, which is documents x carries; on
+% Soph (201,797 documents, 80,494 carried) that was about two hours of the
+% end-to-end. firstPos holds the first position of each non-empty id, as
+% find(..., 1) answered.
+firstPos = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = n:-1:1
+    if ~isempty(ids{k})
+        firstPos(ids{k}) = k;
+    end
+end
 carriedSet = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = find(isV1)
     if ~isempty(ids{k})
@@ -194,6 +206,9 @@ unreadableSeen = false(1, nSources);
 carried = struct('names', {{}}, 'counts', []);
 sessionEdgeSeen = false(1, n);
 
+rowIds = cell(1, nSources);    % at most one carry-064 row per source
+rowDeps = cell(1, nSources);
+nRows = 0;
 changed = true;
 while changed
     changed = false;
@@ -259,10 +274,15 @@ while changed
             continue;
         end
         src.document_class.schema_version = 'did_v1';
-        pos = find(strcmp(ids, sid), 1);
+        if isKey(firstPos, sid)
+            pos = firstPos(sid);
+        else
+            pos = [];
+        end
         if isempty(pos)
             docs{end+1} = did2.document(src); %#ok<AGROW>
             ids{end+1} = sid; %#ok<AGROW>
+            firstPos(sid) = numel(docs);
             isV1(end+1) = true; %#ok<AGROW>
             edgesOf{end+1} = struct('name', {}, 'document_id', {}); %#ok<AGROW>
             sessionEdgeSeen(end+1) = false; %#ok<AGROW>
@@ -274,18 +294,33 @@ while changed
         sourceCarried(s) = true;
         report.carried_by_sweep = report.carried_by_sweep + 1;
         carried = bump(carried, classOf(src));
-        % carry-register: carry-064
-        report.carry_rows(end+1) = struct('id', sid, 'row', 'carry-064', ...
-            'dependency', e(hit).document_id);
+        % carry-register: carry-064 (collected here, one row per source
+        % carried, and made the struct array below: growing the struct array
+        % by one per carry copied it 80,494 times on Soph)
+        nRows = nRows + 1;
+        rowIds{nRows} = sid;
+        rowDeps{nRows} = e(hit).document_id;
         changed = true;
     end
 end
 
+report.carry_rows = struct('id', rowIds(1:nRows), 'row', 'carry-064', ...
+    'dependency', rowDeps(1:nRows));
+if nRows == 0
+    report.carry_rows = struct('id', {}, 'row', {}, 'dependency', {});
+end
+
 % --- the other pass-1 outputs of a source carried here ------------------------
 candidate = false(1, numel(docs));
+allPos = [];   % id -> every position holding it, built on first need
+haveAllPos = false;
 for s = find(sourceCarried)
     for o = 1:numel(outputsOf{s})
-        pos = find(strcmp(ids, outputsOf{s}{o}));
+        if ~haveAllPos
+            allPos = positionsById(ids);
+            haveAllPos = true;
+        end
+        pos = positionsOf(allPos, ids, outputsOf{s}{o});
         for p = pos
             if ~isV1(p)
                 candidate(p) = true;
@@ -330,6 +365,33 @@ end
 end
 
 % ---- helpers ------------------------------------------------------------------
+
+function m = positionsById(ids)
+% containers.Map from each non-empty id to the row vector of its positions.
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(ids)
+    if isempty(ids{k})
+        continue;
+    end
+    if isKey(m, ids{k})
+        m(ids{k}) = [m(ids{k}), k];
+    else
+        m(ids{k}) = k;
+    end
+end
+end
+
+function pos = positionsOf(m, ids, id)
+% The positions find(strcmp(IDS, ID)) answers, read from M; an empty ID matches
+% the documents with no id, as strcmp('', '') does.
+if isempty(id)
+    pos = find(cellfun(@isempty, ids));
+elseif isKey(m, id)
+    pos = m(id);
+else
+    pos = [];
+end
+end
 
 function e = edgesOfDoc(d)
 % The non-empty depends_on edges of D as a struct array {name, document_id}.
