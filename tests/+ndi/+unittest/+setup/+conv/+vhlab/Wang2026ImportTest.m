@@ -1,0 +1,137 @@
+classdef Wang2026ImportTest < matlab.unittest.TestCase
+% Wang2026ImportTest - Offline tests for the Wang et al. (2026) import in ndi.setup.conv.vhlab.
+%
+%   Covers wang2026ExperimentTable and the 'ValidateOnly' paths of
+%   importWang2026Experiment and importWang2026Study, using a small
+%   placeholder experiment directory (empty files with the right names). No
+%   recorded data, network or ontology lookup is needed.
+%
+%   See also: ndi.setup.conv.vhlab.importWang2026Experiment
+
+    properties
+        TempFolder
+    end
+
+    methods (TestMethodSetup)
+        function makeTempFolder(testCase)
+            testCase.TempFolder = tempname;
+            mkdir(testCase.TempFolder);
+            testCase.addTeardown(@() rmdir(testCase.TempFolder, 's'));
+        end
+    end
+
+    methods (Static)
+        function d = fixtureDirectory(rootDir, experimentDate)
+            % FIXTUREDIRECTORY - an experiment directory with every file the validation checks
+            [~, cellT] = ndi.setup.conv.vhlab.wang2026ExperimentTable();
+            cellsHere = cellT(cellT.experimentDate == experimentDate, :);
+            d = fullfile(rootDir, char(experimentDate));
+            mkdir(fullfile(d, 'analysis'));
+            cell_extra_001_001_2017_02_17 = 1; %#ok<NASGU>
+            tmpFile = fullfile(d, 'analysis', 'tmp.mat');
+            save(tmpFile, 'cell_extra_001_001_2017_02_17');
+            movefile(tmpFile, fullfile(d, 'analysis', 'experiment'));
+            epochs = unique([cellsHere.tuningEpoch; cellsHere.pairedEpoch]);
+            files = {'reference.txt', 'stimtimes.txt', 'verticalblanking.txt', 'stims.mat', ...
+                'spike2data.smr', 'vhintan_channelgrouping.txt', 'vhintan_intan2spike2time.txt', ...
+                'run_170217_000000.rhd', 'intan_st_extra_1_001.txt'};
+            for i = 1:numel(epochs)
+                mkdir(fullfile(d, char(epochs(i))));
+                for j = 1:numel(files)
+                    fid = fopen(fullfile(d, char(epochs(i)), files{j}), 'w');
+                    fclose(fid);
+                end
+            end
+        end
+    end
+
+    methods (Test)
+        function experimentTableIsConsistent(testCase)
+            [T, cellT] = ndi.setup.conv.vhlab.wang2026ExperimentTable();
+            testCase.verifyEqual(height(T), 5);
+            testCase.verifyEqual(numel(unique(T.subjectIdentifier)), 5);
+            testCase.verifyTrue(all(~cellfun(@isempty, ...
+                regexp(cellstr(T.subjectIdentifier), '^ferret_\d+\.\d+@vhlab\.org$', 'once'))));
+            testCase.verifyTrue(all(datetime(T.dateOfBirth) < datetime(T.experimentDate)));
+            % the 23 cells of the paper, and each day's count matches
+            testCase.verifyEqual(height(cellT), 23);
+            testCase.verifyEqual(cellT.cellIndex, (1:23)');
+            for i = 1:height(T)
+                testCase.verifyEqual(sum(cellT.experimentDate == T.experimentDate(i)), T.numCells(i));
+            end
+        end
+
+        function validDirectoryPasses(testCase)
+            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            [S, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
+            testCase.verifyEmpty(S);
+            testCase.verifyEmpty(report.validation);
+            testCase.verifyEqual(strtrim(fileread(fullfile(d, 'subject.txt'))), 'ferret_307.1343@vhlab.org');
+        end
+
+        function missingFilesAreErrors(testCase)
+            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            delete(fullfile(d, 't00006', 'stims.mat'));
+            delete(fullfile(d, 't00006', '*.rhd'));
+            delete(fullfile(d, 't00013', 'intan_st_*.txt'));
+            delete(fullfile(d, 'analysis', 'experiment'));
+            [~, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
+            v = report.validation;
+            testCase.verifyTrue(any(v.level == "error" & v.location == "t00006/stims.mat"));
+            testCase.verifyTrue(any(v.level == "error" & v.location == "t00006" & contains(v.message, ".rhd")));
+            testCase.verifyTrue(any(v.level == "warning" & v.location == "t00013"));
+            testCase.verifyTrue(any(v.level == "error" & v.location == "analysis/experiment"));
+            % an import that is not ValidateOnly stops before making a session
+            testCase.verifyError(@() ndi.setup.conv.vhlab.importWang2026Experiment(d), ...
+                'ndi:setup:conv:vhlab:importWang2026Experiment:InvalidDirectory');
+        end
+
+        function experimentFileWithoutCellsIsAnError(testCase)
+            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            other = 1; %#ok<NASGU>
+            tmpFile = fullfile(d, 'analysis', 'tmp.mat');
+            save(tmpFile, 'other');
+            movefile(tmpFile, fullfile(d, 'analysis', 'experiment'), 'f');
+            [~, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
+            testCase.verifyTrue(any(report.validation.message == "Holds no cell* variables."));
+        end
+
+        function missingEpochIsAnError(testCase)
+            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            rmdir(fullfile(d, 't00013'), 's');
+            [~, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
+            testCase.verifyTrue(any(report.validation.location == "t00013" & ...
+                report.validation.message == "Epoch directory is missing."));
+        end
+
+        function mismatchedSubjectFileIsAnError(testCase)
+            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            % the first run writes subject.txt; a different identifier then disagrees with it
+            ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
+            testCase.verifyError(@() ndi.setup.conv.vhlab.importWang2026Experiment(d, ...
+                'ValidateOnly', true, 'SubjectIdentifier', "ferret_000.0000@vhlab.org"), ...
+                'ndi:setup:conv:vhlab:importWang2026Experiment:SubjectFileMismatch');
+        end
+
+        function unknownExperimentIsAnError(testCase)
+            d = fullfile(testCase.TempFolder, '2001-01-01');
+            mkdir(d);
+            testCase.verifyError(@() ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true), ...
+                'ndi:setup:conv:vhlab:importWang2026Experiment:UnknownExperiment');
+            testCase.verifyError(@() ndi.setup.conv.vhlab.importWang2026Study(testCase.TempFolder, ...
+                'Experiments', "2001-01-01"), ...
+                'ndi:setup:conv:vhlab:importWang2026Study:UnknownExperiment');
+        end
+
+        function studyValidationReportsEachExperiment(testCase)
+            Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            d = Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-05-19");
+            delete(fullfile(d, 't00008', 'stimtimes.txt'));
+            results = ndi.setup.conv.vhlab.importWang2026Study(testCase.TempFolder, ...
+                'Experiments', ["2017-02-17"; "2017-05-19"; "2017-06-08"], 'ValidateOnly', true);
+            testCase.verifyEqual(results.status, ["valid"; "invalid"; "missing"]);
+            testCase.verifyEqual(results.errors, [0; 1; 0]);
+            testCase.verifyTrue(contains(results.message(2), "t00008/stimtimes.txt"));
+        end
+    end
+end
