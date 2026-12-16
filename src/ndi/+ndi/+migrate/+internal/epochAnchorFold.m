@@ -933,7 +933,7 @@ function [b, hadClock] = rebuildAsRelativeReference(b, epochDocId, clockName, ..
 %   THE base.id IS NOT TOUCHED, so every `time_reference_#` edge pointing at
 %   this document keeps resolving -- the same guarantee resolveSessionAnchors
 %   makes, and the reason the calculator fold produced 0 orphans.
-
+error('NDI:probe569:reached', 'PROBE569 rebuildAsRelativeReference reached');
 b.document_class = ndi.migrate.internal.etaShape.docClass('relative_time_reference');
 
 % The `element_id` edge is REPLACED, not kept: `relative_time_reference`
@@ -1032,6 +1032,7 @@ function [b, hadClock] = reanchor(b, epochDocId, clockName, toleranceSeconds)
 %   names the epoch entity: `referent_id` -> the epoch, the clock and its
 %   tolerance set the same way as for a placeholder. base.id and the relation
 %   are untouched.
+error('NDI:probe569:reached', 'PROBE569 reanchor reached');
 sessionId = ndi.migrate.internal.sessionOf(b);
 b.depends_on = struct('name', 'referent_id', 'value', epochDocId);
 b = ndi.migrate.internal.withSessionId(b, sessionId);

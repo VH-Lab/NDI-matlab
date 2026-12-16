@@ -281,6 +281,7 @@ if ~isempty(epochId) && ~strcmp(epochClock, 'no_time')
         % Jess Haley, 2026-12-02)
         anchor = did2.convert.sessionTime(char(sessionId));
     else
+        error('NDI:probe569:reached', 'PROBE569 stimulusBathToBath non-time-model reached');
         anchor = S.relativeTimeReference(sessionId, struct('relation', ...
             S.term('time:intervalDuring', 'intervalDuring')), common{:});
     end
