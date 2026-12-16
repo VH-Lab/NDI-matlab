@@ -30,12 +30,16 @@ groups = reshape(unique(groups(~cellfun(@isempty, groups)), 'stable'), 1, []);
 if isempty(groups)
     return;
 end
-% Where membership is stated a time framed by a group of epochs is in no
-% session (deriveSessionMembership: a frame that names no session, epoch or
-% dataset gives none), so a session-scoped search misses every one; the
-% groups searched for are this session's epochs' own, so the search runs
-% over the session's whole database (database_search_with_dataset). As before
-% on a schema that stores the session.
+% Where membership is stated a time framed by a group of epochs is in the
+% group's sessions, the group's coming from the walk of its member epochs
+% ([the walk fills in only; group-framed statements], Jess Haley,
+% 2026-12-11, item 2; DID-matlab deriveSessionMembership, VIA frame), so a
+% session-scoped search finds it (TestSessionFolderWiring
+% testAWiringFramedByItsEpochGroupIsInTheSession). The search still runs
+% over the session's whole database (database_search_with_dataset), as it
+% did before that rule was built (341d7b54d): the groups searched for are
+% this session's epochs' own, so the answer is the same. As before on a
+% schema that stores the session.
 q = ndi.query('', 'isa', 'time_reference', '') & ndi.vintage.edgeIn('frame_id', groups);
 if ndi.v2.sessionIsStated() && ismethod(S, 'database_search_with_dataset')
     times = S.database_search_with_dataset(q);
