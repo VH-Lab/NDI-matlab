@@ -8,10 +8,10 @@ function f = rootSchemaFile(schemaPath)
 %   is `document` and base.json is deleted; Decided by Jess Haley,
 %   2026-11-30 [flat document layout is the target]). When it holds neither,
 %   the base.json path, so a caller's isfile() check behaves as before.
-%   Read by file, as ndi.v2.sessionIdIsEdge is, so it works before the
-%   schema cache is loaded; ndi.v2.rootClassName asks the loaded cache.
+%   Read by file, so it works before the schema cache is loaded;
+%   ndi.v2.rootClassName asks the loaded cache.
 %
-%   See also ndi.v2.schemaFile, ndi.v2.rootClassName, ndi.v2.sessionIdIsEdge.
+%   See also ndi.v2.schemaFile, ndi.v2.rootClassName.
 
 arguments
     schemaPath

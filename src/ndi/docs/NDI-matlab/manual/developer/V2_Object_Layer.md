@@ -479,9 +479,12 @@ only shape NDI's writers build.
   stored with, whose `base.id` IS the session id. `ndi.document/session_id`,
   `set_session_id` and `ndi.v2.sessionIdOf` read and write the field or the
   edge, whichever the document has (v1 keeps the field: NDI still writes v1).
-  Only the v1 to V_eta second pass asks `ndi.v2.sessionIdIsEdge`; on did-schema
-  #88, which every NDI-matlab workflow that checks out did-schema now sets as
-  `DID_SCHEMA_REF`, it is an edge.
+  Since then membership is stated, not stored (did-schema [session membership
+  is stated, not stored], Jess Haley, 2026-11-30): the root (`document`)
+  declares no `session_id` field or edge (`ndi.v2.sessionIsStated`), and the
+  second pass's writers (`ndi.migrate.internal.withSessionId`,
+  `ndi.v2.layoutBody`) store no session on a v2 document and refuse a schema
+  whose root declares one (`...:sessionNotStated`).
   A query on `base.session_id` needs no change: DID answers it from either
   (`did2sqlite` translates query terms one for one, no field is rewritten).
   `createSession` gives the session entity the session id as its id
