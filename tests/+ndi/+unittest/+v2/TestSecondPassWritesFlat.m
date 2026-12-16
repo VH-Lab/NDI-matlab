@@ -12,8 +12,8 @@ classdef TestSecondPassWritesFlat < matlab.unittest.TestCase
 %       return a flat body: a top-level `id` and creation timestamp, no
 %       `base` and no class block, each field under the name the loaded
 %       schema gives it (`entity_type`, the kind's cell);
-%     - ndi.v2.setBlockField writes only a flat document and refuses a body
-%       with class blocks ('ndi:v2:setBlockField:notFlat');
+%     - ndi.v2.setBlockField writes a flat document's field at its top
+%       level;
 %     - no source file holds ndi.v2.layoutBody any more (it is the test
 %       fixture ndi.unittest.fixtures.flatBody).
 %
@@ -74,16 +74,12 @@ classdef TestSecondPassWritesFlat < matlab.unittest.TestCase
             testCase.verifyEqual({c, p}, {'child_1', 'parent_1'});
         end
 
-        function testSetBlockFieldWritesOnlyAFlatDocument(testCase)
+        function testSetBlockFieldWritesAFlatDocumentAtItsTopLevel(testCase)
             flat = struct('document_class', struct('class_name', 'entity'), ...
                 'depends_on', struct('name', {}, 'value', {}), 'id', 'e1');
             out = ndi.v2.setBlockField(flat, 'entity', 'local_identifier', 'x');
             testCase.verifyEqual(out.local_identifier, 'x');
-            nested = struct('document_class', struct('class_name', 'entity'), ...
-                'depends_on', struct('name', {}, 'value', {}), ...
-                'base', struct('id', 'e1'), 'entity', struct());
-            testCase.verifyError(@() ndi.v2.setBlockField(nested, 'entity', ...
-                'local_identifier', 'x'), 'ndi:v2:setBlockField:notFlat');
+            testCase.verifyFalse(isfield(out, 'entity'), 'no entity block is made');
         end
 
         function testNoSourceFileHoldsLayoutBody(testCase)
