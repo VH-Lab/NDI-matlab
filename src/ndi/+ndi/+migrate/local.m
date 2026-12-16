@@ -663,31 +663,15 @@ function result = local(path, options)
         %       would fuse epochs from different sessions. Lives DID-side
         %       (did2.convert.epochMint) beside resolveDatasetEntities, so the
         %       corpus discovery harness runs the same code this does.
-        %   (5b) EPOCH ANCHOR FOLD: the `epoch_bounded_reference` documents
-        %       step (1) minted become `relative_reference`, base.id PRESERVED,
-        %       anchored to the `epoch` document step (5) just created for the
-        %       SAME (base.session_id, epoch-id string) PAIR.
-        %
-        %       WHY IT EXISTS AT ALL, stated plainly because it is a gap this
-        %       pipeline carried silently: stimulusBathToBath is the ONLY site
-        %       in either repo that mints an `epoch_bounded_reference` DOCUMENT,
-        %       and did2.convert.resolveSessionAnchors -- the pass that collapses
-        %       the retiring reference family -- matches exactly two class names,
-        %       `session_relative_reference` and `session_bounded_reference`
-        %       (resolveSessionAnchors.m, the two `strcmp(anchorClass{k}, 'session_...')`
-        %       lines). So a class the signed
-        %       time-reference decision RETIRES
-        %       (V_eta_time_reference_model_plan.md, TEAM-SIGN-OFF
-        %       [time_reference] 2026-08-08, migration table line 195) was being
-        %       minted, fully populated, and carried into migrated output with
-        %       nothing to consume it. It was invisible to the DID corpus gate
-        %       because that gate runs the coarse
-        %       did2.convert.resolveDeferredBaths instead, which NDI
-        %       deliberately substitutes this assembler for
-        %       (stimulusBathToBath, "the LIVE-session counterpart of the coarse
-        %       did2.convert.resolveDeferredBaths.makeBathVeta") -- two
-        %       pipelines emitting different
-        %       classes for one concept, and nothing comparing them.
+        %   (5b) EPOCH ANCHOR FOLD: the documents a bath (step (1)) or a
+        %       stimulus presentation anchored to the session's one shared time
+        %       are re-pointed, ids PRESERVED, at the time of the `epoch`
+        %       document step (5) just created for the SAME (session, epoch-id
+        %       string) PAIR, on v1's epoch clock ([a bath on an epoch names
+        %       the epoch's time on its clock], Jess Haley, 2026-12-02). The
+        %       fold of the retired `epoch_bounded_reference` and
+        %       `relative_time_reference` it once did is gone
+        %       (Waltham-Data-Science/did-schema#569).
         %
         %       ORDER: immediately after (5), and here the dependency IS real
         %       rather than a judgement -- it consumes
@@ -696,8 +680,8 @@ function result = local(path, options)
         %       the mapping: the key is the PAIR (an `epochid.epochid` string is
         %       reused across sessions), and a second implementation of a key
         %       whose failure mode is a silent merge is not worth having.
-        %       Lives NDI-side because the class it folds is minted NDI-side;
-        %       the DID gate has nothing to fold.
+        %       Lives NDI-side because the anchors it reads are handed over by
+        %       NDI-side assemblers; the DID gate has nothing to re-point.
         %       See ndi.migrate.internal.epochAnchorFold.
         %   (7b) RESPONSE PARAMETER FOLD (#61, second half): inline the five
         %       stimulus-response run knobs from
@@ -814,8 +798,7 @@ function result = local(path, options)
         %   v1 bodies, through the resolver).
         %   BATCH-PASS-READS: stimulus_bath
         %   BATCH-PASS-ADDS: manipulation(bath), formulation, chemical,
-        %       time_reference(bath anchor),
-        %       epoch_bounded_reference(bath anchor), ndi.bath_anchors,
+        %       time_reference(bath anchor), ndi.bath_anchors,
         %       stimulus_bath(carried as v1)
         %   BATCH-PASS-CHANGES: NONE -- the assembled baths are appended; their
         %       deferrals leave the quarantine, not the batch
@@ -1134,7 +1117,7 @@ function result = local(path, options)
         %   both outcomes, as did2.convert.epochMint's declaration does for
         %   the bath. The folds of the old shape (`epoch_bounded_reference`
         %   placeholders, `relative_time_reference` bath anchors) read classes
-        %   the time model retired, and are not declared.
+        %   the time model retired, and are removed (did-schema#569).
         %   BATCH-PASS-READS: entity(epoch), result.epoch_mint,
         %       ndi.bath_anchors, ndi.presentation_anchors,
         %       time_reference(epoch time on a clock), time_reference(bath anchor),
@@ -1171,8 +1154,8 @@ function result = local(path, options)
             stepErrors(end+1) = struct('step', 'epochAnchorFoldFailed', 'message', ME.message); %#ok<AGROW>
             warning('NDI:migrate:epochAnchorFoldFailed', ...
                 ['Second-pass epoch anchor fold failed (%s); leaving the ' ...
-                 'stimulator anchors as pass-1 epoch_bounded_reference ' ...
-                 'documents.'], ME.message);
+                 'bath and presentation documents on the session''s time.'], ...
+                 ME.message);
         end
         tStep = migrateStepMark('resolveEpochAnchorFold', tStart, tStep, convertResult);
         %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
@@ -3640,27 +3623,25 @@ end
 
 function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     epochMintReport, options, bathAnchors)
-%RESOLVEEPOCHANCHORFOLD V_eta second pass: fold the pass-1
-%   `epoch_bounded_reference` placeholders into the signed `relative_reference`,
-%   anchored to the `epoch` documents did2.convert.epochMint just minted.
+%RESOLVEEPOCHANCHORFOLD V_eta second pass: re-point the documents a bath or a
+%   stimulus presentation anchored to the session's one shared time at the
+%   time of the `epoch` documents did2.convert.epochMint just minted.
 %
 %   ndi.migrate.internal.epochAnchorFold does the RESOLUTION (pure struct logic,
 %   no converter, no schema, no database) and returns a plan carrying a ready
-%   V_eta body per foldable anchor. This function does the FOLD, ONE AT A TIME
+%   V_eta body per re-pointed document. This function does the FOLD, ONE AT A TIME
 %   and REVERTIBLY, through did2.convert.v1_to_v2 -- the same footing
 %   resolveOntologyLabelSubjects, Path-S and ensembleMembership use, and for the
 %   same reason: a re-fold that QUARANTINES must not replace a document that
 %   validated. Trading a non-gating passthrough for a gating quarantine is the
 %   `epochfiles_ingested` regression (2,484 documents) all over again.
 %
-%   THE base.id IS PRESERVED, so the `time_reference_1` edge the manipulation
-%   carries keeps resolving to the same document across the fold. The
-%   replacement supersedes the placeholder rather than joining it.
-%
-%   STATUS: WRITTEN 2026-08-11 IN A CONTAINER WITH NO MATLAB. NOT EXECUTED.
+%   THE id IS PRESERVED, so every edge naming a re-pointed document keeps
+%   resolving to it. The replacement supersedes the document rather than
+%   joining it.
     report = [];
     if ~strcmp(options.TargetVersion, 'did_v2')
-        return;     % `relative_reference` exists only in V_eta.
+        return;     % the time model exists only in did_v2
     end
     docs = convertResult.migrated;
     if isempty(docs)
@@ -3718,7 +3699,7 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
                 'Verbose',       false);
         catch
             report.refold_quarantined = report.refold_quarantined + 1;
-            continue;   % REVERT: keep the pass-1 placeholder
+            continue;   % REVERT: keep the document as it was
         end
         if ~isempty(sub.quarantine) || isempty(sub.migrated)
             report.refold_quarantined = report.refold_quarantined + 1;
@@ -3750,9 +3731,8 @@ function [convertResult, report] = resolveEpochAnchorFold(convertResult, ...
     for k = 1:numel(convertResult.migrated)
         d = convertResult.migrated{k};
         if any(strcmp(did2.document.idOf(d), replacedIds))
-            % superseded by the re-anchored reference carrying its id, or (the
-            % time model, did-schema #449) by the document re-pointed at its
-            % epoch's time, id preserved (epochAnchorFold)
+            % superseded by the document re-pointed at its epoch's time, id
+            % preserved (epochAnchorFold; the time model, did-schema #449)
             continue;
         end
         kept{end+1} = d; %#ok<AGROW>

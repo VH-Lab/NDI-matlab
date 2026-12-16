@@ -262,6 +262,21 @@ classdef TestPathSPromotion < matlab.unittest.TestCase
             testCase.verifyEqual(depValue(byId(kept2, 'img_2'), 'entity_id'), ndi.document.idOf(part));
         end
 
+        function testANestedSiteConditionBodyIsRefused(testCase)
+            % no v2 document is nested (Decided by Jess Haley, 2026-12-15 [no
+            % nested v2 governs stored documents];
+            % Waltham-Data-Science/did-schema#569): dropping a site condition
+            % from a body with class blocks is refused, as
+            % ndi.v2.setBlockField refuses one, never written into its block
+            obs = conditionObsBlocks('img_1', 'animal_1', 'uberon:0002436', ...
+                'primary visual cortex');
+            testCase.assertTrue(isfield(obs, 'statement') && isfield(obs, 'base'), ...
+                'the fixture must be nested');
+            testCase.verifyError(@() ndi.migrate.internal.pathSPromotion( ...
+                {organism('animal_1'), obs, makeAnchor('img_anchor')}, 'Mode', 'sites'), ...
+                'ndi:migrate:pathSPromotion:notFlat');
+        end
+
         function testASiteConditionThatIsNotUberonOrNotAboutAnOrganismStays(testCase)
             % only a UBERON area is a region; other conditions stay
             obs = conditionObs('img_1', 'animal_1', 'CL:0000540', 'neuron');
@@ -1065,6 +1080,12 @@ end
 function o = conditionObs(id, subjectId, node, name)
 % an intensity observation of SUBJECTID naming its area as a condition, as
 % DID-matlab #218's ontology_image raster writes it
+o = flat(conditionObsBlocks(id, subjectId, node, name));
+end
+
+function o = conditionObsBlocks(id, subjectId, node, name)
+% conditionObs described by its classes' blocks (a nested body, which no
+% writer stores)
 o = struct();
 o.document_class = dc('observation', ...
     {'interaction', 'statement', 'base', 'intensity', 'value', 'data'});
@@ -1074,7 +1095,6 @@ o.statement = struct('variable', term('NCIT:C221750', 'Imaging Signal Intensity'
     'conditions', struct('variable', term('NCIT:C13717', 'Anatomic Site'), ...
         'term', term(node, name)));
 o.value = struct('data_body', true);
-o = flat(o);
 end
 
 function s = flat(s)

@@ -7,7 +7,9 @@ classdef TestPresentationEpochAnchors < matlab.unittest.TestCase
 %   ndi.migrate.internal.presentationEpochAnchors names each manipulation's
 %   "during the session" anchor (minted by did2.convert.mintSessionDuring)
 %   with the presentation's epoch; ndi.migrate.internal.epochAnchorFold
-%   re-points it at the epoch entity. TestMigrateLocalEta
+%   re-points the manipulation at that epoch's time on its clock (the time
+%   model, did-schema #449; the anchor itself, the session's one shared time,
+%   is never moved). TestMigrateLocalEta
 %   (testAPresentationManipulationIsAnchoredToItsEpoch) drives the whole
 %   chain through ndi.migrate.local.
 
@@ -55,30 +57,38 @@ classdef TestPresentationEpochAnchors < matlab.unittest.TestCase
                 'NDI:migrate:presentationEpochAnchors:size');
         end
 
-        function testTheFoldRepointsTheAnchorAtTheEpoch(testCase)
-            % the session anchor mintSessionDuring gives a manipulation, handed
-            % to epochAnchorFold with the epoch epochMint minted for the PAIR
-            m = {manip('m1', 'ref1')};
+        function testTheFoldRepointsTheManipulationAtItsEpochsTime(testCase)
+            % the session's shared time mintSessionDuring gives a
+            % manipulation (did2.convert.sessionTime), handed to
+            % epochAnchorFold with the epoch epochMint minted for the PAIR:
+            % the manipulation, id preserved, now names the epoch's time on
+            % the presentation's clock; the session's time is not moved
+            needsDid(testCase);
+            m = {manipFlat('m1', 'sess_time_1', 'sess1')};
             [a, ~] = ndi.migrate.internal.presentationEpochAnchors(m, ...
                 epochInfo('sess1', 't00001', 'dev_local_time'));
-            docs = {sessionReference('ref1', 'sess1', 'session_doc')};
+            docs = [{sessionTime('sess_time_1', 'sess1', 'session_doc'), ...
+                deviceTime('t_dev_A', 'sess1', 'epoch_doc_A')}, m];
             idx = struct('session_id', 'sess1', 'local_identifier', 't00001', ...
                 'epoch_document_id', 'epoch_doc_A');
             [plan, report] = ndi.migrate.internal.epochAnchorFold(docs, idx, a);
             testCase.verifyEqual(report.bath_anchors_seen, 1);
-            testCase.verifyEqual(numel(plan), 1);
+            testCase.assertNumElements(plan, 1);
             b = plan(1).body;
-            testCase.verifyEqual(ndi.document.idOf(b), 'ref1');
-            testCase.verifyEqual(depValue(b, 'referent_id'), 'epoch_doc_A');
-            ndi.unittest.migrate.verifyClock(testCase, b.relative_time_reference.value.clock, ...
-                'dev_local_time');   % by node [clock terms get nodes]
+            testCase.verifyEqual(ndi.document.idOf(b), 'm1');
+            testCase.verifyEqual(ndi.vintage.edgeTargets(b, 'time_reference_id'), {'t_dev_A'});
+            testCase.verifyEqual(plan(1).epoch_document_id, 'epoch_doc_A');
+            testCase.verifyEqual(plan(1).clock, 'dev_local_time');
+            testCase.verifyEqual(report.repointed_documents, 1);
         end
 
-        function testAnEpochNotMintedLeavesTheAnchorOnItsSession(testCase)
-            m = {manip('m1', 'ref1')};
+        function testAnEpochNotMintedLeavesTheManipulationOnItsSession(testCase)
+            needsDid(testCase);
+            m = {manipFlat('m1', 'sess_time_1', 'sess1')};
             [a, ~] = ndi.migrate.internal.presentationEpochAnchors(m, ...
                 epochInfo('sess1', 't00009', 'dev_local_time'));
-            docs = {sessionReference('ref1', 'sess1', 'session_doc')};
+            docs = [{sessionTime('sess_time_1', 'sess1', 'session_doc'), ...
+                deviceTime('t_dev_A', 'sess1', 'epoch_doc_A')}, m];
             idx = struct('session_id', 'sess1', 'local_identifier', 't00001', ...
                 'epoch_document_id', 'epoch_doc_A');
             [plan, report] = ndi.migrate.internal.epochAnchorFold(docs, idx, a);
@@ -107,30 +117,46 @@ s = struct('session_id', sessionId, 'epoch_string', epochString, ...
     'epoch_clock', clock);
 end
 
-function b = sessionReference(id, sessionId, sessionDocId)
-% the relative_time_reference did2.convert.mintSessionDuring mints
-b = struct();
-b.document_class = struct('class_name', 'relative_time_reference', ...
-    'class_version', '1.0.0', 'superclasses', struct('class_name', ...
-    {'time_reference', 'base'}, 'class_version', '1.0.0'), ...
-    'schema_version', 'did_v2');
-b.depends_on = struct('name', {'referent_id', 'session_id'}, ...
-    'value', {sessionDocId, sessionId});
-b.base = struct('id', id, 'creation_timestamp', '2024-01-01T00:00:00.000Z');
-b.relative_time_reference = struct('value', struct('relation', ...
-    struct('node', 'time:intervalDuring', 'name', 'intervalDuring')));
+function needsDid(testCase)
+% ndi.v2.timeClock reads a time through DID-matlab V2
+testCase.assumeTrue(~isempty(which('did2.build.datetimeReading')), ...
+    'did2.build.datetimeReading (DID-matlab V2) is not on the path');
 end
 
-function v = depValue(body, name)
-v = '';
-if ~isfield(body, 'depends_on') || ~isstruct(body.depends_on)
-    return;
+function m = manipFlat(id, timeId, sessionId)
+% a presentation's manipulation, flat, naming the session's shared time
+m = struct();
+m.document_class = struct('class_name', 'manipulation', 'class_version', '1.0.0', ...
+    'schema_version', 'did_v2');
+m.id = id;
+m.depends_on = struct('name', {'entity_id', 'time_reference_id', 'session_id'}, ...
+    'value', {'subj1', timeId, sessionId});
 end
-for k = 1:numel(body.depends_on)
-    d = body.depends_on(k);
-    if isfield(d, 'name') && strcmp(d.name, name)
-        if isfield(d, 'value'); v = d.value; else; v = d.document_id; end
-        return;
-    end
+
+function t = sessionTime(id, sessionId, sessionDocId)
+% the session's one shared time (did2.convert.sessionTime): framed by the
+% session, no reading
+t = timeDoc(id, sessionId, sessionDocId, struct(), {});
 end
+
+function t = deviceTime(id, sessionId, epochDocId)
+% an epoch's time on a device's clock (did2.convert.epochTime): seconds from
+% the epoch, counted by the device
+t = timeDoc(id, sessionId, epochDocId, ...
+    struct('start', struct('seconds', 0), 'end', struct('seconds', 9)), ...
+    {'origin_id', epochDocId; 'clock_owner_id', 'dev_1'});
+end
+
+function t = timeDoc(id, sessionId, frameId, value, edges)
+t = struct();
+t.document_class = struct('class_name', 'time_reference');
+t.id = id;
+dep = struct('name', 'frame_id', 'value', frameId);
+for k = 1:size(edges, 1)
+    dep(end+1) = struct('name', edges{k, 1}, 'value', edges{k, 2}); %#ok<AGROW>
+end
+dep(end+1) = struct('name', 'session_id', 'value', sessionId);
+t.depends_on = dep;
+t.origin_relation = struct('node', 'RO:0002092', 'name', 'happens during');
+if ~isempty(fieldnames(value)); t.value = value; end
 end

@@ -431,34 +431,21 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, fold.bath_anchors_seen, 1, resultDiag(result));
             verifyEqual(testCase, fold.anchors_seen, fold.anchors_planned + fold.refused_total, ...
                 resultDiag(result));
-            if did2.convert.timeModel()
-                verifyEqual(testCase, fold.carried_no_epoch_time, 1, resultDiag(result));
-                verifyEqual(testCase, {fold.carry_rows.id}, {ndi.document.idOf(bath)}, resultDiag(result));
-                verifyEqual(testCase, {fold.carry_rows.row}, {'carry-157'}, resultDiag(result));
-                d = findById(result.destination, ndi.document.idOf(bath));
-                verifyNotEmpty(testCase, d, ['the bath is not in the destination. ' resultDiag(result)]);
-                if ~isempty(d)
-                    verifyEqual(testCase, d.document_class.class_name, 'stimulus_bath');
-                    verifyEqual(testCase, char(d.document_class.schema_version), 'did_v1');
-                end
-                for c = {'formulation', 'chemical'}
-                    verifyFalse(testCase, isfield(result.summary.by_class, c{1}), ...
-                        ['a bath ' c{1} ' was written beside the carried bath. ' resultDiag(result)]);
-                end
-                verifyEmpty(testCase, findByClass(result.destination, 'manipulation'), ...
-                    ['a bath manipulation was written beside the carried bath. ' resultDiag(result)]);
-            else
-                verifyEqual(testCase, fold.anchors_refolded, 1, resultDiag(result));
-                dose = findByClass(result.destination, 'manipulation');
-                verifyNotEmpty(testCase, dose, resultDiag(result));
-                if isempty(dose); return; end
-                ref = findById(result.destination, depValue(dose, 'time_reference_id'));
-                verifyNotEmpty(testCase, ref, resultDiag(result));
-                if isempty(ref); return; end
-                verifyEqual(testCase, depValue(ref, 'referent_id'), ndi.document.idOf(epochDoc));
-                ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
-                    'dev_global_time');
+            verifyEqual(testCase, fold.carried_no_epoch_time, 1, resultDiag(result));
+            verifyEqual(testCase, {fold.carry_rows.id}, {ndi.document.idOf(bath)}, resultDiag(result));
+            verifyEqual(testCase, {fold.carry_rows.row}, {'carry-157'}, resultDiag(result));
+            d = findById(result.destination, ndi.document.idOf(bath));
+            verifyNotEmpty(testCase, d, ['the bath is not in the destination. ' resultDiag(result)]);
+            if ~isempty(d)
+                verifyEqual(testCase, d.document_class.class_name, 'stimulus_bath');
+                verifyEqual(testCase, char(d.document_class.schema_version), 'did_v1');
             end
+            for c = {'formulation', 'chemical'}
+                verifyFalse(testCase, isfield(result.summary.by_class, c{1}), ...
+                    ['a bath ' c{1} ' was written beside the carried bath. ' resultDiag(result)]);
+            end
+            verifyEmpty(testCase, findByClass(result.destination, 'manipulation'), ...
+                ['a bath manipulation was written beside the carried bath. ' resultDiag(result)]);
         end
 
         function testABathWithAnUnmappedChemicalIsCarriedAsV1(testCase)
@@ -692,101 +679,23 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 verifyFalse(testCase, isfield(result.summary.by_class, c{1}), ...
                     ['`' c{1} '` was written to the destination. ' resultDiag(result)]);
             end
-            if did2.convert.timeModel()
-                % THE TIME MODEL (did-schema #449): the bath's anchor was the
-                % session's one shared time, which is never moved; the fold
-                % re-pointed the dose at the epoch's time on its clock ([a
-                % bath on an epoch names the epoch's time on its clock], R4)
-                verifyTrue(testCase, isfield(result.summary.by_class, 'time_reference'), ...
-                    resultDiag(result));
-                verifyFalse(testCase, isfield(result.summary.by_class, 'relative_time_reference'), ...
-                    resultDiag(result));
-                verifyEqual(testCase, result.references.orphan_count, 0, ...
-                    ['the graph does not close. ' resultDiag(result)]);
-                dose = findByClass(result.destination, 'manipulation');
-                verifyNotEmpty(testCase, dose, resultDiag(result));
-                epochDoc = findEntity(result.destination, 'epoch');
-                verifyNotEmpty(testCase, epochDoc, ['no `epoch` entity. ' resultDiag(result)]);
-                if isempty(dose) || isempty(epochDoc); return; end
-                ref = findById(result.destination, depValue(dose, 'time_reference_id'));
-                verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
-                return;
-            end
-            verifyTrue(testCase, ...
-                isfield(result.summary.by_class, 'relative_time_reference'), ...
+            % THE TIME MODEL (did-schema #449): the bath's anchor was the
+            % session's one shared time, which is never moved; the fold
+            % re-pointed the dose at the epoch's time on its clock ([a
+            % bath on an epoch names the epoch's time on its clock], R4)
+            verifyTrue(testCase, isfield(result.summary.by_class, 'time_reference'), ...
                 resultDiag(result));
-
-            % --- THE ID IS PRESERVED (this is the orphan gate) -------------
-            dose = findByClass(result.destination, 'manipulation');
-            verifyNotEmpty(testCase, dose, resultDiag(result));
-            anchorId = depValue(dose, 'time_reference_id');
-            verifyNotEmpty(testCase, anchorId, resultDiag(result));
-            % SELECTED BY ID, NOT BY CLASS: epochMint also mints the epoch's
-            % EXTENT references, so there is more than one
-            % relative_time_reference here (see findById).
-            ref = findById(result.destination, anchorId);
-            verifyNotEmpty(testCase, ref, ['the anchor id the dose names is ' ...
-                'not in the destination at all. ' resultDiag(result)]);
-            verifyEqual(testCase, ref.document_class.class_name, ...
-                'relative_time_reference', resultDiag(result));
-
-            % and the whole graph still closes
+            verifyFalse(testCase, isfield(result.summary.by_class, 'relative_time_reference'), ...
+                resultDiag(result));
             verifyEqual(testCase, result.references.orphan_count, 0, ...
                 ['the graph does not close. ' resultDiag(result)]);
-
-            % --- `referent_id` names the epoch epochMint actually minted ---
+            dose = findByClass(result.destination, 'manipulation');
+            verifyNotEmpty(testCase, dose, resultDiag(result));
             epochDoc = findEntity(result.destination, 'epoch');
             verifyNotEmpty(testCase, epochDoc, ['no `epoch` entity. ' resultDiag(result)]);
-            if isempty(epochDoc); return; end
-            verifyEqual(testCase, depValue(ref, 'referent_id'), ndi.document.idOf(epochDoc));
-            verifyFalse(testCase, isfield(ref, 'epochid'));
-
-            % --- the signed value shape ------------------------------------
-            verifyEqual(testCase, ref.relative_time_reference.value.relation.node, ...
-                'time:intervalDuring');
-            % the clock is read from the element_epoch document above and
-            % handed over by the bath assembler, so this pins that hand-off
-            ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
-                'dev_local_time');   % by node [clock terms get nodes]
-            % the source states no offsets, so none are invented
-            verifyFalse(testCase, ...
-                isfield(ref.relative_time_reference.value, 'start'));
-            verifyFalse(testCase, ...
-                isfield(ref.relative_time_reference.value, 'duration'));
-
-            % --- THE UNTIED EXTENT KEEPS THE SESSION ANCHOR ---------------
-            % [untied epochs keep the session anchor] (Jess Haley, 2026-10-26,
-            % did-schema V_eta_go_forward_class_audit.md), amending [device
-            % clocks on one epoch]: an element epoch that cannot be tied to an
-            % acquisition system "is not carried when all of its extents come
-            % from one untied source and agree: it keeps a session-anchored
-            % time reference, using only the times the epoch states". This
-            % fixture's element_epoch belongs to a stimulator with no
-            % acquisition system and is the epoch's one source, so the
-            % destination holds TWO relative_time_references: the folded
-            % anchor, and the extent anchored on the session. (Inverts the
-            % [device clocks on one epoch] version, which asserted the folded
-            % anchor only and the source carried.)
-            allRefs = findAllByClass(result.destination, 'relative_time_reference');
-            verifyEqual(testCase, numel(allRefs), 2, ...
-                ['expected the folded anchor and one session-anchored extent. ' ...
-                 resultDiag(result)]);
-            verifyEqual(testCase, mint.epoch_extent_refused_no_system, 1, resultDiag(result));
-            verifyEqual(testCase, mint.epoch_extent_untied_session_anchored, 1, resultDiag(result));
-            verifyEqual(testCase, mint.epoch_extent_carried_sources, 0, resultDiag(result));
-            extent = {};
-            for r = allRefs
-                if ~strcmp(ndi.document.idOf(r{1}), anchorId); extent{end+1} = r{1}; end %#ok<AGROW>
-            end
-            verifyNumElements(testCase, extent, 1, resultDiag(result));
-            if numel(extent) == 1
-                verifyEqual(testCase, depValue(extent{1}, 'referent_id'), ...
-                    depValue(epochDoc, 'session_id'), ...
-                    'the untied extent is anchored on the session the epoch belongs to');
-                clk = extent{1}.relative_time_reference.value.clock;
-                ndi.unittest.migrate.verifyClock(testCase, clk, 'dev_local_time', ...
-                    'the extent keeps the clock the element_epoch states:');   % by node [clock terms get nodes]
-            end
+            if isempty(dose) || isempty(epochDoc); return; end
+            ref = findById(result.destination, depValue(dose, 'time_reference_id'));
+            verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
         end
 
         function testWithoutASessionDocumentTheAnchorStaysOnTheSession(testCase)
@@ -1206,21 +1115,9 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             epochDoc = findEntity(result.destination, 'epoch');
             verifyNotEmpty(testCase, epochDoc, ['no `epoch` entity. ' resultDiag(result)]);
             if isempty(epochDoc); return; end
-            if did2.convert.timeModel()
-                % the time model (did-schema #449): re-pointed at the epoch's
-                % time on the stimulator's clock (epochAnchorFold)
-                verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
-            else
-            verifyEqual(testCase, ref.document_class.class_name, 'relative_time_reference');
-
-            % --- the referent is the epoch entity epochMint minted ---------
-            verifyEqual(testCase, depValue(ref, 'referent_id'), ndi.document.idOf(epochDoc), ...
-                ['the presentation''s manipulation is not anchored to its ' ...
-                 'epoch. ' resultDiag(result)]);
-            % the stimulator's clock for that epoch (the element_epoch above)
-            ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
-                'dev_local_time');   % by node [clock terms get nodes]
-            end
+            % the time model (did-schema #449): re-pointed at the epoch's
+            % time on the stimulator's clock (epochAnchorFold)
+            verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
             % read from the clock record, first in the order (Jess Haley,
             % 2026-11-26, "Build it that way")
             r = result.secondPass.stimulusSequence;
@@ -1345,26 +1242,18 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             names = cellfun(@(c) char(c.variable.name), covs, 'UniformOutput', false);
             on = covs{strcmp(names, 'onset time')};
             off = covs{strcmp(names, 'offset time')};
-            if did2.convert.timeModel()
-                % re-pointed at the epoch's time on dev_local_time, start 5
-                epochDoc = findEntity(result.destination, 'epoch');
-                verifyNotEmpty(testCase, epochDoc, resultDiag(result));
-                if isempty(epochDoc); return; end
-                ref = findById(result.destination, depValue(manip, 'time_reference_id'));
-                verifyNotEmpty(testCase, ref, resultDiag(result));
-                if isempty(ref); return; end
-                verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
-                verifyEqual(testCase, ndi.v2.timeClock(ref).t0, 5, resultDiag(result));
-                verifyEqual(testCase, o.shifted, 1, resultDiag(result));
-                verifyEqual(testCase, on.numeric(:)', [1 2], resultDiag(result));
-                verifyEqual(testCase, off.numeric(:)', [1.5 2.5], resultDiag(result));
-            else
-                % today's shape: the anchor itself is moved and names no
-                % start, so the values are left and counted
-                verifyEqual(testCase, o.unshifted_not_repointed, 1, resultDiag(result));
-                verifyEqual(testCase, on.numeric(:)', [6 7]);
-                verifyEqual(testCase, off.numeric(:)', [6.5 7.5]);
-            end
+            % re-pointed at the epoch's time on dev_local_time, start 5
+            epochDoc = findEntity(result.destination, 'epoch');
+            verifyNotEmpty(testCase, epochDoc, resultDiag(result));
+            if isempty(epochDoc); return; end
+            ref = findById(result.destination, depValue(manip, 'time_reference_id'));
+            verifyNotEmpty(testCase, ref, resultDiag(result));
+            if isempty(ref); return; end
+            verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
+            verifyEqual(testCase, ndi.v2.timeClock(ref).t0, 5, resultDiag(result));
+            verifyEqual(testCase, o.shifted, 1, resultDiag(result));
+            verifyEqual(testCase, on.numeric(:)', [1 2], resultDiag(result));
+            verifyEqual(testCase, off.numeric(:)', [1.5 2.5], resultDiag(result));
             verifyEqual(testCase, result.references.orphan_count, 0, resultDiag(result));
         end
 
@@ -1388,31 +1277,22 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             manip = findById(result.destination, presId);
             verifyNotEmpty(testCase, manip, resultDiag(result));
             if isempty(manip); return; end
-            if did2.convert.timeModel()
-                % the time model (did-schema #449): the epoch has no
-                % dev_global_time time ([dev_global_time unit is measured]:
-                % not migrated until measured), so the presentation is carried
-                % whole as v1 under carry-196 ([a presentation with no epoch
-                % time on its clock is carried], Jess Haley, 2026-12-03),
-                % never left on the session's time
-                verifyEqual(testCase, manip.document_class.class_name, 'stimulus_presentation', ...
-                    resultDiag(result));
-                verifyEqual(testCase, char(manip.document_class.schema_version), 'did_v1');
-                fold = result.secondPass.epochAnchorFold;
-                verifyEqual(testCase, fold.carried_no_epoch_time, 1, resultDiag(result));
-                verifyEqual(testCase, {fold.carry_rows.id}, {presId}, resultDiag(result));
-                verifyEqual(testCase, {fold.carry_rows.row}, {'carry-196'}, resultDiag(result));
-                ea = result.secondPass.stimulusSequence.epoch_anchor;
-                verifyEqual(testCase, ea.anchors_left_on_session, 0, resultDiag(result));
-                verifyEqual(testCase, ea.anchors_carried, 1, resultDiag(result));
-            else
-                verifyEqual(testCase, manip.document_class.class_name, 'manipulation');
-                ref = findById(result.destination, depValue(manip, 'time_reference_id'));
-                verifyNotEmpty(testCase, ref, resultDiag(result));
-                if isempty(ref); return; end
-                ndi.unittest.migrate.verifyClock(testCase, ref.relative_time_reference.value.clock, ...
-                    'dev_global_time');
-            end
+            % the time model (did-schema #449): the epoch has no
+            % dev_global_time time ([dev_global_time unit is measured]:
+            % not migrated until measured), so the presentation is carried
+            % whole as v1 under carry-196 ([a presentation with no epoch
+            % time on its clock is carried], Jess Haley, 2026-12-03),
+            % never left on the session's time
+            verifyEqual(testCase, manip.document_class.class_name, 'stimulus_presentation', ...
+                resultDiag(result));
+            verifyEqual(testCase, char(manip.document_class.schema_version), 'did_v1');
+            fold = result.secondPass.epochAnchorFold;
+            verifyEqual(testCase, fold.carried_no_epoch_time, 1, resultDiag(result));
+            verifyEqual(testCase, {fold.carry_rows.id}, {presId}, resultDiag(result));
+            verifyEqual(testCase, {fold.carry_rows.row}, {'carry-196'}, resultDiag(result));
+            ea = result.secondPass.stimulusSequence.epoch_anchor;
+            verifyEqual(testCase, ea.anchors_left_on_session, 0, resultDiag(result));
+            verifyEqual(testCase, ea.anchors_carried, 1, resultDiag(result));
             verifyEqual(testCase, result.references.orphan_count, 0, resultDiag(result));
         end
 
