@@ -15,8 +15,12 @@ function [sessions, notes] = datasetSessions(database, datasetSessionId, dataset
 %     path          a linked session's folder, absolute ('' when ingested)
 %     link_id       the id of the document that links it: its "database
 %                   linking" relation ('' when ingested)
-%     software_class the class that opens a linked session (the relation's
-%                   "software class"; 'ndi.session.dir' when not recorded)
+%     software_class the class that opens a linked session: always
+%                   'ndi.session.dir'. The relation stores no "software class"
+%                   (Decided by Jess Haley, 2026-12-16, did-schema
+%                   did_v2_go_forward_class_audit.md [session membership stores
+%                   no software class]); one a relation written before that
+%                   holds is not read
 %     session       the linked session, opened (an ndi.session.dir; [] when
 %                   ingested)
 %
@@ -152,7 +156,7 @@ for i = 1:numel(memberRels)
         continue;
     end
     folder = ndi.v2.resolveLinkPath(link.path, datasetPath);
-    [row, why] = linkedRow(folder, link.child_id, did2.document.idOf(p), link.software_class, options);
+    [row, why] = linkedRow(folder, link.child_id, did2.document.idOf(p), options);
     linkedEntities{end+1} = link.child_id; %#ok<AGROW>
     if isempty(row)
         problems{end+1} = why; %#ok<AGROW>
@@ -210,23 +214,20 @@ for k = 1:numel(rels)
 end
 end
 
-function [row, why] = linkedRow(folder, entityId, linkId, softwareClass, options)
+function [row, why] = linkedRow(folder, entityId, linkId, options)
 % the listing row of the session linked from FOLDER ([] and WHY when it
-% cannot be listed)
+% cannot be listed); it opens with ndi.session.dir ([session membership stores
+% no software class], Jess Haley, 2026-12-16)
 arguments
     folder {mustBeText}
     entityId {mustBeText}
     linkId {mustBeText}
-    softwareClass
     options (1,1) struct
 end
 why = '';
-if isempty(softwareClass)
-    softwareClass = 'ndi.session.dir';
-end
 row = struct('session_id', '', 'reference', '', 'entity_id', entityId, ...
     'is_linked', true, 'path', folder, 'link_id', linkId, ...
-    'software_class', char(softwareClass), 'session', []);
+    'software_class', 'ndi.session.dir', 'session', []);
 if ~options.OpenLinked
     return;
 end

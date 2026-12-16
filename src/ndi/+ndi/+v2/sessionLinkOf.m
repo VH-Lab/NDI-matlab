@@ -13,8 +13,12 @@ function link = sessionLinkOf(p)
 %     path            the Pathname parameter (NCIT:C47922), as stored: relative
 %                     to the dataset's folder or absolute
 %                     (ndi.v2.resolveLinkPath reads it); '' when absent
-%     software_class  the "software class" parameter (EMPTY:0000401), e.g.
-%                     'ndi.session.dir'; '' when absent
+%     software_class  the "software class" parameter (EMPTY:0000401) as
+%                     stored; '' when absent. Since [session membership stores
+%                     no software class] (Jess Haley, 2026-12-16, did-schema
+%                     did_v2_go_forward_class_audit.md) no writer stores it and
+%                     no reader opens a session by it; a relation written
+%                     before still reads, and this reports what it holds
 %     child_id        the relation's child (the session entity), '' if none
 %     parent_id       its parent (the dataset, or a study), '' if none
 %

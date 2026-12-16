@@ -1579,13 +1579,15 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 for i = 1:numel(v2)
                     patharg = '';
                     docId = v2(i).entity_id;
+                    % every session of a v2 dataset opens with ndi.session.dir;
+                    % a "software class" a relation written before that line
+                    % holds is not read (Decided by Jess Haley, 2026-12-16,
+                    % did-schema did_v2_go_forward_class_audit.md [session
+                    % membership stores no software class])
                     creator = 'ndi.session.dir';
                     if v2(i).is_linked
                         patharg = v2(i).path;
                         docId = v2(i).link_id;
-                        if ~isempty(v2(i).software_class)
-                            creator = v2(i).software_class;
-                        end
                     end
                     info_here = struct('session_id', v2(i).session_id, ...
                         'session_reference', v2(i).reference, 'is_linked', double(v2(i).is_linked), ...
