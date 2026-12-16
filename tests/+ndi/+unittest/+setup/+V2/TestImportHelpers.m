@@ -348,7 +348,10 @@ classdef TestImportHelpers < matlab.unittest.TestCase
                 testCase.verifyNumElements(links, 1, 'one linking relation per session');
                 if isempty(links), continue; end
                 testCase.verifyEqual(links(1).parent_id, ndi.document.idOf(dsDoc{1}));
-                testCase.verifyEqual(links(1).software_class, 'ndi.session.dir');
+                % no "software class" (Jess Haley 2026-12-16 [session
+                % membership stores no software class], which replaced the
+                % 'ndi.session.dir' this test read here)
+                testCase.verifyEmpty(links(1).software_class);
                 testCase.verifyEqual(links(1).path, ...
                     ndi.v2.linkPath(fullfile(testCase.Root, refs{k}), dsPath));
             end
