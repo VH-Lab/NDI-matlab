@@ -19,10 +19,12 @@ function body = layoutBody(body)
 %     - every other block's fields move to the top level, one namespace; a
 %       name two blocks hold with different values is an error
 %       ('ndi:v2:layoutBody:ambiguousField'), as did2.build refuses it;
-%     - `base.session_id`, and a `session_id` edge, are dropped: membership
-%       is stated, never stored (ndi.v2.sessionIsStated: the root declares
-%       no `session_id` field or edge; [session membership is stated, not
-%       stored], 2026-11-30). A schema whose root declares either is the
+%     - `base.session_id` becomes the root's field where the root declares
+%       it, which no schema that states membership does, so it is dropped,
+%       with any `session_id` edge: membership is stated, never stored
+%       (ndi.v2.sessionIsStated: the root declares no `session_id` field or
+%       edge; [session membership is stated, not stored], 2026-11-30). A
+%       schema whose root declares either is the
 %       error 'ndi:v2:layoutBody:sessionNotStated', as it is for
 %       ndi.migrate.internal.withSessionId: the shapes that stored the
 %       session on a v2 body are removed ([configuration shape removed],
