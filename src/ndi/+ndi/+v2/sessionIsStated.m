@@ -25,7 +25,7 @@ function tf = sessionIsStated()
 %   did2.schema.cache.shared() instance (setSchemaPath builds a new one, so
 %   a change of schema path recomputes it).
 %
-%   See also ndi.v2.sessionIdIsEdge, ndi.v2.sessionMembers.
+%   See also ndi.v2.sessionMembers, ndi.migrate.internal.withSessionId.
 
 persistent memoOwner memoValue
 c = [];

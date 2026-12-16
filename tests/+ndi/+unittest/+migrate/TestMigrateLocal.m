@@ -421,14 +421,14 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
             % them, so they are carried as v1 documents, stamped 'did_v1'
             % (Decided by Jess Haley, 2026-10-24 [passthrough stays v1: how]):
             % a v1 body records its session in the base.session_id FIELD, not
-            % as an edge. Only the migrated session entity carries the edge.
+            % as an edge.
             verifyEqual(testCase, result.summary.carried_as_v1, 2);
-            sessionEdges = 0;
-            if ndi.v2.sessionIdIsEdge()
-                sessionEdges = 1;     % the session's own; the v1 documents carry a field
-            end
-            % + the migration record's own edges: its report's owner_id, and
-            % the session_id of the record and of its report
+            % no v2 document stores its session (ndi.v2.sessionIsStated:
+            % did-schema [session membership is stated, not stored], Jess
+            % Haley, 2026-11-30), so no session_id edge is examined
+            verifyTrue(testCase, ndi.v2.sessionIsStated(), ...
+                'the loaded schema states session membership');
+            % + the migration record's own edge: its report's owner_id
             % [migration record restored] (did-schema, Jess Haley, 2026-12-11):
             % where the record names its tool, the record's entity_id and
             % software_id edges and the version assertion's entity_id edge
@@ -437,7 +437,7 @@ classdef TestMigrateLocal < matlab.unittest.TestCase
                 toolEdges = 2 + numel(result.migrationRecord.tool_ids) - 1;
             end
             verifyEqual(testCase, result.references.edges_examined, ...
-                1 + sessionEdges + 1 + 2 * sessionEdges + toolEdges);
+                1 + 1 + toolEdges);
         end
 
         % ---- the final v1 stamp ([passthrough stays v1: how]) --------------
