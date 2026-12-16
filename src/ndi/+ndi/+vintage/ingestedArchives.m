@@ -122,7 +122,7 @@ end
 % SYSTEMDEPS: the systems the answer was read through, recorded in every
 % epoch's derived row (ndi.vintage.readerSystems) so that removing or adding
 % a stated rig's device drops the rows read through it
-[systems, systemDeps] = ndi.vintage.readerSystems(S, readerId, inSession);   % a configuration, or a stated rig's device
+[systems, systemDeps] = ndi.vintage.readerSystems(S, readerId, inSession);   % a stated rig's device
 if isempty(systems) || isempty(anchors)
     D = withDeps(noRecordingDeps(epochIds, entityIdsOf, anchors, anchorRows), systemDeps);
     return;
@@ -136,7 +136,6 @@ sysIds = cellfun(@(d) char(d.id()), systems, 'UniformOutput', false);
 % clock_owner_id ([every epoch clock time names its system's device], T7)
 devices = {};
 for k = 1:numel(systems)
-    devices = [devices, ndi.vintage.edgeTargets(systems{k}, 'device_id')]; %#ok<AGROW>
     if ndi.v2.hasBlock(systems{k}.document_properties, 'entity')
         devices{end+1} = char(systems{k}.id()); %#ok<AGROW>   % a stated rig's device
     end

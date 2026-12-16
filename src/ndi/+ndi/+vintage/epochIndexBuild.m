@@ -50,16 +50,6 @@ try
         db.derivedClear('ndi.epochs.navigator');
         db.derivedClear('ndi.epochs.reader');
         db.derivedClear('ndi.elements');
-        % either class name ([acquisition configuration renamed])
-        names = ndi.vintage.acquisitionConfigurationNames();
-        q = did2.query('', 'isa', names{1});
-        for n = 2:numel(names)
-            q = q | did2.query('', 'isa', names{n});
-        end
-        docs = db.search(q);
-        for i = 1:numel(docs)
-            sids = [sids, configurationSessions(db, docs{i}.toStruct())]; %#ok<AGROW>
-        end
         % a stated rig is its device and its "epoch file format"
         % assertions ([DAQ setup is statements about the rig], Jess
         % Haley, 2026-12-10; ndi.daq.rigFileFormats): its sessions are
@@ -209,29 +199,5 @@ for i = 1:numel(docs)
         seen{end+1} = d{1}; %#ok<AGROW>
         sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
     end
-end
-end
-
-function sids = configurationSessions(db, c)
-%CONFIGURATIONSESSIONS The sessions of an acquisition configuration C (a struct) in the did2 database DB.
-%   Its stored session id where the schema stores one. Where membership is
-%   stated a configuration stores none and is in no session itself; it is the
-%   setup of its rig, whose device states the sessions it was used in by its
-%   "participates in" relation (did-schema did_v2_go_forward_class_audit.md,
-%   Jess Haley, 2026-12-11 [every rig states its session]), so it is read
-%   from the session index for the device the configuration names by
-%   `device_id` (did2.database.sqlitedb/sessionsOf).
-sids = {};
-sid = char(did2.schema.cache.sessionIdOf(c));
-if ~isempty(sid)
-    sids = {sid};
-    return;
-end
-if ~ndi.v2.sessionIsStated() || ~ismethod(db, 'sessionsOf')
-    return;
-end
-devices = ndi.v2.edgeIds(c, 'device_id');
-for d = reshape(devices, 1, [])
-    sids = [sids, reshape(cellstr(db.sessionsOf(d{1})), 1, [])]; %#ok<AGROW>
 end
 end

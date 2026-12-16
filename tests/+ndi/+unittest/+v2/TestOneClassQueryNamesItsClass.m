@@ -59,10 +59,6 @@ backend = 'the database backend rebuilding a query it was given (no new term)';
 helper = ['a helper that takes the class from its caller: a V_eta class goes ' ...
     'through ndi.v2.classFieldQuery (isa plus the flat path); a did_v1 class ' ...
     'is its nested block path, which names it'];
-retired = ['the nested block path of acquisition_system (renamed ' ...
-    'acquisition_configuration, retired by [configuration shape removed], ' ...
-    'did-schema#565): the block names the class, as a v1 block does; it reads ' ...
-    'only documents written before the flat layout'];
 x = {
     'src/ndi/+ndi/+app/+stimulus/decoder.m', 'E.searchquery()', scope
     'src/ndi/+ndi/+app/+stimulus/tuning_response.m', 'E.searchquery()', scope
@@ -76,8 +72,6 @@ x = {
         'getelements: the caller''s property (element.name, probe.type, ...) anded into q_t, which starts as isa element'
     'src/ndi/+ndi/session.m', 'rest', ...
         'daqsystem_load: the caller''s name/value pairs anded into q, which starts as ndi.vintage.isaQuery(''daqsystem'')'
-    'src/ndi/+ndi/session.m', 'acquisition_system.name', retired
-    'src/ndi/+ndi/+daq/system.m', 'acquisition_system.name', retired
     'src/ndi/+ndi/+database/+implementations/+database/did2sqlite.m', 'p1', backend
     'src/ndi/+ndi/+database/+implementations/+database/did2sqlite.m', 'p2', backend
     'src/ndi/+ndi/+database/+implementations/+database/did2sqlite.m', 'sHere(j).field', backend

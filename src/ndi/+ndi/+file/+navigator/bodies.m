@@ -6,11 +6,11 @@ classdef bodies < ndi.file.navigator
     % scans no folder and writes no file: everything it reports is read
     % from the session's database.
     %
-    % For the acquisition system that names this navigator (its
-    % `epoch_file_pattern_id`), each epoch is one recording statement:
+    % For the rig device this navigator reads for (device_id, withDevice),
+    % each epoch is one recording statement:
     %
-    %   acquisition_system  <- statement             (acquisition_system_id)
-    %                       <- data_body             (owner_id)
+    %   rig device  <- statement             (acquisition_system_id)
+    %               <- data_body             (owner_id)
     %
     % (did-schema, Jess Haley 2026-11-01 [probe wiring is a relation]: a
     % recording points straight at its system.) A session written before
@@ -33,9 +33,9 @@ classdef bodies < ndi.file.navigator
     % out (and reported once, with a warning), so a missing raw file reads
     % as a missing epoch rather than an error deep inside a reader.
     %
-    % The file pattern in the epoch_file_pattern document (fileparameters)
-    % filters the bodies by file name: a body none of whose file names
-    % matches the first pattern is not this system's.
+    % The navigator's file pattern (fileparameters) filters the bodies by
+    % file name: a body none of whose file names matches the first pattern
+    % (whole) is not this system's.
     %
     % See also: ndi.file.navigator, ndi.database.fun.externalFileLocation,
     %   ndi.setup.conv.haley.sessionDocuments
@@ -157,23 +157,19 @@ classdef bodies < ndi.file.navigator
                 pattern = obj.fileparameters.filematch{1};
             end
             missing = {};
-            systems = ndi.vintage.sessionConfigurations(S, ndi.vintage.acquisitionConfigurationQuery() & ...
-                ndi.query('', 'depends_on', 'epoch_file_pattern_id', obj.id()) & inSession);
-            stated = isempty(systems) && ~isempty(obj.device_id);
-            if stated
-                % a stated rig: its device is the system the statements name
+            % a stated rig: its device is the system the statements name (no
+            % configuration names the navigator: that shape is gone,
+            % did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-15 [configuration shape removed])
+            systems = {};
+            if ~isempty(obj.device_id)
                 systems = S.database_search(ndi.v2.idQuery('exact_string', obj.device_id, ''));
                 if ~isempty(pattern)
                     pattern = ['^(?:' pattern ')$'];   % a rig file pattern is matched whole
                 end
             end
             for a = 1:numel(systems)
-                % the class's own name field, under either class name
-                % ([acquisition configuration renamed]; ndi.vintage.objectName)
-                sysName = ndi.vintage.objectName(systems{a});
-                if stated
-                    sysName = char(ndi.v2.blockOf(systems{a}.document_properties, 'entity', 'name', ''));
-                end
+                sysName = char(ndi.v2.blockOf(systems{a}.document_properties, 'entity', 'name', ''));
                 found = ndi.vintage.systemStatements(S, systems{a}.id(), inSession);
                 for c = 1:numel(found)
                     statements = found{c};

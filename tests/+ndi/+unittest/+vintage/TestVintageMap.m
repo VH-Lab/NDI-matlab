@@ -199,18 +199,14 @@ classdef TestVintageMap < matlab.unittest.TestCase
             % renamed] (did-schema docs/plans/did_v2_standing_wiring_plan.md):
             % `acquisition_system` is renamed `acquisition_configuration`.
             % NDI reads both names before did-schema renames the class.
-            names = ndi.vintage.acquisitionConfigurationNames();
-            testCase.verifyEqual(names, {'acquisition_configuration', 'acquisition_system'});
+            % (ndi.vintage.acquisitionConfigurationNames and
+            % acquisitionConfigurationQuery are gone with their last callers,
+            % [configuration shape removed], 2026-12-15; the map row stays.)
             % the daq system's isa query finds v1 and both V2 names
             txt = jsonencode(ndi.vintage.isaQuery('daqsystem').searchstructure);
             testCase.verifySubstring(txt, 'daqsystem');
             testCase.verifySubstring(txt, 'acquisition_system');
             testCase.verifySubstring(txt, 'acquisition_configuration');
-            % the V2-only query finds both V2 names and not v1
-            txt = jsonencode(ndi.vintage.acquisitionConfigurationQuery().searchstructure);
-            testCase.verifySubstring(txt, 'acquisition_system');
-            testCase.verifySubstring(txt, 'acquisition_configuration');
-            testCase.verifyEmpty(strfind(txt, 'daqsystem'));
             % a document of the new class is the daq system's V2 record:
             % its edges translate and its name is read from its own block
             cur = ndi.unittest.vintage.TestVintageMap.doc('acquisition_configuration', ...
