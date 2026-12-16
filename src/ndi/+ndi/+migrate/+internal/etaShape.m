@@ -20,12 +20,18 @@ classdef etaShape
 %     * `base.session_id` is not stored: membership is stated
 %       (withSessionId removes it from a v2 body).
 %
-%   This class is pure struct assembly: no schema cache, no converter, no
-%   database. Every minted body is tagged schema_version 'did_v2' and is
-%   folded back through did2.convert.v1_to_v2 by its caller, where it is
-%   validated as written: nothing pads its blocks or rewrites its superclass
-%   list ([early migration pieces fixed] (2)), so each writer writes every
-%   block its header names (classBlocks). The superclass lists below are the
+%   This class is struct assembly: no converter, no database. Every minted
+%   body is tagged schema_version 'did_v2' and is folded back through
+%   did2.convert.v1_to_v2 by its caller, where it is validated as written:
+%   nothing rewrites its superclass list ([early migration pieces fixed]
+%   (2)). Each writer writes the body FLAT, as did2.build writes one: the
+%   envelope, the root's `id` and creation timestamp (rootFields), then each
+%   class's fields at the top level under the names the loaded schema gives
+%   them (put, through ndi.v2.setBlockField). No nested body is assembled
+%   in memory (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley, 2026-11-30 [flat document layout is the target];
+%   2026-12-15 [no nested v2 governs stored documents];
+%   Waltham-Data-Science/did-schema#569). The superclass lists below are the
 %   #88 chains written out in the order the validator reads them -- the
 %   direction's own ancestors, nearest first, then the kind and its
 %   ancestors -- so that the kind sits at index numel(own)+1 (did2.schema.cache/documentValueKind).
@@ -112,7 +118,7 @@ classdef etaShape
                 body = ndi.migrate.internal.etaShape.addEdge(body, ...
                     'time_reference_id', opts.TimeReferenceIds{k});
             end
-            body.base = ndi.migrate.internal.etaShape.baseBlock(opts.Id, opts.Datestamp);
+            body = ndi.migrate.internal.etaShape.rootFields(body, opts.Id, opts.Datestamp);
             % the type's node and the name the schema stores for it (Jess
             % Haley 2026-10-22 [vocabulary nodes] L2)
             ent = struct('type', ndi.v2.vocabTerm('entity_type', type));
@@ -138,10 +144,8 @@ classdef etaShape
                     ent.(ndi.v2.fieldName('global_identifier')) = reshape(g, 1, []);
                 end
             end
-            body.entity = ent;
-            body = ndi.migrate.internal.etaShape.classBlocks(body);
+            body = ndi.migrate.internal.etaShape.put(body, 'entity', ent);
             body = ndi.migrate.internal.withSessionId(body, opts.SessionId);
-            body = ndi.v2.layoutBody(body);   % flat on a flat schema (did-schema #414)
         end
 
         function body = statement(direction, kind, entityId, variable, value, varargin)
@@ -179,7 +183,7 @@ classdef etaShape
             for k = 1:size(opts.Edges, 1)
                 body = S.addEdge(body, opts.Edges{k, 1}, opts.Edges{k, 2});
             end
-            body.base = S.baseBlock(opts.Id, opts.Datestamp);
+            body = S.rootFields(body, opts.Id, opts.Datestamp);
             st = struct('variable', S.asTerm(variable));
             if ~isempty(opts.Conditions)
                 st.conditions = opts.Conditions;
@@ -187,7 +191,7 @@ classdef etaShape
             if ~isempty(opts.Notes)
                 st.notes = opts.Notes;
             end
-            body.statement = st;
+            body = S.put(body, 'statement', st);
             if ~strcmp(direction, 'assertion') && ...
                     (~isempty(opts.Method) || ~isempty(opts.MethodParameters))
                 m = struct();
@@ -197,14 +201,14 @@ classdef etaShape
                 if ~isempty(opts.MethodParameters)
                     m.parameters = opts.MethodParameters;
                 end
-                body.interaction = struct('method', m);
+                body = S.put(body, 'interaction', struct('method', m));
             end
             if ~isempty(kind) && ~isempty(value)
-                body.(kind) = struct('value', value);
+                % the kind's cell, under the name the schema gives it
+                % (ndi.v2.valueCellName, through setBlockField)
+                body = S.put(body, kind, struct('value', value));
             end
-            body = ndi.migrate.internal.etaShape.classBlocks(body);
             body = ndi.migrate.internal.withSessionId(body, opts.SessionId);
-            body = ndi.v2.layoutBody(body);   % flat on a flat schema (did-schema #414)
         end
 
         function body = relation(childId, parentId, relationTerm, varargin)
@@ -228,7 +232,7 @@ classdef etaShape
             if ~isempty(opts.EpochId)
                 body = S.addEdge(body, 'epoch_id', opts.EpochId);
             end
-            body.base = S.baseBlock(opts.Id, opts.Datestamp);
+            body = S.rootFields(body, opts.Id, opts.Datestamp);
             % a relation NDI knows is written with its node and the name the
             % schema stores for it, whatever the caller spelled (Jess Haley
             % 2026-10-22 [vocabulary nodes] L1); any other term as given
@@ -244,13 +248,11 @@ classdef etaShape
             if ~isempty(opts.Order) && opts.Order >= 0
                 blk.order = opts.Order;
             end
-            body.directed_relation = blk;
+            body = S.put(body, 'directed_relation', blk);
             if ~isempty(opts.Method)
-                body.relation = struct('method', struct('term', S.asTerm(opts.Method)));
+                body = S.put(body, 'relation', struct('method', struct('term', S.asTerm(opts.Method))));
             end
-            body = ndi.migrate.internal.etaShape.classBlocks(body);
             body = ndi.migrate.internal.withSessionId(body, opts.SessionId);
-            body = ndi.v2.layoutBody(body);   % flat on a flat schema (did-schema #414)
         end
 
         function body = relativeTimeReference(referentId, value, varargin)
@@ -264,11 +266,9 @@ classdef etaShape
             body.document_class = S.docClass('relative_time_reference');
             body.depends_on = S.noEdges();
             body = S.addEdge(body, 'referent_id', referentId);
-            body.base = S.baseBlock(opts.Id, opts.Datestamp);
-            body.relative_time_reference = struct('value', value);
-            body = ndi.migrate.internal.etaShape.classBlocks(body);
+            body = S.rootFields(body, opts.Id, opts.Datestamp);
+            body = S.put(body, 'relative_time_reference', struct('value', value));
             body = ndi.migrate.internal.withSessionId(body, opts.SessionId);
-            body = ndi.v2.layoutBody(body);   % flat on a flat schema (did-schema #414)
         end
 
         function opts = options(defaults, args)
@@ -348,34 +348,28 @@ classdef etaShape
             end
         end
 
-        function body = classBlocks(body)
-            %CLASSBLOCKS Write a property block for every class BODY's header
-            %   names: its class and each class in its superclass list (the
-            %   direction's chain, then the value kind's), an empty struct
-            %   where the writer put no field in it. Every V_eta class in a
-            %   chain this class writes hosts a block, so a body is complete as
-            %   built ([early migration pieces fixed] (2), Jess Haley,
-            %   2026-10-26, did-schema did_v2_go_forward_class_audit.md:
-            %   "`ensureClassBlocks` padding goes: the builder produces a
-            %   complete document"). It reads only the header the writer
-            %   wrote, never a schema, and never removes a block.
-            dc = body.document_class;
-            names = {char(dc.class_name)};
-            if isfield(dc, 'superclasses')
-                for k = 1:numel(dc.superclasses)
-                    names{end+1} = char(dc.superclasses(k).class_name); %#ok<AGROW>
-                end
-            end
+        function body = rootFields(body, id, datestamp)
+            %ROOTFIELDS BODY with the root class's fields at its top level:
+            %   `id` (a new one unless ID is given) and the creation
+            %   timestamp (DATESTAMP, else the time the migration ran),
+            %   under the name the root declares (ndi.v2.flatFieldName:
+            %   document_creation_timestamp; [document_creation_timestamp],
+            %   Jess Haley, 2026-12-01). Written after the envelope, so BODY
+            %   is a flat document (ndi.v2.isFlatDocument) from here on.
+            b = ndi.migrate.internal.etaShape.baseBlock(id, datestamp);
+            body.id = b.id;
+            body.(ndi.v2.flatFieldName('base', 'creation_timestamp')) = b.creation_timestamp;
+        end
+
+        function body = put(body, className, fields)
+            %PUT Every field of struct FIELDS, a field of class CLASSNAME,
+            %   written at the flat BODY's top level under the name the
+            %   loaded schema gives it (ndi.v2.setBlockField: a value kind's
+            %   `value` is its kind's cell, a field renamed with the flat
+            %   layout its new name).
+            names = fieldnames(fields);
             for k = 1:numel(names)
-                if strcmp(names{k}, 'document') && isfield(body, 'base')
-                    % the root under its new name (ndi.v2.rootClassName):
-                    % its fields are the `base` block baseBlock writes,
-                    % which ndi.v2.layoutBody lays out at the top level
-                    continue;
-                end
-                if ~isfield(body, names{k})
-                    body.(names{k}) = struct();
-                end
+                body = ndi.v2.setBlockField(body, className, names{k}, fields.(names{k}));
             end
         end
 
@@ -384,8 +378,9 @@ classdef etaShape
         end
 
         function b = baseBlock(id, datestamp)
-            %BASEBLOCK The base block: a new id unless ID is given, and the
-            %   creation_timestamp (the time the migration ran when none:
+            %BASEBLOCK The root's two values, {id, creation_timestamp}, that
+            %   rootFields writes at the top level: a new id unless ID is
+            %   given, and the creation_timestamp (the time the migration ran when none:
             %   did2.convert.migrationTime, [no invented values]).
             %   The new id is did2.convert.mintId's: inside the context a
             %   second-pass step opens for its source
