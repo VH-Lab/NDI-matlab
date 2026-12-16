@@ -40,6 +40,9 @@ function report = makeStimulusPresentationDocs(S, options)
 % | ControlID ('isblank')   | Stimulus parameter that marks a control     |
 % | ControlIDValue (1)      | Value of ControlID for a control stimulus   |
 % | Verbose (true)          | Print the report                            |
+% | StimulatorName ('')     | The name of the stimulator probe to use     |
+% |                         | (e.g., 'vhvis_spike2'). Default: the first  |
+% |                         | stimulator probe of the session.            |
 % -------------------------------------------------------------------------
 %
 % Example:
@@ -56,9 +59,14 @@ function report = makeStimulusPresentationDocs(S, options)
         options.ControlID (1,:) char = 'isblank'
         options.ControlIDValue (1,1) double = 1
         options.Verbose (1,1) logical = true
+        options.StimulatorName (1,:) char = ''
     end
 
-    stim = S.getprobes('type', 'stimulator');
+    if isempty(options.StimulatorName)
+        stim = S.getprobes('type', 'stimulator');
+    else
+        stim = S.getprobes('type', 'stimulator', 'name', options.StimulatorName);
+    end
     if isempty(stim)
         error('ndi:setup:conv:vhlab:twophoton:makeStimulusPresentationDocs:NoStimulator', ...
             'The session has no stimulator probe.');

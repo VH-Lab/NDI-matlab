@@ -34,7 +34,7 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             epochs = unique([cellsHere.tuningEpoch; cellsHere.pairedEpoch]);
             files = {'reference.txt', 'stimtimes.txt', 'verticalblanking.txt', 'stims.mat', ...
                 'spike2data.smr', 'vhintan_channelgrouping.txt', 'vhintan_intan2spike2time.txt', ...
-                'run_170217_000000.rhd', 'intan_st_extra_1_001.txt'};
+                'run_170217_000000.rhd', 'intan_st_extra_1_001.txt', 'stims_alt.mat'};
             for i = 1:numel(epochs)
                 mkdir(fullfile(d, char(epochs(i))));
                 for j = 1:numel(files)

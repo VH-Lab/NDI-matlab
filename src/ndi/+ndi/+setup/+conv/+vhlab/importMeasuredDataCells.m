@@ -120,7 +120,12 @@ end;
 
 function t_probe = stimulatorTimeToProbeTime(S, t_stim, epoch_id, probe)
 % STIMULATORTIMETOPROBETIME - convert times from the stimulator's dev_local_time to PROBE's
-stimprobes = S.getprobes('type','stimulator');
+% The spikes are on the visual stimulus computer's clock (vhvis_spike2). A
+% session can have other stimulators (e.g., vhprojector_spike2), so prefer it.
+stimprobes = S.getprobes('type','stimulator','name','vhvis_spike2');
+if isempty(stimprobes)
+    stimprobes = S.getprobes('type','stimulator');
+end
 if isempty(stimprobes)
     error('Could not find a stimulator probe.');
 end

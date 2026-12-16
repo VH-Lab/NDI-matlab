@@ -12,7 +12,9 @@ function [S, report] = importWang2026Experiment(dirname, options)
 %   1. Write 'subject.txt' in DIRNAME if it is not already there.
 %   2. Check the directory: 'analysis/experiment' must exist, and each epoch
 %      of the study (the tuning and paired epochs of wang2026ExperimentTable)
-%      must have the files of the vhintan and vhvis_spike2 DAQ systems.
+%      must have the files of the vhintan and vhvis_spike2 DAQ systems; a
+%      paired epoch without 'stims_alt.mat' (the projector's record) is a
+%      warning.
 %      Problems are listed in REPORT.validation; errors stop the import.
 %   3. Open (or create) the session with ndi.setup.vhlab, using the directory
 %      name as the session reference.
@@ -31,7 +33,12 @@ function [S, report] = importWang2026Experiment(dirname, options)
 %      the session already has neurons.
 %   7. Make the 'stimulus_presentation' and 'control_stimulus_ids' documents
 %      of the stimulus epochs (ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs;
-%      the blank stimulus, isblank == 1, is the control).
+%      the blank stimulus, isblank == 1, is the control) for the visual
+%      stimulator (vhvis_spike2), and the 'stimulus_presentation' documents of
+%      the projector (vhprojector_spike2) in the paired epochs. Each projector
+%      stimulus shows a mask image; its file name gives image_Center,
+%      image_PreferredC, image_OrthoC and image_OriRange (see
+%      ndi.daq.metadatareader.NewStimStims.imageNameParameters).
 %   8. Compute the responses of each neuron to each stimulus
 %      ('stimulus_response_scalar' documents; ndi.app.stimulus.tuning_response).
 %   9. Make the direction tuning curves of the epochs whose stimuli vary only
@@ -43,14 +50,16 @@ function [S, report] = importWang2026Experiment(dirname, options)
 % Steps 7-10 are each tried in turn; a failure is given as a warning and
 % recorded in REPORT.steps, and the steps before it stand.
 %
-% The optogenetic (projector) stimulus of the paired epochs is not in
-% stims.mat, so the paired epochs' stimulus_presentation documents describe
-% only the visual stimuli for now.
+% The optogenetic stimulus of the paired epochs was shown by a second NewStim
+% computer driving the projector; its record is stims_alt.mat, read by the
+% vhprojector_spike2 DAQ system. Each projector stimulus is placed at the onset
+% of the visual stimulus with the same index, which triggered it.
 %
 % S is the ndi.session.dir object (empty if 'ValidateOnly' is true). REPORT is
 % a structure with the fields 'validation' (a table of problems: level,
 % location, message), 'stimulusPresentations' (the table from
-% makeStimulusPresentationDocs), 'numNeurons', and 'steps' (a table of the
+% makeStimulusPresentationDocs for the visual stimulator), 'projectorPresentations'
+% (the same for the projector), 'numNeurons', and 'steps' (a table of the
 % status of each step).
 %
 % This function takes name/value pairs that modify its behavior:
@@ -85,7 +94,8 @@ function [S, report] = importWang2026Experiment(dirname, options)
     end
 
     S = [];
-    report = struct('validation', [], 'stimulusPresentations', [], 'numNeurons', NaN, 'steps', []);
+    report = struct('validation', [], 'stimulusPresentations', [], 'projectorPresentations', [], ...
+        'numNeurons', NaN, 'steps', []);
     stepName = strings(0, 1);
     stepStatus = strings(0, 1);
 
@@ -119,7 +129,8 @@ function [S, report] = importWang2026Experiment(dirname, options)
 
     % --- Step 2: validation ---
 
-    report.validation = validateWang2026Directory(dirname, studyEpochs);
+    report.validation = validateWang2026Directory(dirname, studyEpochs, ...
+        cellstr(unique(cellsHere.pairedEpoch, 'stable')));
     if ~isempty(report.validation)
         disp(report.validation);
     end
@@ -238,7 +249,7 @@ function [S, report] = importWang2026Experiment(dirname, options)
         end
         try
             report.stimulusPresentations = ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs(S, ...
-                'Epochs', epochs(:)', 'Overwrite', options.Overwrite);
+                'Epochs', epochs(:)', 'Overwrite', options.Overwrite, 'StimulatorName', 'vhvis_spike2');
             [stepName, stepStatus] = addStep(stepName, stepStatus, "stimulus presentations", "done");
         catch ME
             [stepName, stepStatus] = addStep(stepName, stepStatus, "stimulus presentations", failed(ME));
@@ -246,7 +257,32 @@ function [S, report] = importWang2026Experiment(dirname, options)
             return;
         end
 
-        stim = S.getprobes('type', 'stimulator');
+        % the projector (optogenetic) stimuli of the paired epochs
+        if isempty(S.getprobes('type', 'stimulator', 'name', 'vhprojector_spike2'))
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", ...
+                "none: no epoch has a stims_alt.mat");
+        else
+            if options.StimulusEpochs == "tuning"
+                projectorEpochs = {};
+                for k = 1:numel(studyEpochs)
+                    if ~ismember(studyEpochs{k}, tuningEpochs)
+                        projectorEpochs{end+1} = studyEpochs{k}; %#ok<AGROW>
+                    end
+                end
+            else
+                projectorEpochs = epochs;
+            end
+            try
+                report.projectorPresentations = ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs(S, ...
+                    'Epochs', projectorEpochs(:)', 'Overwrite', options.Overwrite, ...
+                    'StimulatorName', 'vhprojector_spike2');
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", "done");
+            catch ME
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", failed(ME));
+            end
+        end
+
+        stim = S.getprobes('type', 'stimulator', 'name', 'vhvis_spike2');
         stim = stim{1};
         tuningApp = ndi.app.stimulus.tuning_response(S);
         nResponses = 0;
@@ -321,7 +357,7 @@ function s = failed(ME)
     s = "error: " + string(ME.message);
 end
 
-function report = validateWang2026Directory(dirname, studyEpochs)
+function report = validateWang2026Directory(dirname, studyEpochs, pairedEpochs)
 % VALIDATEWANG2026DIRECTORY - check the files that the import needs
 %
 % REPORT is a table with the variables level ("error" or "warning"),
@@ -359,6 +395,10 @@ function report = validateWang2026Directory(dirname, studyEpochs)
         end
         if isempty(dir(fullfile(epochDir, '*.rhd')))
             report(end+1, :) = {"error", string(studyEpochs{i}), "No Intan .rhd file."}; %#ok<AGROW>
+        end
+        if ismember(studyEpochs{i}, pairedEpochs) && ~isfile(fullfile(epochDir, 'stims_alt.mat'))
+            report(end+1, :) = {"warning", string(studyEpochs{i}) + "/stims_alt.mat", ...
+                "File is missing; the projector stimuli of this paired epoch will not be imported."}; %#ok<AGROW>
         end
         if isempty(dir(fullfile(epochDir, 'intan_st_*.txt')))
             report(end+1, :) = {"warning", string(studyEpochs{i}), ...
