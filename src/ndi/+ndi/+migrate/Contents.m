@@ -19,9 +19,9 @@
 %
 %   +internal/  second-pass and I/O helpers (not user-facing):
 %     bodyResolver       - session/element graph over the whole body set.
-%     withSessionId      - a minted body's session id as the schema in use keeps
-%                          it: the base.session_id field, or a `session_id`
-%                          edge (did-schema V_eta_relation_inheritance_plan.md).
+%     withSessionId      - a minted body's session: recorded for the run, stored
+%                          nowhere on a v2 body (membership is stated), the
+%                          base.session_id field on a did_v1 body.
 %     stimulusBathToBath - stimulus_bath assembler (V_eta: dose_manipulation).
 %     pathSPromotion     - V_eta region parts: a statement about a region targets its part entity.
 %     recordingObservation - what a recording observation is: one definition for
