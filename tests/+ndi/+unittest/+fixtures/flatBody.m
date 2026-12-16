@@ -29,9 +29,15 @@ function body = flatBody(body)
 %       name two blocks hold with different values is an error
 %       ('ndi:unittest:fixtures:flatBody:ambiguousField'), as did2.build refuses it;
 %     - `base.session_id` becomes the root's field where the root declares
-%       it, a `session_id` edge where it does not, and nothing where
-%       membership is stated (ndi.v2.sessionIsStated: the root declares
-%       neither; [session membership is stated, not stored], 2026-11-30);
+%       it, which no schema that states membership does, so it is dropped,
+%       with any `session_id` edge: membership is stated, never stored
+%       (ndi.v2.sessionIsStated: the root declares no `session_id` field or
+%       edge; [session membership is stated, not stored], 2026-11-30). A
+%       schema whose root declares either is the
+%       error 'ndi:unittest:fixtures:flatBody:sessionNotStated', as it is for
+%       ndi.migrate.internal.withSessionId: the shapes that stored the
+%       session on a v2 body are removed ([configuration shape removed],
+%       [no nested v2 governs stored documents], 2026-12-15).
 %     - a value kind's cell, `<kind>.value`, is written under the field the
 %       schema names for the kind (ndi.v2.valueCellName: `mass`, `term`, ...;
 %       [a quantity cell is named for its kind], 2026-12-02);
@@ -57,6 +63,12 @@ end
 if ~isstruct(body) || ~isscalar(body) || ~isfield(body, 'base') ...
         || ~isfield(body, 'document_class')
     return;
+end
+if ~ndi.v2.sessionIsStated()
+    error('ndi:unittest:fixtures:flatBody:sessionNotStated', ...
+        ['The loaded v2 schema''s root declares session_id (DID_SCHEMA_PATH ''%s''): ' ...
+        'a v2 document''s session is stated, never stored (did-schema [session ' ...
+        'membership is stated, not stored]), so no layout stores it.'], getenv('DID_SCHEMA_PATH'));
 end
 c = did2.schema.cache.shared();
 className = char(body.document_class.class_name);
@@ -86,18 +98,11 @@ if isstruct(b) && isscalar(b)
     end
     rest = setdiff(fieldnames(b), [{'id'}, stamps], 'stable');
     for k = 1:numel(rest)
-        % a root field the schema declares (session_id, while it is a field)
+        % a root field the schema declares; `session_id` is not one (the
+        % session is stated, never stored: it is dropped)
         if rootDeclares(c, rest{k})
             flat.(rest{k}) = b.(rest{k});
             from.(rest{k}) = 'base';
-        elseif strcmp(rest{k}, 'session_id') && ~isempty(b.session_id) ...
-                && ~ndi.v2.sessionIsStated()
-            % the session as the root's `session_id` edge, where the schema
-            % keeps it as an edge (as ndi.migrate.internal.withSessionId
-            % writes it). Where membership is stated (ndi.v2.sessionIsStated;
-            % did-schema [session membership is stated, not stored], Jess
-            % Haley, 2026-11-30) the session is not stored: it is dropped.
-            flat = withSessionEdge(flat, char(b.session_id));
         end
     end
 end
@@ -147,9 +152,7 @@ end
 if isfield(body, 'files')
     flat.files = body.files;
 end
-if ndi.v2.sessionIsStated()
-    flat = withoutSessionEdge(flat);   % a stated membership is never stored
-end
+flat = withoutSessionEdge(flat);   % a stated membership is never stored
 body = flat;
 end
 
@@ -229,32 +232,4 @@ end
 
 function tf = isValueKind(c, blockName)
 tf = c.hasClass(blockName) && any(strcmp(c.superclasses(blockName), 'value'));
-end
-
-function body = withSessionEdge(body, sessionId)
-% BODY with a `session_id` edge to SESSIONID, unless it already has one
-deps = struct('name', {}, 'value', {});
-if isfield(body, 'depends_on') && ~isempty(body.depends_on)
-    deps = body.depends_on;
-    if iscell(deps), deps = [deps{:}]; end
-end
-if isstruct(deps) && isfield(deps, 'name') && ~isempty(deps) ...
-        && any(strcmp(arrayfun(@(d) char(d.name), deps, 'UniformOutput', false), 'session_id'))
-    return;
-end
-key = 'value';
-if isstruct(deps) && ~isempty(fieldnames(deps)) && ~isfield(deps, 'value') ...
-        && isfield(deps, 'document_id')
-    key = 'document_id';
-end
-if isempty(deps)
-    deps = struct('name', 'session_id', key, sessionId);
-else
-    f = fieldnames(deps);
-    add = cell2struct(repmat({''}, numel(f), 1), f, 1);
-    add.name = 'session_id';
-    add.(key) = sessionId;
-    deps = [reshape(deps, 1, []), add];
-end
-body.depends_on = deps;
 end
