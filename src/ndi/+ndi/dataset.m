@@ -95,11 +95,12 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % In a v2 dataset, this writes into the dataset's database ONE
             % direct `included_in` relation from the session's `session` entity
             % to the dataset's `dataset` document, whose method records the
-            % link: "database linking" (EMPTY:0000400), with the parameters
-            % "software class" (EMPTY:0000401, the session's class) and
+            % link: "database linking" (EMPTY:0000400), with the parameter
             % Pathname (NCIT:C47922, the session's folder, relative to the
             % dataset's folder with '/' when inside it, absolute otherwise:
-            % ndi.v2.linkPath). With 'PartOf' naming a study, the session is
+            % ndi.v2.linkPath); no "software class": the session opens with
+            % ndi.session.dir (Jess Haley 2026-12-16 [session membership
+            % stores no software class]). With 'PartOf' naming a study, the session is
             % also filed under that study by a plain `included_in`. (did-schema
             % V_eta_go_forward_class_audit.md, Jess Haley 2026-10-29 [linked
             % session link on a direct dataset relation], [linked session link
@@ -207,8 +208,10 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % with the files it ingested; files recorded by location stay where
             % they are. A direct `included_in` relation from the session to the
             % dataset's `dataset` document is added, its method "database
-            % ingestion" (EMPTY:0000399) with the parameter "software class"
-            % (Jess Haley 2026-10-29 [linked session link details]); with
+            % ingestion" (EMPTY:0000399) (Jess Haley 2026-10-29 [linked
+            % session link details]; no "software class" parameter, Jess
+            % Haley 2026-12-16 [session membership stores no software
+            % class]); with
             % 'PartOf' naming a study, the session is also filed under it
             % unless its own copied documents already say so. The session must
             % be a v2 session. Its records of what
@@ -627,7 +630,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 old = unique([{linkId}, ndi_dataset_obj.v2LinkIds(entityId)]);
                 ndi_dataset_obj.v2Remove(old);
                 rel = ndi.v2.sessionLinkRelation(entityId, parentId, false, ...
-                    class(ndi_session_obj), '', ndi_dataset_obj.id());
+                    '', ndi_dataset_obj.id());
                 ndi_dataset_obj.v2Db().add({did2.document(rel)});
                 ndi_dataset_obj.build_session_info();
                 return;
@@ -715,8 +718,9 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % (Jess Haley 2026-10-29 [linked session link details] (2)): its
             % "database ingestion" relation is deleted and a new direct
             % session -> dataset `included_in` relation is written, method
-            % "database linking" with "software class" ndi.session.dir and
-            % the Pathname of FOLDER (ndi.v2.linkPath). Its other
+            % "database linking" with the Pathname of FOLDER (ndi.v2.linkPath;
+            % no "software class", [session membership stores no software
+            % class]). Its other
             % `included_in` relations (a study's) stay in the dataset's
             % database. FOLDER must not already hold an NDI database.
             %
@@ -796,7 +800,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             end
             ndi_dataset_obj.v2Remove([moved, ...
                 ndi_dataset_obj.v2LinkIds(entityId)]);
-            link = ndi.v2.sessionLinkRelation(entityId, parentId, true, class(S), ...
+            link = ndi.v2.sessionLinkRelation(entityId, parentId, true, ...
                 ndi.v2.linkPath(folder, ndi_dataset_obj.getpath()), ndi_dataset_obj.id());
             ndi_dataset_obj.v2Db().add({did2.document(link)});
             ndi_dataset_obj.build_session_info();
@@ -2065,7 +2069,7 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 pathname = ndi.v2.linkPath(ndi_session_obj.getpath(), ndi_dataset_obj.getpath());
             end
             add = {ndi.v2.sessionLinkRelation(entityId, linkParent, linked, ...
-                class(ndi_session_obj), pathname, dsid)};
+                pathname, dsid)};
             if ~strcmp(partOf, linkParent) && ~stated
                 % filed under a study too (the relation's node and the name
                 % the schema stores for it: Jess Haley 2026-10-22 [vocabulary

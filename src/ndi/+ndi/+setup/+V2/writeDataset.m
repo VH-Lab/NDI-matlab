@@ -12,9 +12,11 @@ function out = writeDataset(path, reference, datasetSessionId, datasetDocs, sess
 %       ndi.setup.V2.datasetMetadata) and, per session, its `included_in`
 %       relations (one per study id) and ONE direct session -> dataset
 %       `included_in` relation whose method records the link: "database
-%       linking" (EMPTY:0000400) with "software class" ndi.session.dir and the
-%       session folder's Pathname (NCIT:C47922; ndi.v2.linkPath: relative,
-%       with '/', when it is inside PATH; absolute otherwise). Ingested
+%       linking" (EMPTY:0000400) with the session folder's Pathname
+%       (NCIT:C47922; ndi.v2.linkPath: relative, with '/', when it is inside
+%       PATH; absolute otherwise), and no
+%       "software class" (Jess Haley 2026-12-16 [session membership stores no
+%       software class]). Ingested
 %       ('Linked' false), that relation's method is "database ingestion"
 %       (EMPTY:0000399). (did-schema V_eta_go_forward_class_audit.md, Jess
 %       Haley 2026-10-29 [linked session link on a direct dataset relation],
@@ -216,8 +218,8 @@ pathname = '';
 if linked
     pathname = ndi.v2.linkPath(folder, path);
 end
-link = {ndi.v2.sessionLinkRelation(entityId, parentId, linked, 'ndi.session.dir', ...
-    pathname, datasetSessionId)};
+link = {ndi.v2.sessionLinkRelation(entityId, parentId, linked, pathname, ...
+    datasetSessionId)};
 end
 
 function v = cellOf(T, var, k)
