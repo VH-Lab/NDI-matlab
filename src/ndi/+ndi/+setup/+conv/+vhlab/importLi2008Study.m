@@ -50,6 +50,9 @@ function results = importLi2008Study(parentDir, options)
 % |                          | and the checks. A session that is already in the   |
 % |                          | dataset is left as it is. The dataset holds a copy |
 % |                          | of the session as it is when it is added.          |
+% | 'Study' ("Li2008")       | The study to import: "Li2008" or "VanHooser2012"   |
+% |                          | (see ndi.setup.conv.vhlab.studyExperimentTable and |
+% |                          | ndi.setup.conv.vhlab.importVanHooser2012Study).    |
 % |--------------------------|----------------------------------------------------|
 %
 % Example:
@@ -68,6 +71,7 @@ function results = importLi2008Study(parentDir, options)
         options.CheckSync (1,1) logical = true
         options.CheckIngestion (1,1) logical = false
         options.Dataset = []
+        options.Study (1,1) string {mustBeMember(options.Study, ["Li2008" "VanHooser2012"])} = "Li2008"
     end
 
     if ~isempty(options.Dataset) && ~isa(options.Dataset, 'ndi.dataset')
@@ -75,15 +79,7 @@ function results = importLi2008Study(parentDir, options)
             '''Dataset'' must be an ndi.dataset object.');
     end
 
-    [T, epochT] = ndi.setup.conv.vhlab.li2008ExperimentTable();
-    if ~isempty(options.Experiments)
-        unknown = setdiff(options.Experiments, T.experimentDate);
-        if ~isempty(unknown)
-            error('ndi:setup:conv:vhlab:importLi2008Study:UnknownExperiment', ...
-                'Not in li2008ExperimentTable: %s', strjoin(unknown, ', '));
-        end
-        T = T(ismember(T.experimentDate, options.Experiments), :);
-    end
+    [T, epochT] = ndi.setup.conv.vhlab.studyExperimentTable(options.Study, parentDir, options.Experiments);
 
     n = height(T);
     experimentDate = T.experimentDate;
@@ -114,7 +110,7 @@ function results = importLi2008Study(parentDir, options)
         try
             [S, report] = ndi.setup.conv.vhlab.importLi2008Experiment(dirname, ...
                 'ImportROIs', options.ImportROIs, 'Overwrite', options.Overwrite, ...
-                'ForceUpdate', options.ForceUpdate);
+                'ForceUpdate', options.ForceUpdate, 'Study', options.Study);
             status(i) = "imported";
 
             sync = report.sync;
