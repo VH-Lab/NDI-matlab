@@ -651,12 +651,16 @@ end
 
 function s = dropCondition(s, k)
 %DROPCONDITION S without its K-th condition (the field goes when none is left).
+if ~ndi.v2.isFlatDocument(s)
+    error('NDI:probe569:reached', 'PROBE569 dropCondition given a nested body');
+end
 c = ndi.v2.blockOf(s, 'statement', 'conditions', []);   % either layout
 c(k) = [];
 if isempty(c)
     if ndi.v2.isFlatDocument(s)
         s = rmfield(s, 'conditions');
     else
+        error('NDI:probe569:reached', 'PROBE569 dropCondition nested reached');
         s.statement = rmfield(s.statement, 'conditions');
     end
 else
