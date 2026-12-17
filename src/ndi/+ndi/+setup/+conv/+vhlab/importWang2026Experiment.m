@@ -380,7 +380,9 @@ end
 
 function s = failed(ME)
 % FAILED - the status of a step that threw ME, with a warning
-    warning('ndi:setup:conv:vhlab:importWang2026Experiment:StepFailed', '%s', ME.message);
+    % the full report says where it failed; the step's status keeps only the message
+    warning('ndi:setup:conv:vhlab:importWang2026Experiment:StepFailed', '%s', ...
+        getReport(ME, 'extended', 'hyperlinks', 'off'));
     s = "error: " + string(ME.message);
 end
 
