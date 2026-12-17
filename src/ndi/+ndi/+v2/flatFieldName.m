@@ -30,12 +30,9 @@ function name = flatFieldName(className, field, options)
 %   2. Renames of a field one class declares, made through that class:
 %        Decided by Jess Haley, 2026-12-01 [field renames for consistency]:
 %          global_identifier -> global_identifiers   (entity)
-%          file_pattern      -> file_patterns        (epoch_file_pattern)
-%          epoch_map_pattern -> probe_map_patterns   (epoch_file_pattern)
-%          epoch_map_format  -> probe_map_class      (epoch_file_pattern;
-%                               Jess Haley, 2026-12-10: probe_map_class,
-%                               not probe_map_format)
 %          filename          -> file_name            (data_body)
+%        (Its three `epoch_file_pattern` renames went with that class:
+%        2026-12-15 [configuration shape removed].)
 %        Decided by Jess Haley, 2026-12-01 [timestamps, entity_type and
 %        text_kind], the file part:
 %          file_created      -> file_creation_timestamp      (data_body)
@@ -120,9 +117,6 @@ function [old, new, declarer] = byNameRenames()
 %   old name             new name                       declaring class
 rows = { ...
     'global_identifier', 'global_identifiers',          'entity'; ...
-    'file_pattern',      'file_patterns',               'epoch_file_pattern'; ...
-    'epoch_map_pattern', 'probe_map_patterns',          'epoch_file_pattern'; ...
-    'epoch_map_format',  'probe_map_class',             'epoch_file_pattern'; ...
     'filename',          'file_name',                   'data_body'; ...
     'file_created',      'file_creation_timestamp',     'data_body'; ...
     'file_modified',     'file_modification_timestamp', 'data_body'};

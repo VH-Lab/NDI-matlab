@@ -38,25 +38,16 @@ classdef ndr < ndi.daq.reader.mfdaq
                 end
             elseif nargin==2 & isa(varargin{1},'ndi.session') & isa(varargin{2},'ndi.document')
                 obj.identifier = ndi.document.idOf(varargin{2}.document_properties);
-                % BOTH VINTAGES. The v1 class `daqreader_ndr` does not
-                % survive: it dissolves into `daqreader`, which V_eta then
-                % emits as `acquisition_reader`, and the field travels with
-                % it (+migrators_j/daqreader_ndr.m: "ndr_reader_string ->
-                % daqreader.reader_string"). So the block this used to
-                % index by name is absent on a migrated document and the
-                % read failed with a bare "Unrecognized field name".
-                % On a flat schema the reader string is the
-                % file-format term `acquisition_reader.format`
-                % (ndi.daq.readerStringOf; did-schema [field renames for
-                % consistency], Jess Haley, 2026-12-01).
+                % A v1 `daqreader_ndr` document (ndi.daq.readerStringOf).
+                % A v2 database holds no reader document: its rigs are
+                % rebuilt from their file formats (ndi.daq.rigFromFormats;
+                % did-schema [configuration shape removed], Jess Haley,
+                % 2026-12-15).
                 [v, found] = ndi.daq.readerStringOf(varargin{2});
                 if ~found
                     error('NDI:daqreaderndr:noReaderString', ...
-                        ['document %s carries no reader string under ' ...
-                         'any spelling (v1 ' ...
-                         'daqreader_ndr.ndr_reader_string, V_eta ' ...
-                         'acquisition_reader.reader_string, flat v2 ' ...
-                         'acquisition_reader.format)'], ...
+                        ['document %s carries no reader string ' ...
+                         '(v1 daqreader_ndr.ndr_reader_string)'], ...
                         ndi.document.idOf(varargin{2}.document_properties));
                 end
                 obj.ndr_reader_string = v;

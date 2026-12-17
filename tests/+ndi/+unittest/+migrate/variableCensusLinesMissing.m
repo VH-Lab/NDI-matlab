@@ -15,7 +15,7 @@ function missing = variableCensusLinesMissing(out, corpusName)
 %         --- VARIABLE TERMS IN FINAL DOCUMENTS (<corpus>): NOT MEASURED (<n> document(s) walked, 0 variables read) ---
 %     - the `per slot: <s> slot(s); denominators first ...` line;
 %     - one row per bound `variable` slot, its three denominators (block docs,
-%       docs, entries) printed as numbers, for each of the eleven slots of
+%       docs, entries) printed as numbers, for each of the ten slots of
 %       [every variable slot measured before required] (Jess Haley,
 %       2026-11-30, did-schema did_v2_go_forward_class_audit.md).
 %
@@ -50,7 +50,9 @@ end
 end
 
 function s = slotNames()
-% The eleven bound `variable` slots, as printVariableTerms labels them.
+% The ten bound `variable` slots, as printVariableTerms labels them (the
+% eleventh, on `clock_alignment_configuration`, went with that class:
+% did-schema [configuration shape removed], Jess Haley, 2026-12-15).
 s = { ...
     'statement.variable', ...
     'statement.conditions[].variable', ...
@@ -61,6 +63,5 @@ s = { ...
     'method.parameters[].variable', ...
     'interaction.method.parameters[].variable', ...
     'migration.method.parameters[].variable', ...
-    'relation.method.parameters[].variable', ...
-    'clock_alignment_configuration.method.parameters[].variable'};
+    'relation.method.parameters[].variable'};
 end

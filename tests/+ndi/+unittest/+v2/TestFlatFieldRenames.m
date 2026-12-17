@@ -3,12 +3,10 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
 %
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
 %   Haley, 2026-12-01 [field renames for consistency]: global_identifier ->
-%   global_identifiers; file_pattern -> file_patterns; epoch_map_pattern ->
-%   probe_map_patterns; epoch_map_format -> probe_map_class; filename ->
-%   file_name; epoch_parameter_reader.file_regex -> file_patterns (a
-%   one-entry list). (acquisition_reader keeps `reader_string` on the
-%   did-schema flat switch: the reader design is undecided; a `format`
-%   term is still read.) And [timestamps, entity_type and text_kind], the file
+%   global_identifiers; filename -> file_name. (Its epoch_file_pattern,
+%   epoch_parameter_reader and acquisition_reader renames went with those
+%   classes, 2026-12-15 [configuration shape removed]; the reader string is
+%   read from a v1 reader document only.) And [timestamps, entity_type and text_kind], the file
 %   part: file_created -> file_creation_timestamp, file_modified ->
 %   file_modification_timestamp (Waltham-Data-Science/did-schema#414).
 %
@@ -155,20 +153,19 @@ classdef TestFlatFieldRenames < matlab.unittest.TestCase
             testCase.verifyEmpty(t);
         end
 
-        function testTheReaderStringIsReadFromEitherShape(testCase)
-            testCase.onSchema(testCase.Tmp);
-            % what NDI writes on every schema: `reader_string`, flat here
-            r = flatReader(struct('node', 'EDAM:format_3591', 'name', 'TIFF'));
-            r = rmfield(r, 'format');
-            r.reader_string = 'RHD';
-            testCase.verifyEqual(ndi.daq.readerStringOf(ndi.document(r)), 'RHD');
-            r = flatReader(struct('node', 'EDAM:format_3591', 'name', 'TIFF'));
-            testCase.verifyEqual(ndi.daq.readerStringOf(ndi.document(r)), 'tiffstack');
-            r = flatReader(struct('node', 'EDAM:format_3997', 'name', 'MPEG-4'));
-            testCase.verifyEqual(ndi.daq.readerStringOf(ndi.document(r)), 'video');
-            r = flatReader(struct('node', 'EDAM:format_1915', 'name', 'Format'));
-            testCase.verifyError(@() ndi.daq.readerStringOf(ndi.document(r)), ...
-                'NDI:daq:readerStringOf:unknownFormat');
+        function testTheReaderStringIsReadFromTheV1Reader(testCase)
+            % the reader document NDI builds a reader from is v1
+            % `daqreader_ndr`: the v2 `acquisition_reader` (its
+            % `reader_string` and `format` term) is gone (did-schema
+            % [configuration shape removed], Jess Haley, 2026-12-15)
+            r = v1Reader();
+            [s, ok] = ndi.daq.readerStringOf(ndi.document(r));
+            testCase.verifyTrue(ok);
+            testCase.verifyEqual(s, 'RHD');
+            r.daqreader_ndr = rmfield(r.daqreader_ndr, 'ndr_reader_string');
+            [s, ok] = ndi.daq.readerStringOf(ndi.document(r));
+            testCase.verifyFalse(ok, 'a reader with no reader string names none');
+            testCase.verifyEqual(s, '');
         end
     end
 
@@ -225,13 +222,13 @@ e.creation_timestamp = '2026-12-10T00:00:00Z';
 e.name = 'x';
 end
 
-function r = flatReader(term)
+function r = v1Reader()
 r = struct();
-r.document_class = struct('class_name', 'acquisition_reader', 'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', 'base'));
+r.document_class = struct('class_name', 'daqreader_ndr', 'class_version', 1, ...
+    'superclasses', struct('class_name', {'base', 'daqreader'}));
 r.depends_on = struct('name', {}, 'value', {});
-r.id = 'r_1';
-r.creation_timestamp = '2026-12-10T00:00:00Z';
-r.format = term;
+r.base = struct('id', 'r_1', 'session_id', 's_1', 'name', '', ...
+    'datestamp', '2026-12-10T00:00:00Z');
+r.daqreader = struct();
+r.daqreader_ndr = struct('ndr_reader_string', 'RHD');
 end
-

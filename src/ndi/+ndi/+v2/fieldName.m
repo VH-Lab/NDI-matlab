@@ -7,8 +7,7 @@ function name = fieldName(name, className)
 %   either spelling, and may be a field path ('filename', 'dimensions[*].n';
 %   its first segment is the field). A name that was not renamed is
 %   returned unchanged. The rename is routed through the class that
-%   declares the field (global_identifier: entity; file_pattern,
-%   epoch_map_pattern, epoch_map_format: epoch_file_pattern; filename,
+%   declares the field (global_identifier: entity; filename,
 %   file_created, file_modified: data_body), and made on a flat schema only
 %   when that class declares the new name and not the old one.
 %   NAME = ndi.v2.fieldName(NAME, CLASSNAME) routes it through CLASSNAME,
@@ -16,8 +15,7 @@ function name = fieldName(name, className)
 %   NAME)): a field of a class that does not declare the renamed name keeps
 %   its name. It covers the renames made by name whatever the
 %   class ([field renames for consistency] and the file part of
-%   [timestamps, entity_type and text_kind], Jess Haley, 2026-12-01;
-%   epoch_map_format -> probe_map_class, Jess Haley, 2026-12-10). A rename
+%   [timestamps, entity_type and text_kind], Jess Haley, 2026-12-01). A rename
 %   of one class's field (entity.type, value.data_body, the root's creation
 %   timestamp) needs its class: call ndi.v2.flatFieldName(CLASSNAME, NAME).
 %   The rename table is kept once, in ndi.v2.flatFieldName.
