@@ -267,6 +267,33 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             testCase.verifyEqual(p.label, '', 'no notes, no label');
         end
 
+        function testAMigratedPyramidsLabelIsItsName(testCase)
+            % did-schema [statements have a display name] (Jess Haley,
+            % 2026-12-16, did-schema#597): the v1 label migrates into the
+            % observation's `name`, which the reader reads first; the notes
+            % (the shape migrated before, the fixture's) are read only when
+            % there is no name.
+            F = ndi.unittest.vintage.LightsheetFixtures;
+            s = F.pyramid('pyr_ls_1', 'sw_1');
+            if ndi.v2.isFlatDocument(s)
+                s = rmfield(s, 'notes');
+                s.name = 'brain 7 cleared';
+            else
+                st = rmfield(ndi.v2.blockStruct(s, 'statement'), 'notes');
+                st.name = 'brain 7 cleared';
+                s.statement = st;
+            end
+            p = ndi.vintage.lightsheetPyramid(ndi.document(s));
+            testCase.verifyEqual(p.label, 'brain 7 cleared', 'the name is the label');
+            if ndi.v2.isFlatDocument(s)
+                s.notes = 'something else';
+            else
+                s.statement.notes = 'something else';
+            end
+            p = ndi.vintage.lightsheetPyramid(ndi.document(s));
+            testCase.verifyEqual(p.label, 'brain 7 cleared', 'the name wins over notes');
+        end
+
         function testTheNgffNameAndTypeAreReadFromTheStoresZattrs(testCase)
             % [notes are not storage covers every notes field] (did-schema,
             % Jess Haley, 2026-12-15): pyramid_name and pyramid_type are the

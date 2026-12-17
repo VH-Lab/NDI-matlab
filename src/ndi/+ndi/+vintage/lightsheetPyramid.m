@@ -26,10 +26,15 @@ function [p, vintage] = lightsheetPyramid(pyramidDoc, session, levelRecs)
 %                      (LEVELRECS, ndi.vintage.lightsheetLevels), which the
 %                      same pass completed from the pyramid's units and
 %                      channel names.
-%     label            the observation's `statement.notes`, whole (Jess
-%                      2026-10-15: the label stays there, permanently; [notes
-%                      are not storage], did-schema, Jess Haley, 2026-12-11:
-%                      nothing else is in them, and they are not parsed).
+%     label            the observation's display name, `statement.name`
+%                      (did-schema [statements have a display name], Jess
+%                      Haley, 2026-12-16, did-schema#597: the v1 label
+%                      migrates there; same meaning as entity.name, need not
+%                      be unique, not an identifier). An observation migrated
+%                      before that decision has no name and kept the label
+%                      in its `statement.notes`, whole (Jess 2026-10-15;
+%                      [notes are not storage], 2026-12-11: nothing else is
+%                      in them, and they are not parsed); it is read there.
 %     pyramid_name     the store's own NGFF multiscales name: `multiscales[0].name`
 %                      of the `.zattrs` file of the OME-Zarr store whose
 %                      location the store body records (member body_data_0,
@@ -70,7 +75,11 @@ p = struct('label', '', 'pyramid_name', '', 'pyramid_type', '', ...
     'shape_level0', [], 'voxel_size_level0', [], 'voxel_size_units', '', ...
     'translation_level0', [], 'dtype', '', 'pipeline_version', '', 'byte_order', '');
 
-p.label = charOr(ndi.v2.blockOf(props, 'statement', 'notes', ''));
+p.label = charOr(ndi.v2.blockOf(props, 'statement', 'name', ''));
+if isempty(p.label)
+    % migrated before [statements have a display name]: the label is the notes
+    p.label = charOr(ndi.v2.blockOf(props, 'statement', 'notes', ''));
+end
 
 p.dtype = charOr(ndi.v2.blockOf(props, 'value', 'source_data_type'));
 if isempty(p.dtype)
