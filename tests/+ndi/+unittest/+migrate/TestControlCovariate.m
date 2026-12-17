@@ -154,7 +154,7 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             % 2026-12-09): INVERTED, was the label 'control trial'
             testCase.verifyEqual(char(ndi.v2.blockOf(c, 'statement', 'variable').node), 'NCIT:C46126');
             testCase.verifyEqual(char(ndi.v2.blockOf(c, 'statement', 'variable').name), 'Ordinal Position');
-            testCase.verifyEqual(arrayfun(@(v) double(v.count), reshape(ndi.v2.valueCell(c, 'count'), 1, [])), ...
+            testCase.verifyEqual(countsOf(c), ...
                 [3 3 1 3], 'per trial, the 0-based control trial');
             d = dimensionsOf(c);
             testCase.verifyNumElements(d, 1);
@@ -399,7 +399,7 @@ classdef TestControlCovariate < matlab.unittest.TestCase
             testCase.verifyEmpty(r.control_carried);
             testCase.verifyNumElements(calcs, 1);
             c = calcs{1};
-            got = arrayfun(@(v) double(v.count), reshape(ndi.v2.valueCell(c, 'count'), 1, []));
+            got = countsOf(c);
             testCase.verifyEqual(got([1 3]), [1 1]);
             testCase.verifyTrue(isnan(got(2)), 'the trial with no control records NaN');
         end
@@ -477,6 +477,16 @@ classdef TestControlCovariate < matlab.unittest.TestCase
 end
 
 % ===================== driver and fixtures ================================
+
+function got = countsOf(c)
+% The per-trial counts of the pairing calculation, read in either shape: one
+% `count` block whose `count` is the array ([a series of counts is one
+% block], Jess Haley, 2026-12-16, did-schema did_v2_go_forward_class_audit.md;
+% Waltham-Data-Science/did-schema#593), or, before DID-matlab's
+% did2.build.valueCell wrote that, one block per trial.
+v = ndi.v2.valueCell(c, 'count');
+got = reshape(double([v.count]), 1, []);
+end
 
 function armTermCheck(testCase)
 % arm DID's T19 term check for this test, on a schema that has a registry

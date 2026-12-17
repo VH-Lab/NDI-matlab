@@ -244,10 +244,17 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %                      [corpora first] (controlRuleDeferred); it replaces
 %                      the Proposed fallback (the drafted label 'control
 %                      stimulus pairing', the rule's fields carried)
-%     value            kind `count`, one per trial along ONE dimension
-%                      'presentation of stimulus' (OBI:0000807, n = trials):
-%                      the 0-based position of that trial's control trial
-%                      (v1 writes 1-based trial numbers; T14). Variable
+%     value            kind `count` along ONE dimension 'presentation of
+%                      stimulus' (OBI:0000807, n = trials): per trial, the
+%                      0-based position of that trial's control trial (v1
+%                      writes 1-based trial numbers; T14). The series is ONE
+%                      `count` block whose `count` is the per-trial array
+%                      ([a series of counts is one block], Jess Haley,
+%                      2026-12-16, did-schema
+%                      did_v2_go_forward_class_audit.md;
+%                      Waltham-Data-Science/did-schema#593), as
+%                      did2.build.valueCell writes it; it was one block per
+%                      trial before. Variable
 %                      NCIT:C46126 "Ordinal Position" ([presentation and
 %                      control pairing variables], Jess Haley, 2026-12-09;
 %                      'control trial', a label, before).
