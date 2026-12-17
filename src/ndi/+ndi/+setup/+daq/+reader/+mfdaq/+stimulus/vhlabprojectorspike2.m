@@ -14,14 +14,28 @@
 % The projector computer's clock is not recorded by Spike2. Each projector
 % stimulus is paired with the visual stimulus with the same index (the counts and
 % stimulus ids must agree), and the projector computer's clock is mapped to Spike2
-% time with a straight line (offset and rate) fit to the pairs of projector onsets
-% and visual stimulus triggers ('stimtimes.txt'). The fit is robust: pairs more
-% than 0.1 s off the line are left out of it. Each projector time (onset, offset,
-% setup, clear, frames) is then mapped through the line, so a projector stimulus
-% that started late (the projector computer did not always start on its trigger;
-% in 2017-02-17 t00013 the first stimulus started about 9 s late) is placed where
-% it happened, not on the trigger. The latency from the trigger to the projector's
-% onset (a frame or so) is in the fitted offset and is not measured.
+% time with a straight line (offset and rate) fit to pairs of matching times.
+%
+% The visual stimulus computer triggers the projector computer at the start of each
+% visual stimulus's pre-stimulus time (NewStim's 'Stim_BGpre_trigger', which
+% raises the pre-time line); the projector computer starts its own stimulus, with
+% its own pre-time ('BGpretime' in its script), when it sees the trigger. So when
+% the visual computer's 'stims.mat' is among the epoch files, the pairs are the
+% start of each projector stimulus (startStopTimes(1)) and the start of the visual
+% stimulus's pre-time in Spike2 time (its trigger in 'stimtimes.txt' minus its
+% pre-time). The projector's onsets then keep their real offset from the visual
+% onsets: in Wang et al. (2026) the projector's pre-time was 0.42 s and the visual
+% stimulus's 0.5 s, so the light came on about 0.08 s before the grating. Without
+% 'stims.mat', the projector onsets are paired with the visual triggers instead
+% (a warning is given), which puts the light onset on the grating onset.
+%
+% The fit is robust: pairs more than 0.1 s off the line are left out of it. Each
+% projector time (onset, offset, setup, clear, frames) is then mapped through the
+% line, so a projector stimulus that started late (the projector computer did not
+% always start on its trigger; in 2017-02-17 t00013 the first stimulus started
+% about 9 s late) is placed where it happened, not on the trigger. The latency from
+% the trigger to the projector's response (a few ms) is in the fitted offset and is
+% not measured.
 %
 % This device produces the following event channels in each epoch:
 %
@@ -125,9 +139,12 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
             % EV is a structure with the fields onset, offset, setup, clear (one entry
             % per stimulus presentation), stimid, frames (all frame times), clockFit
             % (the line [rate offset] from the projector clock to Spike2 time) and
-            % residual (the visual trigger minus the fitted projector onset; a
-            % projector stimulus that started late has a negative residual).
-            % EPOCHFILES must include 'stimtimes.txt' and 'stims_alt.mat'.
+            % residual (the visual time minus the fitted projector time of each pair;
+            % a projector stimulus that started late has a negative residual) and
+            % anchor ("trigger" if the pairs are the trigger times, "onset" if they
+            % are the onsets; see the class help).
+            % EPOCHFILES must include 'stimtimes.txt' and 'stims_alt.mat'; if they
+            % include the visual computer's 'stims.mat', the trigger times are used.
             %
             [~, names, exts] = cellfun(@fileparts, epochfiles, 'UniformOutput', false);
             altIndex = find(strcmp(strcat(names, exts), 'stims_alt.mat'), 1);
@@ -154,6 +171,21 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
                 mti = mti(mapping(~isnan(mapping)));
             end
 
+            % the visual stimulus computer's record, for the start of each pre-time
+            visIndex = find(strcmp(strcat(names, exts), 'stims.mat'), 1);
+            visMti = {};
+            if ~isempty(visIndex)
+                try
+                    v = load(epochfiles{visIndex}, '-mat');
+                    visMti = v.MTI2;
+                catch
+                    visMti = {};
+                end
+                if ~isempty(visMti) && isfile(mappingfile2)
+                    visMti = visMti(mapping(~isnan(mapping)));
+                end
+            end
+
             n = numel(mti);
             if n ~= numel(stimtimes)
                 error('ndi:setup:daq:reader:mfdaq:stimulus:vhlabprojectorspike2:CountMismatch', ...
@@ -174,7 +206,23 @@ classdef vhlabprojectorspike2 < ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspik
                 altOnset(i) = mti{i}.startStopTimes(2);
             end
 
-            [p, ev.residual] = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.fitClock(altOnset, stimtimes(:));
+            if numel(visMti) == n
+                ev.anchor = "trigger";
+                altTime = nan(n,1);
+                spike2Time = nan(n,1);
+                for i=1:n
+                    altTime(i) = mti{i}.startStopTimes(1);
+                    spike2Time(i) = stimtimes(i) - (visMti{i}.startStopTimes(2) - visMti{i}.startStopTimes(1));
+                end
+            else
+                ev.anchor = "onset";
+                warning('ndi:setup:daq:reader:mfdaq:stimulus:vhlabprojectorspike2:NoVisualRecord', ...
+                    ['Epoch %s: no usable stims.mat from the visual stimulus computer; the projector ' ...
+                    'onsets are placed on the visual stimulus onsets.'], epochName);
+                altTime = altOnset;
+                spike2Time = stimtimes(:);
+            end
+            [p, ev.residual] = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.fitClock(altTime, spike2Time);
             toSpike2 = @(t) p(1)*t + p(2);
             ev.clockFit = p;
 

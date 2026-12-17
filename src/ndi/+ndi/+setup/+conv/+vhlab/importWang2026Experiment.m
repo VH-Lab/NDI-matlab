@@ -46,21 +46,28 @@ function [S, report] = importWang2026Experiment(dirname, options)
 %  10. Fit them with ndi.calc.vis.oridir_tuning (needs NDIcalc-vis-matlab):
 %      the double-Gaussian fit, tuning width, and orientation and direction
 %      indexes ('oridir_tuning' documents).
+%  11. Count the firing rates of the paired epochs in the windows of Shen
+%      Wang's original analysis, which the paper's numbers come from
+%      (ndi.setup.conv.vhlab.wang2026Responses; returned in REPORT.shenResponses,
+%      not stored in the session). Step 8 counts over the whole visual
+%      stimulus instead.
 %
-% Steps 7-10 are each tried in turn; a failure is given as a warning and
+% Steps 7-11 are each tried in turn; a failure is given as a warning and
 % recorded in REPORT.steps, and the steps before it stand.
 %
 % The optogenetic stimulus of the paired epochs was shown by a second NewStim
 % computer driving the projector; its record is stims_alt.mat, read by the
-% vhprojector_spike2 DAQ system. Each projector stimulus is placed at the onset
-% of the visual stimulus with the same index, which triggered it.
+% vhprojector_spike2 DAQ system. The visual stimulus computer triggered each
+% projector stimulus at the start of its pre-stimulus time; the reader puts the
+% projector's clock on Spike2 time by matching those trigger times.
 %
 % S is the ndi.session.dir object (empty if 'ValidateOnly' is true). REPORT is
 % a structure with the fields 'validation' (a table of problems: level,
 % location, message), 'stimulusPresentations' (the table from
 % makeStimulusPresentationDocs for the visual stimulator), 'projectorPresentations'
-% (the same for the projector), 'numNeurons', and 'steps' (a table of the
-% status of each step).
+% (the same for the projector), 'numNeurons', 'shenResponses' (a structure with
+% the tables of ndi.setup.conv.vhlab.wang2026Responses for each window asked for
+% by 'ShenWindows'), and 'steps' (a table of the status of each step).
 %
 % This function takes name/value pairs that modify its behavior:
 % |--------------------------|----------------------------------------------------|
@@ -72,7 +79,10 @@ function [S, report] = importWang2026Experiment(dirname, options)
 % | 'StimulusEpochs'         | Which epochs get steps 7-10: "study" (the tuning   |
 % |   ("study")              | and paired epochs of the paper's cells), "tuning"  |
 % |                          | (the tuning epochs only), or "all".                |
-% | 'ComputeResponses' (true)| Perform steps 7-10.                                |
+% | 'ComputeResponses' (true)| Perform steps 7-11.                                |
+% | 'ShenWindows'            | The windows of step 11: any of "light" (Shen's     |
+% |   (["light" "afterLight"])| CrossSuppressionTable) and "afterLight"          |
+% |                          | (CrossSuppressionTable_after1s); [] skips step 11. |
 % | 'ValidateOnly' (false)   | Stop after step 2; do not create a session.        |
 % | 'Overwrite' (false)      | Remake the treatments of step 4 and the documents  |
 % |                          | of steps 7-10.                                     |
@@ -91,11 +101,12 @@ function [S, report] = importWang2026Experiment(dirname, options)
         options.ComputeResponses (1,1) logical = true
         options.ValidateOnly (1,1) logical = false
         options.Overwrite (1,1) logical = false
+        options.ShenWindows (1,:) string {mustBeMember(options.ShenWindows, ["light", "afterLight"])} = ["light", "afterLight"]
     end
 
     S = [];
     report = struct('validation', [], 'stimulusPresentations', [], 'projectorPresentations', [], ...
-        'numNeurons', NaN, 'steps', []);
+        'numNeurons', NaN, 'shenResponses', struct(), 'steps', []);
     stepName = strings(0, 1);
     stepStatus = strings(0, 1);
 
@@ -329,6 +340,22 @@ function [S, report] = importWang2026Experiment(dirname, options)
         else
             [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", ...
                 "skipped: NDIcalc-vis-matlab (ndi.calc.vis.oridir_tuning) is not on the path");
+        end
+
+        % --- Step 11: firing rates in Shen Wang's windows ---
+        for w = options.ShenWindows
+            if isempty(S.getprobes('type', 'stimulator', 'name', 'vhprojector_spike2'))
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, "skipped: no projector stimuli");
+                continue;
+            end
+            try
+                R = ndi.setup.conv.vhlab.wang2026Responses(S, 'Window', w, 'Neurons', neurons);
+                report.shenResponses.(w) = R;
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, ...
+                    sprintf("%d rows for %d neurons", height(R), numel(unique(R.neuron))));
+            catch ME
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, failed(ME));
+            end
         end
     end
 

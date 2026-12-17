@@ -64,7 +64,7 @@ classdef vhprojectorSpike2Test < matlab.unittest.TestCase
             testCase.verifyEqual(char(c.DaqReaderClass), 'ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2');
             testCase.verifyEqual(char(c.MetadataReaderClass), 'ndi.daq.metadatareader.NewStimStims');
             testCase.verifyEqual(cellstr(c.FileParameters), ...
-                {'reference.txt', 'stimtimes.txt', 'stims_alt.mat', 'spike2data.smr'});
+                {'reference.txt', 'stimtimes.txt', 'stims_alt.mat', 'stims.mat', 'spike2data.smr'});
             testCase.verifyEqual(char(c.EpochProbeMapFileParameters), 'stims_alt.mat');
         end
 
@@ -135,6 +135,50 @@ classdef vhprojectorSpike2Test < matlab.unittest.TestCase
             testCase.verifyEqual(ev.clockFit(1), k, 'RelTol', 1e-9);
             testCase.verifyEqual(numel(ev.frames), 24);
             testCase.verifyEqual(ev.frames(13:16), onsets(4) + 0.9 + k*(0:0.25:0.75)', 'AbsTol', 1e-6);
+        end
+
+        function testProjectorIsPlacedByItsTrigger(testCase)
+            % the visual computer triggers the projector at the start of its 0.5 s
+            % pre-time; the projector's own pre-time is 0.42 s, so its light comes
+            % on 0.08 s before the visual onset
+            r = fullfile(testCase.sessionDir, 't00001');
+            mkdir(r);
+            onsets = 100 + 10.8*(0:5);
+            ids = [3 1 2 3 1 2];
+            txt = '';
+            for i = 1:numel(onsets)
+                txt = [txt sprintf('%d %.4f %.4f\n', ids(i), onsets(i), onsets(i))]; %#ok<AGROW>
+            end
+            ndi.unittest.setup.daq.vhprojectorSpike2Test.writeText(fullfile(r, 'stimtimes.txt'), txt);
+            % visual computer: its own clock, 0.5 s pre-time, 2 s stimulus
+            visClock = onsets - 40;
+            MTI2 = cell(1, numel(ids));
+            for i = 1:numel(ids)
+                MTI2{i} = struct('stimid', ids(i), 'startStopTimes', visClock(i) + [-0.5 0 2 5], ...
+                    'frameTimes', visClock(i));
+            end
+            saveScript = []; start = 0; %#ok<NASGU>
+            save(fullfile(r, 'stims.mat'), 'saveScript', 'MTI2', 'start');
+            % projector computer: starts at the trigger (Spike2 onset - 0.5 s), 0.42 s
+            % pre-time, 1 s light; its clock is 5000 s ahead
+            trigger = onsets - 0.5 + 5000;
+            for i = 1:numel(ids)
+                MTI2{i} = struct('stimid', ids(i), 'startStopTimes', trigger(i) + [0 0.42 1.42 1.5], ...
+                    'frameTimes', trigger(i) + 0.42);
+            end
+            save(fullfile(r, 'stims_alt.mat'), 'saveScript', 'MTI2', 'start');
+            files = {fullfile(r, 'stimtimes.txt'), fullfile(r, 'stims_alt.mat'), fullfile(r, 'stims.mat')};
+            ev = ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.projectorEvents(files);
+            testCase.verifyEqual(ev.anchor, "trigger");
+            testCase.verifyEqual(ev.onset, onsets' - 0.08, 'AbsTol', 1e-6);
+            testCase.verifyEqual(ev.offset, onsets' + 0.92, 'AbsTol', 1e-6);
+            testCase.verifyEqual(ev.residual, zeros(6,1), 'AbsTol', 1e-6);
+            % without the visual record, the onsets are put on the visual onsets
+            files = files(1:2);
+            ev = testCase.verifyWarning(@() ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2.projectorEvents(files), ...
+                'ndi:setup:daq:reader:mfdaq:stimulus:vhlabprojectorspike2:NoVisualRecord');
+            testCase.verifyEqual(ev.anchor, "onset");
+            testCase.verifyEqual(ev.onset, onsets', 'AbsTol', 1e-6);
         end
 
         function testClockFitIgnoresLateStimuli(testCase)

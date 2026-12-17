@@ -8,6 +8,7 @@
     "reference.txt",
     "stimtimes.txt",
     "stims_alt.mat",
+    "stims.mat",
     "spike2data.smr"
   ],
   "DaqReaderFileParameters": [],

@@ -133,5 +133,31 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             testCase.verifyEqual(results.errors, [0; 1; 0]);
             testCase.verifyTrue(contains(results.message(2), "t00008/stimtimes.txt"));
         end
+        function shenWindowsMatchHisCode(testCase)
+            % stimulus 1 (counted after the light), stimulus 80 (not), blank 90;
+            % 2 s visual stimuli, 1 s light
+            onset = [10; 20; 30];
+            offset = onset + 2;
+            light = [1; 1; 1];
+            stimid = [1; 80; 90];
+            w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid);
+            % CrossSuppressionTable: onset + 0.5 to onset + light; the blank to its offset
+            testCase.verifyEqual(w, [10.5 11; 20.5 21; 30.5 32]);
+            w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
+                'Window', "afterLight");
+            % CrossSuppressionTable_after1s: stimuli 1-72 and the blank after the light
+            testCase.verifyEqual(w, [11 12; 20 21; 31 32]);
+            w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
+                'Window', "afterLight", 'BlankStimid', 80);
+            testCase.verifyEqual(w(2, :), [21 22]);
+            testCase.verifyError(@() ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, [1; 1], stimid), ...
+                'ndi:setup:conv:vhlab:wang2026ResponseWindows:SizeMismatch');
+        end
+
+        function spikeRatesCountInclusiveWindows(testCase)
+            rates = ndi.setup.conv.vhlab.wang2026SpikeRates([0.1; 0.2; 0.5; 1.5], [0 0.5; 1 2; 3 3]);
+            testCase.verifyEqual(rates(1:2), [6; 1]);
+            testCase.verifyTrue(isnan(rates(3)));
+        end
     end
 end
