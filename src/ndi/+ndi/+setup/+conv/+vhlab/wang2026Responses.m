@@ -28,8 +28,12 @@ function T = wang2026Responses(S, options)
 %   trialRates       - the firing rate of each presentation, in presentation order
 %   visualParameters - all parameters of the visual stimulus
 %
-% The base orientation of a run (BaseOri of the visual-only stimuli) is the
-% 'Center' value of its mask names (image_Center; Shen's OriCenter).
+% The base direction of a run (Shen's p.angle, the BaseOri of the visual-only
+% stimuli) is the visual angle of the first stimulus whose mask has
+% PreferredC 0: in Shen's sheetlet that block shows the grating at p.angle. The
+% mask names' 'Center' value is not used for this: it is an orientation in the
+% mask's own coordinates (mod(compass2cartesian(angle)+90, 180)), so a run at
+% 270 degrees has masks named Center_90.
 %
 % This function also takes name/value pairs:
 % |---------------------------|--------------------------------------------------|
@@ -39,7 +43,13 @@ function T = wang2026Responses(S, options)
 % |                           |   elements of type 'spikes')                     |
 % | Epochs ({})               | Stimulus epoch ids to use (default: all with      |
 % |                           |   projector presentations)                       |
-% | AfterLightStimuli (1:72)  | Passed to wang2026ResponseWindows                |
+% | AfterLightStimuli ([])    | Passed to wang2026ResponseWindows. Empty means   |
+% |                           |   every stimulus that shows a visual grating     |
+% |                           |   (contrast > 0), i.e. all but the light-only    |
+% |                           |   stimuli. Shen's CrossSuppressionTable_after1s  |
+% |                           |   hard-codes 1:72, which is that set for the     |
+% |                           |   145-stimulus runs only (it is 1:56 for the     |
+% |                           |   105-stimulus runs).                            |
 %
 % Example:
 %   S = ndi.session.dir('/data/shen/2017-05-19');
@@ -53,7 +63,7 @@ function T = wang2026Responses(S, options)
         options.Window (1,1) string {mustBeMember(options.Window, ["light", "afterLight"])} = "light"
         options.Neurons cell = {}
         options.Epochs = {}
-        options.AfterLightStimuli (1,:) double = 1:72
+        options.AfterLightStimuli double = []
     end
 
     visual = S.getprobes('type', 'stimulator', 'name', 'vhvis_spike2');
@@ -97,12 +107,11 @@ function T = wang2026Responses(S, options)
         end
         lightDuration = [pTime.offset]' - [pTime.onset]';
         stimuli = unique(stimid)';
-        baseAngle = NaN;
-        for k = 1:numel(pp.stimuli)
-            if isfield(pp.stimuli(k).parameters, 'image_Center')
-                baseAngle = pp.stimuli(k).parameters.image_Center;
-                break;
-            end
+        baseAngle = baseDirection(vp, pp, stimid, projectorStimid);
+        afterLight = options.AfterLightStimuli;
+        if isempty(afterLight)
+            afterLight = find(arrayfun(@(x) showsGrating(x.parameters), vp.stimuli(:)'));
+            afterLight = setdiff(afterLight, numel(vp.stimuli));
         end
 
         for n = 1:numel(neurons)
@@ -112,7 +121,7 @@ function T = wang2026Responses(S, options)
             end
             windows = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, lightDuration, stimid, ...
                 'Window', options.Window, 'BlankStimid', numel(vp.stimuli), ...
-                'AfterLightStimuli', options.AfterLightStimuli);
+                'AfterLightStimuli', afterLight);
             [~, spikeTimes] = neurons{n}.readtimeseries(neuronEpoch, -Inf, Inf);
             rates = ndi.setup.conv.vhlab.wang2026SpikeRates(spikeTimes, windows);
             for s = stimuli
@@ -164,6 +173,26 @@ function [onset, offset, neuronEpoch] = toNeuronTime(S, stim, presentationTime, 
     onset = tOut(1:n);
     offset = tOut(n+1:end);
     neuronEpoch = neuronRef.epoch;
+end
+
+function a = baseDirection(vp, pp, stimid, projectorStimid)
+    % Shen's p.angle: the visual angle of the first stimulus whose mask has PreferredC 0
+    a = NaN;
+    for s = unique(stimid, 'stable')'
+        q = pp.stimuli(projectorStimid(find(stimid == s, 1))).parameters;
+        if isfield(q, 'image_PreferredC') && q.image_PreferredC == 0 && isfield(vp.stimuli(s).parameters, 'angle')
+            a = vp.stimuli(s).parameters.angle;
+            return;
+        end
+    end
+end
+
+function tf = showsGrating(p)
+    % true if a visual stimulus shows a grating (contrast > 0, or a plaid's second grating)
+    tf = isfield(p, 'contrast') && p.contrast > 0;
+    if ~tf && isfield(p, 'ps_add') && isstruct(p.ps_add) && isfield(p.ps_add, 'contrast')
+        tf = p.ps_add.contrast > 0;
+    end
 end
 
 function s = imageName(p)

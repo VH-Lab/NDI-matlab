@@ -14,8 +14,9 @@ function v = wang2026StimulusValues(visualParameters, projectorParameters, baseA
 % ndi.daq.metadatareader.NewStimStims.nestedStimulusParameters) and
 % PROJECTORPARAMETERS those of the projector stimulus shown with it (its mask's
 % image name gives image_PreferredC, image_OrthoC and image_OriRange). BASEANGLE
-% is the base orientation of the run (the sheetlet's OriCenter, the 'Center'
-% value of the mask names). ISBLANK is true for the blank stimulus.
+% is the base direction of the run (the sheetlet's p.angle, the visual angle of
+% the stimuli whose mask has PreferredC 0; not the mask names' 'Center', which
+% is an orientation in the mask's coordinates). ISBLANK is true for the blank stimulus.
 %
 % The sheetlet made these kinds of stimuli (crosssuppressionCVsheetlet_process.m):
 %   - a grating with a mask (at BASEANGLE or BASEANGLE + 90): BaseOri and
