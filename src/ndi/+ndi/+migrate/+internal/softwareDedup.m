@@ -80,31 +80,13 @@ function [kept, report] = softwareDedup(structs)
 %   a session-scoped key would leave beyond a dataset-scoped one;
 %   REPORT.scope / REPORT.dataset_id say which this run used.
 %
-%   OBJECT SOFTWARE STAYS IN EACH SESSION. Decided by Jess Haley, 2026-10-22,
-%   H1 (a): software that an NDI object is rebuilt from -- the entity behind
-%   an acquisition_system, acquisition_reader, epoch_file_pattern (the class
-%   name ndi.vintage.objectClass reads) -- stays in EACH SESSION, as the
-%   Haley import does (its decision #29); only descriptive software (MATLAB,
-%   an acquisition program named as provenance, ...) goes to the dataset
-%   level. Reason: a linked session opened from its own folder cannot see
-%   dataset documents (ndi.session), so objectClass's
-%   database_search_with_dataset fallback cannot find a dataset-level entity.
-%   An entity is OBJECT SOFTWARE when a document of a class ndi.vintage.map
-%   gives an `object_edge` points at it by that edge, or any document points
-%   at it by `reader_id` (the reader object a daq system builds). Object
-%   software is keyed on (session, name, version) and never moved, in either
-%   scope; REPORT.object_software counts it.
-%   SUPERSEDED WHERE MEMBERSHIP IS STATED: [dataset-level documents have no
-%   session membership] (Jess Haley, 2026-12-10) supersedes [software
-%   location] (H1 (a)): under [DAQ setup is statements about the rig] and
-%   [clock alignment setup is statements about the rigs] no software is an
-%   object-rebuild key, every software entity is a real program shared
-%   across the dataset, and this pass merges copies into one entity without
-%   moving it. Where membership is stated (ndi.v2.sessionIsStated, the
-%   flat switch those decisions are built on) object software is still
-%   counted in REPORT.object_software but merges like any other
-%   (REPORT.object_software_rule says which rule ran); on a schema that
-%   stores the session it stays in each session, as above.
+%   NO OBJECT SOFTWARE. Jess Haley's H1 (a) (2026-10-22) kept in each
+%   session the software an NDI object was rebuilt from: the entity an
+%   acquisition_system, acquisition_reader or epoch_file_pattern named. Those
+%   classes are gone (did-schema did_v2_go_forward_class_audit.md,
+%   2026-12-15 [configuration shape removed]; a rig is its device entity, and
+%   no software entity names a code class, T22), so every software entity is
+%   keyed and placed by the rules above.
 %
 %   ---------------------------------------------------------------------
 %   RETARGETING IS BY TARGET ID, NOT BY EDGE NAME
@@ -202,8 +184,6 @@ report.dataset_id                = '';
 report.moved_to_dataset_level    = 0;   % entities + version assertions
 report.dataset_level_move        = 'measured';   % 'stated: not moved' where membership is stated
 report.dataset_level_not_moved   = 0;   % stated: one entity, no session written (decided)
-report.object_software           = 0;   % H1 (a): kept in its session
-report.object_software_rule      = 'kept in each session';   % 'merged (stated)' where membership is stated
 report.part_of_relations_seen    = 0;   % component "part of" program relations
 report.part_of_relations_dropped = 0;   % duplicates once their ends merged
 report.changed                   = false;
@@ -346,36 +326,7 @@ for j = 1:n
 end
 report.software_pinned = sum(pinned);
 
-% ------------------------------- object software stays in its session (H1 a)
-objectSoftware = false(1, n);
-objectEdges = objectEdgeByClass();
-for j = 1:n
-    cls = classNameOf(structs{j});
-    edgeName = '';
-    if isKey(objectEdges, cls)
-        edgeName = objectEdges(cls);
-    end
-    deps = depsOf(structs{j});
-    for k = 1:numel(deps)
-        nm = depName(deps(k));
-        if ~(strcmp(nm, 'reader_id') || (~isempty(edgeName) && strcmp(nm, edgeName)))
-            continue;
-        end
-        tgt = depTarget(deps(k));
-        if ~isempty(tgt) && isKey(softwareIdx, tgt)
-            objectSoftware(softwareIdx(tgt)) = true;
-        end
-    end
-end
-report.object_software = sum(objectSoftware);
-% [dataset-level documents have no session membership] (Jess Haley,
-% 2026-12-10) supersedes H1 (a) where membership is stated: no software is
-% an object-rebuild key there, so object software merges like any other
 stated = ndi.v2.sessionIsStated();
-if stated
-    objectSoftware(:) = false;
-    report.object_software_rule = 'merged (stated)';
-end
 
 if report.software_seen == 0
     return;     % denominators are populated; there is simply nothing to merge
@@ -396,13 +347,8 @@ for i = find(isSoftware)
         report.unnamed_seen = report.unnamed_seen + 1;
         continue;
     end
-    if scope.is_dataset && ~objectSoftware(i)
+    if scope.is_dataset
         key = [scope.dataset_id '|' nameOf{i} '|' versOf{i}];
-    elseif scope.is_dataset
-        % object software in a dataset (H1 a): its session; the `object|`
-        % prefix keeps it apart from a descriptive mint of the same program,
-        % which goes to the dataset level
-        key = ['object|' sessOf{i} '|' nameOf{i} '|' versOf{i}];
     else
         key = [sessOf{i} '|' nameOf{i} '|' versOf{i}];
     end
@@ -489,7 +435,7 @@ report.software_surviving = report.software_seen - report.software_merged_away;
 % ------------------------------------------- the dataset level, when there is one
 % Every surviving software entity and its version assertions are stored with
 % the dataset (their `session_id` names the dataset entity).
-% (`stated` was read above, with the object-software rule)
+% (`stated` was read above)
 if scope.is_dataset
     for i = find(isSoftware | isVersionAssertion)
         if removeMask(i)
@@ -497,12 +443,6 @@ if scope.is_dataset
         end
         if isVersionAssertion(i) && ~isKey(softwareIdx, S.aboutId(structs{i}))
             continue;   % a version of something that is not a software entity here
-        end
-        if isSoftware(i) && objectSoftware(i)
-            continue;   % H1 (a): object software stays in its session
-        end
-        if isVersionAssertion(i) && objectSoftware(softwareIdx(S.aboutId(structs{i})))
-            continue;   % ... and so does its version
         end
         if stated && did2.schema.isV2Stamp(structs{i})
             % [dataset-level documents have no session membership] (Jess
@@ -558,30 +498,6 @@ end
 
 kept = structs(~removeMask);
 report.changed = true;
-end
-
-function m = objectEdgeByClass()
-%OBJECTEDGEBYCLASS V_eta class -> the edge ndi.vintage.objectClass follows to
-%   the software entity the object is rebuilt from (ndi.vintage.map
-%   `object_edge`), for every map row that has one.
-persistent cached
-if isempty(cached)
-    cached = containers.Map('KeyType', 'char', 'ValueType', 'char');
-    rows = ndi.vintage.map();
-    for r = 1:numel(rows)
-        if isempty(rows(r).object_edge)
-            continue;
-        end
-        cls = rows(r).eta_class;
-        if ischar(cls)
-            cls = {cls};
-        end
-        for c = 1:numel(cls)
-            cached(cls{c}) = rows(r).object_edge;
-        end
-    end
-end
-m = cached;
 end
 
 % ===================== cross-session measurement ==========================

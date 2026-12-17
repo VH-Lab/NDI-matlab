@@ -8,12 +8,11 @@ function docs = ingestedSearch(S, q)
 %       database (ndi.session/database_search_with_dataset): an
 %       `ingestion_manifest` states no session of its own, so a search
 %       scoped to S's stated members misses every one. The navigator id
-%       keeps the answer to S's: the navigator is the epoch_file_pattern of
-%       one of S's own acquisition configurations, found through S's rig
+%       keeps the answer to S's: the navigator is one of S's own rigs'
 %       ([every rig states its session], Jess Haley, 2026-12-11).
 %     * otherwise S.database_search(Q), exactly as before.
 %
-%   See also ndi.vintage.ingestedQuery, ndi.vintage.sessionConfigurations.
+%   See also ndi.vintage.ingestedQuery.
 
 arguments
     S

@@ -4,23 +4,16 @@ function rigs = statedRigs(session, options)
 %   RIGS = ndi.daq.statedRigs(SESSION) builds, in code, an ndi.daq.system for
 %   each rig device of SESSION that states epoch file format assertions
 %   (ndi.daq.rigFileFormats), with its stimulus marker signal assertions
-%   (ndi.daq.rigStimulusMarkers), and that no acquisition configuration names by
-%   `device_id`: a rig NDI added from its formats. The classes come from
+%   (ndi.daq.rigStimulusMarkers): a rig NDI added from its formats, or a
+%   migrated rig. The classes come from
 %   ndi.daq.rigFromFormats ([reader lookup in NDI code]). A rig whose formats
 %   name no reader is skipped with a warning ('ndi:daq:statedRigs:noReader').
 %
 %   ndi.daq.statedRigs(SESSION, 'NameRegexp', RX) keeps the rigs whose name
 %   matches the regular expression RX; 'ExcludeDeviceIds' drops the rigs of
-%   those devices (the devices the configurations already loaded name).
-%   'Configurations' gives the session's acquisition configuration
-%   documents (a cell, as ndi.session/daqsystem_load found them with a
-%   search that matches every name) instead of searching for them again:
-%   the devices they name are not built here. Absent ([]), they are
-%   searched for, in the session and through its rigs.
-%
-%   A migrated rig states its formats too, beside its configuration
-%   documents, until the v1 ids find their homes (did-schema #414): it is
-%   loaded from its configuration, as before, not here.
+%   those devices. No configuration document names a rig's device: the
+%   configuration shape is gone (did-schema did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-15 [configuration shape removed]).
 %
 %   See also ndi.daq.rigFileFormats, ndi.daq.rigFromFormats, ndi.session/daqsystem_load.
 
@@ -28,7 +21,6 @@ arguments
     session
     options.NameRegexp {mustBeTextScalar} = ''
     options.ExcludeDeviceIds = {}
-    options.Configurations = []
 end
 
 rigs = {};
@@ -37,29 +29,7 @@ if isempty(rows)
     return;
 end
 markers = ndi.daq.rigStimulusMarkers(session);
-named = {};
-if iscell(options.Configurations)
-    % the caller's own search for every configuration (daqsystem_load):
-    % the same documents the two searches below find, not read twice
-    cfg = reshape(options.Configurations, 1, []);
-else
-    cfg = session.database_search(ndi.vintage.isaQuery('daqsystem'));
-    % where membership is stated a configuration states no session of its own,
-    % so the session's search above does not return it; its rig does
-    % (ndi.vintage.sessionRigConfigurations, as daqsystem_load reads them).
-    % Without these a migrated rig was built here a second time, with an id no
-    % document holds.
-    more = ndi.vintage.sessionRigConfigurations(session, ndi.vintage.isaQuery('daqsystem'));
-    if ~iscell(cfg)
-        cfg = {};
-    end
-    cfg = [reshape(cfg, 1, []), reshape(more, 1, [])];
-end
-for i = 1:numel(cfg)
-    d = ndi.v2.edgeIds(cfg{i}.document_properties, 'device_id');
-    named = [named, reshape(cellstr(d), 1, [])]; %#ok<AGROW>
-end
-named = [named, reshape(cellstr(options.ExcludeDeviceIds), 1, [])];
+named = reshape(cellstr(options.ExcludeDeviceIds), 1, []);
 devices = unique({rows.device_id}, 'stable');
 for i = 1:numel(devices)
     if any(strcmp(devices{i}, named))

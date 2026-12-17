@@ -122,15 +122,14 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
         % ======================================================== retargeting
 
         function testRetargetsAnEdgeThatIsNotCalledSoftwareId(testCase)
-            % THE REASON RETARGETING IS BY TARGET ID. Seven V_eta edges declare
-            % must_refer_to_document_class == "software" and one of them is
-            % `acquisition_system.reader_id` (did_v1 daqreader dissolves into a
-            % software entity). A name-based sweep would have skipped it and
-            % left a dangling reference.
+            % THE REASON RETARGETING IS BY TARGET ID. An edge that names a
+            % software entity need not be called `software_id` (the retired
+            % `acquisition_system.reader_id` was one). A name-based sweep
+            % would skip it and leave a dangling reference.
             structs = [ ...
                 softwareDocs('sw_a', 'sess_1', 'ndi.daq.reader.mfdaq.intan', '', ''), ...
                 softwareDocs('sw_b', 'sess_1', 'ndi.daq.reader.mfdaq.intan', '', ''), ...
-                {acquisitionSystemBody('sys_1', 'sess_1', 'sw_b')}];
+                {pinningBody('sys_1', 'sess_1', 'sw_b')}];
 
             [kept, report] = ndi.migrate.internal.softwareDedup(structs);
 
@@ -155,7 +154,7 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
             structs = [ ...
                 softwareDocs('sw_aaa', 'sess_1', 'prog', '', ''), ...
                 softwareDocs('sw_zzz', 'sess_1', 'prog', '', ''), ...
-                {acquisitionSystemBody('sys_1', 'sess_1', 'sw_zzz')}];
+                {pinningBody('sys_1', 'sess_1', 'sw_zzz')}];
             [kept, report] = ndi.migrate.internal.softwareDedup(structs);
             testCase.verifyTrue(report.changed);
             testCase.verifyEqual(idOfSoftware(kept), 'sw_zzz');
@@ -168,8 +167,8 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
             structs = [ ...
                 softwareDocs('sw_a', 'sess_1', 'prog', '', ''), ...
                 softwareDocs('sw_b', 'sess_1', 'prog', '', ''), ...
-                {acquisitionSystemBody('sys_1', 'sess_1', 'sw_a')}, ...
-                {acquisitionSystemBody('sys_2', 'sess_1', 'sw_b')}];
+                {pinningBody('sys_1', 'sess_1', 'sw_a')}, ...
+                {pinningBody('sys_2', 'sess_1', 'sw_b')}];
             [kept, report] = ndi.migrate.internal.softwareDedup(structs);
             testCase.verifyFalse(report.changed);
             testCase.verifyEqual(report.software_pinned, 2);
@@ -384,62 +383,6 @@ classdef TestSoftwareDedup < matlab.unittest.TestCase
             end
         end
 
-        function testObjectSoftwareStaysInEachSession(testCase)
-            % Decided by Jess Haley, 2026-10-22, H1 (a): the software an NDI
-            % object is rebuilt from (here an acquisition_system's
-            % `software_id`, the edge ndi.vintage.objectClass follows) stays
-            % in EACH session -- a linked session opened from its own folder
-            % cannot see dataset documents. Descriptive software (the
-            % calculation's) still goes to the dataset level.
-            [o1, vo1] = software88('sw_o1', 'sess_1', 'ndi.daq.system.mfdaq', '');
-            [o2, vo2] = software88('sw_o2', 'sess_2', 'ndi.daq.system.mfdaq', '');
-            s1 = objectBody('acquisition_system', 'sys_1', 'sess_1', 'software_id', 'sw_o1');
-            s2 = objectBody('acquisition_system', 'sys_2', 'sess_2', 'software_id', 'sw_o2');
-            [a, va] = software88('sw_a', 'sess_1', 'ndi.calc.vis.oridir', '1.2');
-            [b, vb] = software88('sw_b', 'sess_2', 'ndi.calc.vis.oridir', '1.2');
-            leaf = leafBody('leaf_2', 'sess_2', 'sw_b');
-            [kept, report] = ndi.migrate.internal.softwareDedup( ...
-                {datasetEntity('ds_1'), o1, vo1, o2, vo2, s1, s2, a, va, b, vb, leaf});
-            testCase.verifyEqual(report.scope, 'dataset');
-            testCase.verifyEqual(report.object_software, 2);
-            if ndi.v2.sessionIsStated()
-                % [dataset-level documents have no session membership] (Jess
-                % Haley, 2026-12-10) supersedes H1 (a) where membership is
-                % stated: no software is an object-rebuild key, so the two
-                % sessions' mints of the object software are one entity too,
-                % in every session that uses it, and it is not moved
-                testCase.verifyEqual(report.object_software_rule, 'merged (stated)');
-                testCase.verifyEqual(report.software_merged_away, 2);
-                testCase.verifyEmpty(firstWithId(kept, 'sw_o2'));
-                testCase.verifyEqual(depValue(firstWithId(kept, 'sys_2'), 'software_id'), 'sw_o1');
-                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o1')), 'sess_1', ...
-                    'not moved: nothing is written');
-            else
-                testCase.verifyEqual(report.object_software_rule, 'kept in each session');
-                testCase.verifyEqual(report.software_merged_away, 1, 'the calculation software only');
-                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o1')), 'sess_1');
-                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2')), 'sess_2');
-                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_o2_version')), 'sess_2');
-                testCase.verifyEqual(depValue(firstWithId(kept, 'sys_2'), 'software_id'), 'sw_o2');
-            end
-            if ndi.v2.sessionIsStated()
-                % [dataset-level documents have no session membership]
-                % (Jess Haley, 2026-12-10): not moved where membership is stated
-                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'sess_1');
-            else
-                testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept, 'sw_a')), 'ds_1');
-            end
-            testCase.verifyEqual(depValue(firstWithId(kept, 'leaf_2'), 'software_id'), 'sw_a');
-            % within ONE session, two mints of the object software still merge
-            [o3, vo3] = software88('sw_o3', 'sess_1', 'ndi.daq.system.mfdaq', '');
-            s3 = objectBody('acquisition_system', 'sys_3', 'sess_1', 'software_id', 'sw_o3');
-            [kept2, r2] = ndi.migrate.internal.softwareDedup( ...
-                {datasetEntity('ds_1'), o1, vo1, o3, vo3, s1, s3});
-            testCase.verifyEqual(r2.software_merged_away, 1);
-            testCase.verifyEqual(depValue(firstWithId(kept2, 'sys_3'), 'software_id'), 'sw_o1');
-            testCase.verifyEqual(ndi.v2.sessionIdOf(firstWithId(kept2, 'sw_o1')), 'sess_1');
-        end
-
         function testALoneSessionKeepsItsSoftware(testCase)
             % "a lone session with no dataset keeps them in the session"
             [a, va] = software88('sw_a', 'sess_1', 'ndi', '1.2');
@@ -551,24 +494,20 @@ d = flatEntity(id, '', struct('node', 'NCIT:C47824', 'name', 'dataset'), ...
     struct('name', 'ds'));
 end
 
-function s = objectBody(className, id, sessionId, edgeName, softwareId)
-%OBJECTBODY A document an NDI object is rebuilt from, pointing at its software
-%   by the edge ndi.vintage.map names (`object_edge`).
-s = flatDoc(className, {ndi.v2.rootClassName()}, id, ...
-    [struct('name', edgeName, 'value', softwareId), sessionEdge(sessionId)]);
-end
-
 function s = leafBody(id, sessionId, softwareId)
 %LEAFBODY A calculator leaf carrying the `software_id` edge jCalculation writes.
 s = flatDoc('tuning_curve_calculation', {'subject_calculation'}, id, ...
     [sessionEdge(sessionId), struct('name', 'software_id', 'value', softwareId)]);
 end
 
-function s = acquisitionSystemBody(id, sessionId, readerId)
-%ACQUISITIONSYSTEMBODY The `reader_id` edge migrators_j/daqsystem.m writes.
-%   Its target is the software entity migrators_j/daqreader.m produced WITH
-%   THE v1 ID PRESERVED -- the case the pinning rule exists for.
-s = flatDoc('acquisition_system', {'entity'}, id, ...
+function s = pinningBody(id, sessionId, readerId)
+%PINNINGBODY A document pointing at a software entity by an edge that is not
+%   `software_id` (here `reader_id`): the case the pinning rule exists for,
+%   an entity whose id something other than a software reference names. The
+%   class is a plain `observation`: the `acquisition_system` this fixture
+%   once was is gone ([configuration shape removed], 2026-12-15), and the
+%   pass reads the edge, not the class.
+s = flatDoc('observation', {'statement'}, id, ...
     [struct('name', 'reader_id', 'value', readerId), sessionEdge(sessionId)]);
 end
 

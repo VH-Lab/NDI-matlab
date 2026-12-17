@@ -106,19 +106,14 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
 
             sq = dev.searchquery();
             search_result = ndi_session_obj.database_search(sq);
-            % BOTH VINTAGES here too, and for a different reason than the
-            % lookup in daqsystem_load: this is the DUPLICATE check on add.
-            % Blind to `acquisition_system`, it would report "no match" for a
-            % rig the migrated session already holds and add a second one.
-            % The name in either home: `acquisition_system.name` (the class's
-            % own name field, did-schema #73 item 54; [carried v1 validates
-            % against NDI templates], Jess Haley, 2026-10-27) or base.name
-            % (v1, and v2 documents migrated before).
+            % The DUPLICATE check on add: a v1 daqsystem of the same name
+            % (base.name). The configuration documents a migrated session
+            % once held by name are gone (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+            % [configuration shape removed]).
             sq1 = ndi.vintage.isaQuery('daqsystem') & ...
-                ( ndi.v2.classFieldQuery('acquisition_configuration','name','exact_string',dev.name,'') | ...
-                  ndi.query('acquisition_system.name','exact_string',dev.name,'') | ...
-                  ndi.query('base.name','exact_string',dev.name,'') );
-            search_result1 = ndi.vintage.sessionConfigurations(ndi_session_obj, sq1);   % the rig's, where membership is stated
+                ndi.query('base.name','exact_string',dev.name,'');
+            search_result1 = ndi_session_obj.database_search(sq1);
             if (numel(search_result) == 0) & (numel(search_result1) == 0)
                 % no match was found, can add to the database
                 doc_set = dev.newdocument();
@@ -195,12 +190,11 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % Otherwise, the object will be a single element. If there are no matches, empty ([]) is returned.
             %
             dev = {};
-            % BOTH VINTAGES. V_eta renames `daqsystem` to `acquisition_system`,
-            % and `isa` cannot bridge that -- acquisition_system's chain is
-            % [entity], with no `daqsystem` in it. An `isa daqsystem` query
-            % against a migrated session therefore matched nothing and this
-            % function returned {} with no error, which reads exactly like a
-            % session that has no daq systems.
+            % The v1 daqsystem documents here; a v2 session's rigs are its
+            % stated rigs (ndi.daq.statedRigs, below). The configuration
+            % documents V_eta once wrote for a rig are gone (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+            % [configuration shape removed]).
             % No session term here: database_search scopes the search to this
             % session (inSessionQuery: stated membership on a v2 database, a
             % flat v2 document having no base.session_id; base.session_id
@@ -213,19 +207,16 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     if (isName || strcmp(varargin{i},'base.name')) && i<numel(varargin) && ...
                             ndi.session.isMatchAllRegexp(varargin{i+1})
                         % Matches every name, so skip the slow regexp: every
-                        % daqsystem has a base.name, and every V_eta
-                        % acquisition_system a non-empty name.
+                        % daqsystem has a base.name.
                         continue
                     end
                     if isName
-                        % A name lives in base.name (v1, and V_eta as the
-                        % migrators write it) or in acquisition_system.name
-                        % (did-schema #73 item 54), so ask for either. The
-                        % value is a regular expression, as ndi.query's
-                        % name/value form made it: getprobes asks for '(.*)'.
-                        q = q & ( ndi.query('base.name','regexp',varargin{i+1},'') | ...
-                            ndi.v2.classFieldQuery('acquisition_configuration','name','regexp',varargin{i+1},'') | ...
-                            ndi.query('acquisition_system.name','regexp',varargin{i+1},'') );
+                        % A v1 daqsystem's name is its base.name. The value
+                        % is a regular expression, as ndi.query's name/value
+                        % form made it: getprobes asks for '(.*)'. (A stated
+                        % rig's name is its device's, matched in
+                        % ndi.daq.statedRigs below.)
+                        q = q & ndi.query('base.name','regexp',varargin{i+1},'');
                     else
                         rest(end+1:end+2) = varargin(i:i+1);
                     end
@@ -235,20 +226,6 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 end
             end
             dev_doc = ndi_session_obj.database_search(q);
-            % where membership is stated, also the configurations of the
-            % rigs that participate in this session ([every rig states its
-            % session], Jess Haley, 2026-12-11): a configuration states no
-            % session of its own
-            more = ndi.vintage.sessionRigConfigurations(ndi_session_obj, q);
-            if ~isempty(more)
-                have = cellfun(@(d) d.id(), dev_doc, 'UniformOutput', false);
-                for i = 1:numel(more)
-                    if ~any(strcmp(have, more{i}.id()))
-                        dev_doc{end+1} = more{i}; %#ok<AGROW>
-                        have{end+1} = more{i}.id(); %#ok<AGROW>
-                    end
-                end
-            end
             % dev is cell list of ndi.document objects
             for i=1:numel(dev_doc)
                 dev{i} = ndi.database.fun.ndi_document2ndi_object(dev_doc{i},ndi_session_obj);
@@ -265,14 +242,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                         rx = varargin{i+1};
                     end
                 end
-                if isempty(rx)
-                    % every name matched, so dev_doc is every configuration
-                    % of the session (its own and its rigs'): statedRigs
-                    % reads them instead of searching for them again
-                    stated = ndi.daq.statedRigs(ndi_session_obj, 'Configurations', dev_doc);
-                else
-                    stated = ndi.daq.statedRigs(ndi_session_obj, 'NameRegexp', rx);
-                end
+                stated = ndi.daq.statedRigs(ndi_session_obj, 'NameRegexp', rx);
                 dev = [dev, reshape(stated, 1, [])];
             end
 

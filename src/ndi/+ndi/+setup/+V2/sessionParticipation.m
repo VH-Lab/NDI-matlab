@@ -14,10 +14,12 @@ function [rels, report] = sessionParticipation(docs, sessionId, options)
 %       organisms and cultures] reads "subject") has one relation document
 %       per session it belongs to ... NDI writes it whenever a subject is
 %       added to a session");
-%     * a RIG among DOCS: the device an acquisition configuration among DOCS
-%       names by `device_id` ([every rig states its session], Jess Haley,
-%       2026-12-11: "NDI writes it when a rig is added to a session").
-%       Probes and elements are not covered.
+%     * a RIG among DOCS: the device an "epoch file format" assertion among
+%       DOCS is about ([every rig states its session], Jess Haley,
+%       2026-12-11: "NDI writes it when a rig is added to a session"; [DAQ
+%       setup is statements about the rig], 2026-12-10). No configuration
+%       names a rig: that shape is gone (2026-12-15 [configuration shape
+%       removed]). Probes and elements are not covered.
 %   DOCS is a cell of ndi.document, did2.document or structs being written
 %   into the session SESSIONID. The session index (DID-matlab
 %   did2.database.deriveSessionMembership, VIA participates_in) reads the
@@ -65,7 +67,6 @@ end
 ids = cell(1, numel(docs));
 want = {};
 stated = {};   % 'child|parent' of the participates_in relations among DOCS
-configNames = ndi.vintage.acquisitionConfigurationNames();
 for k = 1:numel(docs)
     p = ndi.v2.props(docs{k});
     ids{k} = char(did2.document.idOf(p));
@@ -79,14 +80,9 @@ for k = 1:numel(docs)
             want{end+1} = ids{k}; %#ok<AGROW>
             report.subjects = report.subjects + 1;
         end
-    elseif any(strcmp(cls, configNames))
-        dev = ndi.vintage.edgeTargets(p, 'device_id');
-        want = [want, dev]; %#ok<AGROW>
-        report.rigs = report.rigs + numel(dev);
     elseif strcmp(cls, 'assertion') && contains(jsonencode(p), 'EMPTY:0000548')
         % a rig is the device its "epoch file format" assertions are about
-        % ([DAQ setup is statements about the rig], Jess Haley, 2026-12-10):
-        % no configuration names it
+        % ([DAQ setup is statements about the rig], Jess Haley, 2026-12-10)
         dev = ndi.vintage.edgeTargets(p, 'entity_id');
         dev = dev(~ismember(dev, want));
         want = [want, dev]; %#ok<AGROW>

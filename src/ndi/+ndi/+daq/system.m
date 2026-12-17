@@ -682,15 +682,11 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 % the session's database_search scopes it
                 sq = sq & ndi.query({'base.session_id', ndi_daqsystem_obj.session.id()});
             end
-            % The name in either home: the class's own `acquisition_system.name`
-            % (did-schema #73 item 54; [carried v1 validates against NDI
-            % templates], Jess Haley, 2026-10-27) or base.name (v1, and v2
-            % documents migrated before).
-            % Under either class name: `acquisition_configuration` since
-            % [acquisition configuration renamed] (Jess Haley, 2026-11-19).
-            sq = sq & ( ndi.v2.classFieldQuery('acquisition_configuration','name','exact_string',ndi_daqsystem_obj.name,'') | ...
-                ndi.query('acquisition_system.name','exact_string',ndi_daqsystem_obj.name,'') | ...
-                ndi.query('base.name','exact_string',ndi_daqsystem_obj.name,'') );
+            % The v1 daqsystem's name (base.name). The configuration
+            % documents that held it by their own class name are gone
+            % (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-15 [configuration shape removed]).
+            sq = sq & ndi.query('base.name','exact_string',ndi_daqsystem_obj.name,'');
 
             sq = sq & ndi.query('','depends_on','filenavigator_id',ndi_daqsystem_obj.filenavigator.id()) & ...
                 ndi.query('','depends_on','daqreader_id',ndi_daqsystem_obj.daqreader.id());

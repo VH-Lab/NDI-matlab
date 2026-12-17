@@ -552,11 +552,6 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                 % THE TIME MODEL (DID-matlab #484): the old data held one
                 % manipulation per epoch (epochAnchorsOfWiring)
                 anchors = P.epochAnchorsOfWiring(S, anchor);
-                % the wiring names the rig's device entity since [acquisition
-                % system is a device entity] (Jess Haley 2026-11-19); the old
-                % manipulation named the acquisition_system pointing at it
-                sysOf = ndi.vintage.rigSystems(S, rig);
-                if isKey(sysOf, rig{1}); rig = {sysOf(rig{1})}; end
                 for a = 1:numel(anchors)
                     m = did2.build.statement('manipulation', subjectId, typeTerm, typeTerm, ...
                         'TimeReferenceIds', anchors(a), 'InstrumentId', stimId, ...
@@ -789,11 +784,8 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
                     continue;   % the v1 database beside it
                 end
                 % a migrated session holds entities (its session, its rigs'
-                % devices) in either rig shape; a rig's configuration
-                % document exists only where the schema keeps the class
-                % ([DAQ setup is statements about the rig])
-                if ~isempty(db.search(did2.query('', 'isa', 'acquisition_configuration') | ...
-                        did2.query('', 'isa', 'acquisition_system') | did2.query('', 'isa', 'entity')))
+                % devices)
+                if ~isempty(db.search(did2.query('', 'isa', 'entity')))
                     v2file = fullfile(dbs(k).folder, dbs(k).name);
                 end
                 db.close();

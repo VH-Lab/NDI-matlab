@@ -82,8 +82,7 @@ function devices = wiredDevices(session, entry, candidates)
 %WIREDDEVICES The CANDIDATES (rig device ids) the series' instrument, or an
 %   element it was derived from, is wired to on the series' epoch: a
 %   `connected to` (RO:0002170) relation, child that element, parent the
-%   device or the acquisition_system naming it by `device_id`
-%   (ndi.vintage.rigSystems), timed by a time reference onto the epoch.
+%   device, timed by a time reference onto the epoch.
 %   The derived_from walk is DID-matlab epochMint's extentSystemOf's (up to
 %   16 hops), which tied the extent to its rig.
 devices = {};
@@ -105,11 +104,7 @@ end
 if isempty(ids)
     return;
 end
-systemOf = ndi.vintage.rigSystems(session, candidates);   % device -> system
 deviceOf = containers.Map(candidates, candidates);
-for k = systemOf.keys
-    deviceOf(systemOf(k{1})) = k{1};
-end
 rels = session.database_search(elementRelationQuery('connected_to') & ...
     ndi.vintage.edgeIn('child_id', ids) & ndi.vintage.edgeIn('parent_id', deviceOf.keys()));
 for r = 1:numel(rels)

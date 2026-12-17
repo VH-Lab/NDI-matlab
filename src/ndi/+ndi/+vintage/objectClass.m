@@ -8,19 +8,17 @@ function objClass = objectClass(ndi_document_obj, ndi_session_obj)
 %   CONSTRUCTED at the read site, which is why a literal grep for it finds
 %   only the writer and reports it as unread.
 %
-%   V_eta has no such field. R1 folded every implementation class name into
-%   a `software` ENTITY, referenced by an edge -- DID-matlab
-%   +migrators_j/private/jSoftware.m is called with the implementation
-%   class as its NAME argument, so the string is `software.name` on the
-%   other end of `software_id`. So recovering the object class is a
-%   one-hop lookup rather than a field read, and it needs the session.
+%   V_eta has no such field. A migrated element's class is read from the
+%   "ndi element class" assertion about it. The one-hop lookup to a
+%   `software` entity named by `software_id` (the rig and clock
+%   configuration classes') is gone with those classes (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]).
 %
 %   Errors (all named, none silent -- an unconstructable object must not
 %   come back as empty):
 %       NDI:vintage:noObjectClassField  v1 document, field absent
-%       NDI:vintage:noSoftwareEdge      V_eta document, no software_id
-%       NDI:vintage:softwareNotFound    the edge names no readable document
-%       NDI:vintage:softwareHasNoName   the software entity carries no name
+%       NDI:vintage:notAnObjectConcept  a mapped class that is no NDI object
 %
 %   See also: ndi.vintage.map, ndi.database.fun.ndi_document2ndi_object.
 
@@ -105,78 +103,14 @@ if ~isempty(entry.object_assertion)
     return;
 end
 
-% A MAPPED CLASS THAT IS NOT AN NDI OBJECT AT ALL. `element_epoch` has a
-% map row so the three sites that index its block by v1 name can find it,
-% and v1 stores no `ndi_*_class` on it -- there is no object to build and
-% never was. Refused by NAME here rather than falling through to the
-% software hop, which would ask for `dependency_value('')` and report a
-% missing edge, blaming the document for an absence that is a property of
-% the concept.
-if isempty(entry.object_field) && isempty(entry.object_edge)
-    error('NDI:vintage:notAnObjectConcept', ...
-        ['"%s" (v1 "%s") is not an NDI object type -- ndi.vintage.map ' ...
-         'carries it for its class rename only, and v1 stored no ' ...
-         'implementation class on it. There is nothing to construct.'], ...
-        className, entry.v1_class);
-end
-
-% V_eta: one hop to the software entity.
-swId = ndi_document_obj.dependency_value(entry.object_edge, 'ErrorIfNotFound', 0);
-if isempty(swId)
-    error('NDI:vintage:noSoftwareEdge', ...
-        ['"%s" document %s carries no "%s", so the implementation class ' ...
-         'v1 stored in "%s" was not preserved and no object can be built. ' ...
-         'The migrator leaves this edge empty only when the source named ' ...
-         'no class (+migrators_j/daqsystem.m: jSoftware returns [] for an ' ...
-         'empty name).'], ...
-        className, ndi.document.idOf(props), entry.object_edge, entry.object_field);
-end
-
-% The software entity may be DATASET-level: identical software is one entity
-% at the dataset (Decided by Jess Haley, 2026-10-21 [shared entities at
-% dataset level]; ndi.migrate.internal.softwareDedup), so its session_id is the
-% dataset's, not this session's. Look in the session first, then without the
-% session restriction (ndi.session/database_search_with_dataset).
-% Both are read by the documents table's key where the session can
-% (ndi.session/database_read_id: the answers of the two searches, with no
-% query to compile -- each acquisition system's reader and navigator objects
-% ask this; NDI-matlab run 42355599591), else by the searches.
-q = ndi.v2.idQuery('exact_string', swId, '');
-swDocs = [];
-if isa(ndi_session_obj, 'ndi.session')
-    d = ndi_session_obj.database_read_id(swId);
-    if isempty(d)
-        % in the session's database under any session: the first part of
-        % database_search_with_dataset, whose dataset part adds no document
-        % with an id it already holds
-        d = ndi_session_obj.database_read_id(swId, 'AnySession', true);
-    end
-    if ~isempty(d)
-        swDocs = {d};
-    end
-end
-if ~iscell(swDocs)
-    swDocs = ndi_session_obj.database_search(q);
-    if isempty(swDocs) && isa(ndi_session_obj, 'ndi.session')
-        swDocs = ndi_session_obj.database_search_with_dataset(q);
-    end
-end
-if numel(swDocs) ~= 1
-    error('NDI:vintage:softwareNotFound', ...
-        ['"%s".%s names software document %s and %d document(s) match; ' ...
-         'the object class lives on that document'], ...
-        className, entry.object_edge, swId, numel(swDocs));
-end
-
-swProps = swDocs{1}.document_properties;
-% the `software` block, or from 2026-10-08 an `entity` of type software
-objClass = ndi.v2.blockOf(swProps, 'software', 'name');
-if isempty(objClass)
-    error('NDI:vintage:softwareHasNoName', ...
-        ['software document %s carries no `name`, and `name` is where ' ...
-         'jSoftware puts the implementation class string'], swId);
-end
-objClass = char(objClass);
+% A MAPPED CLASS THAT IS NOT AN NDI OBJECT AT ALL. `element_epoch` and
+% `epochfiles_ingested` have map rows for their class renames, and v1 stores
+% no `ndi_*_class` on them -- there is no object to build and never was.
+error('NDI:vintage:notAnObjectConcept', ...
+    ['"%s" (v1 "%s") is not an NDI object type -- ndi.vintage.map ' ...
+     'carries it for its class rename only, and v1 stored no ' ...
+     'implementation class on it. There is nothing to construct.'], ...
+    className, entry.v1_class);
 end
 
 function v = assertionValue(ndi_document_obj, ndi_session_obj, label)

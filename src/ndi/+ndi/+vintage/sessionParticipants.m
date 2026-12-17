@@ -10,12 +10,9 @@ function ids = sessionParticipants(S)
 %   Decided by Jess Haley, 2026-12-11 (did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md): [every subject states its
 %   session] (a subject's relation to each session it belongs to) and [every
-%   rig states its session] ("NDI's lookup of a session's rigs reads it":
-%   ndi.vintage.sessionRigConfigurations, read by
-%   ndi.session/daqsystem_load).
+%   rig states its session] ("NDI's lookup of a session's rigs reads it").
 %
-%   See also ndi.setup.V2.sessionParticipation,
-%   ndi.vintage.sessionRigConfigurations.
+%   See also ndi.setup.V2.sessionParticipation.
 
 arguments
     S

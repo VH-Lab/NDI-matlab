@@ -2099,7 +2099,7 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 io cell
             end
             testCase.verifyEqual(sum(ismember(classes, ...
-                ndi.vintage.acquisitionConfigurationNames())), 0, 'no acquisition configuration');
+                {'acquisition_configuration', 'acquisition_system'})), 0, 'no acquisition configuration');
             testCase.verifyEqual(sum(strcmp(classes, 'acquisition_reader')), 0, 'no reader document');
             fa = docs(cellfun(@isRigFormat, docs));
             testCase.verifyNumElements(fa, 2, 'camera1 and camera2: one epoch file format each');

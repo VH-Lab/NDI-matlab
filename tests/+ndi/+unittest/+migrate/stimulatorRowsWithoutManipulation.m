@@ -63,21 +63,9 @@ for k = 1:numel(dbs)
     catch
         continue;   % the v1 database beside it
     end
-    docs = db.search(did2.query('', 'isa', 'acquisition_configuration') | did2.query('', 'isa', 'acquisition_system'));
-    for i = 1:numel(docs)
-        c = docs{i}.toStruct();
-        sid = char(did2.schema.cache.sessionIdOf(c));
-        if isempty(sid) && ndi.v2.sessionIsStated()
-            % where membership is stated a configuration stores no session:
-            % its rig states it ("participates in" from the device_id)
-            sids = [sids, rigSessions(db, ndi.v2.edgeIds(c, 'device_id'))]; %#ok<AGROW>
-            continue;
-        end
-        sids{end+1} = sid; %#ok<AGROW>
-    end
     stated = statedRigSessions(db);   % rigs stated by their devices
     sids = [sids, stated]; %#ok<AGROW>
-    if ~isempty(docs) || ~isempty(stated); v2file = fullfile(dbs(k).folder, dbs(k).name); end
+    if ~isempty(stated); v2file = fullfile(dbs(k).folder, dbs(k).name); end
     db.close();
 end
 sids = unique(sids(~cellfun(@isempty, sids)), 'stable');
@@ -344,11 +332,6 @@ for s = 1:numel(stims)
         rig = ndi.vintage.edgeTargets(found{w}, 'parent_id');
         anchors = ndi.vintage.edgeTargets(found{w}, 'time_reference_id');
         if ~isscalar(rig); continue; end
-        % the wiring names the rig's device entity since [acquisition system
-        % is a device entity] (Jess Haley 2026-11-19); the old manipulation
-        % named the acquisition_system that points at it by `device_id`
-        sysOf = ndi.vintage.rigSystems(S, rig);
-        if isKey(sysOf, rig{1}); rig = {sysOf(rig{1})}; end
         for a = 1:numel(anchors)
             key = [stimId '|' char(anchors{a})];
             if ismember(key, have); continue; end
@@ -389,22 +372,6 @@ function R = record(R, ok, what)
 R.checks{end+1} = what;
 if ~ok
     R.mismatches{end+1} = what;
-end
-end
-
-function sids = rigSessions(db, devices)
-% the sessions the rig devices DEVICES "participate in" (RO:0000056), read
-% from the did2 database DB ([every rig states its session])
-sids = {};
-for d = reshape(devices, 1, [])
-    rels = db.search(did2.query('', 'isa', 'directed_relation') & ...
-        did2.query('', 'depends_on', 'child_id', d{1}));
-    for r = 1:numel(rels)
-        p = rels{r}.toStruct();
-        if ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'directed_relation', 'relation'), 'participates_in')
-            sids = [sids, ndi.v2.edgeIds(p, 'parent_id')]; %#ok<AGROW>
-        end
-    end
 end
 end
 

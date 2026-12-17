@@ -356,8 +356,6 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
                     end
                 end
                 sysId = ndi.vintage.edgeTargets(rels{k}, 'parent_id');
-                sysOf = ndi.vintage.rigSystems(S, sysId);
-                if ~isempty(sysId) && isKey(sysOf, sysId{1}); sysId = {sysOf(sysId{1})}; end
                 ds = '';
                 if ~isempty(child) && ~isempty(sysId)
                     ds = char(ndi.vintage.wiredDeviceString(S, [], char(sysId{1}), char(child.id()), ...
