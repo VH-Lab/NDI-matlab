@@ -159,5 +159,36 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             testCase.verifyEqual(rates(1:2), [6; 1]);
             testCase.verifyTrue(isnan(rates(3)));
         end
+        function shenStimulusValuesFollowHisSheetlet(testCase)
+            V = @ndi.setup.conv.vhlab.wang2026StimulusValues;
+            asRow = @(v) [v.BaseOri v.BaseContrast v.OrthoOri v.OrthoContrast v.PreferredC v.OrthoC v.OriRange];
+            mask = struct('imageFile', 'Center_90_PreferredC_0_OrthoC_10_OriRange_15_.bmp', ...
+                'image_Center', 90, 'image_PreferredC', 0, 'image_OrthoC', 10, 'image_OriRange', 15);
+            black = struct('imageFile', 'blank.bmp');
+            % a grating with a mask
+            v = V(struct('angle', 180, 'contrast', 0.5), mask, 90, false);
+            testCase.verifyEqual(asRow(v), [180 0.5 NaN NaN 0 10 15]);
+            % a mask with a grey screen
+            v = V(struct('angle', 90, 'contrast', 0), mask, 90, false);
+            testCase.verifyEqual(asRow(v), [NaN NaN NaN NaN 0 10 15]);
+            % a plaid: the second grating is ps_add
+            plaid = struct('angle', 90, 'contrast', 0.5, 'ps_add', struct('angle', 180, 'contrast', 0.25));
+            testCase.verifyEqual(asRow(V(plaid, black, 90, false)), [90 0.5 180 0.25 0 0 0]);
+            % a single grating at the base and at the orthogonal orientation
+            testCase.verifyEqual(asRow(V(struct('angle', 90, 'contrast', 0.5), black, 90, false)), [90 0.5 180 0 0 0 0]);
+            testCase.verifyEqual(asRow(V(struct('angle', 180, 'contrast', 0.5), black, 90, false)), [90 0 180 0.5 0 0 0]);
+            % the blank
+            testCase.verifyEqual(asRow(V(struct('angle', 90, 'contrast', 0), black, 90, true)), zeros(1, 7));
+        end
+
+        function nestedStimulusObjectsBecomeParameters(testCase)
+            % a plaid's ps_add is an object; NDI stores its parameters instead
+            p = struct('angle', 90, 'ps_add', containers.Map({'angle'}, {180}), 'name', "x", ...
+                'inner', struct('t', datetime(2017, 5, 19)));
+            q = ndi.daq.metadatareader.NewStimStims.nestedStimulusParameters(p);
+            testCase.verifyTrue(isstruct(q.ps_add));
+            testCase.verifyEqual(q.name, "x");
+            testCase.verifyTrue(isdatetime(q.inner.t));
+        end
     end
 end

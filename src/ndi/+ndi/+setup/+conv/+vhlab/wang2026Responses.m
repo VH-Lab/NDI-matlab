@@ -18,14 +18,18 @@ function T = wang2026Responses(S, options)
 %   epoch            - the stimulus epoch id
 %   stimid           - the visual stimulus number
 %   isBlank          - true for the blank (spontaneous activity; row 1 of Shen's tables)
-%   angle, contrast  - the visual grating's angle and contrast (NaN if absent)
-%   preferredC, orthoC, oriRange - the projector mask's parameters, from its
-%                      image name (NaN for a black or blank image)
+%   baseOri, baseContrast, orthoOri, orthoContrast, preferredC, orthoC, oriRange
+%                    - columns 1-7 of Shen's tables: the visual gratings (a plaid's
+%                      second grating is its 'ps_add') and the projector mask's
+%                      parameters; see ndi.setup.conv.vhlab.wang2026StimulusValues
 %   imageFile        - the projector mask's image file
 %   nTrials          - the number of presentations
 %   meanRate, semRate - mean firing rate (spikes/s) and its standard error
 %   trialRates       - the firing rate of each presentation, in presentation order
 %   visualParameters - all parameters of the visual stimulus
+%
+% The base orientation of a run (BaseOri of the visual-only stimuli) is the
+% 'Center' value of its mask names (image_Center; Shen's OriCenter).
 %
 % This function also takes name/value pairs:
 % |---------------------------|--------------------------------------------------|
@@ -93,6 +97,13 @@ function T = wang2026Responses(S, options)
         end
         lightDuration = [pTime.offset]' - [pTime.onset]';
         stimuli = unique(stimid)';
+        baseAngle = NaN;
+        for k = 1:numel(pp.stimuli)
+            if isfield(pp.stimuli(k).parameters, 'image_Center')
+                baseAngle = pp.stimuli(k).parameters.image_Center;
+                break;
+            end
+        end
 
         for n = 1:numel(neurons)
             [onset, offset, neuronEpoch] = toNeuronTime(S, visual, vTime, epochId, neurons{n});
@@ -109,17 +120,18 @@ function T = wang2026Responses(S, options)
                 r = rates(here)';
                 vParams = vp.stimuli(s).parameters;
                 pParams = pp.stimuli(projectorStimid(here(1))).parameters;
-                rows(end+1, :) = {string(neurons{n}.elementstring()), string(epochId), s, ...
-                    s == numel(vp.stimuli), field(vParams, 'angle'), field(vParams, 'contrast'), ...
-                    field(pParams, 'image_PreferredC'), field(pParams, 'image_OrthoC'), ...
-                    field(pParams, 'image_OriRange'), imageName(pParams), numel(r), mean(r), ...
+                isBlank = s == numel(vp.stimuli);
+                sv = ndi.setup.conv.vhlab.wang2026StimulusValues(vParams, pParams, baseAngle, isBlank);
+                rows(end+1, :) = {string(neurons{n}.elementstring()), string(epochId), s, isBlank, ...
+                    sv.BaseOri, sv.BaseContrast, sv.OrthoOri, sv.OrthoContrast, ...
+                    sv.PreferredC, sv.OrthoC, sv.OriRange, imageName(pParams), numel(r), mean(r), ...
                     std(r) / sqrt(numel(r)), {r}, {vParams}}; %#ok<AGROW>
             end
         end
     end
 
-    names = {'neuron', 'epoch', 'stimid', 'isBlank', 'angle', 'contrast', 'preferredC', ...
-        'orthoC', 'oriRange', 'imageFile', 'nTrials', 'meanRate', 'semRate', 'trialRates', ...
+    names = {'neuron', 'epoch', 'stimid', 'isBlank', 'baseOri', 'baseContrast', 'orthoOri', ...
+        'orthoContrast', 'preferredC', 'orthoC', 'oriRange', 'imageFile', 'nTrials', 'meanRate', 'semRate', 'trialRates', ...
         'visualParameters'};
     if isempty(rows)
         T = cell2table(cell(0, numel(names)), 'VariableNames', names);
@@ -152,14 +164,6 @@ function [onset, offset, neuronEpoch] = toNeuronTime(S, stim, presentationTime, 
     onset = tOut(1:n);
     offset = tOut(n+1:end);
     neuronEpoch = neuronRef.epoch;
-end
-
-function v = field(p, name)
-    if isfield(p, name) && isnumeric(p.(name)) && isscalar(p.(name))
-        v = double(p.(name));
-    else
-        v = NaN;
-    end
 end
 
 function s = imageName(p)

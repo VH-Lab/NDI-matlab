@@ -49,6 +49,7 @@ classdef NewStimStims < ndi.daq.metadatareader
             parameters = cell(1, numStims(ss));
             for i=1:numStims(ss)
                 p = ndi.daq.metadatareader.NewStimStims.stimParameters(get(ss,i));
+                p = ndi.daq.metadatareader.NewStimStims.nestedStimulusParameters(p);
                 if isstruct(p) && isfield(p, 'dirname') && ischar(p.dirname)
                     q = ndi.daq.metadatareader.NewStimStims.imageNameParameters(p.dirname);
                     fn = fieldnames(q);
@@ -100,6 +101,39 @@ classdef NewStimStims < ndi.daq.metadatareader
                     class(stim), ME.message);
             end
         end % stimParameters()
+
+        function p = nestedStimulusParameters(p)
+            % NESTEDSTIMULUSPARAMETERS - replace stimulus objects inside parameters by their parameters
+            %
+            % P = ndi.daq.metadatareader.NewStimStims.nestedStimulusParameters(P)
+            %
+            % Some NewStim stimuli hold another stimulus in a parameter: a plaid
+            % is a periodicstim whose 'ps_add' parameter is a second periodicstim
+            % (the added grating). An object cannot be stored in an NDI document,
+            % so each scalar field of P that holds an object is replaced by that
+            % object's parameters (see stimParameters), and the same is done inside
+            % them. For a plaid, P.ps_add.angle and P.ps_add.contrast are then the
+            % second grating's angle and contrast.
+            if ~isstruct(p) || ~isscalar(p)
+                return;
+            end
+            fn = fieldnames(p);
+            for k = 1:numel(fn)
+                v = p.(fn{k});
+                if isobject(v) && isscalar(v) && ~isstring(v) && ~isdatetime(v) && ~isduration(v)
+                    try
+                        v = ndi.daq.metadatareader.NewStimStims.stimParameters(v);
+                    catch
+                        warnState = warning('off', 'MATLAB:structOnObject');
+                        v = struct(v);
+                        warning(warnState);
+                    end
+                    p.(fn{k}) = ndi.daq.metadatareader.NewStimStims.nestedStimulusParameters(v);
+                elseif isstruct(v) && isscalar(v)
+                    p.(fn{k}) = ndi.daq.metadatareader.NewStimStims.nestedStimulusParameters(v);
+                end
+            end
+        end % nestedStimulusParameters()
 
         function q = imageNameParameters(imageFile)
             % IMAGENAMEPARAMETERS - parameters encoded in the name of a stimulus image file
