@@ -95,15 +95,16 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
         end
 
         function testTheLabelStaysOnTheObservation(testCase)
-            % Jess 2026-10-15: the label is the observation's notes after the
-            % batch pass. The NGFF multiscales name and type are read from
+            % The label is the observation's name after the batch pass
+            % ([statements have a display name], did-schema, Jess Haley,
+            % 2026-12-16; its notes from Jess 2026-10-15 until then). The NGFF multiscales name and type are read from
             % the store's .zattrs, at the location the store body records
             % ([notes are not storage covers every notes field], did-schema,
             % Jess Haley, 2026-12-15).
             d = testCase.Session.database_search(ndi.v2.idQuery('exact_string', 'pyr_ls_1'));
             testCase.assertNumElements(d, 1);
-            testCase.verifyEqual(char(ndi.v2.blockOf(d{1}.document_properties, ...
-                'statement', 'notes', '')), 'brain 7 cleared');
+            testCase.verifyEqual(ndi.unittest.vintage.TestLightsheetMigrated.storedLabel( ...
+                testCase, d{1}.document_properties), 'brain 7 cleared');
             [p, vintage] = ndi.vintage.lightsheetPyramid(d{1}, testCase.Session);
             testCase.verifyEqual(vintage, 'V_eta');
             testCase.verifyEqual(p.label, 'brain 7 cleared');
@@ -129,9 +130,9 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
                 if strcmp(ndi.document.idOf(d), 'pyr_ls_1'), obs = d; end
             end
             testCase.assertNotEmpty(obs);
-            notes = char(ndi.v2.blockOf(obs, 'statement', 'notes', ''));
-            testCase.verifyEqual(notes, 'brain 7 cleared', ...
-                'without the pass the notes are the label alone');
+            testCase.verifyEqual(ndi.unittest.vintage.TestLightsheetMigrated.storedLabel( ...
+                testCase, obs), 'brain 7 cleared', ...
+                'without the pass the name (notes, before #597) is the label alone');
             f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
             testCase.verifyTrue(any(strcmp({f.field}, 'pyramid_name')), ...
                 'without the pass the name is a carried field of the report');
@@ -244,6 +245,21 @@ classdef TestLightsheetMigrated < matlab.unittest.TestCase
     end
 
     methods (Static)
+
+        function label = storedLabel(testCase, obs)
+            %STOREDLABEL Where the migrator stored the pyramid's v1 label: the
+            %   observation's `name` ([statements have a display name],
+            %   did-schema, Jess Haley, 2026-12-16, did-schema#597), with no
+            %   notes beside it; on a DID-matlab or did-schema from before that
+            %   decision, the observation's notes.
+            label = char(ndi.v2.blockOf(obs, 'statement', 'name', ''));
+            if ~isempty(label)
+                testCase.verifyEmpty(ndi.v2.blockOf(obs, 'statement', 'notes', ''), ...
+                    'the label is not also in the notes');
+            else
+                label = char(ndi.v2.blockOf(obs, 'statement', 'notes', ''));
+            end
+        end
 
         function v1 = v1Pyramid()
             %V1PYRAMID A lightsheetZarrPyramid as makePyramid writes one from
