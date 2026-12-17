@@ -59,6 +59,10 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             for i = 1:height(T)
                 testCase.verifyEqual(sum(cellT.experimentDate == T.experimentDate(i)), T.numCells(i));
             end
+            % confirmed units: 251 on 2017-05-19 (matched to Shen's tables), the rest not yet
+            confirmed = ~isnan(cellT.unit);
+            testCase.verifyEqual(cellT.unit(confirmed), repmat(251, 6, 1));
+            testCase.verifyTrue(all(cellT.experimentDate(confirmed) == "2017-05-19"));
         end
 
         function validDirectoryPasses(testCase)
