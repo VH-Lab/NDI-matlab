@@ -138,6 +138,14 @@ classdef StacyImportTest < matlab.unittest.TestCase
             testCase.verifyEqual(idx, [1; NaN; NaN]);
         end
 
+        function epochWithoutIntervalMatchesNothing(testCase)
+            % an epoch whose interval could not be computed (2017-06-08 t00011) is NaN;
+            % it must not take any cell interval, in particular not the longest one
+            epochs = [0 100; NaN NaN; 200 300; 400 900];
+            idx = ndi.setup.conv.vhlab.matchCellIntervalsToEpochs([0 99; 150 160; 200 299; 400 899], epochs);
+            testCase.verifyEqual(idx, [1; NaN; 3; 4]);
+        end
+
         function cellNamesParse(testCase)
             [n, r, i, d] = ndi.setup.conv.vhlab.parseCellName('cell_extra10_001_251_2018_10_02');
             testCase.verifyEqual({n, r, i, d}, {'extra10', 1, 251, '2018_10_02'});
