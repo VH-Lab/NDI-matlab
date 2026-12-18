@@ -480,6 +480,32 @@ What the template does for you, and a new import should keep:
   folders under `'OutputRoot'`, linked from the dataset
   (`ndi.setup.V2.writeDataset`).
 
+- **Ids from stable source keys** (did-schema
+  `docs/plans/did_v2_go_forward_class_audit.md`, Jess Haley, 2026-12-18
+  [documents are versioned] (vii)): every document an import writes takes an
+  id derived from a key the source keeps stable (a subject's local
+  identifier, a file's path within the dataset, a row's key in the source
+  table) plus what the document is, never a random one, so a re-import
+  writes the same ids and the database can keep each re-imported document
+  as a new version of the old one (`database_update`, below) rather than as
+  a second document. `did2.convert.mintId(ROLE, SOURCEKEY)` derives such an
+  id (pass it as the builder's `'Id'`); `ndi.ido.unique_id()` and the
+  builder's default are random outside a migration. Not built yet for the
+  Haley import: its session ids (`ndi.ido.unique_id` in `import_V2`'s
+  `writeSessions`), its dataset session id (`did.ido.unique_id` when
+  `'DatasetSessionId'` is not given) and the documents built without
+  `'Id'` are random.
+
+**Versions** (the same decision). A v2 session's database keeps every write
+of a document as an immutable version: `S.database_update(doc, 'BasedOn', N,
+'Reason', why)` writes version N+1 (refused unless N is the current version),
+`S.database_retract(id, 'BasedOn', N, 'Reason', why)` withdraws a document
+without deleting it, `S.database_history(id)` and
+`S.database_read_version(id, v)` read the earlier versions,
+`S.database_release(name)` freezes the current (id, version) list, and
+`S.database_read_as_of(name, id)` and `S.database_changes_since(name)` read
+against it. Every migrated or built document is version 1.
+
 `TestTemplateImport` runs the template end to end on a tiny folder it writes,
 reads the documents back and checks every stage's denominators; copy it with
 the template and point it at your own fixture. The Haley import,
