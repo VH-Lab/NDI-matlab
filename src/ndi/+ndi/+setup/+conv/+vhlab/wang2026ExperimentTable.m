@@ -41,13 +41,13 @@ function [T, cellT] = wang2026ExperimentTable()
 % Shen Wang's tNNNNNtable.mat of the paired epoch, and every other unit at the
 % site does not. Each run folder keeps only the table of the last cell
 % analyzed there. Unit 251 matched cells 3-14 within 2-6 spikes/s and cells
-% 19-23 within 4-10 spikes/s (r >= 0.998); every other unit at those sites was
-% off by 60 spikes/s or more. Not yet confirmed:
+% 18-23 within 1.5-10 spikes/s (r >= 0.998); every other unit at those sites
+% was off by 60 spikes/s or more. Not yet confirmed:
 %   cells 1 and 2 (2017-02-17) share run t00013 and ref 1, so its one table
 %     can name only one of them (it is unit 251; unit 252 is off by 61);
 %   cells 15-17 (2017-06-02): unit 251, the only unit at each site, matches
-%     only within 15-26 spikes/s (r 0.97-0.99);
-%   cell 18 (2017-06-08, t00014): no responses were computed for the run.
+%     only within 15-26 spikes/s (r 0.97-0.99); Shen's tables for that day
+%     are the older 10-column kind, so they may predate the current sort.
 %
 % Subjects were matched to experiments from the VH Lab ferret inventory
 % (Ferrets-2026-12-16): in each case exactly one ferret owned by Shen Wang
@@ -89,7 +89,7 @@ function [T, cellT] = wang2026ExperimentTable()
         15, '2017-06-02', 't00017', 't00013',  3, NaN; ...
         16, '2017-06-02', 't00033', 't00029',  6, NaN; ...
         17, '2017-06-02', 't00038', 't00034',  7, NaN; ...
-        18, '2017-06-08', 't00014', 't00007',  2, NaN; ...
+        18, '2017-06-08', 't00014', 't00007',  2, 251; ...
         19, '2017-06-08', 't00020', 't00015',  3, 251; ...
         20, '2017-06-08', 't00029', 't00024',  4, 251; ...
         21, '2017-06-08', 't00033', 't00030',  5, 251; ...

@@ -59,9 +59,9 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             for i = 1:height(T)
                 testCase.verifyEqual(sum(cellT.experimentDate == T.experimentDate(i)), T.numCells(i));
             end
-            % confirmed units (matched to Shen's tables) are all 251; cells 1, 2 and 15-18 are not yet
+            % confirmed units (matched to Shen's tables) are all 251; cells 1, 2 and 15-17 are not yet
             confirmed = ~isnan(cellT.unit);
-            testCase.verifyEqual(cellT.cellIndex(confirmed), [3:14 19:23]');
+            testCase.verifyEqual(cellT.cellIndex(confirmed), [3:14 18:23]');
             testCase.verifyTrue(all(cellT.unit(confirmed) == 251));
         end
 
