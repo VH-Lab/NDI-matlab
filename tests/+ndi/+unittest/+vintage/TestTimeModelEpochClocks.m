@@ -15,13 +15,20 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
 %     VALUES a date clock's t0_t1 is v1's datenum, read back from the ISO
 %            text DID-matlab writes ([a datenum is written to microseconds],
 %            VH-Lab/DID-matlab#567).
+%     APPROX an approx_ clock, written as the bare clock with clock_tolerance
+%            5 s (did2.convert.epochTime), reads back with its prefix, as
+%            DID-matlab's round trip rebuilds it ([epoch date clocks fixed in
+%            the time-model pass]: "NDI's readers return v1's epoch table
+%            exactly"; did-schema #306).
 %
 %   THE FIXTURE is one v2 session written with ndi.setup.V2.createSession in
 %   the shapes DID-matlab writes (did2.convert.epochTime,
 %   did2.convert.epochDuringTime): two rigs recording one epoch. The reader's
 %   rig owns a dev_local_time and an exp_global_time time, written
 %   exp_global_time first; the other rig owns a dev_local_time time with other
-%   numbers. Its recording names the epoch's during time.
+%   numbers. Its recording names the epoch's during time. Two more epochs
+%   of the reader's rig, epoch_b and epoch_c, hold a dev_local_time time and
+%   an approx_exp_global_time and an approx_utc time respectively.
 %
 %   Filtered (never passed) unless the schema declares the time model
 %   (did2.convert.timeModel) and did2.convert.epochTime is present.
@@ -108,6 +115,27 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
             % the epoch's session, as the writers state it where membership is
             % stated (ndi.setup.V2.epochSessionLink; nothing otherwise)
             docs = [docs, ndi.setup.V2.epochSessionLink(epoch, sid)];
+            % the approx_ epochs: v1's approx_<clock>, written as the clock
+            % with clock_tolerance 5 s
+            approx = {'epoch_b', 'approx_exp_global_time'; 'epoch_c', 'approx_utc'};
+            for k = 1:size(approx, 1)
+                ep = did2.build.document('entity', ...
+                    struct(ndi.v2.flatFieldName('entity', 'type'), epochType, ...
+                    'local_identifier', approx{k, 1}), 'SessionId', sid, 'Validate', false);
+                epId = ndi.document.idOf(ep);
+                dt = did2.convert.epochTime(epId, approx{k, 2}, P.ExpT(1), P.ExpT(2), ...
+                    'Owner', dev, 'SessionId', sid);
+                lt = did2.convert.epochTime(epId, 'dev_local_time', P.DevT(1), P.DevT(2), ...
+                    'Owner', dev, 'SessionId', sid);
+                dur = did2.convert.epochDuringTime(epId, sid);
+                o = did2.build.statement('observation', 'subject_test', T('PATO:0000008'), [], ...
+                    'DataBody', true, 'AcquisitionSystemId', ndi.document.idOf(sys), ...
+                    'TimeReferenceIds', {ndi.document.idOf(dur)}, S{:}, 'ValueKind', 'velocity');
+                b = did2.build.opaqueBody(ndi.document.idOf(o), T('EDAM:format_2333'), ...
+                    'Fields', struct(ndi.v2.fieldName('filename'), 'ai_group1_seg.nbf_#'), S{:});
+                b = ndi.setup.V2.attachFile(b, 'body_data_0', bytes);
+                docs = [docs, {ep, dur, dt, lt, o, b}, ndi.setup.V2.epochSessionLink(ep, sid)]; %#ok<AGROW>
+            end
             sessionDir = fullfile(testCase.Dir, 'session');
             mkdir(sessionDir);
             testCase.Session = ndi.setup.V2.createSession(sessionDir, 'time model epoch clocks', ...
@@ -135,6 +163,32 @@ classdef TestTimeModelEpochClocks < matlab.unittest.TestCase
                 testCase.verifyEqual(A.epochclock, {'dev_local_time', 'exp_global_time'}, ...
                     ['epoch_a' what]);
                 testCase.verifyEqual(A.t0_t1, {P.DevT, P.ExpT}, ['epoch_a' what]);
+            end
+        end
+
+        function testAnApproxClockReadsBackWithItsPrefix(testCase)
+            % one case per approx_ clock the migration writes (an
+            % approx_dev_global_time is not migrated: [dev_global_time unit
+            % is measured]); epoch_a above is the exact case, unchanged
+            P = ndi.unittest.vintage.TestTimeModelEpochClocks;
+            cases = {'epoch_b', 'approx_exp_global_time'; 'epoch_c', 'approx_utc'};
+            for k = 1:size(cases, 1)
+                A = ndi.vintage.ingestedArchive(testCase.Session, P.ReaderId, cases{k, 1}, ...
+                    'Channels', false);
+                testCase.verifyEqual(A.epochclock, {'dev_local_time', cases{k, 2}}, ...
+                    [cases{k, 1} ': ' A.clock_problem]);
+                testCase.verifyEqual(A.t0_t1, {P.DevT, P.ExpT}, cases{k, 1});
+            end
+            for useIndex = [false true]
+                M = ndi.vintage.ingestedArchives(testCase.Session, P.ReaderId, ...
+                    cases(:, 1)', 'ClocksOnly', true, 'UseIndex', useIndex);
+                for k = 1:size(cases, 1)
+                    what = sprintf('%s (UseIndex %d)', cases{k, 1}, useIndex);
+                    testCase.assertTrue(isKey(M, cases{k, 1}), [what ' not read']);
+                    A = M(cases{k, 1});
+                    testCase.verifyEqual(A.epochclock, {'dev_local_time', cases{k, 2}}, what);
+                    testCase.verifyEqual(A.t0_t1, {P.DevT, P.ExpT}, what);
+                end
             end
         end
     end
