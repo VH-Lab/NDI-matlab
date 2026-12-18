@@ -42,9 +42,13 @@ function [T, cellT] = wang2026ExperimentTable()
 % site does not. Each run folder keeps only the table of the last cell
 % analyzed there. Unit 251 matched cells 3-14 within 2-6 spikes/s and cells
 % 18-23 within 1.5-10 spikes/s (r >= 0.998); every other unit at those sites
-% was off by 60 spikes/s or more. Not yet confirmed:
-%   cells 1 and 2 (2017-02-17) share run t00013 and ref 1, so its one table
-%     can name only one of them (it is unit 251; unit 252 is off by 61);
+% was off by 60 spikes/s or more. Cells 1 and 2 (2017-02-17) share run t00013
+% and ref 1; their responses in table_3_1.xls (vhlab-ssncontext-matlab) are
+% exactly ExportData 2017-02-17_t00013 and 2017-02-17_t00013_2, which units
+% 251 and 252 reproduce within 0.8 spikes/s (r 0.9999) and the other unit
+% misses by 61. (Shen's export lists the base-only and light-only stimuli
+% twice, once as contrast 0 and once as NaN, so it has 73 rows for 64 stimuli
+% and the blank.) Not yet confirmed:
 %   cells 15-17 (2017-06-02): unit 251, the only unit at each site, matches
 %     only within 15-26 spikes/s (r 0.97-0.99); Shen's tables for that day
 %     are the older 10-column kind, so they may predate the current sort.
@@ -72,8 +76,8 @@ function [T, cellT] = wang2026ExperimentTable()
     T.biologicalSex = string(T.biologicalSex);
 
     cells = { ...
-         1, '2017-02-17', 't00013', 't00006',  1, NaN; ...
-         2, '2017-02-17', 't00013', 't00006',  1, NaN; ...
+         1, '2017-02-17', 't00013', 't00006',  1, 251; ...
+         2, '2017-02-17', 't00013', 't00006',  1, 252; ...
          3, '2017-05-19', 't00013', 't00008',  2, 251; ...
          4, '2017-05-19', 't00018', 't00014',  3, 251; ...
          5, '2017-05-19', 't00023', 't00019',  4, 251; ...
