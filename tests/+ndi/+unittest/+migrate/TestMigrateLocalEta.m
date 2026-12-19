@@ -1328,6 +1328,30 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
         end
 
+        function testTheSecondPassKeepsTheBatchsRigIndex(testCase)
+            % ndi.migrate.local's second pass is a batch pass of the
+            % migration (did2.convert.sessionLedger 'pass'), so the sub-batch
+            % it folds through did2.convert.v1_to_v2 (here the decomposed
+            % presentation) is ADDED to DID-matlab's index of the batch's v1
+            % rigs instead of replacing it. epochMint reads that index for
+            % each syncrule_mapping's rigs; on B the replaced index left all
+            % 2,484 mappings v1, naming a removed syncgraph (2,484 orphans,
+            % V_eta B run 50446893155). After the run the index still holds
+            % the fixture's daq system.
+            testCase.assumeTrue(~isempty(which('did2.convert.rigFileKinds')), ...
+                'did2.convert.rigFileKinds (DID-matlab V2) is not on the path');
+            [result, ~, sysId] = runIngestedClockPresentation(testCase);
+            verifyEqual(testCase, result.secondPass.stimulusSequence.presentations_decomposed, 1, ...
+                ['the presentation was not decomposed, so its sub-batch never went ' ...
+                 'through v1_to_v2 and this test says nothing']);
+            S = did2.convert.rigFileKinds('systems');
+            ids = {};
+            if ~isempty(S); ids = {S.id}; end
+            verifyTrue(testCase, any(strcmp(ids, sysId)), sprintf( ...
+                ['the rig index lost the batch''s daq system %s after the second ' ...
+                 'pass (%d system(s) held)'], sysId, numel(ids)));
+        end
+
         function testAPresentationWithNoClockAnywhereIsCarriedAsV1(testCase)
             % the same presentation with no presentation_time.bin in the
             % store and no clock document: nothing gives its clock, and none
@@ -1595,7 +1619,7 @@ bodies = { ...
 result = runMigrate(testCase, bodies);
 end
 
-function [result, presId] = runIngestedClockPresentation(testCase)
+function [result, presId, sysId] = runIngestedClockPresentation(testCase)
 %RUNINGESTEDCLOCKPRESENTATION The runFileClockPresentation presentation with
 %   no presentation_time.bin, and the stimulator's daq system ingested: its
 %   filenavigator, daqreader and daqsystem, the epochfiles_ingested of t00001
