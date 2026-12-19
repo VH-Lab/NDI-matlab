@@ -51,7 +51,6 @@ classdef TestDid2SqliteVersions < matlab.unittest.TestCase
             S.database_add(ndi.document(d));
             testCase.verifyEqual(S.database_version(id), 1);
 
-            nStored = numel(S.database.alldocids());
             S.database_release('v1', 'Note', 'first');
             p = d;   % the next version, from the body as built
             p.local_identifier = 'mouse1b';
@@ -66,7 +65,13 @@ classdef TestDid2SqliteVersions < matlab.unittest.TestCase
                 'did2:database:staleVersion');
 
             ch = S.database_changes_since('v1');
-            testCase.verifyEqual(ch.in_release, nStored);
+            % the release froze every stored document, and an update adds
+            % or removes none (S.database is not public: the report's own
+            % denominators are compared)
+            testCase.verifyGreaterThanOrEqual(ch.in_release, 1);
+            testCase.verifyEqual(ch.now, ch.in_release);
+            testCase.verifyEmpty(ch.added);
+            testCase.verifyEmpty(ch.gone);
             testCase.verifyEqual({ch.changed.id}, {id});
             testCase.verifyEqual([ch.changed.to], 2);
 
