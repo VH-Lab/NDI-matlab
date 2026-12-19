@@ -89,6 +89,37 @@ classdef TestBodyResolver < matlab.unittest.TestCase
             testCase.verifyEqual(source, 'none');
         end
 
+        % ===== baths read the same source, 2026-12-18 ====================
+        % Decided by Jess Haley, 2026-12-18 [bath clock from the ingested
+        % epoch table] (VH-Lab/DID-matlab#701): resolveDeferred's carry-157
+        % check (ndi.migrate.internal.bathHasNoClockRecord) asks for the
+        % ingested epoch table, as the presentation caller does.
+
+        function testABathWithAnIngestedEpochTableIsNotCarriedForNoClock(testCase)
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time', 'exp_global_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            [tf, source] = ndi.migrate.internal.bathHasNoClockRecord( ...
+                bathOn('stim_1', 't00001'), r);
+            testCase.verifyFalse(tf);
+            testCase.verifyEqual(source, 'ingested_epochtable');
+            % another epoch has no table and no clock record: carried
+            [tf, source] = ndi.migrate.internal.bathHasNoClockRecord( ...
+                bathOn('stim_1', 't00002'), r);
+            testCase.verifyTrue(tf);
+            testCase.verifyEqual(source, 'none');
+        end
+
+        function testABathWithNoEpochOrNoStimulatorIsNotThisCase(testCase)
+            r = ndi.migrate.internal.bodyResolver({stimulatorInSession('stim_1', 'sess_A')});
+            [tf, source] = ndi.migrate.internal.bathHasNoClockRecord(bathOn('stim_1', ''), r);
+            testCase.verifyFalse(tf);
+            testCase.verifyEqual(source, '');
+            [tf, source] = ndi.migrate.internal.bathHasNoClockRecord(bathOn('', 't00001'), r);
+            testCase.verifyFalse(tf);
+            testCase.verifyEqual(source, '');
+        end
+
         function testAClockRecordWinsOverTheIngestedEpochTable(testCase)
             rec = elementEpochClock('stim_1', 't00001', 'exp_global_time');
             rec.base.session_id = 'sess_A';
@@ -491,6 +522,17 @@ ing.epochid = struct('epochid', epochName);
 ing.daqreader_epochdata_ingested = struct('epochtable', ...
     struct('epochclock', {clocks}, 't0_t1', [0 100]));
 bodies = {sys, efi, ing};
+end
+
+function b = bathOn(stimulatorId, epochName)
+%BATHON A v1 stimulus_bath of STIMULATORID on epoch EPOCHNAME ('' for none).
+if isempty(stimulatorId)
+    b = docBody('stimulus_bath', 'bath_1');
+else
+    b = docBody('stimulus_bath', 'bath_1', {'stimulus_element_id', stimulatorId});
+end
+b.base.session_id = 'sess_A';
+b.epochid = struct('epochid', epochName);
 end
 
 function b = docBody(className, id, varargin)
