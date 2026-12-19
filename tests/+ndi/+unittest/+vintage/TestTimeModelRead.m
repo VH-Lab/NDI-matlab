@@ -19,6 +19,10 @@ classdef TestTimeModelRead < matlab.unittest.TestCase
 %   #567), [origin relations are RO and BFO terms], T6 [an epoch's main
 %   clock is its seconds clock] (the fixed clock order) and T7 [every epoch
 %   clock time names its system's device] (attribution by clock_owner_id).
+%   An approx_ clock (clock_tolerance 5 s on utc, dev_global_time or
+%   exp_global_time) reads back with its prefix, as DID-matlab's round trip
+%   rebuilds it (did-schema #306, [epoch date clocks fixed in the time-model
+%   pass]: "NDI's readers return v1's epoch table exactly").
 %
 %   Filtered (never passed) when did2.build.datetimeReading (DID-matlab V2,
 %   #575) is not on the path.
@@ -108,6 +112,98 @@ classdef TestTimeModelRead < matlab.unittest.TestCase
             testCase.verifyFalse(r.reading);
             testCase.verifyEqual(r.shape, 'new');
             testCase.verifyEqual(r.onto, {'ep'});
+        end
+
+        function testAnApproxUtcReadsBackWithItsPrefix(testCase)
+            % [epoch date clocks fixed in the time-model pass]: "NDI's readers
+            % return v1's epoch table exactly". v1's approx_utc is migrated as
+            % utc with clock_tolerance 5 s (did2.convert.epochTime) and comes
+            % back as approx_utc, as DID-matlab's round trip rebuilds it
+            % (did2.convert.roundtrip.daqreader_mfdaq_epochdata_ingested)
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            p = newTime('ta1', 'ep', 'Datetime', {[isoOf(P.ExpT(1)) 'Z'], [isoOf(P.ExpT(2)) 'Z']});
+            p.time_reference.clock_tolerance = struct('seconds', 5);
+            r = ndi.v2.timeClock(p);
+            testCase.verifyTrue(r.ok);
+            testCase.verifyEqual(r.clock, 'approx_utc');
+            testCase.verifyEqual([r.t0 r.t1], P.ExpT);   % the numbers are unchanged
+        end
+
+        function testAnApproxExpGlobalTimeReadsBackWithItsPrefix(testCase)
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            p = newTime('ta2', 'ep', 'Datetime', {isoOf(P.ExpT(1)), isoOf(P.ExpT(2))});
+            p.time_reference.clock_tolerance = struct('seconds', 5);
+            r = ndi.v2.timeClock(p);
+            testCase.verifyTrue(r.ok);
+            testCase.verifyEqual(r.clock, 'approx_exp_global_time');
+            testCase.verifyEqual([r.t0 r.t1], P.ExpT);
+        end
+
+        function testAnApproxDevGlobalTimeReadsBackWithItsPrefix(testCase)
+            p = newTime('ta3', 'ep', 'Seconds', [10 20], 'Origin', 'dev', 'Owner', 'dev');
+            p.time_reference.clock_tolerance = struct('seconds', 5);
+            r = ndi.v2.timeClock(p);
+            testCase.verifyEqual(r.clock, 'approx_dev_global_time');
+            testCase.verifyEqual([r.t0 r.t1], [10 20]);
+        end
+
+        function testTodaysShapeReadsAnApproxClockWithItsPrefix(testCase)
+            % today's relative_time_reference keeps clock_tolerance on its
+            % time_reference block, where the round trip reads it
+            for c = {'utc', 'exp_global_time', 'dev_global_time'}
+                p = oldTime('a2', 'ep', c{1}, 738328.5, 0.001);
+                p.time_reference = struct('clock_tolerance', struct('seconds', 5));
+                r = ndi.v2.timeClock(p);
+                testCase.verifyEqual(r.clock, ['approx_' c{1}], c{1});
+                testCase.verifyEqual([r.t0 r.t1], [738328.5 738328.501], c{1});
+            end
+        end
+
+        function testAnInlineApproxTimeReadsWithItsPrefix(testCase)
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            t = newTime('t_utc', 'ep', 'Datetime', {[isoOf(P.ExpT(1)) 'Z'], [isoOf(P.ExpT(2)) 'Z']}, ...
+                'Owner', 'dev');
+            t.time_reference.clock_tolerance = struct('seconds', 5);
+            r = ndi.v2.timeClock(inlineObservation(t));
+            testCase.verifyTrue(r.ok);
+            testCase.verifyEqual(r.clock, 'approx_utc');
+        end
+
+        function testOnlyAFiveSecondToleranceOnAGlobalClockIsApprox(testCase)
+            % the exact cases are unchanged: no tolerance, a tolerance other
+            % than 5 s, and 5 s on dev_local_time (NDI has no
+            % approx_dev_local_time clock type to rebuild)
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            utc = {[isoOf(P.ExpT(1)) 'Z'], [isoOf(P.ExpT(2)) 'Z']};
+            r = ndi.v2.timeClock(newTime('te1', 'ep', 'Datetime', utc));
+            testCase.verifyEqual(r.clock, 'utc');
+            p = newTime('te2', 'ep', 'Datetime', utc);
+            p.time_reference.clock_tolerance = struct('seconds', 1);
+            testCase.verifyEqual(ndi.v2.timeClock(p).clock, 'utc');
+            p = newTime('te3', 'ep', 'Datetime', utc);
+            p.time_reference.clock_tolerance = struct('seconds', 0);
+            testCase.verifyEqual(ndi.v2.timeClock(p).clock, 'utc');
+            p = newTime('te4', 'ep', 'Seconds', P.DevT, 'Origin', 'ep', 'Owner', 'dev');
+            p.time_reference.clock_tolerance = struct('seconds', 5);
+            testCase.verifyEqual(ndi.v2.timeClock(p).clock, 'dev_local_time');
+            r = ndi.v2.timeClock(oldTime('a3', 'ep', 'exp_global_time', 738328.5, 0.001));
+            testCase.verifyEqual(r.clock, 'exp_global_time');
+        end
+
+        function testAnApproxSeriesReadsItsClockWithItsPrefix(testCase)
+            % through ndi.vintage.epochSeries: the epoch table names v1's clock
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            own = newTime('t_dev', 'ep', 'Seconds', P.DevT, 'Origin', 'ep', 'Owner', 'dev');
+            exp = newTime('t_exp', 'ep', 'Datetime', {isoOf(P.ExpT(1)), isoOf(P.ExpT(2))}, ...
+                'Owner', 'dev');
+            exp.time_reference.clock_tolerance = struct('seconds', 5);
+            [obs, lookup] = seriesFixture(own);
+            s = ndi.vintage.epochSeries({obs}, lookup, ...
+                'FramedBy', @(ids) containers.Map({'ep'}, {{exp, own}}));
+            testCase.assertNumElements(s, 1);
+            testCase.verifyEqual(cellfun(@(c) c.type, s.epoch_clock, 'UniformOutput', false), ...
+                {'dev_local_time', 'approx_exp_global_time'});
+            testCase.verifyEqual(s.t0_t1, {P.DevT, P.ExpT});
         end
 
         function testTimeOfReadsAnInstantWithItsCellTolerance(testCase)
