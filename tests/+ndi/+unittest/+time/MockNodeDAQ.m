@@ -10,11 +10,17 @@ classdef MockNodeDAQ < ndi.daq.system.mfdaq
         Files = {}
     end
     methods
-        function obj = MockNodeDAQ(name, files)
+        function obj = MockNodeDAQ(name, files, deviceId)
+            % MockNodeDAQ(NAME, FILES, DEVICEID): with DEVICEID, the system's
+            % navigator names that rig device (acquisitionSystemId), as a
+            % migrated rig's does (ndi.unittest.time.MockDeviceNavigator)
             obj = obj@ndi.daq.system.mfdaq();   % the 0-argument constructor
             if nargin > 0
                 obj.name = name;
                 obj.Files = files;
+            end
+            if nargin > 2
+                obj.filenavigator = ndi.unittest.time.MockDeviceNavigator(deviceId);
             end
         end
         function [nodes, underlyingnodes] = epochnodes(obj)
