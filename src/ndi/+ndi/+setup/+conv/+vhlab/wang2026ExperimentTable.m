@@ -46,7 +46,10 @@ function [T, cellT] = wang2026ExperimentTable()
 % and ref 1; their responses in table_3_1.xls (vhlab-ssncontext-matlab) are
 % exactly ExportData 2017-02-17_t00013 and 2017-02-17_t00013_2, which units
 % 251 and 252 reproduce within 0.8 spikes/s (r 0.9999) and the other unit
-% misses by 61. (Shen's export lists the base-only and light-only stimuli
+% misses by 61. Shen kept cell 2's table in a copy of the run folder,
+% 2017-02-17/t00013_2 (not an NDI epoch); it too equals table_3_1.xls. For
+% every cell, table_3_1.xls equals the tNNNNNtable.mat of its paired epoch,
+% so the paper used the "light" window. (Shen's export lists the base-only and light-only stimuli
 % twice, once as contrast 0 and once as NaN, so it has 73 rows for 64 stimuli
 % and the blank.) Not yet confirmed:
 %   cells 15-17 (2017-06-02): unit 251, the only unit at each site, matches

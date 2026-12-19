@@ -146,7 +146,11 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             light = [1; 1; 1];
             stimid = [1; 80; 90];
             w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid);
-            % CrossSuppressionTable: onset + 0.5 to onset + light; the blank to its offset
+            % Shen's saved tables: onset + 0.5 to onset + light, the blank too
+            testCase.verifyEqual(w, [10.5 11; 20.5 21; 30.5 31]);
+            % the archived CrossSuppressionTable.m: the blank to its visual offset
+            w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
+                'BlankEnd', "visualOffset");
             testCase.verifyEqual(w, [10.5 11; 20.5 21; 30.5 32]);
             w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
                 'Window', "afterLight");

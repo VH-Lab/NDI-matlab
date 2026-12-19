@@ -15,8 +15,17 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
 % (vhlab-ssncontext-matlab/legacy/Shen_packages):
 %
 % 'light' (CrossSuppressionTable.m; the default):
-%     from 0.5 s after the visual onset to the visual onset + LIGHTDURATION.
-%     For the blank stimulus the window ends at the visual offset instead.
+%     from 0.5 s after the visual onset to the visual onset + LIGHTDURATION,
+%     for the blank as for every other stimulus. The archived
+%     CrossSuppressionTable.m ends the blank's window at the visual offset
+%     instead, but the tables Shen saved (and the paper's table_3_1.xls) were
+%     not made that way: from 2017-05-19 on, his blank trial rates are whole
+%     multiples of 1/0.52 spikes/s, i.e. counts in a window that ends with the
+%     ~1 s light, not with the 2 s visual stimulus. (His 2017-02-17 blank rates
+%     fit a window ending at the visual offset, ~5 s; there the light is
+%     expected to last as long as the visual stimulus, so both give the same
+%     window.)
+%     BlankEnd "visualOffset" gives the archived code's window.
 %
 % 'afterLight' (CrossSuppressionTable_after1s.m):
 %     for the stimuli in AfterLightStimuli and for the blank, from the visual
@@ -37,10 +46,14 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
 % |                           |   Window "afterLight" (in Shen's code, 1-72)     |
 % | LightOnsetSkip (0.5)      | Time after the visual onset that the "light"     |
 % |                           |   window starts                                  |
+% | BlankEnd ("light")        | Where the blank's "light" window ends: "light"   |
+% |                           |   (onset + LIGHTDURATION, as in Shen's saved     |
+% |                           |   tables) or "visualOffset" (as in the archived  |
+% |                           |   CrossSuppressionTable.m)                       |
 %
 % Example:
 %   w = ndi.setup.conv.vhlab.wang2026ResponseWindows([10 20], [12 22], [1 1], [1 2]);
-%   % w = [10.5 11; 20.5 22] (stimulus 2 is the blank)
+%   % w = [10.5 11; 20.5 21] (stimulus 2 is the blank)
 %
 % See also: ndi.setup.conv.vhlab.wang2026Responses
 
@@ -53,6 +66,7 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
         options.BlankStimid double {mustBeScalarOrEmpty} = []
         options.AfterLightStimuli (1,:) double = 1:72
         options.LightOnsetSkip (1,1) double {mustBeNonnegative} = 0.5
+        options.BlankEnd (1,1) string {mustBeMember(options.BlankEnd, ["light", "visualOffset"])} = "light"
     end
 
     n = numel(visualOnset);
@@ -72,7 +86,9 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
         case "light"
             windows(:, 1) = visualOnset + options.LightOnsetSkip;
             windows(:, 2) = visualOnset + lightDuration;
-            windows(isBlank, 2) = visualOffset(isBlank);
+            if options.BlankEnd == "visualOffset"
+                windows(isBlank, 2) = visualOffset(isBlank);
+            end
         case "afterLight"
             after = isBlank | ismember(stimid, options.AfterLightStimuli);
             windows(after, 1) = visualOnset(after) + lightDuration(after);
