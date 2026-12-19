@@ -400,7 +400,13 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % their units (carry-155, [Dab bath units are Dabrowska's]) and
             % the other 433 because no clock record gives their
             % stimulator's epoch (carry-157,
-            % testBathsWithNoClockRecordAreCarriedAsV1). So no Dab element's
+            % testBathsTakeTheirClockFromTheIngestedEpochTable). Since
+            % [bath clock from the ingested epoch table] (Jess Haley,
+            % 2026-12-18) 432 of the 433 take their clock from the ingested
+            % epoch table; in Dab run job 155664707086 (2026-12-19) 79 of
+            % them are carried for an unmapped chemical (carry-180) and the
+            % rest are still not left as bath manipulations (this test passed
+            % unchanged there). So no Dab element's
             % subject is read from a presentation or a bath, and every
             % stimulator's subject is carried (read back from the carried
             % fields, checked below). The bath rule itself is
@@ -547,10 +553,18 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             verifyEqual(testCase, r.baths_carried_unread_unit, numel(expected));
             % the carry-155 rows exactly; since audit batch 2 (b) (2026-11-26)
             % the step also records carry-157 rows, checked by
-            % testBathsWithNoClockRecordAreCarriedAsV1
+            % testBathsTakeTheirClockFromTheIngestedEpochTable
             is155 = strcmp({r.carry_rows.row}, 'carry-155');
             verifyEqual(testCase, sort({r.carry_rows(is155).id}), sort(expected));
-            verifyTrue(testCase, all(ismember({r.carry_rows.row}, {'carry-155', 'carry-157'})));
+            % CHANGED 2026-12-19 for [bath clock from the ingested epoch
+            % table] (Jess Haley, 2026-12-18; VH-Lab/DID-matlab#701): the
+            % baths that now pass the clock check reach the chemical check, so
+            % the step also records carry-180 rows ([NDI's bath converter
+            % carries an unmapped chemical], 2026-11-30): 79 in Dab run job
+            % 155664707086 on e15ccbfff ("a chemical no table maps and the
+            % term registry does not hold (carry-180): 79 of 1605").
+            verifyTrue(testCase, all(ismember({r.carry_rows.row}, ...
+                {'carry-155', 'carry-157', 'carry-180'})));
             dst = destinationBodies(testCase.Result.destination);
             stamp = containers.Map('KeyType', 'char', 'ValueType', 'char');
             for k = 1:numel(dst)
@@ -566,18 +580,30 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             end
         end
 
-        function testBathsWithNoClockRecordAreCarriedAsV1(testCase)
+        function testBathsTakeTheirClockFromTheIngestedEpochTable(testCase)
             % [one-reading quick answers] Q2 and [no invented values] (Jess
             % Haley, 2026-10-26, did-schema did_v2_go_forward_class_audit.md;
             % built in NDI 2026-11-26, audit batch 2 (b)): a bath whose epoch
             % has no clock record for its stimulator is carried as v1
-            % (carry-157), not anchored on an assumed 'dev_local_time'. In the
-            % Dab v1 bodies no (stimulator, epoch) pair of a bath has an
-            % element_epoch or an epochclocktimes (1,605 of 1,605, measured
-            % 2026-11-26), so every bath the unit check does not carry
-            % (carry-155) is carried here: DID-matlab's resolveDeferredBaths
-            % carries the same 433 (#325). EXPECTED is computed from the v1
-            % bodies directly, not through the resolver under test.
+            % (carry-157), not anchored on an assumed 'dev_local_time'.
+            % INVERTED 2026-12-19 for Jess Haley's decision of 2026-12-18
+            % [bath clock from the ingested epoch table] (did-schema
+            % did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#701): a
+            % clock record, then the ingested epoch table of the daq system
+            % whose probe map names the stimulator, then the fallbacks, as for
+            % stimulus presentations. Until then this test
+            % (testBathsWithNoClockRecordAreCarriedAsV1) expected every bath
+            % the unit check does not carry to be carried here, because no
+            % (stimulator, epoch) pair of a Dab bath has an element_epoch or
+            % an epochclocktimes (1,605 of 1,605, measured 2026-11-26): 433,
+            % as DID-matlab's resolveDeferredBaths carried them (#325). Now a
+            % bath is carried here only when the ingested epoch table gives
+            % no clock either. Measured 2026-12-19 on the Dab v1 bodies (the
+            % resolver under Octave): 1,604 of 1,605 baths have a matching
+            % table naming dev_local_time and exp_global_time; the one that
+            % does not has no epochfiles_ingested for its epoch. EXPECTED is
+            % computed from the v1 bodies directly (ingestedTableClocks), not
+            % through the resolver under test.
             clockKeys = containers.Map('KeyType', 'char', 'ValueType', 'logical');
             baths = {};
             for k = 1:numel(testCase.Bodies)
@@ -600,7 +626,9 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                     baths{end+1} = jsondecode(txt); %#ok<AGROW>
                 end
             end
+            tableKeys = ingestedTableClocks(testCase.Bodies);
             expected = {};
+            fromTable = {};
             for k = 1:numel(baths)
                 b = baths{k};
                 if ~isempty(ndi.migrate.internal.bathUnreadUnitRows(b))
@@ -610,21 +638,40 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 st = char(edgeOf(b, 'stimulus_element_id'));
                 if ~isempty(ep) && ~isempty(st) && ~isKey(clockKeys, [st '|' ep]) ...
                         && ~isKey(clockKeys, ['*|' ep])
-                    expected{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
+                    if isKey(tableKeys, [st '|' ep])
+                        fromTable{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
+                    else
+                        expected{end+1} = char(ndi.document.idOf(b)); %#ok<AGROW>
+                    end
                 end
             end
             r = testCase.Result.secondPass.deferred;
             assertNotEmpty(testCase, r, 'resolveDeferred reported nothing');
             fprintf(['\n  BATHS WITH NO CLOCK RECORD (Dab)\n    baths read %d; deferrals ' ...
-                'read %d; with no clock record for their stimulator''s epoch %d; ' ...
-                'carried as v1 (carry-157) %d\n'], numel(baths), r.deferred_seen, ...
-                numel(expected), r.baths_carried_no_clock);
+                'read %d; with no clock record but an ingested epoch table %d ' ...
+                '(clock from the table %d); with neither %d; carried as v1 ' ...
+                '(carry-157) %d\n'], numel(baths), r.deferred_seen, ...
+                numel(fromTable), r.baths_clock_from_epochtable, numel(expected), ...
+                r.baths_carried_no_clock);
             verifyGreaterThan(testCase, numel(baths), 0, 'the denominator: no Dab bath was read');
-            verifyGreaterThan(testCase, numel(expected), 0, ...
-                'no Dab bath lacks a clock record: this checks nothing');
+            verifyGreaterThan(testCase, numel(fromTable), 0, ...
+                'no Dab bath has an ingested epoch table: this checks nothing');
+            verifyEqual(testCase, r.baths_clock_from_epochtable, numel(fromTable));
             verifyEqual(testCase, r.baths_carried_no_clock, numel(expected));
             is157 = strcmp({r.carry_rows.row}, 'carry-157');
             verifyEqual(testCase, sort({r.carry_rows(is157).id}), sort(expected));
+            % what became of the baths with a table clock, printed for the
+            % record (2026-12-19): the chemical check (carry-180) and the
+            % epoch anchor fold (no epoch time on their clock, carry-157)
+            fold = testCase.Result.secondPass.epochAnchorFold;
+            if isstruct(fold) && isfield(fold, 'bath_anchors_seen') ...
+                    && isfield(fold, 'carried_no_epoch_time')
+                fprintf(['    with a table clock %d: carried for an unmapped chemical ' ...
+                    '(carry-180) %d of the step''s %d; epoch anchor fold: bath anchors ' ...
+                    'seen %d, carried for no epoch time (carry-157) %d\n'], ...
+                    numel(fromTable), r.baths_carried_unmapped_chemical, ...
+                    r.deferred_seen, fold.bath_anchors_seen, fold.carried_no_epoch_time);
+            end
             dst = destinationBodies(testCase.Result.destination);
             stamp = containers.Map('KeyType', 'char', 'ValueType', 'char');
             for k = 1:numel(dst)
@@ -897,12 +944,25 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % MOVED BY 433 for [one-reading quick answers] Q2 (Jess Haley,
             % 2026-10-26; built in NDI 2026-11-26, audit batch 2 (b)): the
             % 433 Dab baths with no clock record for their stimulator's epoch
-            % (testBathsWithNoClockRecordAreCarriedAsV1) are carried as v1
+            % (then testBathsWithNoClockRecordAreCarriedAsV1) are carried as v1
             % (carry-157), so no bath manipulation is written for the map to
             % re-attribute: epoch statements examined and matched, documents
             % re-attributed and re-attributions applied each -433, and
             % formulation_manipulation 433 -> 0 (Dab run 45766472707 on
             % 869fb064: 4763, 4737, 5336, 5336, 0).
+            % NOT MOVED for [bath clock from the ingested epoch table] (Jess
+            % Haley, 2026-12-18; VH-Lab/DID-matlab#701), measured 2026-12-19
+            % in Dab run job 155664707086 on e15ccbfff: 432 of those 433
+            % baths now take their clock from the ingested epoch table
+            % (testBathsTakeTheirClockFromTheIngestedEpochTable), 79 of them
+            % are carried for an unmapped chemical (carry-180), and none of
+            % the rest is left a bath manipulation: these counts and
+            % testObservesRetirementIsCounted (bath_manipulations 0,
+            % named_by_bath 0) passed unchanged in that run. The step count
+            % fell from 19385 to 18578 documents at resolveEpochAnchorFold,
+            % the fold carrying the assembled baths (carry-157); the count
+            % the fold carries is printed by
+            % testBathsTakeTheirClockFromTheIngestedEpochTable.
             % MOVED BY 13 for the probe-map subject rule (Jess Haley,
             % 2026-11-26, on #1309: "This is malformed v1", then "Yes";
             % built by DID-matlab's +migrators_j/element.m, carry-170): the
@@ -1485,6 +1545,96 @@ if ischar(r) || (isstring(r) && isscalar(r))
     t = strtrim(char(r));
 elseif (isnumeric(r) || islogical(r)) && isscalar(r)
     if r == round(r); t = int2str(r); else; t = num2str(r, 17); end
+end
+end
+
+function hits = ingestedTableClocks(texts)
+%INGESTEDTABLECLOCKS '<element id>|<epoch id>' -> true for each v1 element
+%   whose epoch an ingested epoch table gives a clock, read from the v1 JSON
+%   TEXTS directly ([bath clock from the ingested epoch table], Jess Haley,
+%   2026-12-18): an epochfiles_ingested of that epoch in the element's
+%   session whose epochprobemap has a row with the element's name, reference
+%   and type; a daqsystem naming its filenavigator; that system's
+%   daqreader's daqreader_*_epochdata_ingested for the epoch, naming
+%   dev_local_time or exactly one clock.
+hits = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+els = {}; efis = {}; readers = containers.Map('KeyType', 'char', 'ValueType', 'any');
+tables = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(texts)
+    t = texts{k};
+    if ~(contains(t, '"element"') || contains(t, '"epochfiles_ingested"') ...
+            || contains(t, '"daqsystem"') || contains(t, '"daqreader_epochdata_ingested"'))
+        continue;
+    end
+    b = jsondecode(t);
+    cn = b.document_class.class_name;
+    if strcmp(cn, 'element') && isfield(b, 'element')
+        els{end+1} = b; %#ok<AGROW>
+    elseif strcmp(cn, 'epochfiles_ingested')
+        efis{end+1} = b; %#ok<AGROW>
+    elseif isfield(b, 'daqsystem')
+        nav = char(edgeOf(b, 'filenavigator_id'));
+        if isKey(readers, nav); readers(nav) = [readers(nav), {char(edgeOf(b, 'daqreader_id'))}];
+        else; readers(nav) = {char(edgeOf(b, 'daqreader_id'))}; end
+    elseif isfield(b, 'daqreader_epochdata_ingested')
+        c = b.daqreader_epochdata_ingested.epochtable.epochclock;
+        if ischar(c); c = {c}; end
+        key = [char(edgeOf(b, 'daqreader_id')) '|' char(b.epochid.epochid)];
+        if isKey(tables, key); tables(key) = [tables(key), c(:)'];
+        else; tables(key) = c(:)'; end
+    end
+end
+% session|epoch|name|reference|type -> the clocks found
+rowClocks = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(efis)
+    b = efis{k};
+    ep = char(b.epochfiles_ingested.epoch_id);
+    nav = char(edgeOf(b, 'filenavigator_id'));
+    if ~isKey(readers, nav); continue; end
+    clocks = {};
+    rs = readers(nav);
+    for r = 1:numel(rs)
+        if isKey(tables, [rs{r} '|' ep]); clocks = [clocks, tables([rs{r} '|' ep])]; end %#ok<AGROW>
+    end
+    if isempty(clocks); continue; end
+    lines = strsplit(char(b.epochfiles_ingested.epochprobemap), newline);
+    lines = lines(~cellfun(@(x) isempty(strtrim(x)), lines));
+    if numel(lines) < 2; continue; end
+    h = strtrim(strsplit(lines{1}, char(9)));
+    iN = find(strcmp(h, 'name'), 1); iR = find(strcmp(h, 'reference'), 1);
+    iT = find(strcmp(h, 'type'), 1);
+    if isempty(iN) || isempty(iR) || isempty(iT); continue; end
+    for q = 2:numel(lines)
+        c = strtrim(strsplit(lines{q}, char(9)));
+        if numel(c) < max([iN iR iT]); continue; end
+        rk = strjoin({char(b.base.session_id), ep, c{iN}, c{iR}, c{iT}}, '|');
+        if isKey(rowClocks, rk); rowClocks(rk) = [rowClocks(rk), clocks];
+        else; rowClocks(rk) = clocks; end
+    end
+end
+% each element's epochs whose clocks give one clock
+byProbe = containers.Map('KeyType', 'char', 'ValueType', 'any');
+rks = keys(rowClocks);
+for k = 1:numel(rks)
+    parts = strsplit(rks{k}, '|');
+    pk = strjoin(parts([1 3 4 5]), '|');
+    entry = struct('epoch', parts{2}, 'clocks', {unique(rowClocks(rks{k}))});
+    if isKey(byProbe, pk); byProbe(pk) = [byProbe(pk), entry]; else; byProbe(pk) = entry; end
+end
+for k = 1:numel(els)
+    b = els{k};
+    ref = b.element.reference;
+    if isnumeric(ref); ref = num2str(ref); end
+    pk = strjoin({char(b.base.session_id), strtrim(char(b.element.name)), strtrim(char(ref)), ...
+        strtrim(char(b.element.type))}, '|');
+    if ~isKey(byProbe, pk); continue; end
+    entries = byProbe(pk);
+    for e = 1:numel(entries)
+        c = entries(e).clocks;
+        if any(strcmp(c, 'dev_local_time')) || numel(c) == 1
+            hits([char(b.base.id) '|' entries(e).epoch]) = true;
+        end
+    end
 end
 end
 

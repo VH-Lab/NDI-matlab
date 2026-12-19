@@ -43,8 +43,12 @@ function resolver = bodyResolver(bodies)
 %         did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1452): the
 %         stimulator's clock is read from a clock record, then the ingested
 %         epoch table, then presentation_time.bin (ndi.migrate.local
-%         resolveStimulusPresentations reads the file). Only the
-%         presentation caller asks for it; the bath caller does not.
+%         resolveStimulusPresentations reads the file). The presentation
+%         caller asks for it, and so do the bath callers (stimulusBathToBath
+%         and resolveDeferred's carry-157 check): Jess Haley's decision of
+%         2026-12-18 [bath clock from the ingested epoch table]
+%         (VH-Lab/DID-matlab#701), as DID-matlab's resolveDeferredBaths
+%         reads it.
 %
 %     resolver.subjectsForPresentation(presentationId)
 %         The animal subject_id(s) a stimulus_presentation was shown to,

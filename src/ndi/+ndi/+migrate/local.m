@@ -2415,11 +2415,20 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
 %
 %   REPORT, denominators first: deferred_seen (the deferrals this step
 %   read), baths_carried_unread_unit, baths_carried_no_clock,
+%   baths_clock_from_epochtable (the baths whose clock the ingested epoch
+%   table gives: Decided by Jess Haley, 2026-12-18 [bath clock from the
+%   ingested epoch table], did-schema did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#701: a clock record, then the ingested epoch table of
+%   the daq system whose probe map names the stimulator, then the
+%   fallbacks, as for stimulus presentations; bodyResolver
+%   epochClockOfElement(..., 'IngestedEpochTable', true), as DID-matlab's
+%   resolveDeferredBaths reads it),
 %   baths_carried_unmapped_chemical, baths_chemicals_not_measured, and
 %   carry_rows {id, row, dependency} (secondPassCarryRows reads them).
     bathAnchors = [];
     report = struct('deferred_seen', 0, 'baths_carried_unread_unit', 0, ...
-        'baths_carried_no_clock', 0, 'baths_carried_unmapped_chemical', 0, ...
+        'baths_carried_no_clock', 0, 'baths_clock_from_epochtable', 0, ...
+        'baths_carried_unmapped_chemical', 0, ...
         'baths_chemicals_not_measured', 0, ...
         'carry_rows', struct('id', {}, 'row', {}, 'dependency', {}));
     q = convertResult.quarantine;
@@ -2452,7 +2461,11 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
                 end
                 % [one-reading quick answers] Q2: no clock record, carried
                 % carry-register: carry-157
-                if bathHasNoClockRecord(v1Body, resolver)
+                [noClock, clockSource] = ndi.migrate.internal.bathHasNoClockRecord(v1Body, resolver);
+                if strcmp(clockSource, 'ingested_epochtable')
+                    report.baths_clock_from_epochtable = report.baths_clock_from_epochtable + 1;
+                end
+                if noClock
                     if isfield(v1Body, 'document_class') && isstruct(v1Body.document_class)
                         v1Body.document_class.schema_version = 'did_v1';
                     end
@@ -2516,6 +2529,9 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
     fprintf(['[migrate step]   deferred baths carried as v1, no clock record for ' ...
         'the stimulator''s epoch (carry-157): %d of %d deferral(s) read\n'], ...
         report.baths_carried_no_clock, report.deferred_seen);
+    fprintf(['[migrate step]   deferred baths whose clock is the ingested epoch ' ...
+        'table''s (no clock record for the stimulator''s epoch): %d of %d ' ...
+        'deferral(s) read\n'], report.baths_clock_from_epochtable, report.deferred_seen);
     fprintf(['[migrate step]   deferred baths carried as v1, a chemical no table ' ...
         'maps and the term registry does not hold (carry-180): %d of %d ' ...
         'deferral(s) read; chemicals not measured (no term registry): %d\n'], ...
@@ -2534,28 +2550,6 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
     convertResult.migrated = [convertResult.migrated, sub.migrated];
     convertResult.quarantine = [q(keep), sub.quarantine];
     convertResult.summary = recountSummary(convertResult);
-end
-
-function tf = bathHasNoClockRecord(v1Body, resolver)
-% A stimulus_bath with an epoch string whose stimulator has no clock record
-% for that epoch ([one-reading quick answers] Q2). A bath with no epoch
-% string is not this case (stimulusBathToBath mints it no anchor), nor one
-% naming no stimulator (its assembly refuses it, and it stays quarantined).
-    tf = false;
-    epochId = '';
-    if isfield(v1Body, 'epochid') && isstruct(v1Body.epochid) ...
-            && isfield(v1Body.epochid, 'epochid')
-        epochId = char(v1Body.epochid.epochid);
-    end
-    if isempty(epochId)
-        return;
-    end
-    stimulatorId = char(ndi.migrate.internal.etaShape.edge(v1Body, 'stimulus_element_id'));
-    if isempty(stimulatorId)
-        return;
-    end
-    [~, source] = resolver.epochClockOfElement(stimulatorId, epochId);
-    tf = strcmp(source, 'none');
 end
 
 function tf = isDeferredForContext(qEntry)

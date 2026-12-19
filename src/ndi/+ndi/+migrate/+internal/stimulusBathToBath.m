@@ -206,7 +206,13 @@ end
 
 % --- resolve the session/element context (the reason this is NDI-layer) -----
 subjectId  = resolver.subjectOfElement(stimulatorId);
-epochClock = resolver.epochClockOfElement(stimulatorId, epochId);
+% the clock record, then the ingested epoch table of the daq system whose
+% probe map names the stimulator (Decided by Jess Haley, 2026-12-18 [bath
+% clock from the ingested epoch table], did-schema
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#701), as
+% resolveDeferred's carry-157 check reads it
+epochClock = resolver.epochClockOfElement(stimulatorId, epochId, ...
+    'IngestedEpochTable', true);
 % NO CLOCK RECORD => NOT ASSEMBLED. [one-reading quick answers] Q2 and [no
 % invented values] (Jess Haley, 2026-10-26, did-schema
 % did_v2_go_forward_class_audit.md; built 2026-11-26, audit batch 2 (b)): a

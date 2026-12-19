@@ -391,6 +391,59 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
                 ['a bath formulation was written. ' resultDiag(result)]);
         end
 
+        function testABathTakesItsClockFromTheIngestedEpochTable(testCase)
+            % Decided by Jess Haley, 2026-12-18 [bath clock from the ingested
+            % epoch table] (did-schema did_v2_go_forward_class_audit.md;
+            % VH-Lab/DID-matlab#701): a bath takes its clock as a stimulus
+            % presentation does, a clock record, then the ingested epoch
+            % table of the daq system whose probe map names the element. The
+            % fixture of testABathWithNoClockRecordIsCarriedAsV1 (no
+            % element_epoch of the stimulator) with the stimulator's daq
+            % system ingested (ingestedDaqBodies, on dev_local_time): the bath
+            % is not carried (carry-157); it becomes a manipulation on the
+            % epoch's dev_local_time time. That time comes from a SECOND
+            % stimulator's element_epoch, as in
+            % testAPresentationTakesItsClockFromTheIngestedEpochTable; it is
+            % no clock record for the bath's own stimulator.
+            subjId  = 'aabb1122ccdd3344_5500000000000061';
+            stimId  = 'aabb1122ccdd3344_5500000000000062';
+            otherSt = 'aabb1122ccdd3344_5500000000000063';
+            epochId = 'epoch_t00001';
+            otherStim = makeStimulatorElement(otherSt, subjId);
+            otherStim.element.name = 'stim2';
+            otherEpoch = makeElementEpoch(otherSt, epochId, 'dev_local_time');
+            otherEpoch.base.id = 'aabb1122ccdd3344_5500000000000064';
+            bath = makeStimulusBath(stimId, epochId);
+            daq = ingestedDaqBodies(epochId);
+            bodies = [{ ...
+                jsonencode(makeSessionDoc(session())), ...
+                jsonencode(makeSubject(subjId)), ...
+                jsonencode(makeStimulatorElement(stimId, subjId)), ...
+                jsonencode(otherStim), jsonencode(otherEpoch)}, daq, ...
+                {jsonencode(bath)}];
+            result = runMigrate(testCase, bodies);
+            assertNoDeferral(testCase, result);
+            verifyEqual(testCase, result.references.orphan_count, 0, ...
+                ['the graph does not close. ' resultDiag(result)]);
+            r = result.secondPass.deferred;
+            verifyEqual(testCase, r.deferred_seen, 1, ['the denominator. ' resultDiag(result)]);
+            verifyEqual(testCase, r.baths_carried_no_clock, 0, resultDiag(result));
+            verifyEqual(testCase, r.baths_clock_from_epochtable, 1, resultDiag(result));
+            verifyEmpty(testCase, r.carry_rows, resultDiag(result));
+            fold = result.secondPass.epochAnchorFold;
+            verifyNotEmpty(testCase, fold, ['the fold did not run. ' resultDiag(result)]);
+            if isempty(fold); return; end
+            verifyEqual(testCase, fold.bath_anchors_seen, 1, resultDiag(result));
+            verifyEqual(testCase, fold.carried_no_epoch_time, 0, resultDiag(result));
+            dose = findByClass(result.destination, 'manipulation');
+            verifyNotEmpty(testCase, dose, ['no bath manipulation. ' resultDiag(result)]);
+            epochDoc = findEntity(result.destination, 'epoch');
+            verifyNotEmpty(testCase, epochDoc, ['no `epoch` entity. ' resultDiag(result)]);
+            if isempty(dose) || isempty(epochDoc); return; end
+            ref = findById(result.destination, depValue(dose, 'time_reference_id'));
+            verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
+        end
+
         function testABathOnAClockItsEpochHasNoTimeOnIsCarriedAsV1(testCase)
             % Decided by Jess Haley, 2026-12-02, R4 [a bath on an epoch names
             % the epoch's time on its clock]: "with no such time the bath is
@@ -1614,11 +1667,6 @@ recElem = 'aabb1122ccdd3344_5500000000000041';
 stimEl  = 'aabb1122ccdd3344_5500000000000042';
 presId  = 'aabb1122ccdd3344_5500000000000043';
 respId  = 'aabb1122ccdd3344_5500000000000044';
-navId   = 'aabb1122ccdd3344_5500000000000045';
-readId  = 'aabb1122ccdd3344_5500000000000046';
-sysId   = 'aabb1122ccdd3344_5500000000000047';
-efiId   = 'aabb1122ccdd3344_5500000000000048';
-ingId   = 'aabb1122ccdd3344_5500000000000049';
 otherSt = 'aabb1122ccdd3344_550000000000004a';
 pres = makeStimulusPresentation(presId, stimEl);
 pres.stimulus_presentation = rmfield(pres.stimulus_presentation, 'presentation_time');
@@ -1631,6 +1679,35 @@ otherStim.element.name = 'stim2';
 % batch must not share it (as the bath test sets stimEpoch's)
 otherEpoch = makeElementEpoch(otherSt, 't00001', 'dev_local_time');
 otherEpoch.base.id = 'aabb1122ccdd3344_550000000000004b';
+daq = ingestedDaqBodies('t00001');
+bodies = { ...
+    jsonencode(makeSessionDoc(session())), ...
+    jsonencode(makeSubject(subjId)), ...
+    jsonencode(makeRecordingElement(recElem, subjId)), ...
+    jsonencode(makeStimulatorElement(stimEl, subjId)), ...
+    jsonencode(makeElementEpoch(recElem, 't00001', 'dev_local_time')), ...
+    jsonencode(makeStimulusResponse(respId, presId, recElem)), ...
+    jsonencode(otherStim), ...
+    jsonencode(otherEpoch), ...
+    daq{:}, ...
+    jsonencode(pres)};
+result = runMigrate(testCase, bodies);
+end
+
+function daq = ingestedDaqBodies(epochString)
+%INGESTEDDAQBODIES The stimulator's daq system ingested, as JSON text: its
+%   filenavigator, daqreader and daqsystem, the epochfiles_ingested of
+%   EPOCHSTRING whose epochprobemap names the stimulator of
+%   makeStimulatorElement (stim / 1 / stimulator, subject animalA), and that
+%   reader's daqreader_mfdaq_epochdata_ingested for EPOCHSTRING on
+%   dev_local_time. Shapes read from B.zip (runIngestedClockPresentation);
+%   shared with the bath test of [bath clock from the ingested epoch table]
+%   (Jess Haley, 2026-12-18; VH-Lab/DID-matlab#701).
+navId   = 'aabb1122ccdd3344_5500000000000045';
+readId  = 'aabb1122ccdd3344_5500000000000046';
+sysId   = 'aabb1122ccdd3344_5500000000000047';
+efiId   = 'aabb1122ccdd3344_5500000000000048';
+ingId   = 'aabb1122ccdd3344_5500000000000049';
 base = @(id, name) struct('id', id, 'session_id', session(), 'name', name, ...
     'datestamp', datestamp());
 cls = @(name, supers) struct('class_name', name, 'class_version', '1.0.0', ...
@@ -1659,8 +1736,8 @@ efi = struct();
 efi.document_class = cls('epochfiles_ingested', baseSuper);
 efi.depends_on = struct('name', {'filenavigator_id'}, 'value', {navId});
 efi.base = base(efiId, '');
-efi.epochfiles_ingested = struct('epoch_id', 't00001', ...
-    'files', {{'epochid://t00001', '/a/path/on/the/author/computer/t00001/data.smr'}}, ...
+efi.epochfiles_ingested = struct('epoch_id', epochString, ...
+    'files', {{['epochid://' epochString], ['/a/path/on/the/author/computer/' epochString '/data.smr']}}, ...
     'epochprobemap', sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
     'stim\t1\tstimulator\tstim_daq:mk1\tanimalA\n']));
 ing = struct();
@@ -1669,24 +1746,13 @@ ing.document_class = cls('daqreader_mfdaq_epochdata_ingested', [baseSuper, ...
     struct('class_name', 'daqreader_epochdata_ingested', 'class_version', '1.0.0')]);
 ing.depends_on = struct('name', {'daqreader_id'}, 'value', {readId});
 ing.base = base(ingId, '');
-ing.epochid = struct('epochid', 't00001');
+ing.epochid = struct('epochid', epochString);
 ing.daqreader_epochdata_ingested = struct('epochtable', ...
     struct('epochclock', {{'dev_local_time'}}, 't0_t1', [0 100]));
 ing.daqreader_mfdaq_epochdata_ingested = struct('parameters', ...
     struct('sample_analog_segment', 1e6, 'sample_digital_segment', 1e7));
-bodies = { ...
-    jsonencode(makeSessionDoc(session())), ...
-    jsonencode(makeSubject(subjId)), ...
-    jsonencode(makeRecordingElement(recElem, subjId)), ...
-    jsonencode(makeStimulatorElement(stimEl, subjId)), ...
-    jsonencode(makeElementEpoch(recElem, 't00001', 'dev_local_time')), ...
-    jsonencode(makeStimulusResponse(respId, presId, recElem)), ...
-    jsonencode(otherStim), ...
-    jsonencode(otherEpoch), ...
-    jsonencode(nav), jsonencode(rd), jsonencode(sys), jsonencode(efi), ...
-    jsonencode(ing), ...
-    jsonencode(pres)};
-result = runMigrate(testCase, bodies);
+daq = {jsonencode(nav), jsonencode(rd), jsonencode(sys), jsonencode(efi), ...
+    jsonencode(ing)};
 end
 
 function assertNoDeferral(testCase, result)
