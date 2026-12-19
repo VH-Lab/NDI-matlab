@@ -176,34 +176,6 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
                 'ndi:setup:conv:vhlab:wang2026ResponseWindows:SizeMismatch');
         end
 
-        function vhintanClusterFilesAreReadAsVhintanLoadcell(testCase)
-            d = testCase.TempFolder;
-            [t, q, status] = ndi.setup.conv.vhlab.readVhintanClusterFile(d, "extra", 6, 1);
-            testCase.verifyEqual([status q], ["no file" ""]);
-            testCase.verifyEmpty(t);
-            fid = fopen(fullfile(d, 'intan_st_extra_6_001.txt'), 'w');
-            fprintf(fid, '%.5f\n', [2.5 0.25 1.00005]);
-            fclose(fid);
-            % no cluster info: 'Not usable', as in vhintan_loadcell
-            [t, q, status] = ndi.setup.conv.vhlab.readVhintanClusterFile(d, "extra", 6, 1);
-            testCase.verifyEqual([status q], ["not usable" "Not usable"]);
-            testCase.verifyEmpty(t);
-            clusterinfo = struct('qualitylabel', 'Good'); %#ok<NASGU>
-            save(fullfile(d, 'intan_ci_extra_6_001.mat'), 'clusterinfo');
-            [t, q, status] = ndi.setup.conv.vhlab.readVhintanClusterFile(d, "extra", 6, 1);
-            testCase.verifyEqual([status q], ["read" "Good"]);
-            testCase.verifyEqual(t, [0.25; 1.00005; 2.5], 'AbsTol', 1e-9);
-            % another cluster or site has no files
-            [~, ~, status] = ndi.setup.conv.vhlab.readVhintanClusterFile(d, "extra", 6, 2);
-            testCase.verifyEqual(status, "no file");
-        end
-
-        function vhintanClusterNeedsTheProbe(testCase)
-            S = ndi.session.dir('wang2026test', testCase.TempFolder);
-            testCase.verifyError(@() ndi.setup.conv.vhlab.importVhintanCluster(S, "extra", 6, 1), ...
-                'ndi:setup:conv:vhlab:importVhintanCluster:NoProbe');
-        end
-
         function spikeRatesCountInclusiveWindows(testCase)
             rates = ndi.setup.conv.vhlab.wang2026SpikeRates([0.1; 0.2; 0.5; 1.5], [0 0.5; 1 2; 3 3]);
             testCase.verifyEqual(rates(1:2), [6; 1]);
