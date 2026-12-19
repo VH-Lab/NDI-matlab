@@ -38,13 +38,11 @@ function [T, cellT] = wang2026ExperimentTable()
 %   tuningEpoch : the 16-direction tuning epoch at the same site
 %   ref         : the electrode site (the reference number of 'extra')
 %   unit        : the sorted unit (the INDEX of cell_extra_REF_INDEX_DATE, the
-%                 ndi.neuron 'extra_INDEX' at reference REF), NaN if not yet
-%                 confirmed
+%                 ndi.neuron 'extra_INDEX' at reference REF)
 %
 % The cell-to-run map was worked out from the per-cell files in
 % Analysis/delta_vs_pref/ExportData and the stims.mat of each run (see
-% wangetal2026.explore.cellRunMap in vhlab-ssncontext-matlab). The ref of cell
-% 15 (2017-06-02) is not yet confirmed. A unit is confirmed when the firing
+% wangetal2026.explore.cellRunMap in vhlab-ssncontext-matlab). A unit is confirmed when the firing
 % rates of ndi.setup.conv.vhlab.wang2026Responses (Window "light") reproduce
 % Shen Wang's tNNNNNtable.mat of the paired epoch, and every other unit at the
 % site does not. Each run folder keeps only the table of the last cell
@@ -59,10 +57,13 @@ function [T, cellT] = wang2026ExperimentTable()
 % every cell, table_3_1.xls equals the tNNNNNtable.mat of its paired epoch,
 % so the paper used the "light" window. (Shen's export lists the base-only and light-only stimuli
 % twice, once as contrast 0 and once as NaN, so it has 73 rows for 64 stimuli
-% and the blank.) Not yet confirmed:
-%   cells 15-17 (2017-06-02): unit 251, the only unit at each site, matches
-%     only within 15-26 spikes/s (r 0.97-0.99); Shen's tables for that day
-%     are the older 10-column kind, so they may predate the current sort.
+% and the blank.) Cells 15-17 (2017-06-02): unit 251, the only unit at each
+% site, reproduces Shen's tables within 0.2 spikes/s (mean 0.00-0.015, all
+% 137 stimuli, the SEMs too) once that day's windows are used (see below);
+% with the windows of the other days it is off by up to 33 spikes/s. The
+% vhintan cluster files of these sites (intan_st_extra_6_001,
+% intan_st_extra_7_001) hold the same spikes, plus spikes outside the
+% stimulus interval of each epoch, which the saved cell leaves out.
 %
 % Subjects were matched to experiments from the VH Lab ferret inventory
 % (Ferrets-2026-12-16): in each case exactly one ferret owned by Shen Wang
@@ -84,11 +85,8 @@ function [T, cellT] = wang2026ExperimentTable()
 % survives as comments in the archived file: the window starts at the visual
 % onset (no 0.5 s skip), and the stimuli shown with a black projector image
 % (stimuli 65-88) and the blank are counted to the visual offset, the others
-% to the end of the light. With these windows the current vhintan clusters
-% intan_st_extra_6_001 (cell 16) and intan_st_extra_7_001 (cell 17) reproduce
-% his tables for all 137 stimuli within 0.3 spikes/s (mean 0.01-0.03), and
-% unit 251 of cell 15 within 2 spikes/s (mean 0.6); with the 0.5 s skip they
-% are off by up to 33 spikes/s.
+% to the end of the light. With these windows unit 251 of cells 15-17
+% reproduces his tables for all 137 stimuli within 0.2 spikes/s.
 %
 % See also: ndi.setup.conv.vhlab.importWang2026Experiment, ndi.setup.conv.vhlab.importWang2026Study
 
@@ -124,9 +122,9 @@ function [T, cellT] = wang2026ExperimentTable()
         12, '2017-05-30', 't00038', 't00034',  8, 251; ...
         13, '2017-05-30', 't00054', 't00050', 12, 251; ...
         14, '2017-05-30', 't00059', 't00055', 13, 251; ...
-        15, '2017-06-02', 't00017', 't00013',  3, NaN; ...
-        16, '2017-06-02', 't00033', 't00029',  6, NaN; ...
-        17, '2017-06-02', 't00038', 't00034',  7, NaN; ...
+        15, '2017-06-02', 't00017', 't00013',  3, 251; ...
+        16, '2017-06-02', 't00033', 't00029',  6, 251; ...
+        17, '2017-06-02', 't00038', 't00034',  7, 251; ...
         18, '2017-06-08', 't00014', 't00007',  2, 251; ...
         19, '2017-06-08', 't00020', 't00015',  3, 251; ...
         20, '2017-06-08', 't00029', 't00024',  4, 251; ...

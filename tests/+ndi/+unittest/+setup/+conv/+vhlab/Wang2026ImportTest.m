@@ -65,11 +65,10 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             for i = 1:height(T)
                 testCase.verifyEqual(sum(cellT.experimentDate == T.experimentDate(i)), T.numCells(i));
             end
-            % confirmed units (matched to Shen's tables): 251, except cell 2 (252); 15-17 are not yet
-            confirmed = ~isnan(cellT.unit);
-            testCase.verifyEqual(cellT.cellIndex(confirmed), [1:14 18:23]');
+            % units matched to Shen's tables: 251, except cell 2 (252)
+            testCase.verifyFalse(any(isnan(cellT.unit)));
             testCase.verifyEqual(cellT.unit(cellT.cellIndex == 2), 252);
-            testCase.verifyTrue(all(cellT.unit(confirmed & cellT.cellIndex ~= 2) == 251));
+            testCase.verifyTrue(all(cellT.unit(cellT.cellIndex ~= 2) == 251));
         end
 
         function validDirectoryPasses(testCase)
