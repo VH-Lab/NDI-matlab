@@ -23,10 +23,17 @@ function [anchors, report] = presentationEpochAnchors(manipulations, epochInfo)
 %
 %   MANIPULATIONS  cell of manipulation bodies AFTER mintSessionDuring.
 %   EPOCHINFO      struct array, one per manipulation, fields session_id,
-%                  epoch_string (v1 `epochid.epochid`), epoch_clock.
+%                  epoch_string (v1 `epochid.epochid`), epoch_clock, and
+%                  optionally clock_owner_id: the id of the acquisition
+%                  system (its device keeps the v1 daqsystem's id) whose
+%                  epoch the stimulator was read on, handed on so that an
+%                  epoch read by several systems names the stimulator's
+%                  system's time ([device clocks on one epoch];
+%                  ndi.migrate.internal.epochAnchorFold).
 %
 %   ANCHORS  struct array {anchor_id, session_id, epoch_string, epoch_clock,
-%            document_ids} (the BATHANCHORS shape epochAnchorFold reads).
+%            document_ids, v1_body, clock_owner_id} (the BATHANCHORS shape
+%            epochAnchorFold reads; clock_owner_id '' when not given).
 %            DOCUMENT_IDS is the manipulation's id: in the time model
 %            (did-schema #449) mintSessionDuring gives every manipulation the
 %            session's ONE shared time, which is never moved, so
@@ -61,7 +68,7 @@ report = struct( ...
     'anchors_carried',         0, ...
     'anchors_left_on_session', 0);
 anchors = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, ...
-    'epoch_clock', {}, 'document_ids', {}, 'v1_body', {});
+    'epoch_clock', {}, 'document_ids', {}, 'v1_body', {}, 'clock_owner_id', {});
 
 if numel(epochInfo) ~= numel(manipulations)
     error('NDI:migrate:presentationEpochAnchors:size', ...
@@ -86,7 +93,8 @@ for k = 1:numel(manipulations)
         'epoch_string', epochString, ...
         'epoch_clock', charField(info, 'epoch_clock'), ...
         'document_ids', {{manipulationId(manipulations{k})}}, ...
-        'v1_body', fieldOr(info, 'v1_body')); %#ok<AGROW>
+        'v1_body', fieldOr(info, 'v1_body'), ...
+        'clock_owner_id', charField(info, 'clock_owner_id')); %#ok<AGROW>
 end
 report.anchors_handed_over = numel(anchors);
 end

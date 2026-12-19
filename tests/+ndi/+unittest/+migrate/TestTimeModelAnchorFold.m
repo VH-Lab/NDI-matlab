@@ -114,6 +114,44 @@ classdef TestTimeModelAnchorFold < matlab.unittest.TestCase
             testCase.verifyTrue(startsWith(report.carry.note, '[carry-196] needs_mapping'));
         end
 
+        function testAPresentationTakesItsOwnSystemsTimeOnASharedEpoch(testCase)
+            % [device clocks on one epoch] (Jess Haley, 2026-10-26): an epoch
+            % read by two acquisition systems holds a dev_local_time time per
+            % system, each owned by its system's device (B: the recording
+            % rig and the stimulus rig on t00001). A presentation whose row
+            % names its stimulator's system takes that system's time.
+            [structs, idx] = batch();
+            structs{end+1} = time('t_dev2', 'ep_1', struct('start', struct('seconds', 0), ...
+                'end', struct('seconds', 9)), {'origin_id', 'ep_1'; 'clock_owner_id', 'dev_2'}, ...
+                struct('node', 'RO:0002092', 'name', 'happens during'), []);
+            v1 = struct('document_class', struct('class_name', 'stimulus_presentation'), ...
+                'base', struct('id', 'manip_1', 'session_id', 'sess'), ...
+                'epochid', struct('epochid', 't00001'));
+            r = row('sess_time', 't00001', 'dev_local_time', {'manip_1'}, v1);
+            r.clock_owner_id = 'dev_2';
+            [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, r);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(plan.source_id, 'manip_1');
+            testCase.verifyEqual(ndi.vintage.edgeTargets(plan.body, 'time_reference_id'), {'t_dev2'});
+            testCase.verifyEqual(report.time_chosen_by_clock_owner, 1);
+            testCase.verifyEmpty(report.carry);
+            % the other system's: its own time
+            r.clock_owner_id = 'dev_1';
+            plan = ndi.migrate.internal.epochAnchorFold(structs, idx, r);
+            testCase.assertNumElements(plan, 1);
+            testCase.verifyEqual(ndi.vintage.edgeTargets(plan.body, 'time_reference_id'), {'t_dev'});
+            % no owner named, or one owning neither time: no one time, carried
+            % as before (carry-196)
+            for owner = {'', 'dev_3'}
+                r.clock_owner_id = owner{1};
+                [plan, report] = ndi.migrate.internal.epochAnchorFold(structs, idx, r);
+                testCase.verifyEmpty(plan);
+                testCase.verifyEqual(report.time_chosen_by_clock_owner, 0);
+                testCase.assertNumElements(report.carry, 1);
+                testCase.verifyEqual(report.carry.row, 'carry-196');
+            end
+        end
+
         function testARowWithNoV1DocumentStaysOnTheSession(testCase)
             [structs, idx] = batch();
             rows = row('sess_time', 't00001', 'dev_global_time', {'manip_1'}, []);
