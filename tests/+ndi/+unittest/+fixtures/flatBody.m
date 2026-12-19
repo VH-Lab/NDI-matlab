@@ -106,6 +106,11 @@ if isstruct(b) && isscalar(b)
         end
     end
 end
+% `version` 1 where the root declares it, as a writer writes it (did-schema
+% [documents are versioned], Jess Haley, 2026-12-18)
+if rootDeclares(c, 'version') && ~isfield(flat, 'version')
+    flat.version = 1;
+end
 
 names = fieldnames(body);
 for i = 1:numel(names)

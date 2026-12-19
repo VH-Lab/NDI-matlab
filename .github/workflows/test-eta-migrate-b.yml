@@ -207,7 +207,26 @@ jobs:
           PY
           grep -i did-matlab requirements.txt tests/requirements.txt || true
 
+      # The dependency downloads are cached, keyed on the commit each
+      # requirement resolves to now (.github/scripts/matbox_requirements_key.sh),
+      # so a run installs exactly what a fresh download would, without the
+      # download timeouts that killed runs before any test.
+      - name: Key the dependency cache on the requirements' commits
+        id: depcache1key
+        if: always()
+        continue-on-error: true
+        run: bash .github/scripts/matbox_requirements_key.sh matbox-deps requirements.txt tests/requirements.txt >> "$GITHUB_OUTPUT"
+
+      - name: Restore the dependency downloads
+        id: depcache1
+        if: always() && steps.depcache1key.outputs.key != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/matbox-reqs
+          key: ${{ steps.depcache1key.outputs.key }}
+
       - name: Install repo dependencies (DID-matlab@V_eta, mksqlite, vhlab-toolbox)
+        id: depcache1install
         env:
           # Same rate-limit fix as Install MatBox above: installRequirements
           # resolves every dependency (DID-matlab, mksqlite, vhlab-toolbox,
@@ -219,8 +238,17 @@ jobs:
           command: |
             addpath(genpath("src"));
             addpath(genpath("tools"));
-            matbox.installRequirements(nditools.projectdir());
-            matbox.installRequirements(fullfile(pwd, "tests"));
+            depLoc = fullfile(getenv("HOME"), "matbox-reqs"); if isfolder(depLoc), addpath(genpath(depLoc)); end
+            matbox.installRequirements(nditools.projectdir(), "InstallationLocation", depLoc);
+            matbox.installRequirements(fullfile(pwd, "tests"), "InstallationLocation", depLoc);
+
+      - name: Save the dependency downloads
+        if: always() && steps.depcache1install.outcome == 'success' && steps.depcache1.outputs.cache-hit != 'true' && steps.depcache1key.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/matbox-reqs
+          key: ${{ steps.depcache1key.outputs.key }}
 
       - name: Run the B V_eta migrate end-to-end test
         uses: matlab-actions/run-command@v2

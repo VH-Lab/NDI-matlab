@@ -183,6 +183,11 @@ switch kind
             % session] (Jess Haley, 2026-12-11): a subject's or a rig's
             % relation to each session it belongs to
             'participates_in',    {'RO:0000056'}
+            % [alternatives are ranked relations] (Jess Haley, 2026-12-18):
+            % one of several results to the entity whose data was analysed
+            % (ordered: the rank), and what an analysis leaves out to it
+            'alternative_for',    {'EMPTY:0000593'}
+            'excluded_from',      {'EMPTY:0000594'}
             % retired, read only: v1 lineage the migrator wrote before #30
             % retired it (ndi.vintage.elementFields)
             'observes',           {}
