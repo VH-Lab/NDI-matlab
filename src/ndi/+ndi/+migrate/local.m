@@ -253,6 +253,11 @@ function result = local(path, options)
     % lack a required field only when it lists the gap. A database already
     % migrated is re-checked against the report its migration record holds.
     did2.convert.migrationReport('begin');
+    % the stimulus pass builds each distinct method parameter list once
+    % (ndi.migrate.internal.recipeParameterList); this run reuses no list an
+    % earlier run built, and leaves none behind
+    ndi.migrate.internal.recipeParameterList('-clear');
+    recipeMemoGuard = onCleanup(@() ndi.migrate.internal.recipeParameterList('-clear')); %#ok<NASGU>
     % Where membership is stated (ndi.v2.sessionIsStated) a v2 body carries no
     % session id; the second pass still groups by session, so this run keeps
     % each body's session from its v1 source (ndi.migrate.internal.bodySessions,
