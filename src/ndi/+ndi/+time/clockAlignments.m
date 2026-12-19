@@ -148,7 +148,9 @@ function m = linearMapping(p)
 % [scale shift] from the polynomial's power-1 and power-0 entries; [] for
 % any other shape
 m = [];
-v = ndi.v2.blockOf(p, 'polynomial', 'value', []);
+% the polynomial's value cell, under whichever name the loaded schema gives
+% it (`value`, or the kind's own name: ndi.v2.valueCellName)
+v = ndi.v2.valueCell(p, 'polynomial', []);
 if ~isstruct(v) || ~isscalar(v) || ~isfield(v, 'coefficients')
     return;
 end

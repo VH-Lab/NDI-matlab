@@ -39,6 +39,11 @@ classdef TestSyncgraphReadsMeasuredAlignment < matlab.unittest.TestCase
             S = ndi.unittest.vintage.evaluatingSession(docs);
             [rows, rep] = ndi.time.clockAlignments(S, {'dev_A', 'dev_B'});
             testCase.verifyEqual(rep.alignments_seen, 1, 'the denominator');
+            % each reason an alignment gives no row, so a failure says which
+            testCase.verifyEqual(rep.unreadable_time, 0, 'a time was not read');
+            testCase.verifyEqual(rep.not_this_sessions_devices, 0, 'the owners were not read as the devices');
+            testCase.verifyEqual(rep.not_linear, 0, 'the polynomial was not read');
+            testCase.verifyEqual(rep.no_epoch_name, 0, 'the epoch''s local_identifier was not read');
             testCase.assertNumElements(rows, 1);
             testCase.verifyEqual(rows.id, 'ca_1');
             testCase.verifyEqual({rows.owner_a, rows.owner_b}, {'dev_A', 'dev_B'});
