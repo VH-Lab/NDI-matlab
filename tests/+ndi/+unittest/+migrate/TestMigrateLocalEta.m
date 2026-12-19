@@ -1296,6 +1296,38 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, result.references.orphan_count, 0, resultDiag(result));
         end
 
+        function testAPresentationTakesItsClockFromTheIngestedEpochTable(testCase)
+            % Jess Haley's decision of 2026-12-18 [stimulator clock from the
+            % ingested epoch table] (did-schema
+            % did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1452): with
+            % no clock record for the stimulator's epoch, the clock is the
+            % epochtable.epochclock of the ingested epoch table of the daq
+            % system whose probe map names the stimulator, before
+            % presentation_time.bin. B's shape: no element_epoch for the
+            % stimulator, no epochclocktimes, no presentation_time.bin, and a
+            % daqreader_mfdaq_epochdata_ingested on dev_local_time.
+            [result, presId] = runIngestedClockPresentation(testCase);
+            r = result.secondPass.stimulusSequence;
+            verifyEqual(testCase, r.presentations_read, 1, resultDiag(result));
+            verifyEqual(testCase, r.epoch_clock_from_record, 0, resultDiag(result));
+            verifyEqual(testCase, r.epoch_clock_from_epochtable, 1, resultDiag(result));
+            verifyEqual(testCase, r.epoch_clock_from_file, 0, resultDiag(result));
+            verifyEqual(testCase, r.epoch_clock_none, 0, resultDiag(result));
+            verifyEqual(testCase, r.epoch_carried.total, 0, resultDiag(result));
+            manip = findById(result.destination, presId);
+            verifyNotEmpty(testCase, manip, resultDiag(result));
+            if isempty(manip); return; end
+            verifyEqual(testCase, manip.document_class.class_name, 'manipulation', ...
+                resultDiag(result));
+            ref = findById(result.destination, depValue(manip, 'time_reference_id'));
+            verifyNotEmpty(testCase, ref, resultDiag(result));
+            if isempty(ref); return; end
+            epochDoc = findEntity(result.destination, 'epoch');
+            verifyNotEmpty(testCase, epochDoc, resultDiag(result));
+            if isempty(epochDoc); return; end
+            verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
+        end
+
         function testAPresentationWithNoClockAnywhereIsCarriedAsV1(testCase)
             % the same presentation with no presentation_time.bin in the
             % store and no clock document: nothing gives its clock, and none
@@ -1559,6 +1591,100 @@ bodies = { ...
     jsonencode(makeStimulatorElement(stimEl, subjId)), ...
     jsonencode(makeElementEpoch(recElem, 't00001', 'dev_local_time')), ...
     jsonencode(makeStimulusResponse(respId, presId, recElem)), ...
+    jsonencode(pres)};
+result = runMigrate(testCase, bodies);
+end
+
+function [result, presId] = runIngestedClockPresentation(testCase)
+%RUNINGESTEDCLOCKPRESENTATION The runFileClockPresentation presentation with
+%   no presentation_time.bin, and the stimulator's daq system ingested: its
+%   filenavigator, daqreader and daqsystem, the epochfiles_ingested of t00001
+%   whose epochprobemap names the stimulator, and that reader's
+%   daqreader_mfdaq_epochdata_ingested for t00001 on dev_local_time. Shapes
+%   read from B.zip (the v1 writer's documents: ndi.daq.system,
+%   ndi.file.navigator ingest, ndi.daq.reader.mfdaq ingest). The probe map's
+%   subjectstring is the subject's local_identifier (a row naming another
+%   subject carries the stimulator, carry-170). The epoch's dev_local_time
+%   time comes from a SECOND stimulator's element_epoch (the recording
+%   element is ndi.element and carried, with its element_epoch, as in
+%   runFileClockPresentation); that record is not the presentation's
+%   stimulator's, so it is no clock record for it.
+subjId  = 'aabb1122ccdd3344_5500000000000040';
+recElem = 'aabb1122ccdd3344_5500000000000041';
+stimEl  = 'aabb1122ccdd3344_5500000000000042';
+presId  = 'aabb1122ccdd3344_5500000000000043';
+respId  = 'aabb1122ccdd3344_5500000000000044';
+navId   = 'aabb1122ccdd3344_5500000000000045';
+readId  = 'aabb1122ccdd3344_5500000000000046';
+sysId   = 'aabb1122ccdd3344_5500000000000047';
+efiId   = 'aabb1122ccdd3344_5500000000000048';
+ingId   = 'aabb1122ccdd3344_5500000000000049';
+otherSt = 'aabb1122ccdd3344_550000000000004a';
+pres = makeStimulusPresentation(presId, stimEl);
+pres.stimulus_presentation = rmfield(pres.stimulus_presentation, 'presentation_time');
+pres.document_class.superclasses = [pres.document_class.superclasses, ...
+    struct('class_name', 'epochid', 'class_version', '1.0.0')];
+pres.epochid = struct('epochid', 't00001');
+otherStim = makeStimulatorElement(otherSt, subjId);
+otherStim.element.name = 'stim2';
+% makeElementEpoch gives every element_epoch the same base.id; two in one
+% batch must not share it (as the bath test sets stimEpoch's)
+otherEpoch = makeElementEpoch(otherSt, 't00001', 'dev_local_time');
+otherEpoch.base.id = 'aabb1122ccdd3344_550000000000004b';
+base = @(id, name) struct('id', id, 'session_id', session(), 'name', name, ...
+    'datestamp', datestamp());
+cls = @(name, supers) struct('class_name', name, 'class_version', '1.0.0', ...
+    'superclasses', supers);
+baseSuper = struct('class_name', 'base', 'class_version', '1.0.0');
+nav = struct();
+nav.document_class = cls('filenavigator', baseSuper);
+nav.depends_on = struct('name', {}, 'value', {});
+nav.base = base(navId, '');
+nav.filenavigator = struct('ndi_filenavigator_class', 'ndi.file.navigator.epochdir', ...
+    'fileparameters', '{ ''.*\.smr\>'' }', ...
+    'epochprobemap_class', 'ndi.epoch.epochprobemap_daqsystem', ...
+    'epochprobemap_fileparameters', '');
+rd = struct();
+rd.document_class = cls('daqreader', baseSuper);
+rd.depends_on = struct('name', {}, 'value', {});
+rd.base = base(readId, '');
+rd.daqreader = struct('ndi_daqreader_class', 'ndi.daq.reader.mfdaq.cedspike2');
+sys = struct();
+sys.document_class = cls('daqsystem', baseSuper);
+sys.depends_on = struct('name', {'filenavigator_id', 'daqreader_id', 'daqmetadatareader_id'}, ...
+    'value', {navId, readId, ''});
+sys.base = base(sysId, 'stim_daq');
+sys.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
+efi = struct();
+efi.document_class = cls('epochfiles_ingested', baseSuper);
+efi.depends_on = struct('name', {'filenavigator_id'}, 'value', {navId});
+efi.base = base(efiId, '');
+efi.epochfiles_ingested = struct('epoch_id', 't00001', ...
+    'files', {{'epochid://t00001', '/a/path/on/the/author/computer/t00001/data.smr'}}, ...
+    'epochprobemap', sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+    'stim\t1\tstimulator\tstim_daq:mk1\tanimalA\n']));
+ing = struct();
+ing.document_class = cls('daqreader_mfdaq_epochdata_ingested', [baseSuper, ...
+    struct('class_name', 'epochid', 'class_version', '1.0.0'), ...
+    struct('class_name', 'daqreader_epochdata_ingested', 'class_version', '1.0.0')]);
+ing.depends_on = struct('name', {'daqreader_id'}, 'value', {readId});
+ing.base = base(ingId, '');
+ing.epochid = struct('epochid', 't00001');
+ing.daqreader_epochdata_ingested = struct('epochtable', ...
+    struct('epochclock', {{'dev_local_time'}}, 't0_t1', [0 100]));
+ing.daqreader_mfdaq_epochdata_ingested = struct('parameters', ...
+    struct('sample_analog_segment', 1e6, 'sample_digital_segment', 1e7));
+bodies = { ...
+    jsonencode(makeSessionDoc(session())), ...
+    jsonencode(makeSubject(subjId)), ...
+    jsonencode(makeRecordingElement(recElem, subjId)), ...
+    jsonencode(makeStimulatorElement(stimEl, subjId)), ...
+    jsonencode(makeElementEpoch(recElem, 't00001', 'dev_local_time')), ...
+    jsonencode(makeStimulusResponse(respId, presId, recElem)), ...
+    jsonencode(otherStim), ...
+    jsonencode(otherEpoch), ...
+    jsonencode(nav), jsonencode(rd), jsonencode(sys), jsonencode(efi), ...
+    jsonencode(ing), ...
     jsonencode(pres)};
 result = runMigrate(testCase, bodies);
 end

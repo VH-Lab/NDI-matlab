@@ -918,12 +918,15 @@ function result = local(path, options)
             [convertResult, stimulusSequenceReport, presentationAnchors, stimulusEventPlans] = ...
                 resolveStimulusPresentations(convertResult, bodies, options, resolver, ndiDir);
             % the presentations' clocks (Jess Haley, 2026-11-26, "Build it
-            % that way"): from a clock record, from presentation_time.bin,
-            % or none (carried, carry-109)
+            % that way"; 2026-12-18 [stimulator clock from the ingested
+            % epoch table]): from a clock record, from the ingested epoch
+            % table, from presentation_time.bin, or none (carried, carry-109)
             fprintf(['[migrate step]   stimulus presentations: of %d read, clock from ' ...
-                'a clock record %d, from presentation_time.bin %d, none (carried as ' ...
+                'a clock record %d, from the ingested epoch table %d, from ' ...
+                'presentation_time.bin %d, none (carried as ' ...
                 'v1, carry-109) %d\n'], stimulusSequenceReport.presentations_read, ...
                 stimulusSequenceReport.epoch_clock_from_record, ...
+                stimulusSequenceReport.epoch_clock_from_epochtable, ...
                 stimulusSequenceReport.epoch_clock_from_file, ...
                 stimulusSequenceReport.epoch_clock_none);
             % [other control rules stay v1] (Jess Haley, 2026-12-15): the
@@ -4110,7 +4113,7 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
             % refuse is not written, and the presentation is carried as v1
             [epochClock, clockSource] = resolver.epochClockOfElement( ...
                 ndi.migrate.internal.etaShape.edge(b, 'stimulus_element_id'), ...
-                char(rep.epoch_id));
+                char(rep.epoch_id), 'IngestedEpochTable', true);
             % THE CLOCK, IN THIS ORDER. Decided by Jess Haley, 2026-11-26
             % ("Build it that way", on VH-Lab/NDI-matlab#1309): the
             % stimulator's element_epoch / epochclocktimes as before, else
@@ -4123,7 +4126,15 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
             % default): the presentation is carried as v1 (carry-109,
             % reason no_clock_record). A file naming several clock types
             % gives no one clock and is carried the same way.
-            if strcmp(clockSource, 'none')
+            % Amended by Jess Haley's decision of 2026-12-18 [stimulator
+            % clock from the ingested epoch table] (VH-Lab/NDI-matlab#1452):
+            % between the clock record and the file, the
+            % epochtable.epochclock of the ingested epoch table of the daq
+            % system whose probe map names the stimulator (bodyResolver,
+            % SOURCE 'ingested_epochtable').
+            if strcmp(clockSource, 'ingested_epochtable')
+                report.epoch_clock_from_epochtable = report.epoch_clock_from_epochtable + 1;
+            elseif strcmp(clockSource, 'none')
                 fileClocks = {};
                 if isfield(rep, 'timing_clocktype') && ~isempty(rep.timing_clocktype)
                     fileClocks = unique(strtrim(strsplit(char(rep.timing_clocktype), ',')));
@@ -5056,6 +5067,7 @@ function r = newStimulusSequenceReport()
             'no_epoch_minted', 0, 'clock_no_time', 0, ...
             'clock_inherited', 0, 'clock_unknown', 0, 'no_clock_record', 0), ...
         'epoch_clock_from_record',    0, ...
+        'epoch_clock_from_epochtable', 0, ...
         'epoch_clock_from_file',      0, ...
         'epoch_clock_none',           0, ...
         'control_v1',                 [], ...
@@ -5157,8 +5169,10 @@ function why = epochCarryReason(expectedPairs, sessionId, epochString, clock)
     why = '';
     switch clock
         case ''
-            % no element_epoch, epochclocktimes or presentation_time.bin
-            % clock (Jess Haley, 2026-11-26, "Build it that way"). An epoch
+            % no element_epoch, epochclocktimes, ingested epoch table or
+            % presentation_time.bin clock (Jess Haley, 2026-11-26, "Build it
+            % that way"; 2026-12-18 [stimulator clock from the ingested
+            % epoch table]). An epoch
             % that is not minted at all is named first: it is the reason
             % that holds whatever the clock.
             if isempty(sessionId) || ~isKey(expectedPairs, ...
