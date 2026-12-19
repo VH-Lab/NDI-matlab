@@ -359,6 +359,12 @@ classdef etaShape
             b = ndi.migrate.internal.etaShape.baseBlock(id, datestamp);
             body.id = b.id;
             body.(ndi.v2.flatFieldName('base', 'creation_timestamp')) = b.creation_timestamp;
+            % `version` 1 where the root declares it: every migrated
+            % document is version 1 (did-schema [documents are versioned],
+            % Jess Haley, 2026-12-18), as did2.build writes it
+            if ndi.v2.rootDeclares('version')
+                body.version = 1;
+            end
         end
 
         function body = put(body, className, fields)
