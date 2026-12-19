@@ -89,6 +89,37 @@ classdef TestBodyResolver < matlab.unittest.TestCase
             testCase.verifyEqual(source, 'none');
         end
 
+        % ===== baths read the same source, 2026-12-18 ====================
+        % Decided by Jess Haley, 2026-12-18 [bath clock from the ingested
+        % epoch table] (VH-Lab/DID-matlab#701): resolveDeferred's carry-157
+        % check (ndi.migrate.internal.bathHasNoClockRecord) asks for the
+        % ingested epoch table, as the presentation caller does.
+
+        function testABathWithAnIngestedEpochTableIsNotCarriedForNoClock(testCase)
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time', 'exp_global_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            [tf, source] = ndi.migrate.internal.bathHasNoClockRecord( ...
+                bathOn('stim_1', 't00001'), r);
+            testCase.verifyFalse(tf);
+            testCase.verifyEqual(source, 'ingested_epochtable');
+            % another epoch has no table and no clock record: carried
+            [tf, source] = ndi.migrate.internal.bathHasNoClockRecord( ...
+                bathOn('stim_1', 't00002'), r);
+            testCase.verifyTrue(tf);
+            testCase.verifyEqual(source, 'none');
+        end
+
+        function testABathWithNoEpochOrNoStimulatorIsNotThisCase(testCase)
+            r = ndi.migrate.internal.bodyResolver({stimulatorInSession('stim_1', 'sess_A')});
+            [tf, source] = ndi.migrate.internal.bathHasNoClockRecord(bathOn('stim_1', ''), r);
+            testCase.verifyFalse(tf);
+            testCase.verifyEqual(source, '');
+            [tf, source] = ndi.migrate.internal.bathHasNoClockRecord(bathOn('', 't00001'), r);
+            testCase.verifyFalse(tf);
+            testCase.verifyEqual(source, '');
+        end
+
         function testAClockRecordWinsOverTheIngestedEpochTable(testCase)
             rec = elementEpochClock('stim_1', 't00001', 'exp_global_time');
             rec.base.session_id = 'sess_A';
@@ -138,6 +169,48 @@ classdef TestBodyResolver < matlab.unittest.TestCase
                 'IngestedEpochTable', true);
             testCase.verifyEqual(clock, '');
             testCase.verifyEqual(source, 'none');
+        end
+
+        % ===== the stimulator's acquisition system ========================
+        % [device clocks on one epoch] (Jess Haley, 2026-10-26, did-schema
+        % did_v2_go_forward_class_audit.md): an epoch read by several daq
+        % systems holds one time per system on a device clock, so a
+        % presentation's epoch anchor names the system whose probe map names
+        % its stimulator (ndi.migrate.local hands it to epochAnchorFold).
+
+        function testTheSystemWhoseProbeMapNamesTheStimulatorIsFound(testCase)
+            % B's shape: two systems share epoch t00001 of one session; the
+            % stimulator is in one system's probe map only
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'other_probe', {'dev_local_time'}), ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            testCase.verifyEqual(r.acquisitionSystemOfElement('stim_1', 't00001'), ...
+                'sys_sess_A_t00001_stim');
+            % no probe map for that epoch, or an element not in the batch
+            testCase.verifyEqual(r.acquisitionSystemOfElement('stim_1', 't00002'), '');
+            testCase.verifyEqual(r.acquisitionSystemOfElement('nobody', 't00001'), '');
+        end
+
+        function testNoOneSystemNamesTheStimulatorGivesNone(testCase)
+            % another session's system naming it is not read (an epoch name
+            % repeats across sessions); no system of its session names it
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'other_probe', {'dev_local_time'}), ...
+                ingestedDaq('sess_B', 't00001', 'stim', {'dev_local_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            testCase.verifyEqual(r.acquisitionSystemOfElement('stim_1', 't00001'), '');
+            % two systems of its session both name it: not one system
+            two = ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time'});
+            for k = 1:numel(two)
+                two{k}.base.id = [two{k}.base.id '_2'];
+            end
+            two{1}.depends_on(1).value = 'nav_second';
+            two{2}.depends_on(1).value = 'nav_second';
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time'}), two];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            testCase.verifyEqual(r.acquisitionSystemOfElement('stim_1', 't00001'), '');
         end
 
         function testSubjectViaResponseLink(testCase)
@@ -449,6 +522,17 @@ ing.epochid = struct('epochid', epochName);
 ing.daqreader_epochdata_ingested = struct('epochtable', ...
     struct('epochclock', {clocks}, 't0_t1', [0 100]));
 bodies = {sys, efi, ing};
+end
+
+function b = bathOn(stimulatorId, epochName)
+%BATHON A v1 stimulus_bath of STIMULATORID on epoch EPOCHNAME ('' for none).
+if isempty(stimulatorId)
+    b = docBody('stimulus_bath', 'bath_1');
+else
+    b = docBody('stimulus_bath', 'bath_1', {'stimulus_element_id', stimulatorId});
+end
+b.base.session_id = 'sess_A';
+b.epochid = struct('epochid', epochName);
 end
 
 function b = docBody(className, id, varargin)

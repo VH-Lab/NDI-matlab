@@ -350,6 +350,27 @@ function result = local(path, options)
     ndi.migrate.internal.bodySessions('recordSources', convertInput, passOneSourceOutputs);
     printMigrationNoteCounts(convertResult);
 
+    % --- the second pass is a batch pass of this migration --------------------
+    % Every step below works on pass 1's batch, and many fold a sub-batch
+    % through did2.convert.v1_to_v2 (the stimulus presentations, the deferred
+    % baths, the ensembles, ...). A v1_to_v2 call made outside a batch pass
+    % RESETS DID-matlab's process-wide index of the batch's v1 rigs
+    % (did2.convert.rigFileKinds: daqsystems, navigators, readers, sync rules)
+    % to its own sub-batch; inside one (did2.convert.sessionLedger 'pass') it
+    % adds the sub-batch instead ("the rig of a re-migrated document (a
+    % syncrule_mapping epochMint folds ...) is named by documents of the
+    % whole batch", v1_to_v2). Without this, B's stimulus pass (its 1,242
+    % presentations decomposed once they had a clock, [stimulator clock from
+    % the ingested epoch table]) emptied the index before epochMint, so no
+    % syncrule_mapping found the "temporally aligned with" relation of its
+    % two rigs and all 2,484 stayed v1, each naming a syncgraph
+    % resolveClockAlignment removes (2,484 orphans; VH-Lab/NDI-matlab V_eta
+    % B run 50446893155). The guard lives until this function returns.
+    secondPassLedger = []; %#ok<NASGU>
+    if ~isempty(which('did2.convert.sessionLedger'))
+        secondPassLedger = did2.convert.sessionLedger('pass'); %#ok<NASGU>
+    end
+
     % --- software dedup, right after pass 1 ----------------------------------
     % Decided by Jess Haley, 2026-10-22 [software dedup after pass one]
     % (did-schema V_eta_go_forward_class_audit.md): pass 1 mints one software /
@@ -2046,6 +2067,19 @@ function result = local(path, options)
                 migrationReport.counts.(f{k}) = counts.(f{k});
             end
         else
+            % where membership is stated, the record reads each document's
+            % session from DID-matlab's ledger; the second pass's own bodies
+            % have theirs only in this run's map, so it is handed over first
+            % (ndi.migrate.internal.ledgerBodySessions; [one migration
+            % document per dataset] splits a run of several sessions by it)
+            noteSessions(convertResult);
+            ledgerReport = ndi.migrate.internal.ledgerBodySessions(convertResult.migrated);
+            if ledgerReport.ran
+                fprintf(['[migrate step]   sessions for the migration record: %d document(s); ' ...
+                    'noted from this run''s map %d, already in DID''s ledger %d, ' ...
+                    'no session in either %d\n'], ledgerReport.documents, ...
+                    ledgerReport.noted, ledgerReport.already_noted, ledgerReport.no_session);
+            end
             [records, migrationReport, recordTools] = did2.convert.migrationRecord( ...
                 convertResult.migrated, 'Counts', counts, ...
                 'Validate', options.Validate, 'SchemaCache', options.SchemaCache);
@@ -2415,11 +2449,20 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
 %
 %   REPORT, denominators first: deferred_seen (the deferrals this step
 %   read), baths_carried_unread_unit, baths_carried_no_clock,
+%   baths_clock_from_epochtable (the baths whose clock the ingested epoch
+%   table gives: Decided by Jess Haley, 2026-12-18 [bath clock from the
+%   ingested epoch table], did-schema did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#701: a clock record, then the ingested epoch table of
+%   the daq system whose probe map names the stimulator, then the
+%   fallbacks, as for stimulus presentations; bodyResolver
+%   epochClockOfElement(..., 'IngestedEpochTable', true), as DID-matlab's
+%   resolveDeferredBaths reads it),
 %   baths_carried_unmapped_chemical, baths_chemicals_not_measured, and
 %   carry_rows {id, row, dependency} (secondPassCarryRows reads them).
     bathAnchors = [];
     report = struct('deferred_seen', 0, 'baths_carried_unread_unit', 0, ...
-        'baths_carried_no_clock', 0, 'baths_carried_unmapped_chemical', 0, ...
+        'baths_carried_no_clock', 0, 'baths_clock_from_epochtable', 0, ...
+        'baths_carried_unmapped_chemical', 0, ...
         'baths_chemicals_not_measured', 0, ...
         'carry_rows', struct('id', {}, 'row', {}, 'dependency', {}));
     q = convertResult.quarantine;
@@ -2452,7 +2495,11 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
                 end
                 % [one-reading quick answers] Q2: no clock record, carried
                 % carry-register: carry-157
-                if bathHasNoClockRecord(v1Body, resolver)
+                [noClock, clockSource] = ndi.migrate.internal.bathHasNoClockRecord(v1Body, resolver);
+                if strcmp(clockSource, 'ingested_epochtable')
+                    report.baths_clock_from_epochtable = report.baths_clock_from_epochtable + 1;
+                end
+                if noClock
                     if isfield(v1Body, 'document_class') && isstruct(v1Body.document_class)
                         v1Body.document_class.schema_version = 'did_v1';
                     end
@@ -2516,6 +2563,9 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
     fprintf(['[migrate step]   deferred baths carried as v1, no clock record for ' ...
         'the stimulator''s epoch (carry-157): %d of %d deferral(s) read\n'], ...
         report.baths_carried_no_clock, report.deferred_seen);
+    fprintf(['[migrate step]   deferred baths whose clock is the ingested epoch ' ...
+        'table''s (no clock record for the stimulator''s epoch): %d of %d ' ...
+        'deferral(s) read\n'], report.baths_clock_from_epochtable, report.deferred_seen);
     fprintf(['[migrate step]   deferred baths carried as v1, a chemical no table ' ...
         'maps and the term registry does not hold (carry-180): %d of %d ' ...
         'deferral(s) read; chemicals not measured (no term registry): %d\n'], ...
@@ -2534,28 +2584,6 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
     convertResult.migrated = [convertResult.migrated, sub.migrated];
     convertResult.quarantine = [q(keep), sub.quarantine];
     convertResult.summary = recountSummary(convertResult);
-end
-
-function tf = bathHasNoClockRecord(v1Body, resolver)
-% A stimulus_bath with an epoch string whose stimulator has no clock record
-% for that epoch ([one-reading quick answers] Q2). A bath with no epoch
-% string is not this case (stimulusBathToBath mints it no anchor), nor one
-% naming no stimulator (its assembly refuses it, and it stays quarantined).
-    tf = false;
-    epochId = '';
-    if isfield(v1Body, 'epochid') && isstruct(v1Body.epochid) ...
-            && isfield(v1Body.epochid, 'epochid')
-        epochId = char(v1Body.epochid.epochid);
-    end
-    if isempty(epochId)
-        return;
-    end
-    stimulatorId = char(ndi.migrate.internal.etaShape.edge(v1Body, 'stimulus_element_id'));
-    if isempty(stimulatorId)
-        return;
-    end
-    [~, source] = resolver.epochClockOfElement(stimulatorId, epochId);
-    tf = strcmp(source, 'none');
 end
 
 function tf = isDeferredForContext(qEntry)
@@ -3819,8 +3847,10 @@ function rows = anchorRows(a)
     % (epochAnchorFold; {} when not given)
     % `v1_body`: a bath's v1 document, which the time model carries as v1
     % when its epoch holds no time on its clock (epochAnchorFold, carry-157)
+    % `clock_owner_id`: whose clock a presentation's row states (its
+    % stimulator's acquisition system; '' for a bath and when not known)
     rows = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, ...
-        'epoch_clock', {}, 'document_ids', {}, 'v1_body', {});
+        'epoch_clock', {}, 'document_ids', {}, 'v1_body', {}, 'clock_owner_id', {});
     for k = 1:numel(a)
         ids = {};
         if isfield(a, 'document_ids') && ~isempty(a(k).document_ids)
@@ -3828,11 +3858,15 @@ function rows = anchorRows(a)
         end
         v1 = [];
         if isfield(a, 'v1_body'); v1 = a(k).v1_body; end
+        owner = '';
+        if isfield(a, 'clock_owner_id') && ~isempty(a(k).clock_owner_id)
+            owner = char(a(k).clock_owner_id);
+        end
         rows(end+1) = struct('anchor_id', char(a(k).anchor_id), ...
             'session_id', char(a(k).session_id), ...
             'epoch_string', char(a(k).epoch_string), ...
             'epoch_clock', char(a(k).epoch_clock), 'document_ids', {ids}, ...
-            'v1_body', v1); %#ok<AGROW>
+            'v1_body', v1, 'clock_owner_id', owner); %#ok<AGROW>
     end
 end
 
@@ -4004,7 +4038,7 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
     presentationAnchors = struct('anchor_id', {}, 'session_id', {}, ...
         'epoch_string', {}, 'epoch_clock', {});
     manipEpochs = struct('session_id', {}, 'epoch_string', {}, 'epoch_clock', {}, ...
-        'v1_body', {});
+        'v1_body', {}, 'clock_owner_id', {});
     % [epoch-less presentations carry]: the pairs epochMint will mint, from
     % the batch without the presentations this pass consumes
     batchStructs = {};
@@ -4331,9 +4365,19 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
         % stimulator's for that epoch, read above
         % v1_body: the v1 presentation, which the time model carries as v1
         % when its epoch holds no time on its clock (carry-196, epochAnchorFold)
+        % clock_owner_id: the acquisition system whose probe map names the
+        % stimulator for that epoch, so that an epoch several systems read
+        % names the stimulator's system's time ([device clocks on one
+        % epoch]; epochAnchorFold); '' when not exactly one
+        clockOwner = '';
+        if ~isempty(epochClock) && isfield(resolver, 'acquisitionSystemOfElement')
+            clockOwner = resolver.acquisitionSystemOfElement( ...
+                ndi.migrate.internal.etaShape.edge(b, 'stimulus_element_id'), ...
+                char(rep.epoch_id));
+        end
         manipEpochs(end+1) = struct('session_id', char(ndi.migrate.internal.sessionOf(b)), ...
             'epoch_string', char(rep.epoch_id), 'epoch_clock', char(epochClock), ...
-            'v1_body', b); %#ok<AGROW>
+            'v1_body', b, 'clock_owner_id', char(clockOwner)); %#ok<AGROW>
         for g = 1:numel(methods)
             minted{end+1} = methods{g}; %#ok<AGROW>
         end

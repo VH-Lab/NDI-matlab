@@ -20,7 +20,11 @@ function [plan, report] = epochAnchorFold(migratedStructs, epochIndex, bathAncho
 %                      (ndi.migrate.internal.presentationEpochAnchors).
 %                      `anchor_id` is the session's one shared time
 %                      (did2.convert.sessionTime) the row's documents name;
-%                      `document_ids` are those documents.
+%                      `document_ids` are those documents. An optional
+%                      `clock_owner_id` names the device whose clock the
+%                      row states (a presentation's stimulator's
+%                      acquisition system): when the epoch holds several
+%                      times on the clock, that device's is taken.
 %
 %     PLAN             struct array, one entry per re-pointed document:
 %                      {source_id, body, epoch_document_id, clock,
@@ -155,6 +159,7 @@ report = struct( ...
     'anchors_planned',                0, ...
     'planned_without_clock',          0, ...
     'clock_tolerance_applied',        0, ...
+    'time_chosen_by_clock_owner',     0, ...  % several times on the clock; the row's owner's taken
     'refused_no_epoch_string',        0, ...
     'refused_no_session_id',          0, ...
     'refused_no_epoch_document',      0, ...
@@ -260,7 +265,8 @@ for k = 1:numel(structs)
     if r.ok; clk = clockTerm(r.clock); end   % the bare clock: the tolerance is matched apart
     t0 = [];
     if r.ok; t0 = r.t0; end
-    e = struct('id', id, 'clock', clk, 'reading', r.reading, 'tol', tol, 't0', {t0});
+    e = struct('id', id, 'clock', clk, 'reading', r.reading, 'tol', tol, 't0', {t0}, ...
+        'owner', char(r.owner));
     if isKey(timesOf, r.onto{1}); timesOf(r.onto{1}) = [timesOf(r.onto{1}), e];
     else; timesOf(r.onto{1}) = e; end
 end
@@ -324,6 +330,23 @@ for k = 1:numel(rows)
             sel = strcmp({cand.clock}, clockName) & [cand.tol] == toleranceSeconds;
         end
         hit = unique({cand(sel).id});
+        % [device clocks on one epoch] (Jess Haley, 2026-10-26, did-schema
+        % did_v2_go_forward_class_audit.md): an epoch read by several
+        % acquisition systems holds one time per system on a device clock,
+        % each owned by that system's device ([a rig's clock belongs to its
+        % device]). A row that names whose clock it states (CLOCK_OWNER_ID:
+        % a presentation's stimulator's acquisition system,
+        % ndi.migrate.internal.presentationEpochAnchors) takes that device's
+        % time when the clock alone names several; when none of them is that
+        % device's, the row is handled as before (no one time).
+        owner = charOf(a, 'clock_owner_id');
+        if numel(hit) > 1 && ~isempty(owner)
+            mine = unique({cand(sel & strcmp({cand.owner}, owner)).id});
+            if isscalar(mine)
+                hit = mine;
+                report.time_chosen_by_clock_owner = report.time_chosen_by_clock_owner + 1;
+            end
+        end
     end
     if ~isscalar(hit)
         v1 = [];
