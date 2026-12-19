@@ -1703,7 +1703,8 @@ otherStim.element.name = 'stim2';
 % batch must not share it (as the bath test sets stimEpoch's)
 otherEpoch = makeElementEpoch(otherSt, 't00001', 'dev_local_time');
 otherEpoch.base.id = 'aabb1122ccdd3344_550000000000004b';
-daq = ingestedDaqBodies('t00001');
+% SYSID: the daq system's id (testTheSecondPassKeepsTheBatchsRigIndex)
+[daq, sysId] = ingestedDaqBodies('t00001');
 bodies = { ...
     jsonencode(makeSessionDoc(session())), ...
     jsonencode(makeSubject(subjId)), ...
@@ -1718,7 +1719,7 @@ bodies = { ...
 result = runMigrate(testCase, bodies);
 end
 
-function daq = ingestedDaqBodies(epochString)
+function [daq, sysId] = ingestedDaqBodies(epochString)
 %INGESTEDDAQBODIES The stimulator's daq system ingested, as JSON text: its
 %   filenavigator, daqreader and daqsystem, the epochfiles_ingested of
 %   EPOCHSTRING whose epochprobemap names the stimulator of
