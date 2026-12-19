@@ -918,12 +918,20 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % MOVED BY 433 for [one-reading quick answers] Q2 (Jess Haley,
             % 2026-10-26; built in NDI 2026-11-26, audit batch 2 (b)): the
             % 433 Dab baths with no clock record for their stimulator's epoch
-            % (testBathsTakeTheirClockFromTheIngestedEpochTable) are carried as v1
+            % (then testBathsWithNoClockRecordAreCarriedAsV1) are carried as v1
             % (carry-157), so no bath manipulation is written for the map to
             % re-attribute: epoch statements examined and matched, documents
             % re-attributed and re-attributions applied each -433, and
             % formulation_manipulation 433 -> 0 (Dab run 45766472707 on
             % 869fb064: 4763, 4737, 5336, 5336, 0).
+            % NOT YET MOVED for [bath clock from the ingested epoch table]
+            % (Jess Haley, 2026-12-18; VH-Lab/DID-matlab#701): 432 of those
+            % 433 baths now take their clock from the ingested epoch table
+            % (testBathsTakeTheirClockFromTheIngestedEpochTable; measured on
+            % the v1 bodies 2026-12-19). How many then convert, rather than
+            % being carried by epochAnchorFold for no epoch time on
+            % dev_local_time, is measured by the Dab run, not computed here;
+            % the counts below move by that number.
             % MOVED BY 13 for the probe-map subject rule (Jess Haley,
             % 2026-11-26, on #1309: "This is malformed v1", then "Yes";
             % built by DID-matlab's +migrators_j/element.m, carry-170): the
