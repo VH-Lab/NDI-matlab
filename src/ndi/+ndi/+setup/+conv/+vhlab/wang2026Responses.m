@@ -47,6 +47,15 @@ function T = wang2026Responses(S, options)
 % |                           |   blank's "light" window ends ("light" or        |
 % |                           |   "visualOffset"; see the shenBlankEnd variable  |
 % |                           |   of wang2026ExperimentTable)                    |
+% | LightOnsetSkip (0.5)      | Passed to wang2026ResponseWindows: the time      |
+% |                           |   after the visual onset that the "light" window |
+% |                           |   starts (see shenLightOnsetSkip of              |
+% |                           |   wang2026ExperimentTable)                       |
+% | VisualOnlyEnd ("light")   | "visualOffset" ends the "light" window of the    |
+% |                           |   stimuli without light (projector image without |
+% |                           |   a mask, Shen's 'Black') at the visual offset,  |
+% |                           |   as Shen's earlier code did (see                |
+% |                           |   shenVisualOnlyEnd of wang2026ExperimentTable)  |
 % | AfterLightStimuli ([])    | Passed to wang2026ResponseWindows. Empty means   |
 % |                           |   every stimulus that shows a visual grating     |
 % |                           |   (contrast > 0), i.e. all but the light-only    |
@@ -69,6 +78,8 @@ function T = wang2026Responses(S, options)
         options.Epochs = {}
         options.AfterLightStimuli double = []
         options.BlankEnd (1,1) string {mustBeMember(options.BlankEnd, ["light", "visualOffset"])} = "light"
+        options.LightOnsetSkip (1,1) double {mustBeNonnegative} = 0.5
+        options.VisualOnlyEnd (1,1) string {mustBeMember(options.VisualOnlyEnd, ["light", "visualOffset"])} = "light"
     end
 
     visual = S.getprobes('type', 'stimulator', 'name', 'vhvis_spike2');
@@ -119,6 +130,11 @@ function T = wang2026Responses(S, options)
             afterLight = setdiff(afterLight, numel(vp.stimuli));
         end
 
+        visualOnly = [];
+        if options.VisualOnlyEnd == "visualOffset"
+            visualOnly = stimuli(arrayfun(@(s) s ~= numel(vp.stimuli) && ...
+                ~isfield(pp.stimuli(projectorStimid(find(stimid == s, 1))).parameters, 'image_PreferredC'), stimuli));
+        end
         for n = 1:numel(neurons)
             [onset, offset, neuronEpoch] = toNeuronTime(S, visual, vTime, epochId, neurons{n});
             if isempty(neuronEpoch)
@@ -126,7 +142,8 @@ function T = wang2026Responses(S, options)
             end
             windows = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, lightDuration, stimid, ...
                 'Window', options.Window, 'BlankStimid', numel(vp.stimuli), ...
-                'AfterLightStimuli', afterLight, 'BlankEnd', options.BlankEnd);
+                'AfterLightStimuli', afterLight, 'BlankEnd', options.BlankEnd, ...
+                'LightOnsetSkip', options.LightOnsetSkip, 'VisualOnlyStimuli', visualOnly);
             [~, spikeTimes] = neurons{n}.readtimeseries(neuronEpoch, -Inf, Inf);
             rates = ndi.setup.conv.vhlab.wang2026SpikeRates(spikeTimes, windows);
             for s = stimuli

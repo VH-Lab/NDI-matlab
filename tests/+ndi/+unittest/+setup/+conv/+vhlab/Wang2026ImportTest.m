@@ -50,8 +50,12 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             [T, cellT] = ndi.setup.conv.vhlab.wang2026ExperimentTable();
             testCase.verifyEqual(height(T), 5);
             testCase.verifyEqual(numel(unique(T.subjectIdentifier)), 5);
-            % Shen's blank window ends at the visual offset only on 2017-02-17
-            testCase.verifyEqual(T.shenBlankEnd', ["visualOffset" "light" "light" "light" "light"]);
+            % Shen's blank window ends at the visual offset on 2017-02-17 and
+            % 2017-06-02; on 2017-06-02 his earlier code had no 0.5 s skip and
+            % counted the stimuli without light to the visual offset
+            testCase.verifyEqual(T.shenBlankEnd', ["visualOffset" "light" "light" "visualOffset" "light"]);
+            testCase.verifyEqual(T.shenLightOnsetSkip', [0.5 0.5 0.5 0 0.5]);
+            testCase.verifyEqual(T.shenVisualOnlyEnd', ["light" "light" "light" "visualOffset" "light"]);
             testCase.verifyTrue(all(~cellfun(@isempty, ...
                 regexp(cellstr(T.subjectIdentifier), '^ferret_\d+\.\d+@vhlab\.org$', 'once'))));
             testCase.verifyTrue(all(datetime(T.dateOfBirth) < datetime(T.experimentDate)));
@@ -154,6 +158,11 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
                 'BlankEnd', "visualOffset");
             testCase.verifyEqual(w, [10.5 11; 20.5 21; 30.5 32]);
+            % Shen's earlier code (2017-06-02): from the onset, the stimuli
+            % without light and the blank to the visual offset
+            w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
+                'BlankEnd', "visualOffset", 'LightOnsetSkip', 0, 'VisualOnlyStimuli', 80);
+            testCase.verifyEqual(w, [10 11; 20 22; 30 32]);
             w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
                 'Window', "afterLight");
             % CrossSuppressionTable_after1s: stimuli 1-72 and the blank after the light

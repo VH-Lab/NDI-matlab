@@ -25,6 +25,12 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
 %     archived code's window, which BlankEnd "visualOffset" gives. The
 %     shenBlankEnd variable of ndi.setup.conv.vhlab.wang2026ExperimentTable
 %     says which each day needs.
+%     On 2017-06-02 Shen's tables were made with an earlier version of
+%     CrossSuppressionTable.m, whose code survives as comments in the archived
+%     file: no 0.5 s skip (LightOnsetSkip 0), and the stimuli shown with a
+%     black projector image (visual stimulation only; table rows 66-89, i.e.
+%     stimuli 65-88, of a 137-stimulus run) and the blank counted to the visual
+%     offset. VisualOnlyStimuli and BlankEnd "visualOffset" give those.
 %
 % 'afterLight' (CrossSuppressionTable_after1s.m):
 %     for the stimuli in AfterLightStimuli and for the blank, from the visual
@@ -49,6 +55,10 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
 % |                           |   (onset + LIGHTDURATION, as in Shen's saved     |
 % |                           |   tables) or "visualOffset" (as in the archived  |
 % |                           |   CrossSuppressionTable.m)                       |
+% | VisualOnlyStimuli ([])    | Stimuli whose "light" window ends at the visual  |
+% |                           |   offset, like the blank with BlankEnd           |
+% |                           |   "visualOffset" (Shen's earlier code, for the   |
+% |                           |   stimuli without light)                         |
 %
 % Example:
 %   w = ndi.setup.conv.vhlab.wang2026ResponseWindows([10 20], [12 22], [1 1], [1 2]);
@@ -66,6 +76,7 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
         options.AfterLightStimuli (1,:) double = 1:72
         options.LightOnsetSkip (1,1) double {mustBeNonnegative} = 0.5
         options.BlankEnd (1,1) string {mustBeMember(options.BlankEnd, ["light", "visualOffset"])} = "light"
+        options.VisualOnlyStimuli (1,:) double = []
     end
 
     n = numel(visualOnset);
@@ -88,6 +99,8 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
             if options.BlankEnd == "visualOffset"
                 windows(isBlank, 2) = visualOffset(isBlank);
             end
+            visualOnly = ~isBlank & ismember(stimid, options.VisualOnlyStimuli);
+            windows(visualOnly, 2) = visualOffset(visualOnly);
         case "afterLight"
             after = isBlank | ismember(stimid, options.AfterLightStimuli);
             windows(after, 1) = visualOnset(after) + lightDuration(after);

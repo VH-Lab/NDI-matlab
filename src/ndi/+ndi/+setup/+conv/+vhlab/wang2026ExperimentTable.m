@@ -23,6 +23,11 @@ function [T, cellT] = wang2026ExperimentTable()
 %   shenBlankEnd      : where Shen's saved tables end the blank's "light"
 %                       window ("visualOffset" or "light"; the BlankEnd option
 %                       of ndi.setup.conv.vhlab.wang2026ResponseWindows)
+%   shenLightOnsetSkip: the time after the visual onset that Shen's "light"
+%                       window starts (0.5 s, or 0 on 2017-06-02)
+%   shenVisualOnlyEnd : where the "light" window of the stimuli without light
+%                       ends ("light", or "visualOffset" on 2017-06-02; the
+%                       VisualOnlyEnd option of wang2026Responses)
 %
 % CELLT has one row per cell of the paper's 23-cell data set (table_3_1 of
 % VH-Lab/vhlab-ssncontext-matlab) and the variables:
@@ -74,22 +79,35 @@ function [T, cellT] = wang2026ExperimentTable()
 % with the light, like every other stimulus. With these settings the blank
 % rates of the confirmed cells match his within one spike.
 %
+% 2017-06-02: Shen's tables of this day (10 columns, without the trial rates)
+% were made with an earlier version of CrossSuppressionTable.m, whose code
+% survives as comments in the archived file: the window starts at the visual
+% onset (no 0.5 s skip), and the stimuli shown with a black projector image
+% (stimuli 65-88) and the blank are counted to the visual offset, the others
+% to the end of the light. With these windows the current vhintan clusters
+% intan_st_extra_6_001 (cell 16) and intan_st_extra_7_001 (cell 17) reproduce
+% his tables for all 137 stimuli within 0.3 spikes/s (mean 0.01-0.03), and
+% unit 251 of cell 15 within 2 spikes/s (mean 0.6); with the 0.5 s skip they
+% are off by up to 33 spikes/s.
+%
 % See also: ndi.setup.conv.vhlab.importWang2026Experiment, ndi.setup.conv.vhlab.importWang2026Study
 
     data = { ...
-        '2017-02-17', "ferret_307.1343@vhlab.org", "2016-10-27", "female", 2, "visualOffset"; ...
-        '2017-05-19', "ferret_313.1366@vhlab.org", "2016-12-21", "female", 6, "light"; ...
-        '2017-05-30', "ferret_315.1373@vhlab.org", "2017-01-05", "female", 6, "light"; ...
-        '2017-06-02', "ferret_315.1374@vhlab.org", "2017-01-04", "female", 3, "light"; ...
-        '2017-06-08', "ferret_316.1375@vhlab.org", "2017-01-18", "female", 6, "light"; ...
+        '2017-02-17', "ferret_307.1343@vhlab.org", "2016-10-27", "female", 2, "visualOffset", 0.5, "light"; ...
+        '2017-05-19', "ferret_313.1366@vhlab.org", "2016-12-21", "female", 6, "light", 0.5, "light"; ...
+        '2017-05-30', "ferret_315.1373@vhlab.org", "2017-01-05", "female", 6, "light", 0.5, "light"; ...
+        '2017-06-02', "ferret_315.1374@vhlab.org", "2017-01-04", "female", 3, "visualOffset", 0, "visualOffset"; ...
+        '2017-06-08', "ferret_316.1375@vhlab.org", "2017-01-18", "female", 6, "light", 0.5, "light"; ...
         };
     T = cell2table(data, 'VariableNames', ...
-        {'experimentDate', 'subjectIdentifier', 'dateOfBirth', 'biologicalSex', 'numCells', 'shenBlankEnd'});
+        {'experimentDate', 'subjectIdentifier', 'dateOfBirth', 'biologicalSex', 'numCells', 'shenBlankEnd', ...
+        'shenLightOnsetSkip', 'shenVisualOnlyEnd'});
     T.experimentDate = string(T.experimentDate);
     T.subjectIdentifier = string(T.subjectIdentifier);
     T.dateOfBirth = string(T.dateOfBirth);
     T.biologicalSex = string(T.biologicalSex);
     T.shenBlankEnd = string(T.shenBlankEnd);
+    T.shenVisualOnlyEnd = string(T.shenVisualOnlyEnd);
 
     cells = { ...
          1, '2017-02-17', 't00013', 't00006',  1, 251; ...
