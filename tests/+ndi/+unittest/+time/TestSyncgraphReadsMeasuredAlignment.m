@@ -67,6 +67,26 @@ classdef TestSyncgraphReadsMeasuredAlignment < matlab.unittest.TestCase
             testCase.verifyEqual(G.syncRuleG(2, 1), 0);
         end
 
+        function testOneStoredDirectionGivesBoth(testCase)
+            % did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-19 [a measured alignment is stored in one direction]:
+            % "the reverse is not migrated ...; NDI inverts when it needs the
+            % other direction". The only stored alignment maps dev_B's time
+            % to dev_A's; the graph reads it for B -> A and inverts it for
+            % A -> B
+            G = buildGraph(alignmentDocs('dev_B', 'dev_A', [4 -8]));
+            testCase.assertTrue(isfinite(G.G(1, 2)) && isfinite(G.G(2, 1)), ...
+                'one stored direction made no edge');
+            testCase.verifyEqual(G.mapping{2, 1}.mapping, [4 -8], 'AbsTol', 1e-12, ...
+                'the stored direction (daqB -> daqA)');
+            testCase.verifyEqual(G.mapping{1, 2}.mapping, [1/4 2], 'AbsTol', 1e-12, ...
+                'the other direction is the stored one inverted');
+            testCase.verifyEqual(G.syncRuleG(1, 2), 0, 'no rule made either direction');
+            testCase.verifyEqual(G.syncRuleG(2, 1), 0);
+            % a time on daqA's epoch converts to daqB's by the inverse
+            testCase.verifyEqual(G.mapping{1, 2}.map(10), 4.5, 'AbsTol', 1e-12);
+        end
+
         function testWithoutOneTheRuleRebuildsIt(testCase)
             % CONTROL: no clock_alignment (a shared recording file alignment
             % has none), so the rule maps the pair as before
