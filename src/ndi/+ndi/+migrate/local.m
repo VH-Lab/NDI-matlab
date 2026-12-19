@@ -2461,7 +2461,7 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
                 end
                 % [one-reading quick answers] Q2: no clock record, carried
                 % carry-register: carry-157
-                [noClock, clockSource] = bathHasNoClockRecord(v1Body, resolver);
+                [noClock, clockSource] = ndi.migrate.internal.bathHasNoClockRecord(v1Body, resolver);
                 if strcmp(clockSource, 'ingested_epochtable')
                     report.baths_clock_from_epochtable = report.baths_clock_from_epochtable + 1;
                 end
@@ -2550,34 +2550,6 @@ function [convertResult, bathAnchors, report] = resolveDeferred(convertResult, r
     convertResult.migrated = [convertResult.migrated, sub.migrated];
     convertResult.quarantine = [q(keep), sub.quarantine];
     convertResult.summary = recountSummary(convertResult);
-end
-
-function [tf, source] = bathHasNoClockRecord(v1Body, resolver)
-% A stimulus_bath with an epoch string whose stimulator has no clock record
-% for that epoch ([one-reading quick answers] Q2). A bath with no epoch
-% string is not this case (stimulusBathToBath mints it no anchor), nor one
-% naming no stimulator (its assembly refuses it, and it stays quarantined).
-% The ingested epoch table counts as the clock after the clock record (Jess
-% Haley, 2026-12-18 [bath clock from the ingested epoch table];
-% VH-Lab/DID-matlab#701), as for stimulus presentations: SOURCE is the
-% resolver's ('' when not asked).
-    tf = false;
-    source = '';
-    epochId = '';
-    if isfield(v1Body, 'epochid') && isstruct(v1Body.epochid) ...
-            && isfield(v1Body.epochid, 'epochid')
-        epochId = char(v1Body.epochid.epochid);
-    end
-    if isempty(epochId)
-        return;
-    end
-    stimulatorId = char(ndi.migrate.internal.etaShape.edge(v1Body, 'stimulus_element_id'));
-    if isempty(stimulatorId)
-        return;
-    end
-    [~, source] = resolver.epochClockOfElement(stimulatorId, epochId, ...
-        'IngestedEpochTable', true);
-    tf = strcmp(source, 'none');
 end
 
 function tf = isDeferredForContext(qEntry)

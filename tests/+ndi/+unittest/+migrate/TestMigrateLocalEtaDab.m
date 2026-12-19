@@ -400,7 +400,13 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % their units (carry-155, [Dab bath units are Dabrowska's]) and
             % the other 433 because no clock record gives their
             % stimulator's epoch (carry-157,
-            % testBathsTakeTheirClockFromTheIngestedEpochTable). So no Dab element's
+            % testBathsTakeTheirClockFromTheIngestedEpochTable). Since
+            % [bath clock from the ingested epoch table] (Jess Haley,
+            % 2026-12-18) 432 of the 433 take their clock from the ingested
+            % epoch table; in Dab run job 155664707086 (2026-12-19) 79 of
+            % them are carried for an unmapped chemical (carry-180) and the
+            % rest are still not left as bath manipulations (this test passed
+            % unchanged there). So no Dab element's
             % subject is read from a presentation or a bath, and every
             % stimulator's subject is carried (read back from the carried
             % fields, checked below). The bath rule itself is
@@ -550,7 +556,15 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % testBathsTakeTheirClockFromTheIngestedEpochTable
             is155 = strcmp({r.carry_rows.row}, 'carry-155');
             verifyEqual(testCase, sort({r.carry_rows(is155).id}), sort(expected));
-            verifyTrue(testCase, all(ismember({r.carry_rows.row}, {'carry-155', 'carry-157'})));
+            % CHANGED 2026-12-19 for [bath clock from the ingested epoch
+            % table] (Jess Haley, 2026-12-18; VH-Lab/DID-matlab#701): the
+            % baths that now pass the clock check reach the chemical check, so
+            % the step also records carry-180 rows ([NDI's bath converter
+            % carries an unmapped chemical], 2026-11-30): 79 in Dab run job
+            % 155664707086 on e15ccbfff ("a chemical no table maps and the
+            % term registry does not hold (carry-180): 79 of 1605").
+            verifyTrue(testCase, all(ismember({r.carry_rows.row}, ...
+                {'carry-155', 'carry-157', 'carry-180'})));
             dst = destinationBodies(testCase.Result.destination);
             stamp = containers.Map('KeyType', 'char', 'ValueType', 'char');
             for k = 1:numel(dst)
@@ -646,6 +660,18 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             verifyEqual(testCase, r.baths_carried_no_clock, numel(expected));
             is157 = strcmp({r.carry_rows.row}, 'carry-157');
             verifyEqual(testCase, sort({r.carry_rows(is157).id}), sort(expected));
+            % what became of the baths with a table clock, printed for the
+            % record (2026-12-19): the chemical check (carry-180) and the
+            % epoch anchor fold (no epoch time on their clock, carry-157)
+            fold = testCase.Result.secondPass.epochAnchorFold;
+            if isstruct(fold) && isfield(fold, 'bath_anchors_seen') ...
+                    && isfield(fold, 'carried_no_epoch_time')
+                fprintf(['    with a table clock %d: carried for an unmapped chemical ' ...
+                    '(carry-180) %d of the step''s %d; epoch anchor fold: bath anchors ' ...
+                    'seen %d, carried for no epoch time (carry-157) %d\n'], ...
+                    numel(fromTable), r.baths_carried_unmapped_chemical, ...
+                    r.deferred_seen, fold.bath_anchors_seen, fold.carried_no_epoch_time);
+            end
             dst = destinationBodies(testCase.Result.destination);
             stamp = containers.Map('KeyType', 'char', 'ValueType', 'char');
             for k = 1:numel(dst)
@@ -924,14 +950,19 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % re-attributed and re-attributions applied each -433, and
             % formulation_manipulation 433 -> 0 (Dab run 45766472707 on
             % 869fb064: 4763, 4737, 5336, 5336, 0).
-            % NOT YET MOVED for [bath clock from the ingested epoch table]
-            % (Jess Haley, 2026-12-18; VH-Lab/DID-matlab#701): 432 of those
-            % 433 baths now take their clock from the ingested epoch table
-            % (testBathsTakeTheirClockFromTheIngestedEpochTable; measured on
-            % the v1 bodies 2026-12-19). How many then convert, rather than
-            % being carried by epochAnchorFold for no epoch time on
-            % dev_local_time, is measured by the Dab run, not computed here;
-            % the counts below move by that number.
+            % NOT MOVED for [bath clock from the ingested epoch table] (Jess
+            % Haley, 2026-12-18; VH-Lab/DID-matlab#701), measured 2026-12-19
+            % in Dab run job 155664707086 on e15ccbfff: 432 of those 433
+            % baths now take their clock from the ingested epoch table
+            % (testBathsTakeTheirClockFromTheIngestedEpochTable), 79 of them
+            % are carried for an unmapped chemical (carry-180), and none of
+            % the rest is left a bath manipulation: these counts and
+            % testObservesRetirementIsCounted (bath_manipulations 0,
+            % named_by_bath 0) passed unchanged in that run. The step count
+            % fell from 19385 to 18578 documents at resolveEpochAnchorFold,
+            % the fold carrying the assembled baths (carry-157); the count
+            % the fold carries is printed by
+            % testBathsTakeTheirClockFromTheIngestedEpochTable.
             % MOVED BY 13 for the probe-map subject rule (Jess Haley,
             % 2026-11-26, on #1309: "This is malformed v1", then "Yes";
             % built by DID-matlab's +migrators_j/element.m, carry-170): the
