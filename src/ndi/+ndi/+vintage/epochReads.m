@@ -11,7 +11,8 @@ function out = epochReads(what, S, ids)
 %   (did-schema #449; [times are linked from the time, not the epoch], Jess
 %   Haley, 2026-12-02), light as well: their frame, origin and clock owner
 %   edges, origin relation and start / end readings (ndi.v2.timeClock reads
-%   either).
+%   either). The light time model times also hold clock_tolerance.seconds,
+%   from which ndi.v2.timeClock reads an approx_ clock (did-schema #306).
 %
 %   STATEMENTS = ndi.vintage.epochReads('statements', SESSION, ANCHORIDS)
 %   is the statements whose `time_reference_id` names any of ANCHORIDS, in
@@ -129,7 +130,8 @@ switch what
         more = ndi.vintage.lightDocs(S, qn, {[n 'value.start.seconds'], ...
             [n 'value.start.datetime'], [n 'value.start.zone'], [n 'value.end.seconds'], ...
             [n 'value.end.datetime'], [n 'value.end.zone'], [n 'origin_relation.node'], ...
-            [n 'origin_relation.name']}, {'frame_id', 'origin_id', 'clock_owner_id'}, ...
+            [n 'origin_relation.name'], [n 'clock_tolerance.seconds']}, ...   % clock_tolerance: an approx_ clock (ndi.v2.timeClock)
+            {'frame_id', 'origin_id', 'clock_owner_id'}, ...
             'time_reference');
         if ~iscell(more)
             more = S.database_search(qn);
