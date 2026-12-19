@@ -46,6 +46,17 @@ function resolver = bodyResolver(bodies)
 %         resolveStimulusPresentations reads the file). Only the
 %         presentation caller asks for it; the bath caller does not.
 %
+%     systemId = resolver.acquisitionSystemOfElement(elementId, epochId)
+%         The id of the ONE v1 daqsystem whose `epochfiles_ingested`
+%         epochprobemap for that epoch, in the element's own session, has a
+%         row with the element's name, reference and type (the same walk as
+%         the ingested epoch table above, stopping at the daqsystem); '' when
+%         none or several do. Once rigs are stated the daqsystem's id is its
+%         device's, the owner of that system's clock on the epoch ([device
+%         clocks on one epoch], Jess Haley, 2026-10-26; [a rig's clock
+%         belongs to its device], 2026-11-19), so ndi.migrate.local hands it
+%         to the epoch anchor fold with a presentation's clock.
+%
 %     resolver.subjectsForPresentation(presentationId)
 %         The animal subject_id(s) a stimulus_presentation was shown to,
 %         reached through the response link (stimulus_response carries both
@@ -122,6 +133,8 @@ resolver.subjectOfElement   = @(elementId) subjectOfElement(byId, elementId);
 resolver.epochClockOfElement = @(elementId, epochId, varargin) ...
     epochClockOfElement(elementEpochByKey, clocktimesByEpoch, byId, ingested, ...
     elementId, epochId, varargin{:});
+resolver.acquisitionSystemOfElement = @(elementId, epochId) ...
+    acquisitionSystemOfElement(byId, ingested, elementId, epochId);
 resolver.subjectsForPresentation = @(presentationId) ...
     subjectsForPresentation(responsesByPresentation, byId, presentationId);
 resolver.subjectsViaEpoch = @(presentationId) ...
@@ -169,6 +182,8 @@ function [responsesByPresentation, elementEpochByKey, clocktimesByEpoch, element
 %                                 epochfiles_ingested bodies of that epoch
 %       .readersByNavigator       filenavigator_id -> cell of the daqreader_ids
 %                                 of the daqsystem documents naming it
+%       .systemsByNavigator       filenavigator_id -> cell of the ids of the
+%                                 daqsystem documents naming it
 %       .tablesByReaderEpoch      '<daqreader_id>|<epoch_id>' -> cell of the
 %                                 daqreader_*_epochdata_ingested bodies
 % Each holds exactly the subset the old per-call scans would have visited, in
@@ -180,6 +195,7 @@ elementsByEpoch          = containers.Map('KeyType', 'char', 'ValueType', 'any')
 elementsBySessionEpoch   = containers.Map('KeyType', 'char', 'ValueType', 'any');
 probeMapsBySessionEpoch  = containers.Map('KeyType', 'char', 'ValueType', 'any');
 readersByNavigator       = containers.Map('KeyType', 'char', 'ValueType', 'any');
+systemsByNavigator       = containers.Map('KeyType', 'char', 'ValueType', 'any');
 tablesByReaderEpoch      = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(bodies)
     b = bodies{k};
@@ -219,6 +235,10 @@ for k = 1:numel(bodies)
         if ~isempty(nav) && ~isempty(rd)
             readersByNavigator = appendToMap(readersByNavigator, nav, rd);
         end
+        sysId = baseId(b);
+        if ~isempty(nav) && ~isempty(sysId)
+            systemsByNavigator = appendToMap(systemsByNavigator, nav, sysId);
+        end
     elseif isstruct(b) && isfield(b, 'daqreader_epochdata_ingested')
         rd = dependencyValue(b, 'daqreader_id');
         ep = epochIdOf(b);
@@ -229,6 +249,7 @@ for k = 1:numel(bodies)
 end
 ingested = struct('probeMapsBySessionEpoch', probeMapsBySessionEpoch, ...
     'readersByNavigator', readersByNavigator, ...
+    'systemsByNavigator', systemsByNavigator, ...
     'tablesByReaderEpoch', tablesByReaderEpoch);
 end
 
@@ -746,6 +767,52 @@ if any(strcmp(found, 'dev_local_time'))
     clock = 'dev_local_time';
 elseif isscalar(found)
     clock = found{1};
+end
+end
+
+function systemId = acquisitionSystemOfElement(byId, ingested, elementId, epochId)
+%ACQUISITIONSYSTEMOFELEMENT The id of the one v1 daqsystem whose ingested
+%   epoch probe map names the element for that epoch, '' when none or several
+%   do. element -> its session -> the epochfiles_ingested of that epoch in that
+%   session whose epochprobemap has a row with the element's name, reference
+%   and type -> the daqsystem documents naming that filenavigator.
+systemId = '';
+elementId = char(elementId);
+epochId = char(epochId);
+if isempty(elementId) || isempty(epochId) || ~isKey(byId, elementId)
+    return;
+end
+el = byId(elementId);
+if ~isstruct(el) || ~isfield(el, 'element') || ~isstruct(el.element)
+    return;
+end
+name = scalarText(fieldOr(el.element, 'name'));
+ref  = scalarText(fieldOr(el.element, 'reference'));
+typ  = scalarText(fieldOr(el.element, 'type'));
+sid  = char(ndi.migrate.internal.sessionOf(el));
+if isempty(name) || isempty(sid)
+    return;
+end
+key = [sid '|' epochId];
+if ~isKey(ingested.probeMapsBySessionEpoch, key)
+    return;
+end
+found = {};
+maps = ingested.probeMapsBySessionEpoch(key);
+for k = 1:numel(maps)
+    m = maps{k};
+    if ~probeMapNames(m.epochfiles_ingested, name, ref, typ)
+        continue;
+    end
+    nav = dependencyValue(m, 'filenavigator_id');
+    if isempty(nav) || ~isKey(ingested.systemsByNavigator, nav)
+        continue;
+    end
+    found = [found, ingested.systemsByNavigator(nav)]; %#ok<AGROW>
+end
+found = unique(found(~cellfun(@isempty, found)));
+if isscalar(found)
+    systemId = found{1};
 end
 end
 
