@@ -11,9 +11,10 @@ classdef TestDid2SqliteVersions < matlab.unittest.TestCase
 %   end to end on a v2 session; DID-matlab's testSqliteDbVersions checks
 %   the database itself.
 %
-%   Filtered (never passed) when did2.build, a v2 schema whose root
-%   declares `version`, or a DID-matlab whose database keeps versions is
-%   missing.
+%   The later versions are written with 'Validate', false, so the test runs
+%   on a v2 schema whose root does not declare `version` yet (did-schema
+%   `main` until #603). Filtered (never passed) when did2.build, a v2 schema
+%   with `entity`, or a DID-matlab whose database keeps versions is missing.
 
     properties
         Dir
@@ -29,9 +30,6 @@ classdef TestDid2SqliteVersions < matlab.unittest.TestCase
                 'DID_SCHEMA_PATH does not hold a v2 schema with `entity`');
             testCase.assumeTrue(any(strcmp(methods('did2.database.sqlitedb'), 'update')), ...
                 'this DID-matlab''s did2.database.sqlitedb keeps no versions');
-            root = jsondecode(fileread(ndi.v2.schemaFile(schemaPath, 'document.json')));
-            testCase.assumeTrue(any(strcmp({root.fields.name}, 'version')), ...
-                'the v2 schema''s root declares no `version` (did-schema [documents are versioned])');
         end
     end
 
@@ -57,14 +55,14 @@ classdef TestDid2SqliteVersions < matlab.unittest.TestCase
             S.database_release('v1', 'Note', 'first');
             p = d;   % the next version, from the body as built
             p.local_identifier = 'mouse1b';
-            got = S.database_update(ndi.document(p), 'BasedOn', 1, 'Reason', 'mis-entered');
+            got = S.database_update(ndi.document(p), 'BasedOn', 1, 'Reason', 'mis-entered', 'Validate', false);
             testCase.verifyClass(got, 'ndi.document');
             testCase.verifyEqual(S.database_version(id), 2);
             testCase.verifyEqual(char(S.database_read_id(id).document_properties.local_identifier), 'mouse1b');
             testCase.verifyEqual(char(S.database_read_version(id, 1).document_properties.local_identifier), 'mouse1');
             testCase.verifyEqual(char(S.database_read_as_of('v1', id).document_properties.local_identifier), 'mouse1');
             % a second writer that read version 1 is refused
-            testCase.verifyError(@() S.database_update(ndi.document(p), 'BasedOn', 1, 'Reason', 'late'), ...
+            testCase.verifyError(@() S.database_update(ndi.document(p), 'BasedOn', 1, 'Reason', 'late', 'Validate', false), ...
                 'did2:database:staleVersion');
 
             ch = S.database_changes_since('v1');
@@ -72,14 +70,14 @@ classdef TestDid2SqliteVersions < matlab.unittest.TestCase
             testCase.verifyEqual({ch.changed.id}, {id});
             testCase.verifyEqual([ch.changed.to], 2);
 
-            r = S.database_retract(id, 'BasedOn', 2, 'Reason', 'wrong animal');
+            r = S.database_retract(id, 'BasedOn', 2, 'Reason', 'wrong animal', 'Validate', false);
             testCase.verifyTrue(logical(r.document_properties.retracted));
-            h = S.database_history(id);
+            h = S.database_history(r);   % by document (the retraction returned)
             testCase.verifyEqual([h.version], [1 2 3]);
             testCase.verifyEqual({h.operation}, {'add', 'update', 'retract'});
             % a retracted document may be written again ([alternatives are
             % ranked relations], Jess Haley, 2026-12-18)
-            back = S.database_update(ndi.document(p), 'BasedOn', 3, 'Reason', 'right animal after all');
+            back = S.database_update(ndi.document(p), 'BasedOn', 3, 'Reason', 'right animal after all', 'Validate', false);
             testCase.verifyEqual(S.database_version(id), 4);
             testCase.verifyFalse(isfield(back.document_properties, 'retracted') && ...
                 logical(back.document_properties.retracted));
