@@ -77,6 +77,12 @@ classdef TestDid2SqliteVersions < matlab.unittest.TestCase
             h = S.database_history(id);
             testCase.verifyEqual([h.version], [1 2 3]);
             testCase.verifyEqual({h.operation}, {'add', 'update', 'retract'});
+            % a retracted document may be written again ([alternatives are
+            % ranked relations], Jess Haley, 2026-12-18)
+            back = S.database_update(ndi.document(p), 'BasedOn', 3, 'Reason', 'right animal after all');
+            testCase.verifyEqual(S.database_version(id), 4);
+            testCase.verifyFalse(isfield(back.document_properties, 'retracted') && ...
+                logical(back.document_properties.retracted));
             rel = S.database_releases();
             testCase.verifyEqual({rel.name}, {'v1'});
         end

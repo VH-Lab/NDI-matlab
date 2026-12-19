@@ -213,11 +213,12 @@ jobs:
       - name: Key the dependency cache on the requirements' commits
         id: depcache1key
         if: always()
+        continue-on-error: true
         run: bash .github/scripts/matbox_requirements_key.sh matbox-deps requirements.txt tests/requirements.txt >> "$GITHUB_OUTPUT"
 
       - name: Restore the dependency downloads
         id: depcache1
-        if: always()
+        if: always() && steps.depcache1key.outputs.key != ''
         uses: actions/cache/restore@v4
         with:
           path: ~/matbox-reqs
@@ -238,7 +239,7 @@ jobs:
             matbox.installRequirements(fullfile(pwd, "tests"), "InstallationLocation", depLoc);
 
       - name: Save the dependency downloads
-        if: always() && steps.depcache1install.outcome == 'success' && steps.depcache1.outputs.cache-hit != 'true'
+        if: always() && steps.depcache1install.outcome == 'success' && steps.depcache1.outputs.cache-hit != 'true' && steps.depcache1key.outputs.key != ''
         continue-on-error: true
         uses: actions/cache/save@v4
         with:

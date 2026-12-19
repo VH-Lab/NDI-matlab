@@ -11,7 +11,9 @@ for line in $lines; do
   url="${line%@*}"; ref="HEAD"
   if [[ "$line" == *@* && "${line##*@}" != *"/"* ]]; then ref="${line##*@}"; fi
   [[ "$line" != *@* ]] && url="$line"
-  sha=$(git ls-remote "$url" "$ref" "refs/heads/$ref" "refs/tags/$ref" "refs/tags/$ref^{}" 2>/dev/null | awk 'NR==1{print $1}')
+  # never fails the step: a requirement that cannot be resolved (a network
+  # timeout) gets a key no run reuses, below
+  sha=$( (timeout 60 git ls-remote "$url" "$ref" "refs/heads/$ref" "refs/tags/$ref" "refs/tags/$ref^{}" 2>/dev/null || true) | awk 'NR==1{print $1}')
   if [ -z "$sha" ]; then
     # a requirement that cannot be resolved gets a key no run will reuse
     sha="unresolved-${GITHUB_RUN_ID:-local}-${RANDOM}"

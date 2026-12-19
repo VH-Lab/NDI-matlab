@@ -500,7 +500,8 @@ What the template does for you, and a new import should keep:
 of a document as an immutable version: `S.database_update(doc, 'BasedOn', N,
 'Reason', why)` writes version N+1 (refused unless N is the current version),
 `S.database_retract(id, 'BasedOn', N, 'Reason', why)` withdraws a document
-without deleting it, `S.database_history(id)` and
+without deleting it (searches then leave it out; a later `database_update`
+writes it again, as a new version with a reason), `S.database_history(id)` and
 `S.database_read_version(id, v)` read the earlier versions,
 `S.database_release(name)` freezes the current (id, version) list, and
 `S.database_read_as_of(name, id)` and `S.database_changes_since(name)` read
