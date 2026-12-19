@@ -674,9 +674,12 @@ end
 
 function r = mockResolver(subjectId, epochClock)
 % the session-aware lookups ndi.migrate.local supplies; fixed values here.
+% epochClockOfElement takes the resolver's name-value options (stimulusBathToBath
+% passes 'IngestedEpochTable', true since [bath clock from the ingested epoch
+% table], Jess Haley, 2026-12-18; VH-Lab/DID-matlab#701).
 r = struct( ...
     'subjectOfElement',     @(elementId) subjectId, ...
-    'epochClockOfElement',  @(elementId, epochId) epochClock);
+    'epochClockOfElement',  @(elementId, epochId, varargin) epochClock);
 end
 
 function v = depValue(body, name)
