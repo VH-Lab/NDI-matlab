@@ -108,7 +108,73 @@ classdef TestStatedSessionMigration < matlab.unittest.TestCase
             testCase.verifyEqual(g('rel_2'), '', 'a relation with an end of no session gets none');
             testCase.verifyEqual(n, 6);
         end
+
+        function testRunSessionsAreHandedToDidsLedger(testCase)
+            % ndi.migrate.internal.ledgerBodySessions: the session this run
+            % recorded is noted in DID-matlab's ledger where it holds none;
+            % one it holds is kept; denominator first
+            useStatedSchema(testCase);
+            clearDidLedger(testCase);
+            r0 = ndi.migrate.internal.ledgerBodySessions({flatEntity('e_0', 'tissue')});
+            testCase.verifyFalse(r0.ran, 'outside a run nothing is noted');
+            testCase.verifyEqual(r0.documents, 1);
+            beginRun(testCase);
+            e1 = flatEntity('e_1', 'tissue');
+            e2 = flatEntity('e_2', 'tissue');
+            e3 = flatEntity('e_3', 'tissue');
+            e4 = flatEntity('e_4', 'tissue');
+            ndi.migrate.internal.bodySessions('record', e1, 'sess_1');
+            ndi.migrate.internal.bodySessions('record', e2, 'sess_2');
+            ndi.migrate.internal.bodySessions('record', e3, 'sess_run');
+            did2.convert.sessionLedger('record', 'e_3', 'sess_did');
+            r = ndi.migrate.internal.ledgerBodySessions({e1, did2.document(e2), e3, e4});
+            testCase.verifyTrue(r.ran);
+            testCase.verifyEqual([r.documents, r.noted, r.already_noted, r.no_session], [4 2 1 1]);
+            L = @(id) did2.convert.sessionLedger('lookup', id);
+            testCase.verifyEqual(L('e_1'), 'sess_1');
+            testCase.verifyEqual(L('e_2'), 'sess_2', 'a did2.document is read too');
+            testCase.verifyEqual(L('e_3'), 'sess_did', 'a session DID''s ledger holds is kept');
+            testCase.verifyEqual(L('e_4'), '', 'a document of no session gets none');
+        end
+
+        function testMigrationRecordPlacesASecondPassBody(testCase)
+            % NDI-matlab run 50474569918 (Soph read speed, shards 1-5): a run
+            % of several sessions and no dataset writes one record per session
+            % ([one migration document per dataset], Jess Haley, 2026-11-03),
+            % and a region part the second pass minted (its session only in
+            % this run's map) stopped the record with
+            % did2:convert:migrationAnchor. Handed over, it is placed.
+            useStatedSchema(testCase);
+            clearDidLedger(testCase);
+            beginRun(testCase);
+            s1 = flatEntity('aabb1122ccdd3344_1100aabbccddeeff', 'session');
+            s2 = flatEntity('aabb1122ccdd3344_2200aabbccddeeff', 'session');
+            part = flatEntity('aabb1122ccdd3344_3300aabbccddeeff', 'tissue');
+            other = flatEntity('aabb1122ccdd3344_4400aabbccddeeff', 'organism');
+            did2.convert.sessionLedger('record', other, s2.id);   % placed by DID
+            ndi.migrate.internal.bodySessions('record', part, s1.id);   % by NDI only
+            docs = {s1, s2, part, other};
+            % CONTROL: before the handover the part belongs to no session
+            testCase.verifyError(@() did2.convert.migrationRecord(docs, ...
+                'Validate', false, 'Version', 'test'), 'did2:convert:migrationAnchor');
+            ndi.migrate.internal.ledgerBodySessions(docs);
+            [records, report] = did2.convert.migrationRecord(docs, ...
+                'Validate', false, 'Version', 'test');
+            testCase.verifyNumElements(records, 4, 'one record and one report per session');
+            testCase.verifyNumElements(report, 2);
+            [anchors, order] = sort({report.anchor});
+            testCase.verifyEqual(anchors, {s1.id, s2.id});
+            n = arrayfun(@(x) x.counts.documents, report);
+            testCase.verifyEqual(n(order), [2 2], ...
+                'each session''s record counts its session and its one document');
+        end
     end
+end
+
+function clearDidLedger(testCase)
+% DID-matlab's ledger empty for this test and after it
+did2.convert.sessionLedger('clear');
+testCase.addTeardown(@() did2.convert.sessionLedger('clear'));
 end
 
 function beginRun(testCase)

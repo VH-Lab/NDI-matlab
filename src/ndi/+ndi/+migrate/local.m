@@ -2046,6 +2046,19 @@ function result = local(path, options)
                 migrationReport.counts.(f{k}) = counts.(f{k});
             end
         else
+            % where membership is stated, the record reads each document's
+            % session from DID-matlab's ledger; the second pass's own bodies
+            % have theirs only in this run's map, so it is handed over first
+            % (ndi.migrate.internal.ledgerBodySessions; [one migration
+            % document per dataset] splits a run of several sessions by it)
+            noteSessions(convertResult);
+            ledgerReport = ndi.migrate.internal.ledgerBodySessions(convertResult.migrated);
+            if ledgerReport.ran
+                fprintf(['[migrate step]   sessions for the migration record: %d document(s); ' ...
+                    'noted from this run''s map %d, already in DID''s ledger %d, ' ...
+                    'no session in either %d\n'], ledgerReport.documents, ...
+                    ledgerReport.noted, ledgerReport.already_noted, ledgerReport.no_session);
+            end
             [records, migrationReport, recordTools] = did2.convert.migrationRecord( ...
                 convertResult.migrated, 'Counts', counts, ...
                 'Validate', options.Validate, 'SchemaCache', options.SchemaCache);
