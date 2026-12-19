@@ -171,6 +171,48 @@ classdef TestBodyResolver < matlab.unittest.TestCase
             testCase.verifyEqual(source, 'none');
         end
 
+        % ===== the stimulator's acquisition system ========================
+        % [device clocks on one epoch] (Jess Haley, 2026-10-26, did-schema
+        % did_v2_go_forward_class_audit.md): an epoch read by several daq
+        % systems holds one time per system on a device clock, so a
+        % presentation's epoch anchor names the system whose probe map names
+        % its stimulator (ndi.migrate.local hands it to epochAnchorFold).
+
+        function testTheSystemWhoseProbeMapNamesTheStimulatorIsFound(testCase)
+            % B's shape: two systems share epoch t00001 of one session; the
+            % stimulator is in one system's probe map only
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'other_probe', {'dev_local_time'}), ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            testCase.verifyEqual(r.acquisitionSystemOfElement('stim_1', 't00001'), ...
+                'sys_sess_A_t00001_stim');
+            % no probe map for that epoch, or an element not in the batch
+            testCase.verifyEqual(r.acquisitionSystemOfElement('stim_1', 't00002'), '');
+            testCase.verifyEqual(r.acquisitionSystemOfElement('nobody', 't00001'), '');
+        end
+
+        function testNoOneSystemNamesTheStimulatorGivesNone(testCase)
+            % another session's system naming it is not read (an epoch name
+            % repeats across sessions); no system of its session names it
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'other_probe', {'dev_local_time'}), ...
+                ingestedDaq('sess_B', 't00001', 'stim', {'dev_local_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            testCase.verifyEqual(r.acquisitionSystemOfElement('stim_1', 't00001'), '');
+            % two systems of its session both name it: not one system
+            two = ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time'});
+            for k = 1:numel(two)
+                two{k}.base.id = [two{k}.base.id '_2'];
+            end
+            two{1}.depends_on(1).value = 'nav_second';
+            two{2}.depends_on(1).value = 'nav_second';
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time'}), two];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            testCase.verifyEqual(r.acquisitionSystemOfElement('stim_1', 't00001'), '');
+        end
+
         function testSubjectViaResponseLink(testCase)
             bodies = { ...
                 stimPresentation('pres_1', 'stimulator_5'), ...
