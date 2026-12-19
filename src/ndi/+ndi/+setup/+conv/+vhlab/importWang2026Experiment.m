@@ -1,0 +1,471 @@
+function [S, report] = importWang2026Experiment(dirname, options)
+% IMPORTWANG2026EXPERIMENT - Import one experiment of Wang et al. (2026) into NDI
+%
+% [S, REPORT] = IMPORTWANG2026EXPERIMENT(DIRNAME, ...)
+%
+% Imports the experiment directory DIRNAME (for example,
+% '/Users/vanhoosr/data/shen/2017-05-19') of the ferret V1 ChR2 study of
+% Wang, Palmigiano, Miller and Van Hooser (2026) into an NDI session. The
+% experiment must be listed in ndi.setup.conv.vhlab.wang2026ExperimentTable.
+% The steps are:
+%
+%   1. Write 'subject.txt' in DIRNAME if it is not already there.
+%   2. Check the directory: 'analysis/experiment' must exist, and each epoch
+%      of the study (the tuning and paired epochs of wang2026ExperimentTable)
+%      must have the files of the vhintan and vhvis_spike2 DAQ systems; a
+%      paired epoch without 'stims_alt.mat' (the projector's record) is a
+%      warning.
+%      Problems are listed in REPORT.validation; errors stop the import.
+%   3. Open (or create) the session with ndi.setup.vhlab, using the directory
+%      name as the session reference.
+%   4. Make the subject document (female ferret) if the session has none, and
+%      record its date of birth and the date of the terminal (non-survival)
+%      experiment (the directory name) as 'measurement' and 'treatment'
+%      documents, and the injection of the ChR2 virus
+%      (AAV9.CamKIIa.hChR2(E123T/T159C).mCherry.WPRE.hGH) as a 'treatment'
+%      (EMPTY:0000592, 'treatment: virus injection'; if the installed EMPTY
+%      ontology does not have it yet, a warning is given and it is left out).
+%      The injection date and sites were not recorded with the data.
+%   5. Record that the electrodes were in primary visual cortex
+%      ('probe_location' documents).
+%   6. Import the spike-sorted cells of 'analysis/experiment' as neuron
+%      elements (ndi.setup.conv.vhlab.importMeasuredDataCells). Skipped if
+%      the session already has neurons. Then import the cells whose unitSource
+%      in wang2026ExperimentTable is "vhintan" from their cluster files
+%      (ndi.setup.conv.vhlab.importVhintanCluster; e.g. 'extra_vhintan_251'),
+%      unless the session already has them.
+%   7. Make the 'stimulus_presentation' and 'control_stimulus_ids' documents
+%      of the stimulus epochs (ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs;
+%      the blank stimulus, isblank == 1, is the control) for the visual
+%      stimulator (vhvis_spike2), and the 'stimulus_presentation' documents of
+%      the projector (vhprojector_spike2) in the paired epochs. Each projector
+%      stimulus shows a mask image; its file name gives image_Center,
+%      image_PreferredC, image_OrthoC and image_OriRange (see
+%      ndi.daq.metadatareader.NewStimStims.imageNameParameters).
+%   8. Compute the responses of each neuron to each stimulus
+%      ('stimulus_response_scalar' documents; ndi.app.stimulus.tuning_response).
+%   9. Make the direction tuning curves of the epochs whose stimuli vary only
+%      in angle ('stimulus_tuningcurve' documents; ndi.app.oridirtuning).
+%  10. Fit them with ndi.calc.vis.oridir_tuning (needs NDIcalc-vis-matlab):
+%      the double-Gaussian fit, tuning width, and orientation and direction
+%      indexes ('oridir_tuning' documents).
+%  11. Count the firing rates of the paired epochs in the windows of Shen
+%      Wang's original analysis, which the paper's numbers come from
+%      (ndi.setup.conv.vhlab.wang2026Responses; returned in REPORT.shenResponses,
+%      not stored in the session). Step 8 counts over the whole visual
+%      stimulus instead.
+%
+% Steps 7-11 are each tried in turn; a failure is given as a warning and
+% recorded in REPORT.steps, and the steps before it stand.
+%
+% The optogenetic stimulus of the paired epochs was shown by a second NewStim
+% computer driving the projector; its record is stims_alt.mat, read by the
+% vhprojector_spike2 DAQ system. The visual stimulus computer triggered each
+% projector stimulus at the start of its pre-stimulus time; the reader puts the
+% projector's clock on Spike2 time by matching those trigger times.
+%
+% S is the ndi.session.dir object (empty if 'ValidateOnly' is true). REPORT is
+% a structure with the fields 'validation' (a table of problems: level,
+% location, message), 'stimulusPresentations' (the table from
+% makeStimulusPresentationDocs for the visual stimulator), 'projectorPresentations'
+% (the same for the projector), 'numNeurons', 'shenResponses' (a structure with
+% the tables of ndi.setup.conv.vhlab.wang2026Responses for each window asked for
+% by 'ShenWindows'), and 'steps' (a table of the status of each step).
+%
+% This function takes name/value pairs that modify its behavior:
+% |--------------------------|----------------------------------------------------|
+% | 'SubjectIdentifier' ("") | The subject identifier to write to 'subject.txt'.  |
+% |                          | Default is the one in wang2026ExperimentTable or,  |
+% |                          | if that is "", the placeholder                     |
+% |                          | 'ferret_wang2026_YYYYMMDD@vhlab.org' (a warning is |
+% |                          | given).                                            |
+% | 'StimulusEpochs'         | Which epochs get steps 7-10: "study" (the tuning   |
+% |   ("study")              | and paired epochs of the paper's cells), "tuning"  |
+% |                          | (the tuning epochs only), or "all".                |
+% | 'ComputeResponses' (true)| Perform steps 7-11.                                |
+% | 'ShenWindows'            | The windows of step 11: any of "light" (Shen's     |
+% |   (["light" "afterLight"])| CrossSuppressionTable) and "afterLight"          |
+% |                          | (CrossSuppressionTable_after1s); [] skips step 11. |
+% | 'ValidateOnly' (false)   | Stop after step 2; do not create a session.        |
+% | 'Overwrite' (false)      | Remake the treatments of step 4 and the documents  |
+% |                          | of steps 7-10.                                     |
+% |--------------------------|----------------------------------------------------|
+%
+% Example:
+%   [~, report] = ndi.setup.conv.vhlab.importWang2026Experiment('/Users/vanhoosr/data/shen/2017-05-19', 'ValidateOnly', true);
+%   S = ndi.setup.conv.vhlab.importWang2026Experiment('/Users/vanhoosr/data/shen/2017-05-19');
+%
+% See also: ndi.setup.conv.vhlab.importWang2026Study, ndi.setup.conv.vhlab.wang2026ExperimentTable
+
+    arguments
+        dirname (1,:) char {mustBeFolder}
+        options.SubjectIdentifier (1,1) string = ""
+        options.StimulusEpochs (1,1) string {mustBeMember(options.StimulusEpochs, ["study", "tuning", "all"])} = "study"
+        options.ComputeResponses (1,1) logical = true
+        options.ValidateOnly (1,1) logical = false
+        options.Overwrite (1,1) logical = false
+        options.ShenWindows (1,:) string {mustBeMember(options.ShenWindows, ["light", "afterLight"])} = ["light", "afterLight"]
+    end
+
+    S = [];
+    report = struct('validation', [], 'stimulusPresentations', [], 'projectorPresentations', [], ...
+        'numNeurons', NaN, 'shenResponses', struct(), 'steps', []);
+    stepName = strings(0, 1);
+    stepStatus = strings(0, 1);
+
+    [~, expName] = fileparts(dirname);
+    [T, cellT] = ndi.setup.conv.vhlab.wang2026ExperimentTable();
+    row = T(T.experimentDate == expName, :);
+    if isempty(row)
+        error('ndi:setup:conv:vhlab:importWang2026Experiment:UnknownExperiment', ...
+            'Experiment ''%s'' is not in wang2026ExperimentTable.', expName);
+    end
+    cellsHere = cellT(cellT.experimentDate == expName, :);
+    tuningEpochs = cellstr(unique(cellsHere.tuningEpoch, 'stable'));
+    studyEpochs = cellstr(unique([cellsHere.tuningEpoch; cellsHere.pairedEpoch], 'stable'));
+
+    % --- Step 1: subject file ---
+
+    subjectIdentifier = options.SubjectIdentifier;
+    if subjectIdentifier == ""
+        subjectIdentifier = row.subjectIdentifier;
+    end
+    subjectFile = fullfile(dirname, 'subject.txt');
+    if subjectIdentifier == "" && isfile(subjectFile)
+        subjectIdentifier = string(strtrim(fileread(subjectFile)));
+    end
+    if subjectIdentifier == ""
+        subjectIdentifier = "ferret_wang2026_" + erase(string(expName), "-") + "@vhlab.org";
+        warning('ndi:setup:conv:vhlab:importWang2026Experiment:PlaceholderSubject', ...
+            'No subject identifier is known for %s; using the placeholder %s.', expName, subjectIdentifier);
+    end
+    writeIfMissing(subjectFile, char(subjectIdentifier));
+
+    % --- Step 2: validation ---
+
+    report.validation = validateWang2026Directory(dirname, studyEpochs, ...
+        cellstr(unique(cellsHere.pairedEpoch, 'stable')));
+    if ~isempty(report.validation)
+        disp(report.validation);
+    end
+    if options.ValidateOnly
+        return;
+    end
+    if any(report.validation.level == "error")
+        error('ndi:setup:conv:vhlab:importWang2026Experiment:InvalidDirectory', ...
+            'Directory %s failed validation with %d error(s); see the report above.', ...
+            dirname, sum(report.validation.level == "error"));
+    end
+
+    % --- Step 3: session ---
+
+    S = ndi.setup.vhlab(expName, dirname);
+    S.getprobes(); % make sure the probes exist
+    [stepName, stepStatus] = addStep(stepName, stepStatus, "session", "done");
+
+    % --- Step 4: subject ---
+
+    existingSubjectDocs = S.database_search(ndi.query('', 'isa', 'subject') & ...
+        ndi.query('subject.local_identifier', 'exact_string', char(subjectIdentifier)));
+    if isempty(existingSubjectDocs)
+        subjectTable = table(string(S.getpath()), string(S.id()), subjectIdentifier, ...
+            row.biologicalSex, "Mustela putorius furo", ...
+            'VariableNames', {'sessionPath', 'sessionID', 'subjectIdentifier', 'BiologicalSex', 'species'});
+        subM = ndi.setup.NDIMaker.subjectMaker();
+        subjectInfo = subM.getSubjectInfoFromTable(subjectTable, ...
+            ndi.setup.conv.vhlab.SubjectInformationCreator());
+        subDocStruct = subM.makeSubjectDocuments(subjectInfo);
+        subM.addSubjectsToSessions({S}, subDocStruct.documents);
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "subject", "made");
+    else
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "subject", "exists");
+    end
+
+    % --- Step 4b: date of birth and the date of the terminal experiment ---
+    % The terminal (non-survival) electrophysiology experiment was on the day
+    % the animal was removed from the colony, which is the directory name.
+
+    oldTreatmentDocs = S.database_search(ndi.query('', 'isa', 'treatment') | ...
+        ndi.query('', 'isa', 'measurement'));
+    if ~isempty(oldTreatmentDocs) && options.Overwrite
+        S.database_rm(oldTreatmentDocs);
+        oldTreatmentDocs = {};
+    end
+    if isempty(oldTreatmentDocs)
+        treatmentType = ["measurement"; "treatment"];
+        treatment = ["EMPTY:date of birth"; "EMPTY:Treatment: Non-survival experiment time"];
+        stringValue = [row.dateOfBirth; string(expName)];
+        numericValue = [NaN; NaN];
+        treatmentT = table(repmat(string(S.getpath()), 2, 1), repmat(subjectIdentifier, 2, 1), ...
+            treatmentType, treatment, stringValue, numericValue, ...
+            'VariableNames', {'sessionPath', 'subjectIdentifier', 'treatmentType', 'treatment', 'stringValue', 'numericValue'});
+        if row.dateOfBirth == ""
+            treatmentT = treatmentT(2, :);
+        end
+        virusTerm = 'EMPTY:Treatment: Virus injection';
+        if haveTerm(virusTerm)
+            treatmentT(end+1, :) = {string(S.getpath()), subjectIdentifier, "treatment", ...
+                string(virusTerm), "AAV9.CamKIIa.hChR2(E123T/T159C).mCherry.WPRE.hGH", NaN};
+        else
+            warning('ndi:setup:conv:vhlab:importWang2026Experiment:NoVirusTerm', ...
+                ['The ontology term ''%s'' (EMPTY:0000592) was not found, so the virus injection ' ...
+                'is not recorded. It must be in the main or development branch of the EMPTY ' ...
+                'ontology (Waltham-Data-Science/empty-ontology); then run again with ''Overwrite'', true.'], virusTerm);
+        end
+        treatM = ndi.setup.NDIMaker.treatmentMaker();
+        treatM.addTreatmentsFromTable(S, treatmentT, 'doAdd', true);
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "treatments", sprintf("%d made", height(treatmentT)));
+    else
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "treatments", "exist");
+    end
+
+    % --- Step 5: probe locations (all recordings were in V1) ---
+
+    probes = S.getprobes('type', 'n-trode');
+    needsLocation = false(1, numel(probes));
+    for i = 1:numel(probes)
+        needsLocation(i) = isempty(S.database_search(ndi.query('', 'isa', 'probe_location') & ...
+            ndi.query('', 'depends_on', 'probe_id', probes{i}.id())));
+    end
+    probes = probes(needsLocation);
+    if ~isempty(probes)
+        % UBERON:0002436 is primary visual cortex
+        ndi.fun.doc.probe.probeLocations4probes(S, probes(:)', ...
+            repmat({'UBERON:0002436'}, 1, numel(probes)), 'doAdd', true);
+    end
+    [stepName, stepStatus] = addStep(stepName, stepStatus, "probe locations", ...
+        sprintf("%d made", numel(probes)));
+
+    % --- Step 6: neurons ---
+
+    neurons = S.getelements('element.type', 'spikes');
+    if isempty(neurons)
+        ndi.setup.conv.vhlab.importMeasuredDataCells(S);
+        neurons = S.getelements('element.type', 'spikes');
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "neurons", ...
+            sprintf("%d imported", numel(neurons)));
+    else
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "neurons", ...
+            sprintf("%d exist", numel(neurons)));
+    end
+    fromFiles = cellsHere(cellsHere.unitSource == "vhintan", :);
+    for i = 1:height(fromFiles)
+        [~, epochT] = ndi.setup.conv.vhlab.importVhintanCluster(S, "extra", fromFiles.ref(i), ...
+            fromFiles.unit(i) - 250, 'ElementName', fromFiles.neuronName(i));
+        [stepName, stepStatus] = addStep(stepName, stepStatus, ...
+            "neuron " + fromFiles.neuronName(i) + " | " + fromFiles.ref(i), ...
+            sprintf("%d epochs imported, %d existed", sum(epochT.status == "imported"), ...
+            sum(epochT.status == "exists")));
+    end
+    neurons = S.getelements('element.type', 'spikes');
+    report.numNeurons = numel(neurons);
+
+    % --- Steps 7-10: stimuli, responses, tuning curves, fits ---
+
+    if options.ComputeResponses
+        switch options.StimulusEpochs
+            case "study"
+                epochs = studyEpochs;
+            case "tuning"
+                epochs = tuningEpochs;
+            otherwise
+                epochs = {};
+        end
+        try
+            report.stimulusPresentations = ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs(S, ...
+                'Epochs', epochs(:)', 'Overwrite', options.Overwrite, 'StimulatorName', 'vhvis_spike2');
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "stimulus presentations", "done");
+        catch ME
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "stimulus presentations", failed(ME));
+            report.steps = table(stepName, stepStatus, 'VariableNames', {'step', 'status'});
+            return;
+        end
+
+        % the projector (optogenetic) stimuli of the paired epochs
+        if isempty(S.getprobes('type', 'stimulator', 'name', 'vhprojector_spike2'))
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", ...
+                "none: no epoch has a stims_alt.mat");
+        else
+            if options.StimulusEpochs == "tuning"
+                projectorEpochs = {};
+                for k = 1:numel(studyEpochs)
+                    if ~ismember(studyEpochs{k}, tuningEpochs)
+                        projectorEpochs{end+1} = studyEpochs{k}; %#ok<AGROW>
+                    end
+                end
+            else
+                projectorEpochs = epochs;
+            end
+            try
+                report.projectorPresentations = ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs(S, ...
+                    'Epochs', projectorEpochs(:)', 'Overwrite', options.Overwrite, ...
+                    'StimulatorName', 'vhprojector_spike2');
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", "done");
+            catch ME
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", failed(ME));
+            end
+        end
+
+        stim = S.getprobes('type', 'stimulator', 'name', 'vhvis_spike2');
+        stim = stim{1};
+        tuningApp = ndi.app.stimulus.tuning_response(S);
+        nResponses = 0;
+        responseErrors = strings(0, 1);
+        for i = 1:numel(neurons)
+            try
+                rdocs = tuningApp.stimulus_responses(stim, neurons{i}, double(options.Overwrite), 0);
+                nResponses = nResponses + numel(rdocs);
+            catch ME
+                responseErrors(end+1) = string(neurons{i}.elementstring()) + ": " + string(ME.message); %#ok<AGROW>
+            end
+        end
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "responses", ...
+            sprintf("%d sets for %d neurons; %d errors", nResponses, numel(neurons), numel(responseErrors)));
+        for k = 1:numel(responseErrors)
+            warning('ndi:setup:conv:vhlab:importWang2026Experiment:ResponseFailed', '%s', responseErrors(k));
+        end
+
+        if options.Overwrite
+            docExistsAction = 'Replace';
+        else
+            docExistsAction = 'NoAction';
+        end
+        oriApp = ndi.app.oridirtuning(S);
+        nCurves = 0;
+        for i = 1:numel(neurons)
+            try
+                tc = oriApp.calculate_all_tuning_curves(neurons{i}, docExistsAction);
+                nCurves = nCurves + numel(tc);
+            catch ME
+                warning('ndi:setup:conv:vhlab:importWang2026Experiment:TuningCurveFailed', ...
+                    '%s: %s', neurons{i}.elementstring(), ME.message);
+            end
+        end
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "tuning curves", sprintf("%d", nCurves));
+
+        if exist('ndi.calc.vis.oridir_tuning', 'class')
+            try
+                fitDocs = ndi.calc.vis.oridir_tuning(S).run(docExistsAction);
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", sprintf("%d", numel(fitDocs)));
+            catch ME
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", failed(ME));
+            end
+        else
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", ...
+                "skipped: NDIcalc-vis-matlab (ndi.calc.vis.oridir_tuning) is not on the path");
+        end
+
+        % --- Step 11: firing rates in Shen Wang's windows ---
+        for w = options.ShenWindows
+            if isempty(S.getprobes('type', 'stimulator', 'name', 'vhprojector_spike2'))
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, "skipped: no projector stimuli");
+                continue;
+            end
+            try
+                R = ndi.setup.conv.vhlab.wang2026Responses(S, 'Window', w, 'Neurons', neurons, ...
+                    'BlankEnd', row.shenBlankEnd, 'LightOnsetSkip', row.shenLightOnsetSkip, ...
+                    'VisualOnlyEnd', row.shenVisualOnlyEnd);
+                report.shenResponses.(w) = R;
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, ...
+                    sprintf("%d rows for %d neurons", height(R), numel(unique(R.neuron))));
+            catch ME
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, failed(ME));
+            end
+        end
+    end
+
+    report.steps = table(stepName, stepStatus, 'VariableNames', {'step', 'status'});
+    disp(report.steps);
+end
+
+function tf = haveTerm(term)
+% HAVETERM - is the term in the installed ontologies?
+    tf = false;
+    try
+        tf = ~isempty(ndi.ontology.lookup(term));
+    catch
+    end
+end
+
+function [names, statuses] = addStep(names, statuses, name, status)
+% ADDSTEP - append a step and its status to the step list
+    names(end+1, 1) = string(name);
+    statuses(end+1, 1) = string(status);
+end
+
+function s = failed(ME)
+% FAILED - the status of a step that threw ME, with a warning
+    % the full report says where it failed; the step's status keeps only the message
+    warning('ndi:setup:conv:vhlab:importWang2026Experiment:StepFailed', '%s', ...
+        getReport(ME, 'extended', 'hyperlinks', 'off'));
+    s = "error: " + string(ME.message);
+end
+
+function report = validateWang2026Directory(dirname, studyEpochs, pairedEpochs)
+% VALIDATEWANG2026DIRECTORY - check the files that the import needs
+%
+% REPORT is a table with the variables level ("error" or "warning"),
+% location, and message.
+    report = table('Size', [0 3], 'VariableTypes', {'string', 'string', 'string'}, ...
+        'VariableNames', {'level', 'location', 'message'});
+
+    experimentFile = fullfile(dirname, 'analysis', 'experiment');
+    if ~isfile(experimentFile)
+        report(end+1, :) = {"error", "analysis/experiment", "File is missing."};
+    else
+        % the file has no extension, so whos('-file') would look for experiment.mat
+        try
+            s = load(experimentFile, '-mat');
+            if ~any(startsWith(fieldnames(s), 'cell'))
+                report(end+1, :) = {"error", "analysis/experiment", "Holds no cell* variables."};
+            end
+        catch ME
+            report(end+1, :) = {"error", "analysis/experiment", "Could not be read: " + string(ME.message)};
+        end
+    end
+
+    required = {'reference.txt', 'stimtimes.txt', 'verticalblanking.txt', 'stims.mat', ...
+        'spike2data.smr', 'vhintan_channelgrouping.txt', 'vhintan_intan2spike2time.txt'};
+    for i = 1:numel(studyEpochs)
+        epochDir = fullfile(dirname, studyEpochs{i});
+        if ~isfolder(epochDir)
+            report(end+1, :) = {"error", string(studyEpochs{i}), "Epoch directory is missing."}; %#ok<AGROW>
+            continue;
+        end
+        for j = 1:numel(required)
+            if ~isfile(fullfile(epochDir, required{j}))
+                report(end+1, :) = {"error", string(studyEpochs{i}) + "/" + required{j}, "File is missing."}; %#ok<AGROW>
+            end
+        end
+        if isempty(dir(fullfile(epochDir, '*.rhd')))
+            report(end+1, :) = {"error", string(studyEpochs{i}), "No Intan .rhd file."}; %#ok<AGROW>
+        end
+        if ismember(studyEpochs{i}, pairedEpochs) && ~isfile(fullfile(epochDir, 'stims_alt.mat'))
+            report(end+1, :) = {"warning", string(studyEpochs{i}) + "/stims_alt.mat", ...
+                "File is missing; the projector stimuli of this paired epoch will not be imported."}; %#ok<AGROW>
+        end
+        if isempty(dir(fullfile(epochDir, 'intan_st_*.txt')))
+            report(end+1, :) = {"warning", string(studyEpochs{i}), ...
+                "No intan_st_* spike files; the cells of this epoch come only from analysis/experiment."}; %#ok<AGROW>
+        end
+    end
+end
+
+function writeIfMissing(filename, value)
+% WRITEIFMISSING - Write VALUE to FILENAME unless it exists; check it if it does.
+    if isfile(filename)
+        existing = strtrim(fileread(filename));
+        if ~strcmp(existing, value)
+            error('ndi:setup:conv:vhlab:importWang2026Experiment:SubjectFileMismatch', ...
+                '%s holds ''%s'' but ''%s'' was expected.', filename, existing, value);
+        end
+    else
+        fid = fopen(filename, 'w');
+        if fid < 0
+            error('ndi:setup:conv:vhlab:importWang2026Experiment:WriteFailed', ...
+                'Could not open %s for writing.', filename);
+        end
+        fprintf(fid, '%s\n', value);
+        fclose(fid);
+    end
+end

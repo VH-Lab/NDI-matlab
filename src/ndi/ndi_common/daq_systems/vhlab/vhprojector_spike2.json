@@ -1,0 +1,18 @@
+{
+  "Name": "vhprojector_spike2",
+  "DaqSystemClass": "ndi.daq.system.mfdaq",
+  "DaqReaderClass": "ndi.setup.daq.reader.mfdaq.stimulus.vhlabprojectorspike2",
+  "MetadataReaderClass": "ndi.daq.metadatareader.NewStimStims",
+  "EpochProbeMapClass": "ndi.setup.epoch.epochprobemap_daqsystem_vhlab",
+  "FileParameters": [
+    "reference.txt",
+    "stimtimes.txt",
+    "stims_alt.mat",
+    "stims.mat",
+    "spike2data.smr"
+  ],
+  "DaqReaderFileParameters": [],
+  "MetadataReaderFileParameters": "stims_alt.mat",
+  "EpochProbeMapFileParameters": "stims_alt.mat",
+  "HasEpochDirectories": true
+}
