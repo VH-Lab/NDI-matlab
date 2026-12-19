@@ -43,7 +43,8 @@ function [element, epochT] = importVhintanCluster(S, name, ref, clusterNumber, o
 %   e = ndi.setup.conv.vhlab.importVhintanCluster(S, "extra", 6, 1);
 %   % e is the neuron 'extra_vhintan_251 | 6'
 %
-% See also: ndi.setup.conv.vhlab.importMeasuredDataCells, ndi.neuron
+% See also: ndi.setup.conv.vhlab.readVhintanClusterFile,
+%   ndi.setup.conv.vhlab.importMeasuredDataCells, ndi.neuron
 
     arguments
         S (1,1) ndi.session.dir
@@ -58,7 +59,6 @@ function [element, epochT] = importVhintanCluster(S, name, ref, clusterNumber, o
     if elementName == ""
         elementName = name + "_vhintan_" + string(250 + clusterNumber);
     end
-    stem = sprintf('%s_%d_%03d', name, ref, clusterNumber);
 
     probe = S.getprobes('name', char(name), 'reference', ref);
     if isempty(probe)
@@ -78,29 +78,17 @@ function [element, epochT] = importVhintanCluster(S, name, ref, clusterNumber, o
     t0t1 = cell(n, 1);
     for j = 1:n
         epochT.epoch(j) = string(et(j).epoch_id);
-        epochDir = fullfile(S.getpath(), et(j).epoch_id);
-        stFile = fullfile(epochDir, ['intan_st_' stem '.txt']);
-        ciFile = fullfile(epochDir, ['intan_ci_' stem '.mat']);
-        if ~isfile(stFile)
-            continue;
-        end
-        label = "Not usable"; % as vhintan_loadcell, when the cluster info is missing
-        if isfile(ciFile)
-            ci = load(ciFile, '-mat');
-            if isfield(ci, 'clusterinfo') && isfield(ci.clusterinfo, 'qualitylabel')
-                label = string(ci.clusterinfo.qualitylabel);
-            end
-        end
+        [t, label, readStatus] = ndi.setup.conv.vhlab.readVhintanClusterFile( ...
+            fullfile(S.getpath(), et(j).epoch_id), name, ref, clusterNumber);
         epochT.qualitylabel(j) = label;
-        if label == "Not usable"
-            epochT.status(j) = "not usable";
+        if readStatus ~= "read"
+            epochT.status(j) = readStatus;
             continue;
         end
-        t = load(stFile, '-ascii');
         clock = find(cellfun(@(c) c == ndi.time.clocktype('dev_local_time'), et(j).epoch_clock), 1);
         t0t1{j} = et(j).t0_t1{clock};
         t = t(t >= t0t1{j}(1) & t <= t0t1{j}(2));
-        spikes{j} = sort(t(:));
+        spikes{j} = t;
         epochT.numSpikes(j) = numel(spikes{j});
         epochT.status(j) = "imported";
     end
