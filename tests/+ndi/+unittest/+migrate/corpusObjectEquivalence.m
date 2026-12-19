@@ -227,7 +227,7 @@ end
 
 function C = newCat()
 C = struct('compared', 0, 'same', 0, 'differ', 0, 'only_v1', 0, 'only_v2', 0, ...
-    'merged_probemap_rows', 0, 'carried_by_strain', 0, ...
+    'merged_probemap_rows', 0, 'carried_by_strain', 0, 'held_via_underlying', 0, ...
     'kinds', {{}}, 'kindCounts', [], 'examples', {{}});
 end
 
@@ -880,6 +880,25 @@ end
 strainFamily = v1StrainFamily(v1Structs);
 withStrain = subjectsWithStrain(v2Structs);
 partOf = partOfParents(v2Structs);
+% [unit direct and subject rebuild from the probe] (Decided by Jess Haley,
+% 2026-10-27, did-schema docs/plans/did_v2_go_forward_class_audit.md): "a v1
+% sorted-unit `element` with an `underlying_element_id` is written without
+% `direct` and `subject_id`; the round trip rebuilds ... `subject_id` as the
+% underlying element's subject" (ndi.element copies it, so the `element`
+% category above reads it back). So a unit's v1 subject fact holds after
+% migration when the migrated unit is `derived_from` its v1 underlying
+% element and THAT element's fact about the same subject holds, by the
+% checks below (its own edges, a statement made with it, a carried field).
+% Only the v1 underlying element is followed, and only by a `derived_from`
+% the migration wrote onto it (C.held_via_underlying counts these).
+derivedFrom = relationParents(v2Structs, 'derived_from');
+v1ById = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(v1Structs)
+    v1id = docId(v1Structs{k});
+    if ~isempty(v1id); v1ById(v1id) = v1Structs{k}; end
+end
+ctx = struct('v2ById', v2ById, 'v2Structs', {v2Structs}, 'refsTo', refsTo, ...
+    'partOf', partOf, 'carried', carried, 'derivedFrom', derivedFrom, 'v1ById', v1ById);
 for k = 1:numel(v1Structs)
     b = v1Structs{k};
     subj = intersect(depValues(b, 'subject_id'), v1Subjects);
@@ -897,34 +916,18 @@ for k = 1:numel(v1Structs)
         continue;
     end
     after = v2ById(id);
-    held = ismember(subj, depValues(after, ''));
-    if ~all(held) && isKey(refsTo, id)
-        for r = refsTo(id)
-            held = held | ismember(subj, depValues(v2Structs{r}, ''));
-        end
+    [held, viaCarry] = factHeld(id, subj, ctx);
+    if viaCarry
+        nCarried = nCarried + 1;
     end
-    if ~all(held) && isKey(refsTo, id)
-        % [v1 reads walk part_of to the organism] (Decided by Jess Haley,
-        % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md):
-        % a statement made with the element may be about a region part of
-        % the animal (Dab's located statements); the v1 read walks `part_of`
-        % up to the first organism (ndi.vintage.organismOf), so the fact
-        % holds when that organism is the v1 subject. A statement's other
-        % edges (its session, its epoch anchor) are not walked: only its
-        % `entity_id`.
-        for r = refsTo(id)
-            ent = depValues(v2Structs{r}, 'entity_id');
-            for e = 1:numel(ent)
-                held = held | ismember(subj, organismAbove(ent{e}, partOf, v2ById));
-            end
+    if ~all(held)
+        % a sorted unit: its subject is its underlying element's
+        % ([unit direct and subject rebuild from the probe], above)
+        byUnderlying = heldThroughUnderlying(b, id, subj, ctx, 0);
+        if all(held | byUnderlying)
+            C.held_via_underlying = C.held_via_underlying + 1;
         end
-    end
-    if ~all(held) && isKey(carried, id)
-        byCarry = strcmp(subj, carried(id));
-        if all(held | byCarry)
-            nCarried = nCarried + 1;
-        end
-        held = held | byCarry;
+        held = held | byUnderlying;
     end
     if all(held)
         C = tally(C, 'same', '', '');
@@ -933,6 +936,79 @@ for k = 1:numel(v1Structs)
             sprintf('%s %s: v1 subject %s; migrated %s edges %s', cn, id, ...
             strjoin(subj, ','), className(after), strjoin(depValues(after, ''), ',')));
     end
+end
+end
+
+function [held, viaCarry] = factHeld(id, subj, ctx)
+% Does the migrated document ID still tie it to each of the v1 subjects SUBJ
+% (logical, one per subject)? VIACARRY: only a carried field completes it.
+held = false(size(subj));
+viaCarry = false;
+if ~isKey(ctx.v2ById, id)
+    return;
+end
+held = ismember(subj, depValues(ctx.v2ById(id), ''));
+if ~all(held) && isKey(ctx.refsTo, id)
+    for r = ctx.refsTo(id)
+        held = held | ismember(subj, depValues(ctx.v2Structs{r}, ''));
+    end
+end
+if ~all(held) && isKey(ctx.refsTo, id)
+    % [v1 reads walk part_of to the organism] (Decided by Jess Haley,
+    % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+    % a statement made with the element may be about a region part of
+    % the animal (Dab's located statements); the v1 read walks `part_of`
+    % up to the first organism (ndi.vintage.organismOf), so the fact
+    % holds when that organism is the v1 subject. A statement's other
+    % edges (its session, its epoch anchor) are not walked: only its
+    % `entity_id`.
+    for r = ctx.refsTo(id)
+        ent = depValues(ctx.v2Structs{r}, 'entity_id');
+        for e = 1:numel(ent)
+            held = held | ismember(subj, organismAbove(ent{e}, ctx.partOf, ctx.v2ById));
+        end
+    end
+end
+if ~all(held) && isKey(ctx.carried, id)
+    byCarry = strcmp(subj, ctx.carried(id));
+    viaCarry = all(held | byCarry);
+    held = held | byCarry;
+end
+end
+
+function held = heldThroughUnderlying(b, id, subj, ctx, depth)
+% [unit direct and subject rebuild from the probe]: the fact of the v1
+% element B (id ID) about SUBJ holds through its v1 underlying element when
+% the migrated ID is `derived_from` that element and the underlying
+% element's own fact about SUBJ holds (recursively, a unit of a unit).
+held = false(size(subj));
+if depth > 8
+    return;
+end
+under = depValues(b, 'underlying_element_id');
+under = under(~cellfun(@isempty, under));
+if ~isscalar(under) || ~isKey(ctx.derivedFrom, id) ...
+        || ~any(strcmp(ctx.derivedFrom(id), under{1}))
+    return;
+end
+held = factHeld(under{1}, subj, ctx);
+if ~all(held) && isKey(ctx.v1ById, under{1})
+    held = held | heldThroughUnderlying(ctx.v1ById(under{1}), under{1}, subj, ctx, depth + 1);
+end
+end
+
+function M = relationParents(v2Structs, relation)
+% child id -> the parents of its RELATION relations, after migration
+S = ndi.migrate.internal.etaShape;
+M = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(v2Structs)
+    b = v2Structs{k};
+    if ~strcmp(S.className(b), 'directed_relation') || ~strcmp(S.relationName(b), relation)
+        continue;
+    end
+    [ch, pa] = S.relationEnds(b);
+    if isempty(ch) || isempty(pa); continue; end
+    if isKey(M, ch); M(ch) = [M(ch), {pa}]; else; M(ch) = {pa}; end
 end
 end
 
@@ -1178,6 +1254,11 @@ fprintf(['    subject facts held by the migration report''s carried fields ([one
     'in the migration report]): %d of %d carried field(s) read\n'], R.carried.facts, R.carried.fields);
 fprintf('    probe epoch tables read: %d of %d probe(s) (cap per session %g); the rest NOT MEASURED\n', ...
     R.probeTables.read, R.probeTables.probes, R.probeTables.cap);
+if R.cats.subject_fact.held_via_underlying > 0
+    fprintf(['      subject_fact: %d sorted unit(s) tied to their v1 subject through the ' ...
+        'underlying element they are derived_from ([unit direct and subject rebuild ' ...
+        'from the probe]); compared as the same\n'], R.cats.subject_fact.held_via_underlying);
+end
 if R.cats.subject_fact.carried_by_strain > 0
     fprintf(['      subject_fact: %d openMINDS Strain document(s) and children folded into ' ...
         'the strain entity their subject is an instance_of ([strain fields checked after ' ...
