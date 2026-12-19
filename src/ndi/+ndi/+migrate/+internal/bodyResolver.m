@@ -27,6 +27,25 @@ function resolver = bodyResolver(bodies)
 %         resolveDeferred), as DID-matlab's resolveDeferredBaths carries it.
 %         Each caller decides what an empty clock means for it.
 %
+%     [clock, source] = resolver.epochClockOfElement(elementId, epochId, ...
+%             'IngestedEpochTable', true)
+%         The same, and with no clock record it next reads the ingested
+%         epoch table (SOURCE 'ingested_epochtable'): the daq system whose
+%         `epochfiles_ingested.epochprobemap` for that epoch, in the
+%         element's own session, has a row with the element's name,
+%         reference and type -> that system's `daqreader_id` -> the
+%         `daqreader_*_epochdata_ingested` document of that reader for the
+%         epoch -> `daqreader_epochdata_ingested.epochtable.epochclock`.
+%         This is where v1 NDI itself reads it (+daq/reader.m). When the
+%         tables found name 'dev_local_time' that is the clock; else a single
+%         clock they all name; else none. Jess Haley's decision of 2026-12-18
+%         [stimulator clock from the ingested epoch table] (did-schema
+%         did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1452): the
+%         stimulator's clock is read from a clock record, then the ingested
+%         epoch table, then presentation_time.bin (ndi.migrate.local
+%         resolveStimulusPresentations reads the file). Only the
+%         presentation caller asks for it; the bath caller does not.
+%
 %     resolver.subjectsForPresentation(presentationId)
 %         The animal subject_id(s) a stimulus_presentation was shown to,
 %         reached through the response link (stimulus_response carries both
@@ -96,12 +115,13 @@ byId = indexById(bodies);
 % and first-match semantics of the old scans are preserved exactly: each map
 % stores its bodies in body order and the readers stop at the first hit.
 [responsesByPresentation, elementEpochByKey, clocktimesByEpoch, elementsByEpoch, ...
-    elementsBySessionEpoch] = indexGraph(bodies);
+    elementsBySessionEpoch, ingested] = indexGraph(bodies);
 
 resolver = struct();
 resolver.subjectOfElement   = @(elementId) subjectOfElement(byId, elementId);
-resolver.epochClockOfElement = @(elementId, epochId) ...
-    epochClockOfElement(elementEpochByKey, clocktimesByEpoch, elementId, epochId);
+resolver.epochClockOfElement = @(elementId, epochId, varargin) ...
+    epochClockOfElement(elementEpochByKey, clocktimesByEpoch, byId, ingested, ...
+    elementId, epochId, varargin{:});
 resolver.subjectsForPresentation = @(presentationId) ...
     subjectsForPresentation(responsesByPresentation, byId, presentationId);
 resolver.subjectsViaEpoch = @(presentationId) ...
@@ -123,7 +143,7 @@ end
 % ===================== graph index (one O(N) pass) =======================
 
 function [responsesByPresentation, elementEpochByKey, clocktimesByEpoch, elementsByEpoch, ...
-        elementsBySessionEpoch] = indexGraph(bodies)
+        elementsBySessionEpoch, ingested] = indexGraph(bodies)
 % Build, in a single pass over BODIES and in body order:
 %   responsesByPresentation : stimulus_presentation_id -> cell of the
 %                             stimulus_response bodies that name it
@@ -142,6 +162,15 @@ function [responsesByPresentation, elementEpochByKey, clocktimesByEpoch, element
 %                             element_epoch's own base.session_id keeps a
 %                             presentation's epoch attribution inside its own
 %                             session (subjectsViaEpochScoped).
+%   ingested                : the ingested epoch table chain
+%                             ([stimulator clock from the ingested epoch
+%                             table], Jess Haley, 2026-12-18), a struct of
+%       .probeMapsBySessionEpoch  '<session_id>|<epoch_id>' -> cell of the
+%                                 epochfiles_ingested bodies of that epoch
+%       .readersByNavigator       filenavigator_id -> cell of the daqreader_ids
+%                                 of the daqsystem documents naming it
+%       .tablesByReaderEpoch      '<daqreader_id>|<epoch_id>' -> cell of the
+%                                 daqreader_*_epochdata_ingested bodies
 % Each holds exactly the subset the old per-call scans would have visited, in
 % the same order, so the readers reproduce the old first-match results.
 responsesByPresentation = containers.Map('KeyType', 'char', 'ValueType', 'any');
@@ -149,6 +178,9 @@ elementEpochByKey        = containers.Map('KeyType', 'char', 'ValueType', 'any')
 clocktimesByEpoch        = containers.Map('KeyType', 'char', 'ValueType', 'any');
 elementsByEpoch          = containers.Map('KeyType', 'char', 'ValueType', 'any');
 elementsBySessionEpoch   = containers.Map('KeyType', 'char', 'ValueType', 'any');
+probeMapsBySessionEpoch  = containers.Map('KeyType', 'char', 'ValueType', 'any');
+readersByNavigator       = containers.Map('KeyType', 'char', 'ValueType', 'any');
+tablesByReaderEpoch      = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(bodies)
     b = bodies{k};
     if isaStimulusResponse(b)
@@ -175,8 +207,29 @@ for k = 1:numel(bodies)
         if ~isempty(ep)
             clocktimesByEpoch = appendToMap(clocktimesByEpoch, ep, b);
         end
+    elseif strcmp(cls, 'epochfiles_ingested')
+        ep  = subField(b, 'epochfiles_ingested', 'epoch_id');
+        sid = ndi.migrate.internal.sessionOf(b);
+        if ~isempty(ep) && ~isempty(sid)
+            probeMapsBySessionEpoch = appendToMap(probeMapsBySessionEpoch, [sid '|' ep], b);
+        end
+    elseif isstruct(b) && isfield(b, 'daqsystem')
+        nav = dependencyValue(b, 'filenavigator_id');
+        rd  = dependencyValue(b, 'daqreader_id');
+        if ~isempty(nav) && ~isempty(rd)
+            readersByNavigator = appendToMap(readersByNavigator, nav, rd);
+        end
+    elseif isstruct(b) && isfield(b, 'daqreader_epochdata_ingested')
+        rd = dependencyValue(b, 'daqreader_id');
+        ep = epochIdOf(b);
+        if ~isempty(rd) && ~isempty(ep)
+            tablesByReaderEpoch = appendToMap(tablesByReaderEpoch, [rd '|' ep], b);
+        end
     end
 end
+ingested = struct('probeMapsBySessionEpoch', probeMapsBySessionEpoch, ...
+    'readersByNavigator', readersByNavigator, ...
+    'tablesByReaderEpoch', tablesByReaderEpoch);
 end
 
 function map = appendToMap(map, key, value)
@@ -567,7 +620,17 @@ end
 
 % ===================== epoch clock resolution ============================
 
-function [clock, source] = epochClockOfElement(elementEpochByKey, clocktimesByEpoch, elementId, epochId)
+function [clock, source] = epochClockOfElement(elementEpochByKey, clocktimesByEpoch, ...
+        byId, ingested, elementId, epochId, options)
+arguments
+    elementEpochByKey
+    clocktimesByEpoch
+    byId
+    ingested
+    elementId
+    epochId
+    options.IngestedEpochTable (1,1) logical = false
+end
 elementId = char(elementId);
 epochId   = char(epochId);
 
@@ -607,11 +670,171 @@ if ~isempty(fallback)
     return;
 end
 
-% 3) no clock record. [one-reading quick answers] Q2 / [no invented values]
+% 3) the ingested epoch table of the daq system whose probe map names the
+%    element, when the caller asks for it. [stimulator clock from the
+%    ingested epoch table] (Jess Haley, 2026-12-18; VH-Lab/NDI-matlab#1452).
+if options.IngestedEpochTable
+    c = ingestedEpochClock(byId, ingested, elementId, epochId);
+    if ~isempty(c)
+        clock = c;
+        source = 'ingested_epochtable';
+        return;
+    end
+end
+
+% 4) no clock record. [one-reading quick answers] Q2 / [no invented values]
 %    (Jess Haley, 2026-10-26; built 2026-11-26, audit batch 2 (b)): no
 %    'dev_local_time' is assumed; the caller carries or decides.
 clock = '';
 source = 'none';
+end
+
+function clock = ingestedEpochClock(byId, ingested, elementId, epochId)
+%INGESTEDEPOCHCLOCK The clock the ingested epoch table gives the element's
+%   epoch, '' when none does. element -> its session -> the epochfiles_ingested
+%   of that epoch in that session whose epochprobemap has a row with the
+%   element's name, reference and type (how a v1 probe finds its epochs) ->
+%   the daqsystem documents naming that filenavigator -> their daqreader ->
+%   that reader's daqreader_*_epochdata_ingested for the epoch ->
+%   epochtable.epochclock. Of the clocks found: 'dev_local_time' if named
+%   (as the epochclocktimes reader prefers it), else the one clock if all
+%   name only one, else '' (several other clocks give no one clock).
+clock = '';
+if isempty(elementId) || isempty(epochId) || ~isKey(byId, elementId)
+    return;
+end
+el = byId(elementId);
+if ~isstruct(el) || ~isfield(el, 'element') || ~isstruct(el.element)
+    return;
+end
+name = scalarText(fieldOr(el.element, 'name'));
+ref  = scalarText(fieldOr(el.element, 'reference'));
+typ  = scalarText(fieldOr(el.element, 'type'));
+sid  = char(ndi.migrate.internal.sessionOf(el));
+if isempty(name) || isempty(sid)
+    return;
+end
+key = [sid '|' epochId];
+if ~isKey(ingested.probeMapsBySessionEpoch, key)
+    return;
+end
+found = {};
+maps = ingested.probeMapsBySessionEpoch(key);
+for k = 1:numel(maps)
+    m = maps{k};
+    if ~probeMapNames(m.epochfiles_ingested, name, ref, typ)
+        continue;
+    end
+    nav = dependencyValue(m, 'filenavigator_id');
+    if isempty(nav) || ~isKey(ingested.readersByNavigator, nav)
+        continue;
+    end
+    readers = ingested.readersByNavigator(nav);
+    for r = 1:numel(readers)
+        tkey = [readers{r} '|' epochId];
+        if ~isKey(ingested.tablesByReaderEpoch, tkey)
+            continue;
+        end
+        tables = ingested.tablesByReaderEpoch(tkey);
+        for t = 1:numel(tables)
+            found = [found, epochTableClocks(tables{t})]; %#ok<AGROW>
+        end
+    end
+end
+found = unique(found(~cellfun(@isempty, found)));
+if any(strcmp(found, 'dev_local_time'))
+    clock = 'dev_local_time';
+elseif isscalar(found)
+    clock = found{1};
+end
+end
+
+function tf = probeMapNames(block, name, ref, typ)
+% True when an epochprobemap (v1 text: a tab-separated table whose header
+% names the columns, as ndi.epoch.epochprobemap_daqsystem writes it; or a
+% struct array with name / reference / type fields) has a row for the probe.
+tf = false;
+if ~isfield(block, 'epochprobemap')
+    return;
+end
+pm = block.epochprobemap;
+if isstruct(pm)
+    for k = 1:numel(pm)
+        if strcmp(scalarText(fieldOr(pm(k), 'name')), name) ...
+                && strcmp(scalarText(fieldOr(pm(k), 'reference')), ref) ...
+                && strcmp(scalarText(fieldOr(pm(k), 'type')), typ)
+            tf = true;
+            return;
+        end
+    end
+    return;
+end
+if ~(ischar(pm) || (isstring(pm) && isscalar(pm)))
+    return;
+end
+lines = regexp(char(pm), '\r?\n', 'split');
+lines = lines(~cellfun(@(x) isempty(strtrim(x)), lines));
+if numel(lines) < 2
+    return;
+end
+header = strtrim(strsplit(lines{1}, sprintf('\t')));
+iName = find(strcmp(header, 'name'), 1);
+iRef  = find(strcmp(header, 'reference'), 1);
+iType = find(strcmp(header, 'type'), 1);
+if isempty(iName) || isempty(iRef) || isempty(iType)
+    return;
+end
+for k = 2:numel(lines)
+    cols = strtrim(strsplit(lines{k}, sprintf('\t')));
+    if numel(cols) < max([iName iRef iType])
+        continue;
+    end
+    if strcmp(cols{iName}, name) && strcmp(cols{iRef}, ref) && strcmp(cols{iType}, typ)
+        tf = true;
+        return;
+    end
+end
+end
+
+function clocks = epochTableClocks(body)
+% The clock names in a daqreader_*_epochdata_ingested body's epochtable, as a
+% row cell of char (jsondecode gives a cell for a JSON string array).
+clocks = {};
+blk = body.daqreader_epochdata_ingested;
+if ~isstruct(blk) || ~isfield(blk, 'epochtable') || ~isstruct(blk.epochtable) ...
+        || ~isfield(blk.epochtable, 'epochclock')
+    return;
+end
+raw = blk.epochtable.epochclock;
+if ischar(raw)
+    clocks = {raw};
+elseif isstring(raw)
+    clocks = cellstr(raw(:)');
+elseif iscell(raw)
+    for k = 1:numel(raw)
+        if ischar(raw{k}) || (isstring(raw{k}) && isscalar(raw{k}))
+            clocks{end+1} = char(raw{k}); %#ok<AGROW>
+        end
+    end
+end
+end
+
+function v = fieldOr(s, name)
+v = [];
+if isstruct(s) && isscalar(s) && isfield(s, name)
+    v = s.(name);
+end
+end
+
+function t = scalarText(v)
+% A probe-map cell or element field as text: char/string as is, a number as
+% num2str (an element's reference is a number; the probe map's is text).
+t = '';
+if ischar(v) || (isstring(v) && isscalar(v))
+    t = strtrim(char(v));
+elseif isnumeric(v) && isscalar(v)
+    t = num2str(v);
+end
 end
 
 % ===================== body field helpers ================================
