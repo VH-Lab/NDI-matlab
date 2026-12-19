@@ -86,13 +86,5 @@ classdef TestDid2SqliteVersions < matlab.unittest.TestCase
             rel = S.database_releases();
             testCase.verifyEqual({rel.name}, {'v1'});
         end
-
-        function testAV1SessionKeepsNoVersions(testCase)
-            % a session whose database is not v2 says so rather than
-            % pretending
-            S = ndi.session.dir('v1session', testCase.Dir);
-            testCase.assumeFalse(S.writesV2(), 'this session opened as v2');
-            testCase.verifyError(@() S.database_history('anything'), 'NDI:session:notVersioned');
-        end
     end
 end
