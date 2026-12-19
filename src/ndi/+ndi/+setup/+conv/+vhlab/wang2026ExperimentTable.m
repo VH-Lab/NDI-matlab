@@ -20,6 +20,9 @@ function [T, cellT] = wang2026ExperimentTable()
 %   dateOfBirth       : the ferret's date of birth (YYYY-MM-DD)
 %   biologicalSex     : "female" (all animals of the study were female)
 %   numCells          : the number of cells of the paper from this day
+%   shenBlankEnd      : where Shen's saved tables end the blank's "light"
+%                       window ("visualOffset" or "light"; the BlankEnd option
+%                       of ndi.setup.conv.vhlab.wang2026ResponseWindows)
 %
 % CELLT has one row per cell of the paper's 23-cell data set (table_3_1 of
 % VH-Lab/vhlab-ssncontext-matlab) and the variables:
@@ -62,21 +65,31 @@ function [T, cellT] = wang2026ExperimentTable()
 % animals is marked 'virus injection'. The animals were 113-149 days old.
 % The inventory does not record sex; the animals are taken to be female.
 %
+% shenBlankEnd: Shen's blank (spontaneous) rates are spike counts divided by
+% the window length, so the window he used can be read from them. On
+% 2017-02-17 (5 s visual stimuli, 1.02 s light) they are whole counts in the
+% window from 0.5 s to the visual offset, as in the archived
+% CrossSuppressionTable.m; from 2017-05-19 on (2 s visual stimuli, 1.02 s
+% light) they are whole multiples of 1/0.52 spikes/s, i.e. the window ends
+% with the light, like every other stimulus. With these settings the blank
+% rates of the confirmed cells match his within one spike.
+%
 % See also: ndi.setup.conv.vhlab.importWang2026Experiment, ndi.setup.conv.vhlab.importWang2026Study
 
     data = { ...
-        '2017-02-17', "ferret_307.1343@vhlab.org", "2016-10-27", "female", 2; ...
-        '2017-05-19', "ferret_313.1366@vhlab.org", "2016-12-21", "female", 6; ...
-        '2017-05-30', "ferret_315.1373@vhlab.org", "2017-01-05", "female", 6; ...
-        '2017-06-02', "ferret_315.1374@vhlab.org", "2017-01-04", "female", 3; ...
-        '2017-06-08', "ferret_316.1375@vhlab.org", "2017-01-18", "female", 6; ...
+        '2017-02-17', "ferret_307.1343@vhlab.org", "2016-10-27", "female", 2, "visualOffset"; ...
+        '2017-05-19', "ferret_313.1366@vhlab.org", "2016-12-21", "female", 6, "light"; ...
+        '2017-05-30', "ferret_315.1373@vhlab.org", "2017-01-05", "female", 6, "light"; ...
+        '2017-06-02', "ferret_315.1374@vhlab.org", "2017-01-04", "female", 3, "light"; ...
+        '2017-06-08', "ferret_316.1375@vhlab.org", "2017-01-18", "female", 6, "light"; ...
         };
     T = cell2table(data, 'VariableNames', ...
-        {'experimentDate', 'subjectIdentifier', 'dateOfBirth', 'biologicalSex', 'numCells'});
+        {'experimentDate', 'subjectIdentifier', 'dateOfBirth', 'biologicalSex', 'numCells', 'shenBlankEnd'});
     T.experimentDate = string(T.experimentDate);
     T.subjectIdentifier = string(T.subjectIdentifier);
     T.dateOfBirth = string(T.dateOfBirth);
     T.biologicalSex = string(T.biologicalSex);
+    T.shenBlankEnd = string(T.shenBlankEnd);
 
     cells = { ...
          1, '2017-02-17', 't00013', 't00006',  1, 251; ...

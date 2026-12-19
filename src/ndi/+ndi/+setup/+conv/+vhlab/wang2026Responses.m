@@ -43,6 +43,10 @@ function T = wang2026Responses(S, options)
 % |                           |   elements of type 'spikes')                     |
 % | Epochs ({})               | Stimulus epoch ids to use (default: all with      |
 % |                           |   projector presentations)                       |
+% | BlankEnd ("light")        | Passed to wang2026ResponseWindows: where the     |
+% |                           |   blank's "light" window ends ("light" or        |
+% |                           |   "visualOffset"; see the shenBlankEnd variable  |
+% |                           |   of wang2026ExperimentTable)                    |
 % | AfterLightStimuli ([])    | Passed to wang2026ResponseWindows. Empty means   |
 % |                           |   every stimulus that shows a visual grating     |
 % |                           |   (contrast > 0), i.e. all but the light-only    |
@@ -64,6 +68,7 @@ function T = wang2026Responses(S, options)
         options.Neurons cell = {}
         options.Epochs = {}
         options.AfterLightStimuli double = []
+        options.BlankEnd (1,1) string {mustBeMember(options.BlankEnd, ["light", "visualOffset"])} = "light"
     end
 
     visual = S.getprobes('type', 'stimulator', 'name', 'vhvis_spike2');
@@ -121,7 +126,7 @@ function T = wang2026Responses(S, options)
             end
             windows = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, lightDuration, stimid, ...
                 'Window', options.Window, 'BlankStimid', numel(vp.stimuli), ...
-                'AfterLightStimuli', afterLight);
+                'AfterLightStimuli', afterLight, 'BlankEnd', options.BlankEnd);
             [~, spikeTimes] = neurons{n}.readtimeseries(neuronEpoch, -Inf, Inf);
             rates = ndi.setup.conv.vhlab.wang2026SpikeRates(spikeTimes, windows);
             for s = stimuli

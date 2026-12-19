@@ -50,6 +50,8 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             [T, cellT] = ndi.setup.conv.vhlab.wang2026ExperimentTable();
             testCase.verifyEqual(height(T), 5);
             testCase.verifyEqual(numel(unique(T.subjectIdentifier)), 5);
+            % Shen's blank window ends at the visual offset only on 2017-02-17
+            testCase.verifyEqual(T.shenBlankEnd', ["visualOffset" "light" "light" "light" "light"]);
             testCase.verifyTrue(all(~cellfun(@isempty, ...
                 regexp(cellstr(T.subjectIdentifier), '^ferret_\d+\.\d+@vhlab\.org$', 'once'))));
             testCase.verifyTrue(all(datetime(T.dateOfBirth) < datetime(T.experimentDate)));

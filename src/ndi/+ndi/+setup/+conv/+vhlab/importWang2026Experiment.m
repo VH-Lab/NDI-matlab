@@ -349,7 +349,8 @@ function [S, report] = importWang2026Experiment(dirname, options)
                 continue;
             end
             try
-                R = ndi.setup.conv.vhlab.wang2026Responses(S, 'Window', w, 'Neurons', neurons);
+                R = ndi.setup.conv.vhlab.wang2026Responses(S, 'Window', w, 'Neurons', neurons, ...
+                    'BlankEnd', row.shenBlankEnd);
                 report.shenResponses.(w) = R;
                 [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, ...
                     sprintf("%d rows for %d neurons", height(R), numel(unique(R.neuron))));

@@ -18,14 +18,13 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
 %     from 0.5 s after the visual onset to the visual onset + LIGHTDURATION,
 %     for the blank as for every other stimulus. The archived
 %     CrossSuppressionTable.m ends the blank's window at the visual offset
-%     instead, but the tables Shen saved (and the paper's table_3_1.xls) were
-%     not made that way: from 2017-05-19 on, his blank trial rates are whole
+%     instead, and the tables Shen saved (and the paper's table_3_1.xls) were
+%     not all made that way: from 2017-05-19 on, his blank trial rates are whole
 %     multiples of 1/0.52 spikes/s, i.e. counts in a window that ends with the
-%     ~1 s light, not with the 2 s visual stimulus. (His 2017-02-17 blank rates
-%     fit a window ending at the visual offset, ~5 s; there the light is
-%     expected to last as long as the visual stimulus, so both give the same
-%     window.)
-%     BlankEnd "visualOffset" gives the archived code's window.
+%     ~1 s light, not with the 2 s visual stimulus; on 2017-02-17 they fit the
+%     archived code's window, which BlankEnd "visualOffset" gives. The
+%     shenBlankEnd variable of ndi.setup.conv.vhlab.wang2026ExperimentTable
+%     says which each day needs.
 %
 % 'afterLight' (CrossSuppressionTable_after1s.m):
 %     for the stimuli in AfterLightStimuli and for the blank, from the visual
