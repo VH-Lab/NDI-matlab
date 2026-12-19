@@ -30,7 +30,10 @@ function [S, report] = importWang2026Experiment(dirname, options)
 %      ('probe_location' documents).
 %   6. Import the spike-sorted cells of 'analysis/experiment' as neuron
 %      elements (ndi.setup.conv.vhlab.importMeasuredDataCells). Skipped if
-%      the session already has neurons.
+%      the session already has neurons. Then import the cells whose unitSource
+%      in wang2026ExperimentTable is "vhintan" from their cluster files
+%      (ndi.setup.conv.vhlab.importVhintanCluster; e.g. 'extra_vhintan_251'),
+%      unless the session already has them.
 %   7. Make the 'stimulus_presentation' and 'control_stimulus_ids' documents
 %      of the stimulus epochs (ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs;
 %      the blank stimulus, isblank == 1, is the control) for the visual
@@ -245,6 +248,16 @@ function [S, report] = importWang2026Experiment(dirname, options)
         [stepName, stepStatus] = addStep(stepName, stepStatus, "neurons", ...
             sprintf("%d exist", numel(neurons)));
     end
+    fromFiles = cellsHere(cellsHere.unitSource == "vhintan", :);
+    for i = 1:height(fromFiles)
+        [~, epochT] = ndi.setup.conv.vhlab.importVhintanCluster(S, "extra", fromFiles.ref(i), ...
+            fromFiles.unit(i) - 250, 'ElementName', fromFiles.neuronName(i));
+        [stepName, stepStatus] = addStep(stepName, stepStatus, ...
+            "neuron " + fromFiles.neuronName(i) + " | " + fromFiles.ref(i), ...
+            sprintf("%d epochs imported, %d existed", sum(epochT.status == "imported"), ...
+            sum(epochT.status == "exists")));
+    end
+    neurons = S.getelements('element.type', 'spikes');
     report.numNeurons = numel(neurons);
 
     % --- Steps 7-10: stimuli, responses, tuning curves, fits ---

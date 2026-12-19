@@ -37,14 +37,19 @@ function [T, cellT] = wang2026ExperimentTable()
 %   pairedEpoch : the epoch with the paired visual/optogenetic stimuli
 %   tuningEpoch : the 16-direction tuning epoch at the same site
 %   ref         : the electrode site (the reference number of 'extra')
-%   unit        : the sorted unit (the INDEX of cell_extra_REF_INDEX_DATE, the
-%                 ndi.neuron 'extra_INDEX' at reference REF), NaN if not yet
-%                 confirmed
+%   unit        : the sorted unit (the INDEX of cell_extra_REF_INDEX_DATE;
+%                 vhintan cluster INDEX-250), NaN if not yet confirmed
+%   unitSource  : where the unit's spikes come from: "experiment" (the cell
+%                 saved in 'analysis/experiment', imported by
+%                 importMeasuredDataCells as the ndi.neuron 'extra_INDEX') or
+%                 "vhintan" (the cluster files intan_st_extra_REF_NNN.txt of
+%                 the epoch directories, imported by importVhintanCluster as
+%                 'extra_vhintan_INDEX')
+%   neuronName  : the name of the cell's ndi.neuron (at reference REF)
 %
 % The cell-to-run map was worked out from the per-cell files in
 % Analysis/delta_vs_pref/ExportData and the stims.mat of each run (see
-% wangetal2026.explore.cellRunMap in vhlab-ssncontext-matlab). The ref of cell
-% 15 (2017-06-02) is not yet confirmed. A unit is confirmed when the firing
+% wangetal2026.explore.cellRunMap in vhlab-ssncontext-matlab). A unit is confirmed when the firing
 % rates of ndi.setup.conv.vhlab.wang2026Responses (Window "light") reproduce
 % Shen Wang's tNNNNNtable.mat of the paired epoch, and every other unit at the
 % site does not. Each run folder keeps only the table of the last cell
@@ -59,10 +64,17 @@ function [T, cellT] = wang2026ExperimentTable()
 % every cell, table_3_1.xls equals the tNNNNNtable.mat of its paired epoch,
 % so the paper used the "light" window. (Shen's export lists the base-only and light-only stimuli
 % twice, once as contrast 0 and once as NaN, so it has 73 rows for 64 stimuli
-% and the blank.) Not yet confirmed:
-%   cells 15-17 (2017-06-02): unit 251, the only unit at each site, matches
-%     only within 15-26 spikes/s (r 0.97-0.99); Shen's tables for that day
-%     are the older 10-column kind, so they may predate the current sort.
+% and the blank.)
+%
+% Cells 15-17 (2017-06-02) need that day's windows (see below). Cells 16 and
+% 17: the cell saved in 'analysis/experiment' (unit 251, the only unit at each
+% site) is an older version of the cluster, with fewer spikes (75,850 and
+% 68,101 in the paired epochs), and misses Shen's tables by 3.6-3.9
+% spikes/s on average. The cluster files as they are now (intan_st_extra_6_001
+% and intan_st_extra_7_001; 85,689 and 71,416 spikes) reproduce them within
+% 0.3 spikes/s (mean 0.01-0.03, r > 0.9999), so these two cells use the
+% cluster files (unitSource "vhintan"). Cell 15: t00017 has no cluster files
+% for ref 3; the saved unit 251 matches within 2 spikes/s (mean 0.6).
 %
 % Subjects were matched to experiments from the VH Lab ferret inventory
 % (Ferrets-2026-12-16): in each case exactly one ferret owned by Shen Wang
@@ -124,9 +136,9 @@ function [T, cellT] = wang2026ExperimentTable()
         12, '2017-05-30', 't00038', 't00034',  8, 251; ...
         13, '2017-05-30', 't00054', 't00050', 12, 251; ...
         14, '2017-05-30', 't00059', 't00055', 13, 251; ...
-        15, '2017-06-02', 't00017', 't00013',  3, NaN; ...
-        16, '2017-06-02', 't00033', 't00029',  6, NaN; ...
-        17, '2017-06-02', 't00038', 't00034',  7, NaN; ...
+        15, '2017-06-02', 't00017', 't00013',  3, 251; ...
+        16, '2017-06-02', 't00033', 't00029',  6, 251; ...
+        17, '2017-06-02', 't00038', 't00034',  7, 251; ...
         18, '2017-06-08', 't00014', 't00007',  2, 251; ...
         19, '2017-06-08', 't00020', 't00015',  3, 251; ...
         20, '2017-06-08', 't00029', 't00024',  4, 251; ...
@@ -139,4 +151,9 @@ function [T, cellT] = wang2026ExperimentTable()
     cellT.experimentDate = string(cellT.experimentDate);
     cellT.pairedEpoch = string(cellT.pairedEpoch);
     cellT.tuningEpoch = string(cellT.tuningEpoch);
+    cellT.unitSource = repmat("experiment", height(cellT), 1);
+    cellT.unitSource(ismember(cellT.cellIndex, [16 17])) = "vhintan";
+    cellT.neuronName = "extra_" + string(cellT.unit);
+    fromFiles = cellT.unitSource == "vhintan";
+    cellT.neuronName(fromFiles) = "extra_vhintan_" + string(cellT.unit(fromFiles));
 end
