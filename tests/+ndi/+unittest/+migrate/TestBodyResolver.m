@@ -63,6 +63,83 @@ classdef TestBodyResolver < matlab.unittest.TestCase
             testCase.verifyEqual(r.epochClockOfElement('stimulator_5', 't00001'), 'dev_local_time');
         end
 
+        % ===== the ingested epoch table, 2026-12-18 ======================
+        % Jess Haley's decision of 2026-12-18 [stimulator clock from the
+        % ingested epoch table] (did-schema did_v2_go_forward_class_audit.md;
+        % VH-Lab/NDI-matlab#1452): a clock record, then the ingested epoch
+        % table of the daq system whose probe map names the stimulator, then
+        % presentation_time.bin (read by ndi.migrate.local).
+
+        function testAnIngestedEpochTableGivesTheStimulatorsClock(testCase)
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            [clock, source] = r.epochClockOfElement('stim_1', 't00001', ...
+                'IngestedEpochTable', true);
+            testCase.verifyEqual(clock, 'dev_local_time');
+            testCase.verifyEqual(source, 'ingested_epochtable');
+            % not asked for (the bath caller): unchanged, no clock record
+            [clock, source] = r.epochClockOfElement('stim_1', 't00001');
+            testCase.verifyEqual(clock, '');
+            testCase.verifyEqual(source, 'none');
+            % another epoch of the same session has no table
+            [clock, source] = r.epochClockOfElement('stim_1', 't00002', ...
+                'IngestedEpochTable', true);
+            testCase.verifyEqual(clock, '');
+            testCase.verifyEqual(source, 'none');
+        end
+
+        function testAClockRecordWinsOverTheIngestedEpochTable(testCase)
+            rec = elementEpochClock('stim_1', 't00001', 'exp_global_time');
+            rec.base.session_id = 'sess_A';
+            bodies = [{stimulatorInSession('stim_1', 'sess_A'), rec}, ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            [clock, source] = r.epochClockOfElement('stim_1', 't00001', ...
+                'IngestedEpochTable', true);
+            testCase.verifyEqual(clock, 'exp_global_time');
+            testCase.verifyEqual(source, 'element_epoch');
+        end
+
+        function testNoIngestedEpochTableNoClock(testCase)
+            % neither a clock record nor an ingested epoch table
+            r = ndi.migrate.internal.bodyResolver({stimulatorInSession('stim_1', 'sess_A')});
+            [clock, source] = r.epochClockOfElement('stim_1', 't00001', ...
+                'IngestedEpochTable', true);
+            testCase.verifyEqual(clock, '');
+            testCase.verifyEqual(source, 'none');
+        end
+
+        function testAProbeMapThatDoesNotNameTheStimulatorGivesNoClock(testCase)
+            % the daq system's probe map names another probe; and a daq
+            % system naming the stimulator in ANOTHER session (an epoch name
+            % repeats across sessions) is not read
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'other_probe', {'dev_local_time'}), ...
+                ingestedDaq('sess_B', 't00001', 'stim', {'dev_local_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            [clock, source] = r.epochClockOfElement('stim_1', 't00001', ...
+                'IngestedEpochTable', true);
+            testCase.verifyEqual(clock, '');
+            testCase.verifyEqual(source, 'none');
+        end
+
+        function testSeveralEpochTableClocksFavourTheDeviceLocalClock(testCase)
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'dev_local_time'; 'exp_global_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            testCase.verifyEqual(r.epochClockOfElement('stim_1', 't00001', ...
+                'IngestedEpochTable', true), 'dev_local_time');
+            % two other clocks give no one clock
+            bodies = [{stimulatorInSession('stim_1', 'sess_A')}, ...
+                ingestedDaq('sess_A', 't00001', 'stim', {'utc'; 'exp_global_time'})];
+            r = ndi.migrate.internal.bodyResolver(bodies);
+            [clock, source] = r.epochClockOfElement('stim_1', 't00001', ...
+                'IngestedEpochTable', true);
+            testCase.verifyEqual(clock, '');
+            testCase.verifyEqual(source, 'none');
+        end
+
         function testSubjectViaResponseLink(testCase)
             bodies = { ...
                 stimPresentation('pres_1', 'stimulator_5'), ...
@@ -338,6 +415,40 @@ function b = presentationInEpoch(id, epochName, sessionId)
 b = docBody('stimulus_presentation', id, {'stimulus_element_id', 'stimulator_5'});
 b.base.session_id = sessionId;
 b.epochid = struct('epochid', epochName);
+end
+
+function b = stimulatorInSession(id, sessionId)
+%STIMULATORINSESSION A stimulator element named 'stim', reference 1 (a number,
+%   as v1 writes it), in session SESSIONID.
+b = docBody('element', id, {'subject_id', 'animal_1'});
+b.base.session_id = sessionId;
+b.element = struct('ndi_element_class', 'ndi.probe.timeseries.stimulator', ...
+    'name', 'stim', 'reference', 1, 'type', 'stimulator', 'direct', true);
+end
+
+function bodies = ingestedDaq(sessionId, epochName, probeName, clocks)
+%INGESTEDDAQ A daq system ingested in SESSIONID (shapes from B.zip): its
+%   daqsystem (filenavigator_id + daqreader_id), the epochfiles_ingested of
+%   EPOCHNAME whose epochprobemap (v1 text) names PROBENAME / 1 / stimulator,
+%   and the reader's daqreader_mfdaq_epochdata_ingested for EPOCHNAME whose
+%   epochtable.epochclock is CLOCKS (a cell, as jsondecode gives it).
+tag = [sessionId '_' epochName '_' probeName];
+nav = ['nav_' tag];
+rd  = ['rd_' tag];
+sys = docBody('daqsystem', ['sys_' tag], {'filenavigator_id', nav}, {'daqreader_id', rd});
+sys.base.session_id = sessionId;
+sys.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
+efi = docBody('epochfiles_ingested', ['efi_' tag], {'filenavigator_id', nav});
+efi.base.session_id = sessionId;
+efi.epochfiles_ingested = struct('epoch_id', epochName, 'files', {{}}, ...
+    'epochprobemap', sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+    '%s\t1\tstimulator\tdaq:mk1\tanimal@lab\n'], probeName));
+ing = docBody('daqreader_mfdaq_epochdata_ingested', ['ing_' tag], {'daqreader_id', rd});
+ing.base.session_id = sessionId;
+ing.epochid = struct('epochid', epochName);
+ing.daqreader_epochdata_ingested = struct('epochtable', ...
+    struct('epochclock', {clocks}, 't0_t1', [0 100]));
+bodies = {sys, efi, ing};
 end
 
 function b = docBody(className, id, varargin)

@@ -341,41 +341,46 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             testCase.verifyEmpty(R.mismatches, strjoin(R.mismatches, newline));
         end
 
-        function testPresentationsWithNoClockAreCarriedAsV1(testCase)
-            % Decided by Jess Haley, 2026-11-26 [presentation clock read from
-            % its time file] (did-schema did_v2_go_forward_class_audit.md):
-            % a presentation's clock is its stimulator's element_epoch /
-            % epochclocktimes, else the clocktype v1 wrote in its own
-            % presentation_time.bin; with neither it is carried as v1
-            % (carry-109). The corpus zips hold no binary files
-            % (VH-Lab/NDI-matlab#785) and no B stimulator has a clock
-            % record for its epoch, so every presentation is carried (1,242
-            % of 1,242, B run 45843349498), as the decision records ("in the
-            % corpus runs this carries every presentation of B and
-            % 20211116"). INVERTED 2026-11-26: until then this test checked
-            % [observes retires in the second pass] on B's converted
-            % presentations; with none converted, that rule is checked on
-            % a built fixture (TestObservesRetirement,
-            % testAMatchingPresentationRetiresTheRelation) and the clock
-            % from the file on another (TestMigrateLocalEta).
+        function testPresentationsTakeTheirClockFromTheIngestedEpochTable(testCase)
+            % Jess Haley's decision of 2026-12-18 [stimulator clock from the
+            % ingested epoch table] (did-schema
+            % did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1452),
+            % amending the order of 2026-11-26 [presentation clock read from
+            % its time file]: the stimulator's clock is a clock record, then
+            % the ingested epoch table of the daq system whose probe map
+            % names the stimulator, then presentation_time.bin; with none it
+            % is carried as v1 (carry-109). INVERTED 2026-12-18: until then
+            % this test checked every presentation carried with no clock
+            % (1,242 of 1,242, B run 50085027444). MEASURED on B.zip
+            % (2026-12-18, the v1 JSON): no B stimulator has an element_epoch
+            % or epochclocktimes for its epoch, the zip holds no binary
+            % files (VH-Lab/NDI-matlab#785), and for 1,242 of 1,242
+            % presentations the vhvis_spike2 epochfiles_ingested of the
+            % presentation's session and epoch names the stimulator and its
+            % reader's daqreader_mfdaq_epochdata_ingested names
+            % dev_local_time. Whether a presentation then converts is the
+            % fold's (class refusals, epoch time), counted and printed here.
             s = testCase.Result.secondPass.stimulusSequence;
             n = s.presentations_read;
+            fprintf(['\n  B PRESENTATION CLOCKS: of %d read, a clock record %d, the ' ...
+                'ingested epoch table %d, presentation_time.bin %d, none %d; carried ' ...
+                '%d (no clock record %d)\n'], n, s.epoch_clock_from_record, ...
+                s.epoch_clock_from_epochtable, s.epoch_clock_from_file, ...
+                s.epoch_clock_none, s.epoch_carried.total, s.epoch_carried.no_clock_record);
             testCase.verifyGreaterThan(n, 0, 'B read no stimulus presentation (nothing measured)');
             testCase.verifyEqual(s.epoch_clock_from_file, 0, ...
                 'a clock was read from a presentation_time.bin the corpus does not hold');
             testCase.verifyEqual(s.epoch_clock_from_record, 0, ...
                 'a B presentation''s stimulator has a clock record for its epoch');
-            testCase.verifyEqual(s.epoch_clock_none, n, ...
-                'not every B presentation was found with no clock');
-            testCase.verifyEqual(s.epoch_carried.total, n, ...
-                'not every B presentation was carried as v1 (carry-109)');
+            testCase.verifyEqual(s.epoch_clock_from_epochtable, n, ...
+                'not every B presentation took its clock from the ingested epoch table');
+            testCase.verifyEqual(s.epoch_clock_none, 0, ...
+                'a B presentation was found with no clock');
+            testCase.verifyEqual(s.epoch_carried.no_clock_record, 0, ...
+                'a B presentation was carried for no clock record (carry-109)');
             r = ndi.unittest.migrate.verifyObservesRetirement(testCase, testCase.Result, 'B');
-            testCase.verifyEqual(r.presentation_manipulations, 0, ...
-                'a B presentation converted with no clock to anchor it on');
-            % [no observes relation in v2] (Jess Haley, 2026-11-26): no
-            % element's subject is read from a presentation it carried
-            testCase.verifyEqual(r.named_by_presentation, 0, ...
-                'B read an element''s subject from a presentation it carried');
+            testCase.verifyGreaterThan(r.presentation_manipulations, 0, ...
+                'no B presentation converted, though every one has a clock');
         end
 
         function testACarriedSubjectReadsBackAsV1(testCase)
