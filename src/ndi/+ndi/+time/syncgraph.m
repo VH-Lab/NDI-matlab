@@ -175,8 +175,14 @@ classdef syncgraph < ndi.ido
             d = ndi_syncgraph_obj.session.daqsystem_load('name','(.*)');
             if ~iscell(d) & ~isempty(d), d = {d}; end % make sure we are a cell
 
+            % the measured clock alignments the session's devices hold
+            % (ndi.time.clockAlignments; did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-19 [a
+            % clock fact has one home]): read, not rebuilt
+            measured = ndi.time.syncgraph.measuredalignments(ndi_syncgraph_obj.session, d);
+
             for i=1:numel(d)
-                ginfo = ndi_syncgraph_obj.addepoch(d{i}, ginfo);
+                ginfo = ndi_syncgraph_obj.addepoch(d{i}, ginfo, measured);
             end
         end % buildgraphinfo
 
@@ -336,15 +342,27 @@ classdef syncgraph < ndi.ido
             d = ndi_syncgraph_obj.session.database_search(q_savedRules);
         end % get_ingested()
 
-        function ginfo = addepoch(ndi_syncgraph_obj, ndi_daqsystem_obj, ginfo)
+        function ginfo = addepoch(ndi_syncgraph_obj, ndi_daqsystem_obj, ginfo, measured)
             % ADDEPOCH - add an ndi.epoch.epochset to the graph
             %
             % NEW_GINFO = ADDEPOCH(NDI_SYNCGRAPH_OBJ, NDI_DAQSYSTEM_OBJ, GINFO)
             %
             % Adds an ndi.epoch.epochset to the ndi.time.syncgraph
             %
+            % NEW_GINFO = ADDEPOCH(..., MEASURED) also takes the measured
+            % clock alignments (ndi.time.syncgraph.measuredalignments): a
+            % pair of epoch nodes that one of them relates gets its mapping,
+            % and the rules are not applied to that pair; the rules are
+            % applied to every other pair, as before (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-19 [a
+            % clock fact has one home]: NDI "reads that document rather
+            % than rebuilding it, rebuilding only when there is none").
+            %
             % Note: this does not update the cache
             %
+            if nargin < 4 || isempty(measured)
+                measured = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            end
 
             % Step 1: make sure we have the right kind of input object
             if ~isa(ndi_daqsystem_obj, 'ndi.daq.system')
@@ -422,7 +440,16 @@ classdef syncgraph < ndi.ido
                             lowcost = Inf;
                             mappinghere = [];
                             match = 0;
-                            for K=1:numel(ndi_syncgraph_obj.rules)
+                            % a measured alignment of these two epochs is
+                            % read; no rule is applied to them
+                            mkey = ndi.time.syncgraph.measuredkey(ginfo.nodes(i_), ginfo.nodes(j_));
+                            rulesHere = numel(ndi_syncgraph_obj.rules);
+                            if isKey(measured, mkey)
+                                lowcost = 1;
+                                mappinghere = ndi.time.timemapping(measured(mkey));
+                                rulesHere = 0;
+                            end
+                            for K=1:rulesHere
                                 % check here to see if we have a match already saved
                                 [c,m] = ndi.time.syncgraph.checkingestedrules(savedRules, ginfo.syncRuleIDs{K}, ginfo.nodes(i_), ginfo.nodes(j_));
                                 if isempty(c)
@@ -923,6 +950,78 @@ classdef syncgraph < ndi.ido
                 syncrule_docs{i} = rules_doc{1};
             end
         end % load_all_syncgraph_docs()
+
+        function measured = measuredalignments(session, daqsystems)
+            % MEASUREDALIGNMENTS - the measured clock alignments between a session's epoch nodes
+            %
+            % MEASURED = ndi.time.syncgraph.measuredalignments(SESSION, DAQSYSTEMS)
+            %
+            % DAQSYSTEMS is a cell array of the session's ndi.daq.system
+            % objects. MEASURED is a containers.Map from
+            % ndi.time.syncgraph.measuredkey(NODE_A, NODE_B) to the
+            % [scale shift] that maps NODE_A's time to NODE_B's, in both
+            % directions, for each migrated `clock_alignment`
+            % (ndi.time.clockAlignments) between two epochs of systems in
+            % DAQSYSTEMS. A system is matched to its alignments by its rig
+            % device (ndi.file.navigator/acquisitionSystemId); a system that
+            % names none has none. Empty when there are none, or when the
+            % session cannot be searched for them.
+            %
+            % did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-19 [a clock fact has one home].
+            measured = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            names = containers.Map('KeyType', 'char', 'ValueType', 'char');
+            for i = 1:numel(daqsystems)
+                id = '';
+                try
+                    id = char(daqsystems{i}.filenavigator.acquisitionSystemId());
+                catch
+                end
+                if ~isempty(id)
+                    names(id) = daqsystems{i}.name;
+                end
+            end
+            if names.Count == 0
+                return;
+            end
+            try
+                rows = ndi.time.clockAlignments(session, keys(names));
+            catch ME
+                warning('ndi:time:syncgraph:clockAlignments', ...
+                    'The measured clock alignments could not be read (%s); the rules are applied to every pair.', ...
+                    ME.message);
+                return;
+            end
+            for k = 1:numel(rows)
+                r = rows(k);
+                a = struct('objectname', names(r.owner_a), 'epoch_id', r.epoch_a, 'epoch_clock', r.clock_a);
+                b = struct('objectname', names(r.owner_b), 'epoch_id', r.epoch_b, 'epoch_clock', r.clock_b);
+                scale = r.mapping(1);
+                shift = r.mapping(2);
+                measured(ndi.time.syncgraph.measuredkey(a, b)) = [scale shift];
+                measured(ndi.time.syncgraph.measuredkey(b, a)) = [1/scale -shift/scale];
+            end
+        end % measuredalignments()
+
+        function key = measuredkey(node_a, node_b)
+            % MEASUREDKEY - the key of a measured alignment from one epoch node to another
+            %
+            % KEY = ndi.time.syncgraph.measuredkey(NODE_A, NODE_B)
+            %
+            % NODE_A and NODE_B are epoch nodes (or structs with fields
+            % objectname, epoch_id and epoch_clock, an ndi.time.clocktype or
+            % its string).
+            parts = cell(1, 6);
+            nodes = {node_a, node_b};
+            for n = 1:2
+                c = nodes{n}.epoch_clock;
+                if isa(c, 'ndi.time.clocktype')
+                    c = c.ndi_clocktype2char();
+                end
+                parts(3*n-2:3*n) = {char(nodes{n}.objectname), char(nodes{n}.epoch_id), char(c)};
+            end
+            key = strjoin(parts, char(0));
+        end % measuredkey()
 
         function [c,m] = checkingestedrules(ingested_syncrule_docs, ndi_syncrule_obj_id, gnode_i, gnode_j)
             % CHECKINGESTEDRULES - check for a mapping between two nodes in the ingested syncrules
