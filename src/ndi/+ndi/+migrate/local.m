@@ -253,6 +253,11 @@ function result = local(path, options)
     % lack a required field only when it lists the gap. A database already
     % migrated is re-checked against the report its migration record holds.
     did2.convert.migrationReport('begin');
+    % the stimulus pass builds each distinct method parameter list once
+    % (ndi.migrate.internal.recipeParameterList); this run reuses no list an
+    % earlier run built, and leaves none behind
+    ndi.migrate.internal.recipeParameterList('-clear');
+    recipeMemoGuard = onCleanup(@() ndi.migrate.internal.recipeParameterList('-clear')); %#ok<NASGU>
     % Where membership is stated (ndi.v2.sessionIsStated) a v2 body carries no
     % session id; the second pass still groups by session, so this run keeps
     % each body's session from its v1 source (ndi.migrate.internal.bodySessions,
@@ -4105,6 +4110,11 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
     controlConverted = {};
     calcs = {};
     presentationKeys = struct('session_id', {}, 'epoch_id', {}, 'id', {});
+    % the documents and field names recordStimulusCarries has listed, for a
+    % membership test that does not scan the growing lists (B: 53,488
+    % documents, 57,787 fields)
+    carriedSeen = struct('documents', containers.Map('KeyType', 'char', 'ValueType', 'logical'), ...
+        'fields', containers.Map('KeyType', 'char', 'ValueType', 'logical'));
     minted = {};
     manips = {};
     consumed = {};
@@ -4290,7 +4300,7 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
         % report as a carried field ([one-field carry in the migration
         % report]) of the document it belongs to, now that the presentation
         % folds
-        report = recordStimulusCarries(report, rep);
+        report = recordStimulusCarries(report, rep, carriedSeen);
         % [unreadable presentation file stays attached] (Jess Haley,
         % 2026-12-11): a presentation_time.bin that cannot be read here is
         % kept attached and the presentation is listed by id
@@ -5172,7 +5182,7 @@ function report = recordInlineTimingNotPlaced(report, rep, presId)
     end
 end
 
-function report = recordStimulusCarries(report, rep)
+function report = recordStimulusCarries(report, rep, seen)
 %RECORDSTIMULUSCARRIES List a folded presentation's carried fields
 %   (stimulusPresentationToItem's REPORT.carried_fields: the stimulus keys
 %   of [stimulus parameters by a closed mapping], carry-201, and the control
@@ -5195,10 +5205,14 @@ function report = recordStimulusCarries(report, rep)
             report.carried_fields_by_row(hit).count = ...
                 report.carried_fields_by_row(hit).count + 1;
         end
-        if ~any(strcmp(report.carried_field_names, cf(k).field))
+        % SEEN (Maps, handles) answers what any(strcmp(...)) over the two
+        % lists answered; the lists keep their first-seen order
+        if ~isKey(seen.fields, char(cf(k).field))
+            seen.fields(char(cf(k).field)) = true;
             report.carried_field_names{end+1} = cf(k).field;
         end
-        if ~any(strcmp(report.carried_document_ids, cf(k).document_id))
+        if ~isKey(seen.documents, char(cf(k).document_id))
+            seen.documents(char(cf(k).document_id)) = true;
             report.carried_document_ids{end+1} = cf(k).document_id;
             report.documents_with_carried_fields = ...
                 report.documents_with_carried_fields + 1;
