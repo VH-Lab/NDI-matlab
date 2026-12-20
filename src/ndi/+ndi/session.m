@@ -896,6 +896,68 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
         end % database_derived()
 
+        % ---- versions (a v2 session) ----------------------------------------
+        %
+        % did-schema docs/plans/did_v2_go_forward_class_audit.md, Jess Haley,
+        % 2026-12-18 [documents are versioned]; did-schema #420. A document's
+        % id is its stable identity and every write is an immutable version.
+        % Thin wrappers over the session's did2 database
+        % (ndi.database.implementations.database.did2sqlite, which forwards
+        % to DID-matlab's did2.database.sqlitedb); each errors with
+        % NDI:session:notVersioned on a session whose database is not v2.
+
+        function v = database_version(ndi_session_obj, id)
+            % DATABASE_VERSION - the version number of a stored document
+            v = ndi_session_obj.versionedDatabase().currentVersion(id);
+        end % database_version()
+
+        function doc = database_update(ndi_session_obj, document, varargin)
+            % DATABASE_UPDATE - write a new version of a stored document
+            %
+            % DOC = DATABASE_UPDATE(S, DOCUMENT, 'BasedOn', N, 'Reason', TEXT, 'By', WHO)
+            % stores DOCUMENT (an ndi.document with the id of a stored v2
+            % document) as version N+1; refused unless N is the current
+            % version, with a reason. DOC is the stored version.
+            doc = ndi_session_obj.versionedDatabase().update(document, varargin{:});
+        end % database_update()
+
+        function doc = database_retract(ndi_session_obj, id, varargin)
+            % DATABASE_RETRACT - withdraw a document with a reason; it is not deleted
+            %
+            % DOC = DATABASE_RETRACT(S, ID, 'BasedOn', N, 'Reason', TEXT, 'By', WHO)
+            doc = ndi_session_obj.versionedDatabase().retract(id, varargin{:});
+        end % database_retract()
+
+        function rows = database_history(ndi_session_obj, id)
+            % DATABASE_HISTORY - every kept version of a document, oldest first
+            rows = ndi_session_obj.versionedDatabase().history(id);
+        end % database_history()
+
+        function doc = database_read_version(ndi_session_obj, id, version)
+            % DATABASE_READ_VERSION - a document as it was at VERSION
+            doc = ndi_session_obj.versionedDatabase().readVersion(id, version);
+        end % database_read_version()
+
+        function report = database_release(ndi_session_obj, name, varargin)
+            % DATABASE_RELEASE - freeze the current (id, version) list as release NAME ('Note', TEXT)
+            report = ndi_session_obj.versionedDatabase().createRelease(name, varargin{:});
+        end % database_release()
+
+        function rows = database_releases(ndi_session_obj)
+            % DATABASE_RELEASES - every release of the session's database
+            rows = ndi_session_obj.versionedDatabase().releases();
+        end % database_releases()
+
+        function doc = database_read_as_of(ndi_session_obj, release, id)
+            % DATABASE_READ_AS_OF - a document as the release RELEASE lists it
+            doc = ndi_session_obj.versionedDatabase().readAsOf(release, id);
+        end % database_read_as_of()
+
+        function report = database_changes_since(ndi_session_obj, release)
+            % DATABASE_CHANGES_SINCE - REPORT ONLY: what changed since the release RELEASE
+            report = ndi_session_obj.versionedDatabase().changesSince(release);
+        end % database_changes_since()
+
         function rows = database_search_json(ndi_session_obj, searchparameters, paths)
             % DATABASE_SEARCH_JSON - parts of the documents a search matches, decoded but not rebuilt
             %
@@ -1653,6 +1715,16 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
     end
 
     methods (Access=protected)
+        function db = versionedDatabase(ndi_session_obj)
+            % VERSIONEDDATABASE - the session's v2 database, which keeps versions
+            db = ndi_session_obj.database;
+            if ~isa(db, 'ndi.database.implementations.database.did2sqlite')
+                error('NDI:session:notVersioned', ...
+                    ['Document versions are kept by a v2 session''s database ' ...
+                     '(did-schema [documents are versioned]); this session''s is a %s.'], class(db));
+            end
+        end % versionedDatabase()
+
         function syncgraph = update_syncgraph_in_db(ndi_session_obj)
             % UPDATE_SYNCGRAPH_IN_DB - remove and re-install ndi.time.syncgraph methods in an ndi.database
             %

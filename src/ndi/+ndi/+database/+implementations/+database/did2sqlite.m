@@ -179,6 +179,81 @@ classdef did2sqlite < ndi.database
             report = obj.db.verifySessionMembership(varargin{:});
         end % verifySessionMembership()
 
+        % ---- versions -----------------------------------------------------
+        %
+        % did-schema docs/plans/did_v2_go_forward_class_audit.md, Jess Haley,
+        % 2026-12-18 [documents are versioned]; Waltham-Data-Science/did-schema#420.
+        % A document's id is its stable identity and every write is an
+        % immutable version, kept by DID-matlab's did2.database.sqlitedb.
+        % These forward to it (see its VERSIONS help); a document comes back
+        % as an ndi.document, read as do_read reads one. Each errors with
+        % NDI:did2sqlite:noVersions on a DID-matlab without versions.
+
+        function v = currentVersion(obj, idOrDoc)
+            % CURRENTVERSION - the version number of a stored document
+            obj.requireVersions('currentVersion');
+            v = obj.db.currentVersion(obj.idOf(idOrDoc));
+        end % currentVersion()
+
+        function doc = update(obj, ndi_document_obj, varargin)
+            % UPDATE - write a new version of a stored document
+            %
+            % DOC = UPDATE(OBJ, NDI_DOCUMENT_OBJ, 'BasedOn', N, 'Reason', TEXT, ...)
+            % stores the document as version N+1 of its id; refused unless N
+            % is the current version. 'By', 'Validate' as
+            % did2.database.sqlitedb/update. DOC is the stored version.
+            obj.requireVersions('update');
+            docs = ndi.database.implementations.database.did2sqlite.toDid2Documents(ndi_document_obj);
+            doc = ndi.database.internal.applyReadNormalization(obj.db.update(docs{1}, varargin{:}));
+        end % update()
+
+        function doc = retract(obj, idOrDoc, varargin)
+            % RETRACT - withdraw a document with a reason (a new version, not a delete)
+            %
+            % DOC = RETRACT(OBJ, ID, 'BasedOn', N, 'Reason', TEXT, ...)
+            obj.requireVersions('retract');
+            doc = ndi.database.internal.applyReadNormalization( ...
+                obj.db.retract(obj.idOf(idOrDoc), varargin{:}));
+        end % retract()
+
+        function rows = history(obj, idOrDoc)
+            % HISTORY - every kept version of a document (struct array, oldest first)
+            obj.requireVersions('history');
+            rows = obj.db.history(obj.idOf(idOrDoc));
+        end % history()
+
+        function doc = readVersion(obj, idOrDoc, version)
+            % READVERSION - a document as it was at VERSION (an ndi.document)
+            obj.requireVersions('readVersion');
+            doc = ndi.database.internal.applyReadNormalization( ...
+                obj.db.getAt(obj.idOf(idOrDoc), version));
+        end % readVersion()
+
+        function report = createRelease(obj, name, varargin)
+            % CREATERELEASE - freeze the current (id, version) list under NAME ('Note', TEXT)
+            obj.requireVersions('createRelease');
+            report = obj.db.createRelease(name, varargin{:});
+        end % createRelease()
+
+        function rows = releases(obj)
+            % RELEASES - every release: name, created_at, note, documents
+            obj.requireVersions('releases');
+            rows = obj.db.releases();
+        end % releases()
+
+        function doc = readAsOf(obj, release, idOrDoc)
+            % READASOF - a document as the release RELEASE lists it (an ndi.document)
+            obj.requireVersions('readAsOf');
+            doc = ndi.database.internal.applyReadNormalization( ...
+                obj.db.getAsOf(release, obj.idOf(idOrDoc)));
+        end % readAsOf()
+
+        function report = changesSince(obj, release)
+            % CHANGESSINCE - REPORT ONLY: what changed since the release RELEASE
+            obj.requireVersions('changesSince');
+            report = obj.db.changesSince(release);
+        end % changesSince()
+
     end
 
     methods (Static)
@@ -308,6 +383,25 @@ classdef did2sqlite < ndi.database
     end
 
     methods (Access=protected)
+
+        function requireVersions(obj, what)
+            % the open did2 database keeps versions (DID-matlab's sqlitedb
+            % with update), or an error naming what was asked for
+            if ~ismethod(obj.db, 'update')
+                error('NDI:did2sqlite:noVersions', ...
+                    ['%s needs the versions of did2.database.sqlitedb (DID-matlab V2, ' ...
+                     'did-schema #420); this DID-matlab has none.'], what);
+            end
+        end % requireVersions
+
+        function id = idOf(~, idOrDoc)
+            % an id, from an id or an ndi.document
+            if isa(idOrDoc, 'ndi.document')
+                id = char(idOrDoc.id());
+            else
+                id = char(idOrDoc);
+            end
+        end % idOf
 
         function requireSessionIndex(obj, what)
             % the open did2 database keeps the session index
