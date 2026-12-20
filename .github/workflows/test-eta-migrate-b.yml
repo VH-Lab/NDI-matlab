@@ -30,6 +30,8 @@ on:
     paths:
       - '.github/workflows/test-eta-migrate-b.yml'
       - 'tests/*ndi/*unittest/*migrate/TestMigrateLocalEtaB.m'
+      - 'tests/*ndi/*unittest/*migrate/TestMigrateLocalEtaBTwoRuns.m'
+      - 'tests/*ndi/*unittest/*migrate/verifySameMintedIds.m'
       - 'tests/*ndi/*unittest/*migrate/corpusObjectEquivalence.m'
       - 'tests/*ndi/*unittest/*migrate/verifyObjectEquivalence.m'
   workflow_dispatch:
@@ -57,7 +59,21 @@ concurrency:
 
 jobs:
   eta_migrate_b:
-    name: V_eta B end-to-end (on-demand)
+    # ONE MIGRATION PER JOB. TestMigrateLocalEtaB migrated B twice in one job
+    # (testTwoRunsOnTheSameInputMintTheSameIds, [migration reliability
+    # practices] (b)), and runners differ about 1.9x in speed: V2 run
+    # 50600281044 took 2h38m, the same code timed out at 4h30m on a slower
+    # runner (#1450's job 156051784084). So each migration runs in its own
+    # job: run `a` runs every test and writes its destination's ids; run `b`
+    # migrates B once more and only writes its ids; b_two_runs (below)
+    # compares the two files with the same check
+    # (ndi.unittest.migrate.verifySameMintedIds). Two independent runs, now
+    # on two runners. The limit is unchanged.
+    name: V_eta B end-to-end (on-demand) [run ${{ matrix.run }}]
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [a, b]
     runs-on: ubuntu-latest
     # Generous headroom. B migrated inside the Dab e2e, whose whole test step
     # took ~2h10m over B plus Dabrowska; B alone is set well above its share.
@@ -70,7 +86,12 @@ jobs:
       # (2026-10-23): validate against them. A workflow_dispatch input still
       # overrides the DID-matlab ref.
       DID_MATLAB_REQUESTED: ${{ inputs.ref }}
-      NDI_TEST_PROCEDURES: ${{ inputs.tests }}
+      # run b: only the id writer (its TestClassSetup is the second migration);
+      # run a: the 'tests' input, plus the id writer when the input names
+      # methods (empty = every test, the writer among them)
+      NDI_TEST_PROCEDURES: ${{ matrix.run == 'b' && 'testTheMintedIdsAreWrittenForTheTwoRunsComparison' || (inputs.tests && format('{0},testTheMintedIdsAreWrittenForTheTwoRunsComparison', inputs.tests) || '') }}
+      # testTwoRunsOnTheSameInputMintTheSameIds leaves the comparison to b_two_runs
+      NDI_B_TWO_RUNS_ELSEWHERE: '1'
       NDI_PROFILE_READS: ${{ inputs.profile && '1' || '' }}
       NDI_BRANCH: ${{ github.head_ref || github.ref_name }}
       DID_SCHEMA_REQUESTED: ''
@@ -224,6 +245,8 @@ jobs:
 
       - name: Run the B V_eta migrate end-to-end test
         uses: matlab-actions/run-command@v2
+        env:
+          NDI_B_IDS_OUT: ${{ runner.temp }}/b_ids_${{ matrix.run }}.json
         with:
           command: |
             addpath(genpath("src"));
@@ -254,3 +277,54 @@ jobs:
             end
             disp(results);
             assertSuccess(results);
+
+      - name: Keep this run's minted ids for the two-runs comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b-ids-${{ matrix.run }}
+          path: ${{ runner.temp }}/b_ids_${{ matrix.run }}.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  b_two_runs:
+    # [migration reliability practices] (b): the two jobs' migrations of B
+    # mint the same ids, each of the same class. Runs whenever both jobs ran
+    # (even if run a failed another test); a missing file FAILS the test.
+    name: V_eta B two runs mint the same ids
+    needs: eta_migrate_b
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out NDI-matlab
+        uses: actions/checkout@v4
+
+      - name: Fetch the two runs' ids
+        uses: actions/download-artifact@v4
+        with:
+          pattern: b-ids-*
+          path: ${{ runner.temp }}/b-ids
+          merge-multiple: true
+
+      - name: List what arrived
+        run: ls -la "${{ runner.temp }}/b-ids" || true
+
+      - name: Set up MATLAB
+        uses: matlab-actions/setup-matlab@v2
+        with:
+          release: latest
+          cache: true
+
+      - name: Compare the two runs
+        uses: matlab-actions/run-command@v2
+        env:
+          NDI_B_IDS_A: ${{ runner.temp }}/b-ids/b_ids_a.json
+          NDI_B_IDS_B: ${{ runner.temp }}/b-ids/b_ids_b.json
+        with:
+          command: |
+            addpath(genpath("tests"));
+            results = runtests('ndi.unittest.migrate.TestMigrateLocalEtaBTwoRuns');
+            disp(results);
+            assertSuccess(results);
+            assert(~any([results.Incomplete]), 'the two-runs comparison did not run');
