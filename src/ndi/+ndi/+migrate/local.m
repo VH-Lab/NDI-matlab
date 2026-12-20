@@ -457,7 +457,6 @@ function result = local(path, options)
     validIntervalReport = [];
     clockAlignmentReport = [];
     softwareDedupReport = [];
-    probeSessionReport = [];    % [a probe nothing names states its session]; [] = not run
     dimensionTermReport = [];   % [] = not measured
     ontologyRowReport = [];
     ontologyLabelReport = [];
@@ -1783,42 +1782,6 @@ function result = local(path, options)
         end
         tStep = migrateStepMark('resolveSoftwareDedup', tStart, tStep, convertResult);
 
-        % A PROBE NOTHING NAMES STATES ITS SESSION. Decided by Jess Haley,
-        % 2026-12-20 [a probe nothing names states its session] (did-schema
-        % docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#706):
-        % a probe no document names gets a `participates in` relation to its
-        % v1 session, written from the v1 base.session_id, like a rig.
-        % DID-matlab's did2.convert.unnamedProbeSessions writes it; whether a
-        % document names a probe is known only once every step that can name
-        % one has run, so this is the LAST step of the second pass (after the
-        % end-of-run software merge, which names no probe), as it is last in
-        % DID's chain (runCorpusDiscovery, testCorpusPRED). It runs before
-        % carryUnnamedEntities below, which then counts such a probe as stated
-        % rather than carrying it. The relation's session is recorded by the
-        % noteSessions sweep before that carry: both of its ends (the probe,
-        % from its v1 source, and the session entity) are in that session.
-        % The pass's own declaration (BATCH-PASS-* in its help) is the one
-        % tools/batch_pass_order.py reads for this step.
-        if ~isempty(which('did2.convert.unnamedProbeSessions'))
-            try
-                convertResult = did2.convert.unnamedProbeSessions(convertResult, bodies);
-                probeSessionReport = convertResult.probe_session_participation;
-                printProbeSessionReport(probeSessionReport);
-            catch ME
-                stepErrors(end+1) = struct('step', 'unnamedProbeSessionsFailed', 'message', ME.message); %#ok<AGROW>
-                warning('NDI:migrate:unnamedProbeSessionsFailed', ...
-                    ['Second-pass unnamed-probe sessions failed (%s); a probe no ' ...
-                     'document names states no session.'], ME.message);
-            end
-        else
-            probeSessionReport = struct('measured', false, 'why', ...
-                'DID-matlab has no did2.convert.unnamedProbeSessions');
-            warning('NDI:migrate:noUnnamedProbeSessions', ['NOT MEASURED: DID-matlab ' ...
-                'has no did2.convert.unnamedProbeSessions; a probe no document ' ...
-                'names states no session.']);
-        end
-        tStep = migrateStepMark('unnamedProbeSessions', tStart, tStep, convertResult);
-
         % THE DIMENSION-TERM CENSUS (Decided by Jess Haley, 2026-10-22
         % [covariate details], 5.4 "B"): a dimension's term is bound
         % `preferred`, so every migration counts the dimensions it wrote whose
@@ -1947,6 +1910,57 @@ function result = local(path, options)
         end
     end
     tStep = migrateStepMark('carryUnnamedEntities', tStart, tStep, convertResult);
+
+    % --- a probe nothing names states its session ---------------------------
+    % Decided by Jess Haley, 2026-12-20 [a probe nothing names states its
+    % session] (did-schema docs/plans/did_v2_go_forward_class_audit.md;
+    % VH-Lab/DID-matlab#706): a probe that no document names states its
+    % session with a `participates in` relation, written from the v1
+    % base.session_id, like a rig. DID-matlab's
+    % did2.convert.unnamedProbeSessions writes it for each v2 device entity of
+    % a v1 element that no document names.
+    %
+    % AFTER carryUnnamedEntities, ON PURPOSE. Decided by Jess Haley,
+    % 2026-12-12 [unnamed devices carry as v1]: "a probe device that no
+    % interaction names is carried whole as v1 under carry-206 ... and reads
+    % back as in v1; it does not keep a v2 device entity". carryUnnamedEntities
+    % does not carry an entity that a `participates in` relation places, so
+    % running this pass first would keep every such probe as a v2 device
+    % (which getelements does not list, [unlinked device is not an element])
+    % instead of carrying it: run 156070534191 (this branch at 50f6ba860)
+    % showed exactly that, PRED's getelements returning 1 of v1's 2 and
+    % TestElementNamedOutsideAnEpoch finding no carried syringe_1. Run here, it
+    % writes a relation only for a probe the carry kept as a v2 device (a
+    % refused carry, or a schema that stores the session id, where the pass
+    % writes nothing); a carried probe is a v1 element, which keeps its v1
+    % session, and no v2 document may point at it. It runs after every step
+    % that can name a probe, as it does last in DID's chain. The relation's
+    % session is recorded at the migration record (ledgerBodySessions sweeps
+    % the run's map; both ends are in the one session).
+    probeSessionReport = struct('measured', false, 'why', ...
+        'did2.convert.v1_to_v2 returned no passthrough record');
+    if strcmp(options.TargetVersion, 'did_v2') && isstruct(passOneRecord) ...
+            && iscell(convertResult.migrated)
+        if isempty(which('did2.convert.unnamedProbeSessions'))
+            probeSessionReport = struct('measured', false, 'why', ...
+                'DID-matlab has no did2.convert.unnamedProbeSessions');
+            warning('NDI:migrate:noUnnamedProbeSessions', ['NOT MEASURED: DID-matlab ' ...
+                'has no did2.convert.unnamedProbeSessions; a probe no document ' ...
+                'names states no session.']);
+        else
+            try
+                convertResult = did2.convert.unnamedProbeSessions(convertResult, bodies);
+                probeSessionReport = convertResult.probe_session_participation;
+                printProbeSessionReport(probeSessionReport);
+            catch ME
+                stepErrors(end+1) = struct('step', 'unnamedProbeSessionsFailed', 'message', ME.message); %#ok<AGROW>
+                warning('NDI:migrate:unnamedProbeSessionsFailed', ...
+                    ['Unnamed-probe sessions failed (%s); a probe no document ' ...
+                     'names states no session.'], ME.message);
+            end
+        end
+    end
+    tStep = migrateStepMark('unnamedProbeSessions', tStart, tStep, convertResult);
 
     % --- the final sweep: dependents of a final carry carry too --------------
     % Decided by Jess Haley, 2026-10-26 [dependents of a carried document
