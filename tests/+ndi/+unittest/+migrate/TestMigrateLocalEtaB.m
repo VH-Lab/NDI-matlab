@@ -105,6 +105,28 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
         end
 
 
+        function testTheMintedIdsAreWrittenForTheTwoRunsComparison(testCase)
+            % One half of [migration reliability practices] (b) run across two
+            % jobs: this run's destination ids and classes (sorted, as
+            % testTwoRunsOnTheSameInputMintTheSameIds reads them) written as
+            % JSON to NDI_B_IDS_OUT, which the workflow hands to
+            % TestMigrateLocalEtaBTwoRuns with the other job's file. Not
+            % asked for (NDI_B_IDS_OUT unset): nothing to write.
+            out = getenv('NDI_B_IDS_OUT');
+            if isempty(out)
+                assumeFail(testCase, 'NDI_B_IDS_OUT unset: no ids to write');
+            end
+            [ids, classes] = idsAndClasses(testCase.Result.destination);
+            verifyGreaterThan(testCase, numel(ids), 0, ...
+                'the destination holds no document');
+            fid = fopen(out, 'w');
+            assert(fid > 0, 'cannot write %s', out);
+            closer = onCleanup(@() fclose(fid)); %#ok<NASGU>
+            fwrite(fid, jsonencode(struct('ids', {ids}, 'classes', {classes}, ...
+                'documents', numel(ids))), 'char');
+            fprintf('  [B two runs] %d id(s) written to %s\n', numel(ids), out);
+        end
+
         function testTwoRunsOnTheSameInputMintTheSameIds(testCase)
             % [migration reliability practices] (b) (Jess Haley, 2026-10-26,
             % did-schema did_v2_go_forward_class_audit.md): "a document the
@@ -116,6 +138,19 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             %
             % Nothing is excluded. The count of ids found in only one run is
             % printed first, by class, whatever the verdict ("[B two runs]").
+            %
+            % THE SAME CHECK, TWO JOBS. B's workflow runs each migration in
+            % its own job (one migration per job fits the time limit on the
+            % slower runners; two in one job did not), each writing its ids
+            % (testTheMintedIdsAreWrittenForTheTwoRunsComparison), and
+            % TestMigrateLocalEtaBTwoRuns compares them with this same
+            % ndi.unittest.migrate.verifySameMintedIds. There
+            % (NDI_B_TWO_RUNS_ELSEWHERE set) this test does not migrate a
+            % second time. Run anywhere else it does, as before.
+            if ~isempty(getenv('NDI_B_TWO_RUNS_ELSEWHERE'))
+                assumeFail(testCase, ['the two runs are compared across two jobs ' ...
+                    '(TestMigrateLocalEtaBTwoRuns); NDI_B_TWO_RUNS_ELSEWHERE is set']);
+            end
             secondRoot = tempname();
             mkdir(fullfile(secondRoot, '.ndi'));
             cleanup = onCleanup(@() rmdirQuietly(secondRoot)); %#ok<NASGU>
@@ -128,25 +163,7 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
 
             [ids1, cls1] = idsAndClasses(testCase.Result.destination);
             [ids2, cls2] = idsAndClasses(second.destination);
-            only1 = setdiff(ids1, ids2);
-            only2 = setdiff(ids2, ids1);
-            [common, i1, i2] = intersect(ids1, ids2);
-            sameClass = strcmp(cls1(i1), cls2(i2));
-            fprintf(['  [B two runs] DENOMINATOR: run 1 %d id(s), run 2 %d id(s); ' ...
-                '%d in both; %d only in run 1, %d only in run 2; %d in both ' ...
-                'naming a different class\n'], numel(ids1), numel(ids2), ...
-                numel(common), numel(only1), numel(only2), sum(~sameClass));
-            printByClass('only in run 1', only1, ids1, cls1);
-            printByClass('only in run 2', only2, ids2, cls2);
-
-            verifyGreaterThan(testCase, numel(ids1), 0, ...
-                'the first run''s destination holds no document');
-            verifyEmpty(testCase, only1, sprintf( ...
-                '%d id(s) only in run 1: not derived from their source', numel(only1)));
-            verifyEmpty(testCase, only2, sprintf( ...
-                '%d id(s) only in run 2: not derived from their source', numel(only2)));
-            verifyTrue(testCase, all(sameClass), sprintf( ...
-                '%d id(s) name a different class in the two runs', sum(~sameClass)));
+            ndi.unittest.migrate.verifySameMintedIds(testCase, ids1, cls1, ids2, cls2);
         end
 
         function testTheWholeCorpusMigratesWithNothingQuarantinedOrDangling(testCase)
@@ -954,22 +971,6 @@ for k = 1:numel(allIds)
 end
 [ids, o] = sort(ids);
 classes = classes(o);
-end
-
-function printByClass(label, which, ids, classes)
-% the ids in WHICH counted by class, and the first few of each
-if isempty(which)
-    fprintf('  [B two runs] %s: none\n', label);
-    return;
-end
-[~, loc] = ismember(which, ids);
-c = classes(loc);
-[u, ~, g] = unique(c);
-for k = 1:numel(u)
-    hit = which(g == k);
-    fprintf('  [B two runs] %s: %d %s (e.g. %s)\n', label, numel(hit), u{k}, ...
-        strjoin(hit(1:min(3, numel(hit))), ', '));
-end
 end
 
 function sys = systemNamed(s, cache, name)
