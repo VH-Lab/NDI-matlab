@@ -139,7 +139,10 @@ function result = local(path, options)
 %                      the migrated documents.
 %       secondPass   - (V_eta) one report per second-pass step, including
 %                      softwareDedupAfterPassOne / softwareDedup (the two
-%                      software merges) and dimensionTerms (the census of
+%                      software merges), probeSessionParticipation (the
+%                      probes no document names given a `participates in`
+%                      relation to their v1 session; [a probe nothing names
+%                      states its session]) and dimensionTerms (the census of
 %                      dimensions written whose term has no node).
 %       probeTypes   - the linked devices whose v1 type has no row in
 %                      probetype2object.json, which getelements leaves
@@ -454,6 +457,7 @@ function result = local(path, options)
     validIntervalReport = [];
     clockAlignmentReport = [];
     softwareDedupReport = [];
+    probeSessionReport = [];    % [a probe nothing names states its session]; [] = not run
     dimensionTermReport = [];   % [] = not measured
     ontologyRowReport = [];
     ontologyLabelReport = [];
@@ -1779,6 +1783,42 @@ function result = local(path, options)
         end
         tStep = migrateStepMark('resolveSoftwareDedup', tStart, tStep, convertResult);
 
+        % A PROBE NOTHING NAMES STATES ITS SESSION. Decided by Jess Haley,
+        % 2026-12-20 [a probe nothing names states its session] (did-schema
+        % docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#706):
+        % a probe no document names gets a `participates in` relation to its
+        % v1 session, written from the v1 base.session_id, like a rig.
+        % DID-matlab's did2.convert.unnamedProbeSessions writes it; whether a
+        % document names a probe is known only once every step that can name
+        % one has run, so this is the LAST step of the second pass (after the
+        % end-of-run software merge, which names no probe), as it is last in
+        % DID's chain (runCorpusDiscovery, testCorpusPRED). It runs before
+        % carryUnnamedEntities below, which then counts such a probe as stated
+        % rather than carrying it. The relation's session is recorded by the
+        % noteSessions sweep before that carry: both of its ends (the probe,
+        % from its v1 source, and the session entity) are in that session.
+        % The pass's own declaration (BATCH-PASS-* in its help) is the one
+        % tools/batch_pass_order.py reads for this step.
+        if ~isempty(which('did2.convert.unnamedProbeSessions'))
+            try
+                convertResult = did2.convert.unnamedProbeSessions(convertResult, bodies);
+                probeSessionReport = convertResult.probe_session_participation;
+                printProbeSessionReport(probeSessionReport);
+            catch ME
+                stepErrors(end+1) = struct('step', 'unnamedProbeSessionsFailed', 'message', ME.message); %#ok<AGROW>
+                warning('NDI:migrate:unnamedProbeSessionsFailed', ...
+                    ['Second-pass unnamed-probe sessions failed (%s); a probe no ' ...
+                     'document names states no session.'], ME.message);
+            end
+        else
+            probeSessionReport = struct('measured', false, 'why', ...
+                'DID-matlab has no did2.convert.unnamedProbeSessions');
+            warning('NDI:migrate:noUnnamedProbeSessions', ['NOT MEASURED: DID-matlab ' ...
+                'has no did2.convert.unnamedProbeSessions; a probe no document ' ...
+                'names states no session.']);
+        end
+        tStep = migrateStepMark('unnamedProbeSessions', tStart, tStep, convertResult);
+
         % THE DIMENSION-TERM CENSUS (Decided by Jess Haley, 2026-10-22
         % [covariate details], 5.4 "B"): a dimension's term is bound
         % `preferred`, so every migration counts the dimensions it wrote whose
@@ -2279,6 +2319,7 @@ function result = local(path, options)
         'clockAlignmentFold',  clockAlignmentReport, ...
         'softwareDedupAfterPassOne', softwareDedupEarlyReport, ...
         'softwareDedup',       softwareDedupReport, ...
+        'probeSessionParticipation', probeSessionReport, ...
         'dimensionTerms',      dimensionTermReport, ...
         'regionParts',         regionPartReport, ...
         'regionPartsSites',    regionSitesReport, ...
@@ -2313,6 +2354,31 @@ function row = unnamedEntityCarryRow()
 %   default).
 %   carry-register: carry-206
     row = 'carry-206';
+end
+
+function printProbeSessionReport(r)
+%PRINTPROBESESSIONREPORT The report of did2.convert.unnamedProbeSessions,
+%   denominator first ([a probe nothing names states its session]).
+    if ~isstruct(r) || ~isfield(r, 'measured')
+        fprintf('[migrate step]   unnamed probes (participates in): no report\n');
+        return;
+    end
+    if ~r.measured
+        fprintf('[migrate step]   unnamed probes (participates in): NOT MEASURED: %s\n', r.why);
+        return;
+    end
+    fprintf(['[migrate step]   unnamed probes (participates in): %d document(s) read, ' ...
+        '%d probe(s); named %d, already stated %d; written %d; unnamed with no v1 ' ...
+        'session (nothing written) %d\n'], r.documents, r.probes, r.named, r.stated, ...
+        r.written, r.no_v1_session);
+    if ~isempty(r.written_ids)
+        fprintf('[migrate step]     participates in written for: %s\n', ...
+            strjoin(r.written_ids, ', '));
+    end
+    if ~isempty(r.no_v1_session_ids)
+        fprintf('[migrate step]     unnamed, no v1 session: %s\n', ...
+            strjoin(r.no_v1_session_ids, ', '));
+    end
 end
 
 function noteSessions(convertResult)

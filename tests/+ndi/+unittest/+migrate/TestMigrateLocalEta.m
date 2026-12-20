@@ -683,6 +683,94 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEqual(testCase, ndi.v2.valueCell(chem, 'chemical').substance.node, 'CHEBI:26710');
         end
 
+        function testAProbeNothingNamesStatesItsSession(testCase)
+            % Decided by Jess Haley, 2026-12-20 [a probe nothing names states
+            % its session] (did-schema docs/plans/did_v2_go_forward_class_audit.md;
+            % VH-Lab/DID-matlab#706): a probe no document names gets a
+            % `participates in` relation to its v1 session, written from the v1
+            % base.session_id, like a rig. ndi.migrate.local runs
+            % did2.convert.unnamedProbeSessions as the last step of its second
+            % pass, before carryUnnamedEntities.
+            %
+            % The fixture is testStimulusBathResolvesToDose's (the stimulator is
+            % NAMED: the bath is a manipulation whose instrument_id is it, and,
+            % as a direct = 0 element, its derived_from relation names it) plus
+            % a second, direct stimulator that nothing names, as PRED's
+            % `rayostim` (41269628e2a05b26_40cd9fd316374422): no epoch, no
+            % presentation, no bath. The unnamed one gets one `participates
+            % in` relation to the session; the named one gets none.
+            stimId    = 'aabb1122ccdd3344_5500000000000002';
+            subjId    = 'aabb1122ccdd3344_5500000000000001';
+            sessId    = 'aabb1122ccdd3344_5500000000000005';
+            unnamedId = 'aabb1122ccdd3344_5500000000000006';
+            epochId   = 'epoch_t00001';
+            unnamed = makeStimulatorElement(unnamedId, subjId);
+            unnamed.element.name = 'rayostim';
+            unnamed.element.direct = 1;
+            bodies = { ...
+                jsonencode(makeSessionDoc(sessId)), ...
+                jsonencode(makeSubject(subjId)), ...
+                jsonencode(makeStimulatorElement(stimId, subjId)), ...
+                jsonencode(unnamed), ...
+                jsonencode(makeElementEpoch(stimId, epochId, 'dev_local_time')), ...
+                jsonencode(makeStimulusBath(stimId, epochId))};
+            result = runMigrate(testCase, bodies);
+            assertNoDeferral(testCase, result);
+
+            rep = result.secondPass.probeSessionParticipation;
+            verifyNotEmpty(testCase, rep, ['ndi.migrate.local did not run ' ...
+                'did2.convert.unnamedProbeSessions. ' resultDiag(result)]);
+            if isempty(rep); return; end
+            if ~did2.convert.writesParticipation()
+                % a schema that stores the session id: nothing is written
+                verifyFalse(testCase, rep.measured, resultDiag(result));
+                return;
+            end
+            verifyTrue(testCase, rep.measured, resultDiag(result));
+            verifyGreaterThan(testCase, rep.documents, 0, 'the denominator');
+            verifyEqual(testCase, rep.probes, 2, ['both stimulators are probes. ' ...
+                resultDiag(result)]);
+            verifyEqual(testCase, rep.named, 1, ['the first is named (the bath, ' ...
+                'its derived_from). ' ...
+                resultDiag(result)]);
+            verifyEqual(testCase, rep.written, 1, resultDiag(result));
+            verifyEqual(testCase, rep.written_ids, {unnamedId}, resultDiag(result));
+            verifyEqual(testCase, rep.no_v1_session, 0, resultDiag(result));
+
+            % in the destination: one participates in, child the unnamed probe,
+            % parent the session; none from the named probe
+            parents = {};
+            namedPins = 0;
+            for r = findAllByClass(result.destination, 'directed_relation')
+                rel = r{1};
+                if ~ndi.v2.vocabIs('relation', ...
+                        ndi.v2.blockOf(rel, 'directed_relation', 'relation'), 'participates_in')
+                    continue;
+                end
+                child = depValue(rel, 'child_id');
+                if strcmp(child, unnamedId)
+                    parents{end+1} = depValue(rel, 'parent_id'); %#ok<AGROW>
+                elseif strcmp(child, stimId)
+                    namedPins = namedPins + 1;
+                end
+            end
+            verifyEqual(testCase, parents, {session()}, ['the unnamed probe does ' ...
+                'not state its v1 session exactly once. ' resultDiag(result)]);
+            verifyEqual(testCase, namedPins, 0, ['the named probe states a ' ...
+                'session. ' resultDiag(result)]);
+
+            % the probe stays a v2 device entity: carryUnnamedEntities, which
+            % runs after, counts it as stated and does not carry it
+            probe = findById(result.destination, unnamedId);
+            verifyNotEmpty(testCase, probe, resultDiag(result));
+            if ~isempty(probe)
+                verifyEqual(testCase, probe.document_class.class_name, 'entity', ...
+                    ['the unnamed probe was carried as v1. ' resultDiag(result)]);
+            end
+            verifyEqual(testCase, result.references.orphan_count, 0, ...
+                ['the graph does not close. ' resultDiag(result)]);
+        end
+
         function testEpochAnchorFoldsToRelativeReferenceWithItsIdPreserved(testCase)
             % (a) WITH a `session` document. The whole chain, driven from the
             % real emitter. did-schema #88: the bath assembler mints a VALID
