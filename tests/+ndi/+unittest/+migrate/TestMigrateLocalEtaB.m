@@ -383,6 +383,92 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
                 'no B presentation converted, though every one has a clock');
         end
 
+        function testTimesConvertBetweenTheSpike2RigsAsV1Did(testCase)
+            % did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-19 [a clock fact has one home] (VH-Lab/DID-matlab#707):
+            % a shared recording file alignment is stated by its device
+            % relation alone, and NDI rebuilds it from the relation's rule;
+            % a synchronization file alignment is read from its
+            % clock_alignment. MEASURED on B.zip (2026-12-19, the v1 JSON):
+            % B's 2,484 syncrule_mappings are all identity mappings between
+            % vhspike2 and vhvis_spike2 on the same epoch (1,242 each way),
+            % a pair no filefind rule names (v1's syncgraph recorded its last
+            % rule, filefind, for every mapping: NDI-matlab #1398), and each
+            % of the 1,242 epochs lists 3 files under both systems. So B has
+            % no clock_alignment after migration, and this is the REBUILD
+            % path: in the session this test opens, every v1 mapping must
+            % come back from ndi.time.syncgraph/time_convert, the time at the
+            % middle of epochnode_a's t0_t1 on its clock converting to
+            % epochnode_b's epoch and to polyval(mapping, t), as v1's stored
+            % mapping says. (The READ path is
+            % ndi.unittest.time.TestSyncgraphReadsMeasuredAlignment.)
+            migrated = destinationBodies(testCase.Result.destination);
+            nAlign = numel(findAllByClass(migrated, 'clock_alignment'));
+            [~, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated, testCase.Result.destination);
+            vlt.file.str2text(fullfile(testCase.SessionRoot, '.ndi', 'unique_reference.txt'), sessionId);
+            s = ndi.session.dir(testCase.SessionRoot);
+            maps = {};
+            nAll = 0;
+            for k = 1:numel(testCase.Bodies)
+                txt = char(testCase.Bodies{k});
+                if ~contains(txt, '"syncrule_mapping"')
+                    continue;
+                end
+                b = jsondecode(txt);
+                if ~strcmp(b.document_class.class_name, 'syncrule_mapping')
+                    continue;
+                end
+                nAll = nAll + 1;
+                if strcmp(b.syncrule_mapping.epochnode_a.epoch_session_id, s.id())
+                    maps{end+1} = b.syncrule_mapping; %#ok<AGROW>
+                end
+            end
+            fprintf(['\n  B CLOCK CONVERSION (a clock fact has one home)\n' ...
+                     '    DENOMINATOR: %d v1 syncrule_mapping(s) in the corpus, %d in ' ...
+                     'session %s; %d clock_alignment(s) in the migrated database\n'], ...
+                nAll, numel(maps), s.id(), nAlign);
+            testCase.verifyEqual(nAll, 2484, ...
+                'B no longer carries 2,484 v1 mappings; the figures below are about a different corpus');
+            testCase.verifyEqual(nAlign, 0, ...
+                'a shared recording file alignment was written as a clock_alignment');
+            testCase.assertNotEmpty(maps, 'the session this test opens has no v1 mapping (nothing measured)');
+            systems = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            same = 0; failed = {};
+            for k = 1:numel(maps)
+                m = maps{k};
+                a = m.epochnode_a; bnode = m.epochnode_b;
+                try
+                    sysA = systemNamed(s, systems, a.objectname);
+                    sysB = systemNamed(s, systems, bnode.objectname);
+                    t = mean(double(a.t0_t1(:)));
+                    tr = ndi.time.timereference(sysA, ndi.time.clocktype(a.epoch_clock), a.epoch_id, 0);
+                    [tOut, trOut, msg] = s.syncgraph.time_convert(tr, t, sysB, ...
+                        ndi.time.clocktype(bnode.epoch_clock));
+                    want = polyval(double(m.mapping(:)'), t);
+                    if isempty(tOut)
+                        failed{end+1} = sprintf('%s %s -> %s: no conversion (%s)', ...
+                            a.objectname, a.epoch_id, bnode.objectname, msg); %#ok<AGROW>
+                    elseif abs(tOut - want) > 1e-9 * max(1, abs(want)) || ~strcmp(trOut.epoch, bnode.epoch_id)
+                        failed{end+1} = sprintf('%s %s -> %s: %.12g in %s, v1 %.12g in %s', ...
+                            a.objectname, a.epoch_id, bnode.objectname, tOut, trOut.epoch, ...
+                            want, bnode.epoch_id); %#ok<AGROW>
+                    else
+                        same = same + 1;
+                    end
+                catch ME
+                    failed{end+1} = sprintf('%s %s -> %s: %s', a.objectname, a.epoch_id, ...
+                        bnode.objectname, ME.message); %#ok<AGROW>
+                end
+            end
+            fprintf('    %d of %d convert as v1 did; %d do not\n', same, numel(maps), numel(failed));
+            if ~isempty(failed)
+                fprintf('      %s\n', failed{1:min(10, end)});
+            end
+            testCase.verifyEqual(same, numel(maps), sprintf( ...
+                '%d of %d v1 mappings do not convert as v1 did; first: %s', numel(failed), ...
+                numel(maps), strjoin(failed(1:min(1, end)), '')));
+        end
+
         function testACarriedSubjectReadsBackAsV1(testCase)
             % Decided by Jess Haley, 2026-11-19 [stimulator subject carried
             % as needing information], [one-field carry in the migration
@@ -884,6 +970,21 @@ for k = 1:numel(u)
     fprintf('  [B two runs] %s: %d %s (e.g. %s)\n', label, numel(hit), u{k}, ...
         strjoin(hit(1:min(3, numel(hit))), ', '));
 end
+end
+
+function sys = systemNamed(s, cache, name)
+% the session's acquisition system NAME (once each)
+if isKey(cache, name)
+    sys = cache(name);
+    return;
+end
+sys = s.daqsystem_load('name', name);
+if iscell(sys)
+    assert(numel(sys) == 1, 'found %d systems named %s', numel(sys), name);
+    sys = sys{1};
+end
+assert(~isempty(sys), 'no system named %s', name);
+cache(name) = sys;
 end
 
 function rmdirQuietly(d)

@@ -41,8 +41,21 @@ function r = timeClock(p, handles)
 %   its start) has no v1 clock and is not read ([origin relations are RO and
 %   BFO terms]); a seconds reading from anything else (a session, an
 %   interaction) is not read either ([session- and interaction-relative
-%   times have no v1 clock]). Neither shape's clock_tolerance changes the
-%   clock read, as today.
+%   times have no v1 clock]).
+%
+%   AN APPROX_ CLOCK. In either shape, a time whose `time_reference` block
+%   states clock_tolerance 5 s, read on utc, dev_global_time or
+%   exp_global_time, reads as v1's approx_<clock> (approx_utc,
+%   approx_dev_global_time, approx_exp_global_time): NDI's approx_ clocks
+%   are the clock within 5 s (+ndi/+time/clocktype.m), which DID-matlab's
+%   migration writes as the bare clock plus clock_tolerance 5
+%   (did2.convert.epochTime, did2.convert.epochClockReferences). The test
+%   is DID-matlab's round trip's, exactly
+%   (did2.convert.roundtrip.daqreader_mfdaq_epochdata_ingested: `isequal(tol,
+%   5)` on those three clocks), so NDI's epoch table names the clock v1's
+%   did ([epoch date clocks fixed in the time-model pass]: "NDI's readers
+%   return v1's epoch table exactly"). Any other tolerance, and any
+%   tolerance on dev_local_time, leaves the clock as read.
 %
 %   AN INTERACTION'S INLINE TIME ([an interaction's time is shared or
 %   inline, and names its frame], Jess Haley, 2026-12-10): P may also be an
@@ -77,6 +90,7 @@ if isstruct(old) && ~isempty(old)
     r.shape = 'old';
     r.onto = ndi.v2.edgeIds(p, 'referent_id');
     r = readOld(r, old, handles);
+    r = withApprox(r, ndi.v2.blockOf(p, 'time_reference', 'clock_tolerance', []));   % either layout
     return;
 end
 if isNewTime(p)
@@ -92,6 +106,11 @@ r.onto = ndi.v2.edgeIds(p, 'frame_id');
 owner = ndi.v2.edgeIds(p, 'clock_owner_id');
 if ~isempty(owner), r.owner = owner{1}; end
 r = readNew(r, blk, ndi.v2.edgeIds(p, 'origin_id'));
+ct = [];
+if isstruct(blk) && ~isempty(blk) && isfield(blk, 'clock_tolerance')
+    ct = blk(1).clock_tolerance;
+end
+r = withApprox(r, ct);
 end
 
 % =====================================================================
@@ -207,6 +226,23 @@ else
     return;
 end
 r.clock = clk; r.t0 = t0; r.t1 = t1; r.ok = true;
+end
+
+function r = withApprox(r, ct)
+% v1's approx_<clock> for a clock_tolerance of 5 s on a date or global
+% clock, as DID-matlab's round trip rebuilds it
+% (did2.convert.roundtrip.daqreader_mfdaq_epochdata_ingested)
+if ~r.ok || ~isstruct(ct) || isempty(ct) || ~isfield(ct, 'seconds')
+    return;
+end
+tol = ct(1).seconds;
+if iscell(tol) && ~isempty(tol); tol = tol{1}; end
+if ~isnumeric(tol) || isempty(tol) || ~isfinite(double(tol(1)))
+    return;
+end
+if isequal(double(tol(1)), 5) && any(strcmp(r.clock, {'utc', 'dev_global_time', 'exp_global_time'}))
+    r.clock = ['approx_' r.clock];   % NDI's approx_ clocks are the clock within 5 s
+end
 end
 
 function c = cellOf(v, name)
