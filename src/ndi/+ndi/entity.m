@@ -52,6 +52,10 @@ classdef entity
     %   disagreements      - where those records assert different values
     %   fromDocument, search - (static) make entities; search finds them by
     %                        what is true of them
+    %   template, create, preview, retract, relate - (static) write entities
+    %                        and relations with the v2 batch writer
+    %                        ([v2 writer design]; ndi.v2.writer.run)
+    %   relateTo           - write a relation from this entity
     %
     % See also ndi.statement, ndi.v2.subjectTypes.
 
@@ -89,6 +93,14 @@ classdef entity
             end
             obj.container_ = container;
             obj.entity_document_ = doc;
+        end
+
+        function report = relateTo(obj, relation, parent, varargin)
+            % RELATETO - write a relation from this entity, into the database it was read from
+            %
+            % REPORT = E.relateTo(RELATION, PARENT, ...) is
+            % ndi.entity.relate(E's session or dataset, E, RELATION, PARENT, ...).
+            report = ndi.entity.relate(obj.container_, obj, relation, parent, varargin{:});
         end
 
         function d = document(obj)
@@ -879,6 +891,77 @@ classdef entity
     end
 
     methods (Static)
+        % ---- writing ([v2 writer design], Jess Haley, 2026-12-18) ----
+        % One hidden batch writer (ndi.v2.writer.run) writes every v2
+        % document; these are its entity calls. WHERE is only where to
+        % write (an ndi.dataset or ndi.session): membership comes from
+        % relations and time. See did-schema docs/plans/did_v2_writer_spec.md.
+
+        function [T, info] = template(type, varargin)
+            % TEMPLATE - an empty table of entity rows of one type
+            %
+            % [T, INFO] = ndi.entity.template(TYPE) is the template table of
+            % TYPE (a term or its exact name in the entity_type binding:
+            % 'organism', 'Session', 'recording epoch', 'Group', ...; '' for
+            % a table with entity_type columns). Columns are field paths;
+            % the type is fixed by the template and is not a column; a list
+            % (global_identifiers) is a second sheet, in INFO.sheets. An
+            % entity keyed by its owning session has a `session` column.
+            % See ndi.v2.writer.template.
+            [T, info] = ndi.v2.writer.template(ndi.v2.writer.kindSpec('entity', type, varargin{:}));
+        end
+
+        function report = create(where, rows, varargin)
+            % CREATE - write entity rows: create, or a new version where content changed
+            %
+            % REPORT = ndi.entity.create(WHERE, T, 'Mode', 'update', 'Reason', '', ...)
+            % writes one entity per row of T (a filled-in template table,
+            % or the struct form), keyed by local_identifier (dataset +
+            % local_identifier for organisms, sessions and epochs; owning
+            % session + local_identifier for the others), all or nothing.
+            % 'Mode' update (default), create or retract; 'Reason', 'By',
+            % 'StagedTerms', 'Sheets', 'Type', 'InputFile': see
+            % ndi.v2.writer.run and ndi.v2.writer.part. REPORT: see
+            % ndi.v2.writer.plan.
+            report = ndi.v2.writer.call('entity', 'create', where, rows, varargin{:});
+        end
+
+        function report = preview(where, rows, varargin)
+            % PREVIEW - what CREATE would do, with nothing written (a dry run)
+            report = ndi.v2.writer.call('entity', 'preview', where, rows, varargin{:});
+        end
+
+        function report = retract(where, rows, varargin)
+            % RETRACT - withdraw entities, with a reason; they are not deleted
+            %
+            % REPORT = ndi.entity.retract(WHERE, T, 'Reason', TEXT) retracts
+            % the entity each row's key (or `id`) finds. Refused while
+            % current documents point at it, unless they are retracted in
+            % the same call or 'KeepDependents' is true ([a retraction
+            % lists its dependents], Jess Haley, 2026-12-20).
+            report = ndi.v2.writer.call('entity', 'retract', where, rows, varargin{:});
+        end
+
+        function report = relate(where, child, relation, parent, varargin)
+            % RELATE - write a relation from an entity (or entities) to a parent
+            %
+            % REPORT = ndi.entity.relate(WHERE, CHILD, RELATION, PARENT, 'Name', value, ...)
+            % writes one relation row per (child, parent) pair through
+            % ndi.relation.create. CHILD and PARENT are ndi.entity objects,
+            % document ids or local_identifiers (a cell array for several);
+            % RELATION is a relation term or the exact name of a bound
+            % relation. 'ChildSession' and 'ParentSession' give the owning
+            % session of a child or parent keyed by its session; the other
+            % relation columns ('order', 'notes', 'time_reference_id', ...)
+            % are name-value options; the write options (Mode, Reason, By,
+            % Preview, ...) pass to the writer. Builder's choice (spec
+            % section 2): an ndi.entity object's instance form is
+            % E.relateTo(RELATION, PARENT, ...), which writes where E was
+            % read from.
+            [T, opts] = ndi.relation.rowsFor(child, parent, varargin{:});
+            report = ndi.relation.create(where, T, 'Relation', relation, opts{:});
+        end
+
         function obj = fromDocument(container, doc)
             % FROMDOCUMENT - the right object for an entity document
             %

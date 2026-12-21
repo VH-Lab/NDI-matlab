@@ -1,0 +1,308 @@
+classdef TestWriterPlan < matlab.unittest.TestCase
+%TESTWRITERPLAN The v2 batch writer's plan, on the class files and an in-memory store.
+%
+%   Each test builds templates from the loaded did-schema class files
+%   (ndi.v2.writer.kindSpec, DID_SCHEMA_PATH) and plans rows against
+%   ndi.unittest.v2.writer.fakeContext, applying a plan's writes with
+%   fakeApply as a commit would. The cases are the worked examples of
+%   did-schema docs/plans/did_v2_writer_spec.md section 13 (three mice; body
+%   weight with a derived canonical number and conditions; mice in a
+%   cohort), with their refusals, re-runs and changed versions, and the
+%   decided writer rules: [v2 writer design], [documents are versioned],
+%   [alternatives are ranked relations] (2026-12-18), [every entity row has
+%   a local identifier], [a statement key includes its conditions and value
+%   links], [a retraction lists its dependents] (2026-12-20), [a row
+%   attaches a file with an @file column], [dataset-level entities are keyed
+%   by dataset], [order is never part of a relation key] (2026-12-21), all
+%   Jess Haley. The interim Q1
+%   rule (a new session-keyed entity must be placed by the same call) is the
+%   spec's recommendation, not a decision.
+%
+%   Filtered when did2.build or a v2 schema with `entity` is missing.
+
+    properties
+        Store
+        Ctx
+    end
+
+    methods (TestClassSetup)
+        function needV2(testCase)
+            testCase.assumeTrue(~isempty(which('did2.build.document')), ...
+                'did2.build (DID-matlab V2) is not on the path');
+            schemaPath = getenv('DID_SCHEMA_PATH');
+            testCase.assumeTrue(~isempty(schemaPath) && ...
+                isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
+                'DID_SCHEMA_PATH does not hold a v2 schema with `entity`');
+        end
+    end
+
+    methods (TestMethodSetup)
+        function freshStore(testCase)
+            [testCase.Ctx, testCase.Store] = ndi.unittest.v2.writer.fakeContext();
+        end
+    end
+
+    methods (Test)
+        function testAnEntityTemplateHasItsColumns(testCase)
+            spec = ndi.v2.writer.kindSpec('entity', 'organism');
+            cols = {spec.main.path};
+            testCase.verifyEqual(cols(1:3), {'@row', '@reason', 'local_identifier'}, ...
+                'control columns, then the key');
+            for derived = {'id', 'version', 'version_reason', 'version_by', 'retracted', ...
+                    'document_creation_timestamp', 'entity_type.node', 'entity_type.name'}
+                testCase.verifyFalse(any(strcmp(cols, derived{1})), [derived{1} ' is derived, not a column']);
+            end
+            testCase.verifyFalse(any(strcmp(cols, 'session')), 'an organism is keyed by dataset');
+            testCase.verifyTrue(any(strcmp({spec.lists.name}, 'global_identifiers')), 'a list is a second sheet');
+            g = ndi.v2.writer.kindSpec('entity', 'Group');
+            testCase.verifyTrue(any(strcmp({g.main.path}, 'session')), 'a group is keyed by its owning session');
+            [T, info] = ndi.entity.template('organism');
+            testCase.verifyEqual(T.Properties.VariableNames, cols);
+            testCase.verifyEqual(T.Properties.UserData.ndi_writer_spec.fixed(1).value.node, 'COB:0000022');
+            testCase.verifyNotEmpty(info.sheets);
+        end
+
+        function testAStatementTemplateDerivesTheCanonicalNumber(testCase)
+            spec = ndi.v2.writer.kindSpec('statement', 'observation', 'mass', 'Variable', 'Body Weight');
+            cols = {spec.main.path};
+            testCase.verifyEqual(cols(5:7), {'entity_id', 'entity', 'entity_session'}, 'the key columns first');
+            g = find(strcmp(cols, 'mass.grams'));
+            s = find(strcmp(cols, 'mass.source_numeric'));
+            testCase.verifyGreaterThan(g, s, 'the canonical column comes after the source columns');
+            testCase.verifyNotEmpty(spec.main(g).derived_from);
+            testCase.verifyFalse(spec.main(g).required);
+            testCase.verifyFalse(any(strcmp(cols, 'variable.node')), 'Variable fixes the variable');
+            testCase.verifyTrue(any(strcmp(cols, 'method_local')), ...
+                'the bare method edge does not take the method block''s name');
+            testCase.verifyTrue(any(strcmp({spec.lists.name}, 'conditions')));
+            testCase.verifyTrue(any(strcmp({spec.lists.name}, 'frame_id')), 'a repeatable edge has a sheet');
+        end
+
+        function testThreeMiceThenARerunThenAChangedNote(testCase)
+            spec = ndi.v2.writer.kindSpec('entity', 'organism');
+            main = sheet('main', {'@row', 'local_identifier', 'name', 'notes'}, ...
+                {'m1', 'mouse_0001', 'Mouse 1', ''; 'm2', 'mouse_0002', 'Mouse 2', 'ear tag lost on day 3'; ...
+                 'm3', 'mouse_0003', 'Mouse 3', ''});
+            gid = sheet('global_identifiers', {'@row', '@index', 'value'}, {'m1', 1, 'RRID:IMSR_JAX:000664'});
+            [r, w] = testCase.plan(part('entities', spec, [main gid]));
+            testCase.verifyEqual(r.rows(1).rows, 3, 'denominator first');
+            testCase.verifyEqual(r.outcomes.create, 3);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(w.adds{1}.global_identifiers, {'RRID:IMSR_JAX:000664'});
+            testCase.verifyEqual(w.adds{1}.entity_type.node, 'COB:0000022');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            [r, w] = testCase.plan(part('entities', spec, [main gid]));
+            testCase.verifyEqual(r.outcomes.unchanged, 3, 'a re-run never duplicates');
+            testCase.verifyEmpty(w.adds);
+            main.cells{2, 4} = 'ear tag replaced';
+            r = testCase.plan(part('entities', spec, [main gid]));
+            testCase.verifyEqual(r.refusals(1).code, 'no reason', 'a new version needs a reason');
+            [r, w] = testCase.plan(part('entities', spec, [main gid]), 'Reason', 'corrected note');
+            testCase.verifyEqual([r.outcomes.unchanged r.outcomes.new_version], [2 1]);
+            testCase.verifyEqual(r.per_row(2).changed(1).path, 'notes');
+            testCase.verifyEqual(w.updates(1).BasedOn, 1, 'based on the version it compared with');
+        end
+
+        function testBodyWeightIsKeyedByEntityVariableTimeAndConditions(testCase)
+            ses = ndi.v2.writer.kindSpec('entity', 'Session');
+            org = ndi.v2.writer.kindSpec('entity', 'organism');
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'mass', 'Variable', ...
+                struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
+            sess = sheet('main', {'local_identifier', 'name'}, {'session_2026_12_01', 'Dec 1'});
+            mice = sheet('main', {'local_identifier'}, {'mouse_0001'; 'mouse_0002'});
+            bw = sheet('main', {'@row', 'entity', 'mass.source_numeric', 'mass.source_unit.name', 'frame'}, ...
+                {'w1', 'mouse_0001', 24.1, 'gram', 'session_2026_12_01'; ...
+                 'w2', 'mouse_0002', 22700, 'milligram', 'session_2026_12_01'});
+            cond = sheet('conditions', {'@row', '@index', 'variable.name', 'logical'}, ...
+                {'w1', 1, 'fasting', true; 'w2', 1, 'fasting', 'yes'});
+            parts = [part('sessions', ses, sess), part('mice', org, mice), part('statements', obs, [bw cond])];
+            [r, w] = testCase.plan(parts);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 5, 'a row may point at an entity the same call creates');
+            b = w.adds{5};
+            testCase.verifyEqual(b.mass.grams, 22.7, 'AbsTol', 1e-12, 'canonical grams from 22700 milligram');
+            testCase.verifyEqual(b.mass.source_numeric, 22700);
+            testCase.verifyEqual(b.conditions.variable.node, 'ZECO:0000114', 'the other half from the registry');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(parts);
+            testCase.verifyEqual(r.outcomes.unchanged, 5);
+            % the same entity, variable and time with other conditions is another statement
+            cond.cells{2, 4} = false;
+            r = testCase.plan([part('sessions', ses, sess), part('mice', org, mice), part('statements', obs, [bw cond])]);
+            testCase.verifyEqual([r.outcomes.unchanged r.outcomes.create], [4 1]);
+            % the same key twice in one call is refused, both rows named
+            bw.cells(2, :) = bw.cells(1, :);
+            bw.cells{2, 1} = 'w2';
+            cond.cells{2, 4} = true;
+            r = testCase.plan(part('statements', obs, [bw cond]));
+            testCase.verifyEqual(r.outcomes.refused, 2);
+            testCase.verifyEqual(unique({r.refusals.code}), {'duplicate'});
+        end
+
+        function testMiceInACohort(testCase)
+            testCase.seedMiceAndSession();
+            rel = ndi.v2.writer.kindSpec('relation', 'member of');
+            rows = sheet('main', {'@row', 'child', 'parent', 'parent_session', 'order'}, ...
+                {'r1', 'mouse_0001', 'cohort_A', 'session_2026_12_01', 0; ...
+                 'r2', 'mouse_0002', 'cohort_A', 'session_2026_12_01', 1});
+            r = testCase.plan(part('relations', rel, rows));
+            testCase.verifyEqual(r.outcomes.refused, 2);
+            testCase.verifyEqual(r.refusals(1).code, 'unresolved');
+            testCase.verifyEqual(r.refusals(1).column, 'parent');
+            grp = ndi.v2.writer.kindSpec('entity', 'Group');
+            g = sheet('main', {'local_identifier', 'session', 'name'}, {'cohort_A', 'session_2026_12_01', 'Cohort A'});
+            r = testCase.plan([part('groups', grp, g), part('relations', rel, rows)]);
+            testCase.verifyEqual(r.refusals(1).code, 'not placed', ...
+                'interim Q1: a new session-keyed entity is placed by the same call');
+            place = ndi.v2.writer.kindSpec('relation', 'part of');
+            p = sheet('main', {'child', 'child_session', 'parent'}, ...
+                {'cohort_A', 'session_2026_12_01', 'session_2026_12_01'});
+            [r, w] = testCase.plan([part('groups', grp, g), part('relations', rel, rows), part('placing', place, p)]);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 4);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan([part('groups', grp, g), part('relations', rel, rows), part('placing', place, p)]);
+            testCase.verifyEqual(r.outcomes.unchanged, 4, 'the group is found in its session again');
+            % [order is never part of a relation key]: another position in
+            % `member of` is a new version of the same relation, not a second one
+            rows.cells{1, 5} = 7;
+            r = testCase.plan(part('relations', rel, rows), 'Reason', 'moved');
+            testCase.verifyEqual([r.outcomes.create r.outcomes.new_version r.outcomes.unchanged], [0 1 1]);
+            testCase.verifyEqual(r.per_row(1).changed(1).path, 'order');
+        end
+
+        function testAReRankedAlternativeIsANewVersion(testCase)
+            testCase.seedMiceAndSession();
+            alt = ndi.v2.writer.kindSpec('relation', 'alternative for');
+            rows = sheet('main', {'child', 'parent', 'order'}, {'mouse_0001', 'mouse_0002', 1});
+            [r, w] = testCase.plan(part('relations', alt, rows));
+            testCase.verifyEqual(r.outcomes.create, 1);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            rows.cells{1, 3} = 2;
+            r = testCase.plan(part('relations', alt, rows), 'Reason', 're-ranked');
+            testCase.verifyEqual(r.outcomes.new_version, 1, ...
+                '"alternative for": order is a rank, content, not key');
+        end
+
+        function testADatasetLevelEntityIsKeyedByDataset(testCase)
+            % [dataset-level entities are keyed by dataset] (Jess Haley,
+            % 2026-12-21): a person has no owning session; its key is
+            % dataset + local_identifier, as an organism's is
+            spec = ndi.v2.writer.kindSpec('entity', 'Person');
+            testCase.verifyTrue(spec.datasetKeyed);
+            testCase.verifyFalse(any(strcmp({spec.main.path}, 'session')), 'no session column');
+            spec.fixed(1).value = struct('node', 'NCIT:C25190', 'name', 'Person');
+            people = sheet('main', {'local_identifier', 'name'}, {'jhaley', 'Jess Haley'});
+            [r, w] = testCase.plan(part('people', spec, people));
+            testCase.verifyEmpty(r.refusals, 'no session is needed and no placing document');
+            testCase.verifyEqual(r.outcomes.create, 1);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(part('people', spec, people));
+            testCase.verifyEqual(r.outcomes.unchanged, 1, 'found again by dataset + local_identifier');
+            % an edge reaches it by local_identifier with no _session column
+            testCase.seedMiceAndSession();
+            rel = ndi.v2.writer.kindSpec('relation', 'alternative for');
+            r = testCase.plan(part('relations', rel, sheet('main', {'child', 'parent'}, {'mouse_0001', 'jhaley'})));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 1);
+        end
+
+        function testARetractionListsItsDependents(testCase)
+            testCase.seedMiceAndSession();
+            rel = ndi.v2.writer.kindSpec('relation', 'alternative for');
+            [~, w] = testCase.plan(part('relations', rel, sheet('main', {'child', 'parent'}, {'mouse_0001', 'mouse_0002'})));
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            org = ndi.v2.writer.kindSpec('entity', 'organism');
+            ret = sheet('main', {'local_identifier'}, {'mouse_0002'});
+            r = testCase.plan(part('entities', org, ret), 'Mode', 'retract', 'Reason', 'wrong animal');
+            testCase.verifyEqual(r.refusals(1).code, 'has dependents');
+            testCase.verifyNumElements(r.per_row(1).dependents, 1);
+            r = testCase.plan(part('entities', org, ret), 'Mode', 'retract');
+            testCase.verifyTrue(any(strcmp({r.refusals.code}, 'no reason')), 'a retraction needs a reason');
+            [r, w] = testCase.plan(part('entities', org, ret), 'Mode', 'retract', 'Reason', 'wrong animal', ...
+                'KeepDependents', true);
+            testCase.verifyEqual(r.outcomes.retract, 1);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            % a link that reaches it is refused, with its reason
+            r = testCase.plan(part('relations', rel, sheet('main', {'child', 'parent'}, {'mouse_0001', 'mouse_0002'})));
+            testCase.verifyEqual(r.refusals(1).code, 'target retracted', ...
+                'a retracted organism is found by key, then refused as a target');
+            testCase.verifyTrue(~isempty(strfind(r.refusals(1).sentence, 'wrong animal')), ...
+                'shown with its reason'); %#ok<STREMP>
+            % it may be written again, as a new version with a reason
+            r = testCase.plan(part('entities', org, ret), 'Reason', 'restored');
+            testCase.verifyEqual(r.outcomes.new_version, 1);
+            r = testCase.plan(part('entities', org, ret), 'Mode', 'retract', 'Reason', 'x');
+            testCase.verifyEqual(r.refusals(1).code, 'already retracted');
+        end
+
+        function testModesCreateAndRetractRefuseWhatTheyCannotDo(testCase)
+            testCase.seedMiceAndSession();
+            org = ndi.v2.writer.kindSpec('entity', 'organism');
+            r = testCase.plan(part('entities', org, sheet('main', {'local_identifier'}, {'mouse_0001'})), 'Mode', 'create');
+            testCase.verifyEqual(r.refusals(1).code, 'exists');
+            r = testCase.plan(part('entities', org, sheet('main', {'local_identifier'}, {'nobody'})), ...
+                'Mode', 'retract', 'Reason', 'x');
+            testCase.verifyEqual(r.refusals(1).code, 'not found');
+            r = testCase.plan(part('entities', org, sheet('main', {'local_identifier'}, {''})));
+            testCase.verifyEqual(r.refusals(1).code, 'missing key', '[every entity row has a local identifier]');
+            r = testCase.plan(part('entities', org, sheet('main', {'local_identifier', 'nosuch'}, {'x', 1})));
+            testCase.verifyEqual(r.refusals(1).code, 'unknown column');
+            testCase.verifyFalse(r.committed);
+        end
+
+        function testTermsAreRegisteredOrStaged(testCase)
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, {'mouse_0001', 'species', 'my odd mouse'});
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+            [r, w] = testCase.plan(part('statements', sp, rows), 'StagedTerms', ...
+                struct('label', 'my odd mouse', 'definition', 'a mouse we cannot name yet'));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.staged_terms(1).label, 'my odd mouse');
+            testCase.verifyEqual(w.adds{1}.term.node, '', 'a staged term is {node: "", name: label}');
+        end
+
+        function testARowAttachesAFile(testCase)
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name', '@file', '@format'}, ...
+                {'mouse_0001', 'species', 'Mus musculus', fullfile(tempdir, 'no_such_file.tif'), 'TIFF'});
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'missing file', 'a missing file refuses the commit');
+            f = [tempname '.tif'];
+            fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
+            testCase.addTeardown(@() delete(f));
+            rows.cells{1, 4} = f;
+            [r, w] = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 2, 'the statement and the body it owns, in one commit');
+            testCase.verifyEqual(sort({r.documents.class}), {'assertion', 'opaque_body'});
+        end
+    end
+
+    methods
+        function [r, w] = plan(testCase, parts, varargin)
+            o = struct(varargin{:});
+            [r, w] = ndi.v2.writer.plan(parts, testCase.Ctx, o);
+        end
+
+        function seedMiceAndSession(testCase)
+            ses = ndi.v2.writer.kindSpec('entity', 'Session');
+            org = ndi.v2.writer.kindSpec('entity', 'organism');
+            [r, w] = testCase.plan([part('sessions', ses, sheet('main', {'local_identifier'}, {'session_2026_12_01'})), ...
+                part('mice', org, sheet('main', {'local_identifier'}, {'mouse_0001'; 'mouse_0002'}))]);
+            testCase.assertEmpty(r.refusals);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+        end
+    end
+end
+
+function s = sheet(name, cols, cells)
+s = struct('name', name, 'columns', {cols}, 'cells', {cells});
+end
+
+function p = part(label, spec, sheets)
+p = struct('label', label, 'spec', spec, 'sheets', sheets);
+end
