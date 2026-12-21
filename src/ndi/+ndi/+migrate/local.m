@@ -4018,8 +4018,8 @@ function rows = anchorRows(a)
     % (epochAnchorFold; {} when not given)
     % `v1_body`: a bath's v1 document, which the time model carries as v1
     % when its epoch holds no time on its clock (epochAnchorFold, carry-157)
-    % `clock_owner_id`: whose clock a presentation's row states (its
-    % stimulator's acquisition system; '' for a bath and when not known)
+    % `clock_owner_id`: whose clock a presentation's or a bath's row states
+    % (its stimulator's acquisition system; '' when not known)
     rows = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, ...
         'epoch_clock', {}, 'document_ids', {}, 'v1_body', {}, 'clock_owner_id', {});
     for k = 1:numel(a)
