@@ -222,7 +222,7 @@ end
 function r = blankRow()
 % one row of the plan, every field present
 r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
-    'reason', '', 'file', '', 'format', '', 'givenId', '', 'refused', false, ...
+    'reason', '', 'file', '', 'format', '', 'formatTerm', [], 'givenId', '', 'refused', false, ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
     'changed', struct('path', {}, 'old', {}, 'new', {}), ...
@@ -315,6 +315,7 @@ for r = 1:n
     st.R(i).reason = '';
     st.R(i).file = '';
     st.R(i).format = '';
+    st.R(i).formatTerm = [];
     st.R(i).givenId = '';
     st.R(i).typeNode = '';
     st.R(i).changed = struct('path', {}, 'old', {}, 'new', {});
@@ -539,6 +540,14 @@ for k = 1:numel(spec.fixed)
     fields = placePath(fields, strsplit(spec.fixed(k).path, '.'), spec.fixed(k).value);
 end
 [fields, st] = deriveCanonical(st, i, spec, fields);
+if ~isempty(st.R(i).file)
+    % the row's value is in the attached file ([a row attaches a file with
+    % an @file column]): checked, and `external` set, before the build
+    [st, fields] = fileValue(st, i, spec, fields);
+    if st.R(i).refused
+        return;
+    end
+end
 st.R(i).fields = fields;
 if strcmp(spec.kind, 'statement')
     % the statement's variable against its binding, registered or staged
@@ -1349,41 +1358,104 @@ end
 end
 
 % ---- @file ([a row attaches a file with an @file column]) -------------
+% Jess Haley, 2026-12-21: a row attaches a file with an `@file` control
+% column naming its path; the row's statement gets a data body it owns,
+% written in the same all-or-nothing commit, and a missing file refuses the
+% commit. The statement's value is then in its body: `external` is true and
+% the value cell is blank (did-schema value.json rules value_inline_or_body
+% and one_kind_cell). The body points up at the statement by `owner_id`
+% (data_body.json); its id is minted from the statement's id and the body's
+% role, and its file's uid from the file's bytes (ctx.fileUid), so a re-run
+% with the same file reads as unchanged and a changed file writes a new
+% version of the same body.
 
-function st = attachFileBody(st, i, spec, body)
-if isempty(st.R(i).file)
-    return;
-end
+function [st, fields] = fileValue(st, i, spec, fields)
+f = st.R(i).file;
 if ~strcmp(spec.kind, 'statement')
-    st = refuse(st, i, 'main', '@file', st.R(i).file, 'wrong kind', ...
+    st = refuse(st, i, 'main', '@file', f, 'wrong kind', ...
         'Only a statement row attaches a file (its data body).');
     return;
 end
-f = st.R(i).file;
 if exist(f, 'file') ~= 2
-    st = refuse(st, i, 'main', '@file', f, 'missing file', sprintf('There is no file %s.', f));
+    st = refuse(st, i, 'main', '@file', f, 'missing file', sprintf( ...
+        ['There is no file %s. The attached file must exist when the call runs; ' ...
+         'nothing is committed.'], f));
     return;
 end
-if isempty(st.R(i).format)
+if isempty(strtrim(char(st.R(i).format)))
     st = refuse(st, i, 'main', '@format', '', 'missing format', ...
-        'An attached file needs @format (an opaque_body requires its format).');
+        ['An attached file needs @format, its container format as a registered term ' ...
+         '(a CURIE such as EDAM:format_3591, or its name, TIFF): an opaque_body requires it.']);
     return;
 end
-bodyId = ndi.v2.writer.mintId('opaque_body', ndi.v2.writer.canonicalJson( ...
-    struct('owner', body.id, 'role', 'body')));
-opt = struct('file', f, 'format', st.R(i).format, 'uid', st.ctx.fileUid(f), 'owner', body.id);
-[b, code, msg] = st.ctx.build(spec, struct(), cell(0, 3), bodyId, st.ctx.now, opt);
-if ~isempty(code)
-    st = refuse(st, i, 'main', '@file', f, 'invalid', msg);
+fmt = strtrim(char(st.R(i).format));
+t = struct('node', '', 'name', fmt);
+if ~isempty(regexp(fmt, '^[A-Za-z][A-Za-z0-9_.-]*:[^\s/]+$', 'once'))
+    t = struct('node', fmt, 'name', '');
+end
+% the format is a term like any other ([every term is checked], Jess Haley,
+% 2026-12-22): registered, or staged by the call
+[t, st] = checkTerm(st, i, t, struct('term', '@format', 'allowed', []), 'main');
+if isempty(t)
     return;
 end
-stored = [];
-sb = st.ctx.get(bodyId);
-if ~isempty(sb)
-    stored = struct('body', sb, 'version', st.ctx.currentVersion(bodyId), ...
-        'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
+st.R(i).formatTerm = t;
+if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fields.(spec.valueCell))
+    st = refuse(st, i, 'main', spec.valueCell, fields.(spec.valueCell), 'value and file', sprintf( ...
+        ['This row gives its value inline (%s) and attaches a file. A value in a data ' ...
+         'body writes no value cell (rules value_inline_or_body and one_kind_cell): ' ...
+         'leave the %s columns blank, or drop @file.'], spec.valueCell, spec.valueCell));
+    return;
 end
-st.R(i).extra{end+1} = struct('id', bodyId, 'body', b, 'stored', stored);
+fields.external = true;
+end
+
+function tf = blankValue(v)
+tf = isempty(v) || (isstruct(v) && all(cellfun(@(f) blankValue(v.(f)), fieldnames(v))));
+end
+
+function st = attachFileBody(st, i, spec, body)
+if isempty(st.R(i).file) || isempty(st.R(i).formatTerm)
+    return;
+end
+plans = fileBodyPlans(st, i);
+for k = 1:numel(plans)
+    pl = plans(k);
+    bodyId = ndi.v2.writer.mintId(pl.class, ndi.v2.writer.canonicalJson( ...
+        struct('owner', body.id, 'role', pl.role)));
+    opt = struct('class', pl.class, 'file', pl.file, 'format', pl.format, ...
+        'uid', st.ctx.fileUid(pl.file), 'owner', body.id);
+    [b, code, msg] = st.ctx.build(spec, struct(), cell(0, 3), bodyId, st.ctx.now, opt, ...
+        ndi.v2.writer.stagedBindings('scope', st));
+    if ~isempty(code)
+        st = refuse(st, i, 'main', '@file', pl.file, 'invalid', msg);
+        return;
+    end
+    stored = [];
+    sb = st.ctx.get(bodyId);
+    if ~isempty(sb)
+        stored = struct('body', sb, 'version', st.ctx.currentVersion(bodyId), ...
+            'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
+    end
+    st.R(i).extra{end+1} = struct('id', bodyId, 'body', b, 'stored', stored, 'class', pl.class);
+end
+end
+
+function plans = fileBodyPlans(st, i)
+% The bodies a row's @file writes: one struct per body (`role`, `class`,
+% `file`, `format`); the role is part of the body's minted id.
+%
+% Today one opaque_body, role 'body', holding the file as given.
+%
+% THE PYRAMID HOOK. [pyramids are a data-body option] (Jess Haley,
+% 2026-12-21) makes a pyramid a data body at several resolutions and gives
+% the writer an option to write one for big data; its shape is not decided
+% (VH-Lab/NDI-matlab#1007), so none is built. When it is, the option adds
+% its levels here, one plan per level with its own role (so each level's id
+% is stable on a re-run), and attachFileBody, the outcome and the commit
+% take them unchanged.
+plans = struct('role', 'body', 'class', 'opaque_body', 'file', st.R(i).file, ...
+    'format', st.R(i).formatTerm);
 end
 
 % ======================================================================
@@ -1671,7 +1743,7 @@ for i = 1:numel(st.R)
                 continue;
             end
             docs{end+1} = x.id; %#ok<AGROW>
-            docCounts = countDoc(docCounts, 'opaque_body');
+            docCounts = countDoc(docCounts, x.class);
         end
     end
     perRow(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', r.label, ...

@@ -195,14 +195,15 @@ if nargin < 7 || isempty(scope)
 elseif iscell(scope)
     scope = struct('labels', {scope}, 'bindings', struct('variable', {}, 'units', {}));
 end
-if (~isempty(scope.labels) || ~isempty(scope.bindings)) && isempty(body)
-    [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope);
+if ~isempty(scope.labels) || ~isempty(scope.bindings)
+    % a row's own document, or an @file body whose format the call stages
+    [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope, body);
     return;
 end
 [doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body);
 end
 
-function [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope)
+function [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope, body)
 staged = scope.labels;
 hasScope = ~isempty(which('did2.schema.stagedScope'));
 if hasScope
@@ -214,7 +215,7 @@ before = did2.build.unregisteredTerms();
 prevCollect = did2.build.unregisteredTerms('-collect', true);
 did2.schema.cache.strictMode('TermRegistry', false);
 restore = onCleanup(@() restoreTermModes(armed, prevCollect, isempty(before)));
-[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, []);
+[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body);
 after = did2.build.unregisteredTerms();
 clear restore
 if isempty(code) && isstruct(doc)
@@ -304,8 +305,15 @@ code = '';
 msg = '';
 try
     if ~isempty(body)
-        fmt = body.format;
-        doc = did2.build.opaqueBody(body.owner, fmt, 'Id', id, 'CreationTimestamp', ts);
+        % an @file body (ndi.v2.writer.plan fileBodyPlans): BODY.class is
+        % 'opaque_body' today; the file is INGESTED by the commit
+        % (did2.database.sqlitedb.commitBatch copies it into the database's
+        % file store) under the uid derived from its bytes
+        if ~isfield(body, 'class') || strcmp(body.class, 'opaque_body')
+            doc = did2.build.opaqueBody(body.owner, body.format, 'Id', id, 'CreationTimestamp', ts);
+        else
+            error('ndi:v2:writer:bodyClass', 'An attached file''s body class "%s" is not built.', body.class);
+        end
         doc = ndi.setup.V2.attachFile(doc, 'body_data_0', body.file);
         doc.files.file_info(1).locations(1).uid = body.uid;
         return;

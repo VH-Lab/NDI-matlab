@@ -721,10 +721,43 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
             testCase.addTeardown(@() delete(f));
             rows.cells{1, 4} = f;
+            % a value in a data body writes no value cell (did-schema value.json
+            % rules value_inline_or_body and one_kind_cell; [the one-kind-cell
+            % rule], Jess Haley, 2026-12-03): the row with an inline term too is
+            % refused
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'value and file');
+            rows.cells{1, 3} = '';
             [r, w] = testCase.plan(part('statements', sp, rows));
             testCase.verifyEmpty(r.refusals);
             testCase.verifyNumElements(w.adds, 2, 'the statement and the body it owns, in one commit');
             testCase.verifyEqual(sort({r.documents.class}), {'assertion', 'opaque_body'});
+            isBody = cellfun(@(b) strcmp(b.document_class.class_name, 'opaque_body'), w.adds);
+            st = w.adds{~isBody};
+            b = w.adds{isBody};
+            testCase.verifyTrue(st.external, 'the statement''s value is in its body');
+            testCase.verifyFalse(isfield(st, 'term'), 'and it writes no value cell');
+            testCase.verifyEqual(b.depends_on(1).name, 'owner_id');
+            testCase.verifyEqual(b.depends_on(1).document_id, st.id, 'the body points up at its statement');
+            testCase.verifyEqual(b.format.node, 'EDAM:format_3591', 'the format is a registered term');
+            testCase.verifyEqual(b.files.file_info(1).locations(1).uid, testCase.Ctx.fileUid(f));
+            testCase.verifyEqual(sort(r.per_row(1).documents), sort({st.id, b.id}));
+            % a re-run with the same file writes nothing: both ids are stable
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            [r, w] = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyEmpty(w.adds);
+            testCase.verifyEmpty(w.updates);
+            testCase.verifyEqual(r.per_row(1).id, st.id, 'the same statement id');
+            % @format is required, and is a term like any other ([every term
+            % is checked], Jess Haley, 2026-12-22)
+            rows.cells{1, 5} = '';
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'missing format');
+            rows.cells{1, 5} = 'no such format';
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+            testCase.verifyEqual(r.refusals(1).column, '@format');
         end
     end
 
