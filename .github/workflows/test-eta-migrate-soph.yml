@@ -18,6 +18,19 @@ name: V_eta migrate Soph (on-demand)
 # The dep refs default to the same-name branch, else did-schema `main` and DID-matlab `V2` (DID_SCHEMA_REF
 # and DID_MATLAB_REF below; #88 and #218 merged 2026-10-23); override the
 # DID-matlab ref via the workflow_dispatch input if needed.
+#
+# SHARDS (VH-Lab/NDI-matlab#1442). The whole corpus no longer fits one job:
+# run 50704028789 (V2 37f7282f) spent 3 h 40 min in pass 1 alone and was
+# cancelled at the 350-minute limit 2 h later, inside the first step after
+# pass 1. So, like DID-matlab's test-soph-corpus.yml, the corpus is cut into
+# N shards of WHOLE sessions (DID-matlab tools/shard_corpus.py, from the
+# DID-matlab checkout this run resolves), one job per shard, each running the
+# same test with the same assertions over its shard; the other shards' v1
+# `session` documents go along as the session context (references only).
+# Then, like B's two-runs job (VH-Lab/NDI-matlab#1461), one job
+# (soph_shards_agree) checks the shards together: they are the corpus, each
+# v1 document once, and an id two shards both mint names one class. The job
+# limit is unchanged. shards = 1 runs the whole corpus in one job, as before.
 
 on:
   # Runs ONLY when Soph's own files change -- the test or this workflow -- so a
@@ -45,6 +58,11 @@ on:
         required: false
         default: ''
         type: string
+      shards:
+        description: 'Number of whole-session shards (1 = the whole corpus in one job)'
+        required: false
+        default: '12'
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -52,9 +70,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  eta_migrate_soph:
-    name: V_eta Soph end-to-end (on-demand)
+  select:
+    name: "select shards"
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+      n: ${{ steps.pick.outputs.n }}
+    steps:
+      - id: pick
+        shell: bash
+        env:
+          # A push carries no inputs: it shards too (one job no longer fits).
+          RAW: ${{ inputs.shards || '12' }}
+        run: |
+          set -euo pipefail
+          case "$RAW" in
+            ''|*[!0-9]*) echo "::error::shards '$RAW' is not a whole number"; exit 1 ;;
+          esac
+          n=$((10#$RAW))
+          if [ "$n" -lt 1 ] || [ "$n" -gt 20 ]; then
+            echo "::error::shards must be 1..20, got $n"; exit 1
+          fi
+          m=$(python3 -c "import json,sys; print(json.dumps(list(range(int(sys.argv[1])))))" "$n")
+          echo "DENOMINATOR: $n shard(s) -> $m"
+          echo "matrix=$m" >> "$GITHUB_OUTPUT"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+
+  eta_migrate_soph:
+    needs: select
+    name: "V_eta Soph end-to-end (on-demand)${{ needs.select.outputs.n != '1' && format(' shard {0} of {1}', matrix.shard, needs.select.outputs.n) || '' }}"
+    runs-on: ubuntu-latest
+    strategy:
+      # Every shard reports, whatever another shard does.
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.select.outputs.matrix) }}
     # Generous headroom under the 6-hour hosted-runner cap. Soph is the long
     # pole; run 84 was still migrating at 2h41m when the shared job died.
     timeout-minutes: 350
@@ -135,6 +185,35 @@ jobs:
           echo "CHECKED OUT: DID-matlab ${DID_MATLAB_REF} = ${d}"
           [ "$s" = "$DID_SCHEMA_SHA" ] || { echo "::error::did-schema is at $s, resolved $DID_SCHEMA_SHA"; exit 1; }
           [ "$d" = "$DID_MATLAB_SHA" ] || { echo "::error::DID-matlab is at $d, resolved $DID_MATLAB_SHA"; exit 1; }
+
+      - name: Cut Soph into whole-session shards (this job's shard)
+        if: ${{ needs.select.outputs.n != '1' }}
+        # Downloads the zip the test would and writes this job's shard where
+        # the test reads one (NDI_SOPH_SHARD_DIR; TestMigrateLocalEtaSoph fails,
+        # never falls back to the whole corpus, when it is set and the shard is
+        # missing). The cutter is DID-matlab's, from the commit resolved above,
+        # so this run and DID-matlab's Soph discovery cut the same shards.
+        env:
+          SHARD: ${{ matrix.shard }}
+          NSHARDS: ${{ needs.select.outputs.n }}
+        run: |
+          set -euo pipefail
+          tool=did-matlab/tools/shard_corpus.py
+          [ -f "$tool" ] || { echo "::error::DID-matlab ${DID_MATLAB_REF} (${DID_MATLAB_SHA}) has no $tool"; exit 1; }
+          src="$RUNNER_TEMP/corpus-src"
+          out="$RUNNER_TEMP/soph-shard"
+          mkdir -p "$src"
+          curl -sSfL --retry 3 -o "$src/Soph.zip" \
+            "https://ndi-programming-development.s3.us-east-1.amazonaws.com/Soph.zip"
+          unzip -q "$src/Soph.zip" -d "$src"
+          python3 -I "$tool" --corpus Soph --src "$src/Soph" \
+              --out "$out" --shards "$NSHARDS" --index "$SHARD"
+          rm -rf "$src"
+          ids="$RUNNER_TEMP/soph-ids"
+          mkdir -p "$ids"
+          cp "$out/Soph.sample.json" "$ids/Soph.shard${SHARD}.json"
+          echo "NDI_SOPH_SHARD_DIR=$out" >> "$GITHUB_ENV"
+          echo "NDI_SOPH_IDS_OUT=$ids/soph-ids-shard${SHARD}.json" >> "$GITHUB_ENV"
 
       - name: Assemble the did_v2 schema set (did-schema main, final classes only)
         run: |
@@ -348,12 +427,51 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: soph-e2e-output
+          name: soph-e2e-output${{ needs.select.outputs.n != '1' && format('-shard{0}-of-{1}', matrix.shard, needs.select.outputs.n) || '' }}
           path: ${{ runner.temp }}/soph-e2e-output.txt
           if-no-files-found: warn
+
+      - name: Upload this shard's ids and manifest (for soph_shards_agree)
+        if: ${{ always() && needs.select.outputs.n != '1' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: soph-ids-shard${{ matrix.shard }}-of-${{ needs.select.outputs.n }}
+          path: ${{ runner.temp }}/soph-ids/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Print the memory samples (when the runner survived)
         if: always()
         run: |
           f="$RUNNER_TEMP/soph-sampler.log"
           if [ -f "$f" ]; then echo "$(grep -cE '^\[sampler\] [0-9]{4}-' "$f") sample(s); the last 120 lines:"; tail -n 120 "$f"; else echo "no sampler log at $f"; fi
+
+  soph_shards_agree:
+    # The shards together (see SHARDS at the top): every shard reported, the
+    # shards are the corpus with each v1 document once, and an id minted in
+    # more than one shard names the same class in each
+    # (.github/scripts/soph_shards_agree.py; its own test runs first). A
+    # missing shard file FAILS: the comparison was asked for and cannot be
+    # made. Runs whatever the shards' verdicts, unless the run was cancelled.
+    name: "V_eta Soph shards: the corpus once, the same ids"
+    needs: [select, eta_migrate_soph]
+    if: ${{ !cancelled() && needs.select.outputs.n != '1' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out NDI-matlab
+        uses: actions/checkout@v4
+
+      - name: Download every shard's ids and manifest
+        uses: actions/download-artifact@v4
+        with:
+          pattern: soph-ids-shard*-of-${{ needs.select.outputs.n }}
+          path: ${{ runner.temp }}/soph-ids
+
+      - name: Check the shards are the corpus and agree where they overlap
+        env:
+          NSHARDS: ${{ needs.select.outputs.n }}
+        run: |
+          set -euo pipefail
+          python3 -I .github/scripts/test_soph_shards_agree.py
+          python3 -I .github/scripts/soph_shards_agree.py --dir "$RUNNER_TEMP/soph-ids" \
+              --shards "$NSHARDS" --corpus-docs 101427
