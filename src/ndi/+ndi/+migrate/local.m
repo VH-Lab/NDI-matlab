@@ -136,7 +136,13 @@ function result = local(path, options)
 %       quarantineFile - absolute path to the on-disk quarantine
 %                      sidecar, '' when nothing was written.
 %       references   - report from did2.validate.references over
-%                      the migrated documents.
+%                      the migrated documents. With a SessionContext, an
+%                      edge to one of its sessions is counted as
+%                      context_resolved, not as an orphan.
+%       sessionContext - documents: how many SessionContext documents were
+%                      given (0 included); session_ids: the ids of those
+%                      sessions that are not in this dataset (from
+%                      did2.convert.v1_to_v2's result.session_context).
 %       secondPass   - (V_eta) one report per second-pass step, including
 %                      softwareDedupAfterPassOne / softwareDedup (the two
 %                      software merges) and dimensionTerms (the census of
@@ -151,6 +157,18 @@ function result = local(path, options)
 %                      devices_examined first, then devices_no_probetype
 %                      and `types` (type, count). NaN counts: not
 %                      measured (nothing was written).
+%
+%   SessionContext (cell, default {}): v1 `session` documents (JSON text or
+%   structs) of sessions NOT in this dataset, for a run over part of a corpus
+%   cut by whole sessions (the Soph end-to-end shards, VH-Lab/NDI-matlab#1442;
+%   DID-matlab tools/shard_corpus.py, SESSION CONTEXT). They go to pass 1's
+%   did2.convert.v1_to_v2 as its 'SessionContext': their references are
+%   indexed, so a session_in_a_dataset naming one is migrated as in a run that
+%   holds it; nothing is migrated or counted from them. The ids of those
+%   sessions are then handed to did2.convert.resolveDatasetEntities and
+%   did2.validate.references as 'ContextIds', so an edge to one is kept and
+%   counted as resolved in another shard, never as an orphan. Empty (the
+%   default, every real dataset): nothing is passed, exactly as before.
 %
 %   SoftwareDedupAfterPassOne (V_eta; default true): merge the duplicate
 %   software / operating-system / interpreter entities right after pass 1
@@ -195,6 +213,7 @@ function result = local(path, options)
         options.SchemaCache = []
         options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
         options.SoftwareDedupAfterPassOne (1,1) logical = true
+        options.SessionContext cell = {}
     end
 
     % [schema set renamed did_v2] (Jess Haley, 2026-10-25), [V2 database file
@@ -313,6 +332,12 @@ function result = local(path, options)
     % 1, and did2.convert.epochMint's re-run of the spikewaves pass 1
     % deferred (it is handed the same reader below).
     passOneArgs = [v2args, {'V1FileReader', ndi.migrate.internal.v1FileReader(ndiDir)}];
+    % A run over part of a corpus (SessionContext above): the other parts'
+    % v1 sessions, for their references only. Passed only when given, so a
+    % whole-dataset run calls v1_to_v2 exactly as before.
+    if ~isempty(options.SessionContext)
+        passOneArgs = [passOneArgs, {'SessionContext', options.SessionContext}];
+    end
     % Migrated recordings link their epoch files as data bodies (Jess Haley,
     % 2026-10-21, did-schema V_eta_recording_observation_plan.md): one
     % observation per element per epoch, its epoch files as opaque_bodies by
@@ -338,6 +363,20 @@ function result = local(path, options)
         numel(convertInput)), tStart, tStep, []);
     convertResult = did2.convert.v1_to_v2(convertInput, passOneArgs{:});
     tStep = migrateStepMark('pass 1 v1_to_v2', tStart, tStep, convertResult);
+    % THE SESSION CONTEXT's session ids (sessions another shard holds; empty
+    % for a whole dataset), read here before any later step rebuilds
+    % convertResult, for resolveDatasetEntities and the reference sweep.
+    contextSessionIds = {};
+    if ~isempty(options.SessionContext) && isfield(convertResult, 'session_context') ...
+            && isstruct(convertResult.session_context) ...
+            && isfield(convertResult.session_context, 'session_ids')
+        contextSessionIds = reshape(cellstr(string(convertResult.session_context.session_ids)), 1, []);
+    end
+    if ~isempty(options.SessionContext)
+        fprintf(['[migrate step]   session context: %d v1 session document(s) of ' ...
+            'other shards given; %d of their session id(s) are not in this batch\n'], ...
+            numel(options.SessionContext), numel(contextSessionIds));
+    end
     % Pass 1's record of the v1 documents no migrator changed, kept here
     % before any later step can touch convertResult (see the final v1 stamp
     % below, [passthrough stays v1: how]).
@@ -1057,7 +1096,7 @@ function result = local(path, options)
         tStep = migrateStepMark('resolveOpenmindsCitations', tStart, tStep, convertResult);
         try
             [convertResult, datasetEntitiesReport] = ...
-                resolveDatasetEntitiesPass(convertResult, options);
+                resolveDatasetEntitiesPass(convertResult, options, contextSessionIds);
         catch ME
             stepErrors(end+1) = struct('step', 'datasetEntitiesFailed', 'message', ME.message); %#ok<AGROW>
             warning('NDI:migrate:datasetEntitiesFailed', ...
@@ -2167,7 +2206,13 @@ function result = local(path, options)
     end
     tStep = migrateStepMark('write destination', tStart, tStep, convertResult);
 
-    refReport = did2.validate.references(convertResult.migrated);
+    if isempty(contextSessionIds)
+        refReport = did2.validate.references(convertResult.migrated);
+    else
+        % an edge to a session another shard holds: context_resolved, not an orphan
+        refReport = did2.validate.references(convertResult.migrated, ...
+            'ContextIds', contextSessionIds);
+    end
     tStep = migrateStepMark('validate references', tStart, tStep, convertResult);
 
     % THE LAST STEP: the derived epoch-table index, computed from the
@@ -2255,6 +2300,8 @@ function result = local(path, options)
     result.migrationReport = migrationReport;
     result.migrationRecord = migrationRecordIds;
     result.references = refReport;
+    result.sessionContext = struct('documents', numel(options.SessionContext), ...
+        'session_ids', {contextSessionIds});
     result.ingestedFiles = ingestedFilesReport;
     result.secondPass = struct( ...
         'ensembleMembership',  ensembleReport, ...
@@ -2323,12 +2370,35 @@ function noteSessions(convertResult)
     if ~ndi.migrate.internal.bodySessions('stated') || ~isstruct(convertResult)
         return;
     end
+    % PROGRESS (instrumentation only, VH-Lab/NDI-matlab#1442): one line per
+    % call, with the time, so a run cut off inside this sweep says so. Soph
+    % run 50704028789 printed nothing for 2 h after pass 1, in the span that
+    % holds this call and the software merge.
+    tNote = tic;
+    nMigrated = 0;
+    if isfield(convertResult, 'migrated'); nMigrated = numel(convertResult.migrated); end
+    migrateProgress('noteSessions: start (%d body(ies))', nMigrated);
     if isfield(convertResult, 'batch_pass_outputs')
         ndi.migrate.internal.bodySessions('recordBatchPass', convertResult.batch_pass_outputs);
     end
+    nSwept = 0;
     if isfield(convertResult, 'migrated')
-        ndi.migrate.internal.bodySessions('sweep', convertResult.migrated);
+        nSwept = ndi.migrate.internal.bodySessions('sweep', convertResult.migrated);
     end
+    migrateProgress('noteSessions: done in %.1f s (%d body(ies), %d session(s) newly recorded)', ...
+        toc(tNote), nMigrated, nSwept);
+end
+
+function migrateProgress(fmt, varargin)
+%MIGRATEPROGRESS One "[migrate step]   <UTC time> ..." line inside a step
+%   (instrumentation only; changes nothing). The step marks give each step's
+%   total; these say where inside a long step a cut-off run was.
+    fprintf('[migrate step]   %s %s\n', utcNow(), sprintf(fmt, varargin{:}));
+end
+
+function t = utcNow()
+%UTCNOW The wall-clock time in UTC, ISO 8601, for the progress lines.
+    t = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss''Z'''));
 end
 
 function tNext = migrateStepMark(label, tStart, tStep, convertResult)
@@ -2362,8 +2432,8 @@ function tNext = migrateStepMark(label, tStart, tStep, convertResult)
         docs = sprintf('  documents %d  quarantined %d', ...
             numel(convertResult.migrated), nQ);
     end
-    fprintf('[migrate step] %-40s step %9.1f s  elapsed %9.1f s%s%s\n', ...
-        label, toc(tStep), toc(tStart), mem, docs);
+    fprintf('[migrate step] %s %-40s step %9.1f s  elapsed %9.1f s%s%s\n', ...
+        utcNow(), label, toc(tStep), toc(tStart), mem, docs);
     tNext = tic;
 end
 
@@ -3521,7 +3591,7 @@ function [convertResult, report] = resolveSubjectStrainAssembly(convertResult, b
     convertResult.summary = recountSummary(convertResult);
 end
 
-function [convertResult, report] = resolveDatasetEntitiesPass(convertResult, options)
+function [convertResult, report] = resolveDatasetEntitiesPass(convertResult, options, contextSessionIds)
 %RESOLVEDATASETENTITIESPASS V_eta second pass: finalize the dataset entity
 %   layer -- ONE canonical `dataset` per dataset id, and no
 %   `migrated_session_membership` edge pointing at a session that is not here.
@@ -3558,10 +3628,17 @@ function [convertResult, report] = resolveDatasetEntitiesPass(convertResult, opt
         return;
     end
     before = datasetLayerCensus(docs);
+    % sessions another shard holds (ndi.migrate.local 'SessionContext'):
+    % named only when there are some, so a whole-dataset run calls the pass
+    % exactly as before
+    contextArgs = {};
+    if nargin > 2 && ~isempty(contextSessionIds)
+        contextArgs = {'ContextIds', contextSessionIds};
+    end
     convertResult = did2.convert.resolveDatasetEntities(convertResult, ...
         'Validate',      options.Validate, ...
         'SchemaCache',   options.SchemaCache, ...
-        'TargetVersion', options.TargetVersion);
+        'TargetVersion', options.TargetVersion, contextArgs{:});
     after = datasetLayerCensus(convertResult.migrated);
 
     report = struct();
@@ -3940,20 +4017,31 @@ function [convertResult, report] = resolveSoftwareDedup(convertResult)
     if isempty(docs)
         return;
     end
+    % PROGRESS (instrumentation only, VH-Lab/NDI-matlab#1442): each phase's
+    % start and time, so a run cut off in here says which phase it was in.
+    tPhase = tic;
+    migrateProgress('softwareDedup: toStruct of %d document(s): start', numel(docs));
     structs = cell(1, numel(docs));
     for k = 1:numel(docs)
         structs{k} = docs{k}.toStruct();
     end
+    migrateProgress('softwareDedup: toStruct done in %.1f s; merge: start', toc(tPhase));
+    tPhase = tic;
     [kept, report] = ndi.migrate.internal.softwareDedup(structs);
+    migrateProgress('softwareDedup: merge done in %.1f s (%d kept of %d)', ...
+        toc(tPhase), numel(kept), numel(structs));
     if ~report.changed
         return;
     end
+    tPhase = tic;
     keptDocs = cell(1, numel(kept));
     for k = 1:numel(kept)
         keptDocs{k} = did2.document(kept{k});
     end
     convertResult.migrated = keptDocs;
     convertResult.summary = recountSummary(convertResult);
+    migrateProgress('softwareDedup: rewrap of %d document(s) done in %.1f s', ...
+        numel(keptDocs), toc(tPhase));
 end
 
 function [convertResult, report, presentationAnchors, eventPlans] = resolveStimulusPresentations(convertResult, bodies, options, resolver, ndiDir)
