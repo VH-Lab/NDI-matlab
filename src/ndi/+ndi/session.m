@@ -1712,6 +1712,13 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
         function [hCleanup, filename] = open_database(ndi_session_obj)
             [hCleanup, filename] = ndi_session_obj.database.open();
         end
+
+        function db = v2WriterDb(ndi_session_obj)
+            % V2WRITERDB - the did2.database.sqlitedb the v2 writer writes into
+            % (ndi.v2.writer.context; [v2 writer design], Jess Haley, 2026-12-18);
+            % NDI:session:notVersioned for a session without a v2 database
+            db = ndi_session_obj.versionedDatabase().db;
+        end
     end
 
     methods (Access=protected)

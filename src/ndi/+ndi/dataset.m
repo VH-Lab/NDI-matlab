@@ -1525,6 +1525,17 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
         function [hCleanup, filename] = open_database(ndi_dataset_obj)
             [hCleanup, filename] = ndi_dataset_obj.session.open_database();
         end
+
+        function db = v2WriterDb(ndi_dataset_obj)
+            % V2WRITERDB - the did2.database.sqlitedb the v2 writer writes into
+            % (ndi.v2.writer.context; [v2 writer design], Jess Haley, 2026-12-18)
+            if ~ndi_dataset_obj.isV2()
+                error('ndi:v2:writer:notV2', ...
+                    'Dataset %s has no v2 database: the v2 writer writes only into a v2 database.', ...
+                    ndi_dataset_obj.id());
+            end
+            db = ndi_dataset_obj.v2Db();
+        end
     end
 
     methods (Access=protected)

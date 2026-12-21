@@ -45,6 +45,9 @@ classdef statement
     %   about, via     - the subject it was asked for, and how it holds of it
     %   summary        - a table, one row per statement (ndi.summary for a cell)
     %   fromDocument, search - (static) make statements
+    %   template, create, preview, retract - (static) write statements with
+    %                        the v2 batch writer ([v2 writer design];
+    %                        ndi.v2.writer.run)
     %
     % See also ndi.entity, ndi.value, ndi.interaction.
 
@@ -333,6 +336,51 @@ classdef statement
     end
 
     methods (Static)
+        % ---- writing ([v2 writer design], Jess Haley, 2026-12-18) ----
+        % Treatments and measurements are statements written through the
+        % statement template (a treatment is a manipulation, a measurement
+        % an observation, or an assertion when it has no time).
+
+        function [T, info] = template(direction, valueKind, varargin)
+            % TEMPLATE - an empty table of statement rows of one direction and value kind
+            %
+            % [T, INFO] = ndi.statement.template(DIRECTION, VALUEKIND, 'Variable', V)
+            % DIRECTION: 'assertion', 'observation', 'manipulation',
+            % 'calculation' or a named calculator; VALUEKIND: 'mass',
+            % 'term', 'dose', ... 'Variable' fixes the variable (then not a
+            % column) and narrows a term value to the binding's closed
+            % list. The value's canonical number (mass.grams) may be left
+            % blank: it is derived from source_numeric and source_unit. A
+            % row attaches a file with @file and @format. See
+            % ndi.v2.writer.template.
+            if nargin < 2
+                valueKind = '';
+            end
+            [T, info] = ndi.v2.writer.template(ndi.v2.writer.kindSpec('statement', direction, valueKind, varargin{:}));
+        end
+
+        function report = create(where, rows, varargin)
+            % CREATE - write statement rows: create, or a new version where content changed
+            %
+            % REPORT = ndi.statement.create(WHERE, T, ...) writes one
+            % statement per row, keyed by entity + variable + method + time
+            % + conditions + the value's identifying edges ([a statement
+            % key includes its conditions and value links], Jess Haley,
+            % 2026-12-20). Options as ndi.entity.create, with 'Direction',
+            % 'ValueKind', 'Variable' for rows not made by a template.
+            report = ndi.v2.writer.call('statement', 'create', where, rows, varargin{:});
+        end
+
+        function report = preview(where, rows, varargin)
+            % PREVIEW - what CREATE would do, with nothing written (a dry run)
+            report = ndi.v2.writer.call('statement', 'preview', where, rows, varargin{:});
+        end
+
+        function report = retract(where, rows, varargin)
+            % RETRACT - withdraw statements, with a reason; they are not deleted
+            report = ndi.v2.writer.call('statement', 'retract', where, rows, varargin{:});
+        end
+
         function T = summaryOf(statements)
             % SUMMARYOF - the summary table of a cell array of statements (see SUMMARY)
             arguments

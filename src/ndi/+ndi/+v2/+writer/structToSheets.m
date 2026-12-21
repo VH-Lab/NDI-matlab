@@ -1,0 +1,125 @@
+function sheets = structToSheets(S, listNames, edgeLists)
+%STRUCTTOSHEETS The struct form of a write call's rows, as sheets.
+%
+%   SHEETS = ndi.v2.writer.structToSheets(S, LISTNAMES, EDGELISTS): S is a
+%   struct array, one element per row, with the field paths expanded into
+%   nested fields (s.mass.tolerance.minus) and lists as arrays in place
+%   (did-schema docs/plans/did_v2_writer_spec.md section 9.4). A field whose
+%   path is in LISTNAMES is a list (a struct array, or a cell of values for a
+%   list of plain values): each entry becomes a row of the sheet of that
+%   name, with `@row` (the main row's at_row label, else its number) and
+%   `@index` (its position).
+%   EDGELISTS (struct array `column`, `sheet`) names the edge columns of a
+%   repeatable edge: a cellstr there gives one target per entry, the first
+%   in the main sheet and the rest on the edge's sheet.
+%
+%   Builder's choice: in the struct form a control column is a field named
+%   `at_<name>` (at_row, at_reason, at_file, at_format, at_index): a MATLAB
+%   field name cannot start with '@'. A Python dict uses '@row' itself.
+%
+%   See also ndi.v2.writer.sheetsToStruct, ndi.v2.writer.readInput.
+
+if nargin < 2
+    listNames = {};
+end
+if nargin < 3
+    edgeLists = struct('column', {}, 'sheet', {});
+end
+main = struct('name', 'main', 'columns', {{}}, 'cells', {cell(numel(S), 0)});
+extra = struct('name', {}, 'columns', {}, 'cells', {});
+for r = 1:numel(S)
+    lab = r;   % list rows point at the main row's @row label, or its number
+    if isfield(S, 'at_row') && ~isempty(S(r).at_row)
+        lab = S(r).at_row;
+    end
+    [pairs, lists] = flatten(S(r), '', listNames);
+    for p = 1:size(pairs, 1)
+        col = pairs{p, 1};
+        val = pairs{p, 2};
+        e = find(strcmp({edgeLists.column}, col), 1);
+        if ~isempty(e) && iscell(val)
+            for k = 2:numel(val)
+                extra = addRow(extra, edgeLists(e).sheet, {'@row', '@index', col}, {lab, k, val{k}});
+            end
+            if isempty(val)
+                val = '';
+            else
+                val = val{1};
+            end
+        end
+        main = setCell(main, r, col, val);
+    end
+    for l = 1:numel(lists)
+        entries = lists(l).value;
+        for k = 1:numel(entries)
+            if iscell(entries)
+                ent = entries{k};
+            else
+                ent = entries(k);
+            end
+            if isstruct(ent)
+                [ep, ~] = flatten(ent, '', {});
+                names = [{'@row', '@index'}, ep(:, 1)'];
+                vals = [{lab, k}, ep(:, 2)'];
+            else
+                names = {'@row', '@index', 'value'};
+                vals = {lab, k, ent};
+            end
+            extra = addRow(extra, lists(l).name, names, vals);
+        end
+    end
+end
+sheets = [main, extra];
+end
+
+function [pairs, lists] = flatten(s, prefix, listNames)
+pairs = cell(0, 2);
+lists = struct('name', {}, 'value', {});
+names = fieldnames(s);
+for k = 1:numel(names)
+    n = names{k};
+    v = s.(n);
+    col = n;
+    if isempty(prefix) && strncmp(n, 'at_', 3)
+        col = ['@' n(4:end)];
+    end
+    path = col;
+    if ~isempty(prefix)
+        path = [prefix '.' col];
+    end
+    if any(strcmp(path, listNames))
+        lists(end+1) = struct('name', path, 'value', {v}); %#ok<AGROW>
+    elseif isstruct(v) && isscalar(v)
+        [p2, l2] = flatten(v, path, listNames);
+        pairs = [pairs; p2]; %#ok<AGROW>
+        lists = [lists, l2]; %#ok<AGROW>
+    else
+        pairs(end+1, :) = {path, v}; %#ok<AGROW>
+    end
+end
+end
+
+function sh = setCell(sh, r, col, val)
+c = find(strcmp(sh.columns, col), 1);
+if isempty(c)
+    sh.columns{end+1} = col;
+    sh.cells(:, end+1) = {[]};
+    c = numel(sh.columns);
+end
+sh.cells{r, c} = val;
+end
+
+function sheets = addRow(sheets, name, cols, vals)
+at = find(strcmp({sheets.name}, name), 1);
+if isempty(at)
+    sheets(end+1) = struct('name', name, 'columns', {{}}, 'cells', {cell(0, 0)});
+    at = numel(sheets);
+end
+sh = sheets(at);
+r = size(sh.cells, 1) + 1;
+sh.cells(r, :) = {[]};
+for k = 1:numel(cols)
+    sh = setCell(sh, r, cols{k}, vals{k});
+end
+sheets(at) = sh;
+end

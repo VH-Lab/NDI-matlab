@@ -1,0 +1,72 @@
+function report = batch(where, rows, varargin)
+%BATCH Write rows of several kinds (entities, statements, relations) in one transaction.
+%
+%   REPORT = ndi.v2.batch(WHERE, ROWS, 'Name', value, ...) writes, with the
+%   v2 batch writer, every row of ROWS into the v2 database of WHERE (an
+%   ndi.dataset or an ndi.session; only where to write: membership comes
+%   from relations and time), all of it or nothing ([v2 writer design], Jess
+%   Haley, 2026-12-18: "ndi.v2.batch for imports that write several kinds in
+%   one transaction"; did-schema docs/plans/did_v2_writer_spec.md).
+%
+%   ROWS is a struct with any of the fields `entities`, `statements`,
+%   `relations`. Each is a filled-in template table (ndi.entity.template,
+%   ndi.statement.template, ndi.relation.template), a cell array of them
+%   (one per template: statements of several value kinds), or a struct
+%   with `rows`, and optionally `sheets` (the list sheets) and `spec`. A row
+%   may point at an entity another row of the same call creates, by its
+%   local_identifier (an organism and its species assertion together).
+%
+%   Options: 'Mode', 'Reason', 'By', 'StagedTerms', 'KeepDependents',
+%   'Preview', 'InputFile', as ndi.v2.writer.run.
+%
+%   REPORT (data; its look is mockups to Jess Haley): denominators first,
+%   then outcomes, per_row, refusals, staged_terms, documents, committed.
+%
+%   Example (spec section 13):
+%     T = ndi.entity.template('organism');
+%     T = [T; {'m1', '', 'mouse_0001', 'Mouse 1', ''}];
+%     S = ndi.statement.template('assertion', 'term', 'Variable', 'species');
+%     ...
+%     r = ndi.v2.batch(ds, struct('entities', T, 'statements', S), 'Preview', true);
+%     r.outcomes, r.refusals
+%
+%   See also ndi.entity.create, ndi.statement.create, ndi.relation.create,
+%   ndi.v2.writer.run.
+
+kinds = {'entities', 'entity'; 'statements', 'statement'; 'relations', 'relation'};
+parts = [];
+f = fieldnames(rows);
+for k = 1:numel(f)
+    at = find(strcmp(kinds(:, 1), f{k}), 1);
+    if isempty(at)
+        error('ndi:v2:batch:badRows', 'ROWS has a field "%s"; it takes entities, statements, relations.', f{k});
+    end
+    items = rows.(f{k});
+    if ~iscell(items)
+        items = {items};
+    end
+    for m = 1:numel(items)
+        it = items{m};
+        args = {};
+        if isstruct(it) && isfield(it, 'rows')
+            if isfield(it, 'sheets'), args = [args, {'Sheets', it.sheets}]; end %#ok<AGROW>
+            if isfield(it, 'spec'), args = [args, {'Spec', it.spec}]; end %#ok<AGROW>
+            it = it.rows;
+        end
+        label = f{k};
+        if numel(items) > 1
+            label = sprintf('%s{%d}', f{k}, m);
+        end
+        p = ndi.v2.writer.part(kinds{at, 2}, label, it, args{:});
+        if isempty(parts)
+            parts = p;
+        else
+            parts(end+1) = p; %#ok<AGROW>
+        end
+    end
+end
+if isempty(parts)
+    error('ndi:v2:batch:noRows', 'ROWS holds no entities, statements or relations.');
+end
+report = ndi.v2.writer.run(where, parts, 'Call', 'ndi.v2.batch', varargin{:});
+end
