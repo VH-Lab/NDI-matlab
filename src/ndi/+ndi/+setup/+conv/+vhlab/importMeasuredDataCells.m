@@ -34,7 +34,16 @@ for i=1:numel(cells)
     all_intervals = nan(numel(et),2);
     all_global_starts = nan(numel(et),1);
     for j=1:numel(et)
-        [all_intervals(j,:), all_global_starts(j)] = getintervalfromdir([S.getpath filesep et(j).epoch_id]);
+        % An epoch whose stimulus record cannot be aligned (e.g. stims.mat and
+        % stimtimes.txt disagree on the stimulus order, 2017-06-08 t00011) gets
+        % no interval: no cell interval matches it, and the rest still import.
+        try
+            [all_intervals(j,:), all_global_starts(j)] = getintervalfromdir([S.getpath filesep et(j).epoch_id]);
+        catch err
+            warning('ndi:setup:conv:vhlab:importMeasuredDataCells:NoInterval', ...
+                'Epoch %s: cannot get its interval (%s); no cell spikes are imported for it.', ...
+                et(j).epoch_id, err.message);
+        end
     end
     % An interval whose end is before its start was saved from a recording
     % whose last frame time is broken (2019-02-15 t00008); its start is still
@@ -120,7 +129,12 @@ end;
 
 function t_probe = stimulatorTimeToProbeTime(S, t_stim, epoch_id, probe)
 % STIMULATORTIMETOPROBETIME - convert times from the stimulator's dev_local_time to PROBE's
-stimprobes = S.getprobes('type','stimulator');
+% The spikes are on the visual stimulus computer's clock (vhvis_spike2). A
+% session can have other stimulators (e.g., vhprojector_spike2), so prefer it.
+stimprobes = S.getprobes('type','stimulator','name','vhvis_spike2');
+if isempty(stimprobes)
+    stimprobes = S.getprobes('type','stimulator');
+end
 if isempty(stimprobes)
     error('Could not find a stimulator probe.');
 end

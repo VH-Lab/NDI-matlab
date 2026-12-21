@@ -101,6 +101,20 @@ classdef epochprobemap_daqsystem_vhlab < ndi.epoch.epochprobemap_daqsystem
                     return;
                 end
 
+                if strcmp([localfile ext],'stims_alt.mat') % vhprojector_spike2
+                    % the projector stimulus computer of a two-computer NewStim run
+                    mylist = {'mk1','mk2','mk3','e1','e2','e3','md1'};
+                    for i=1:numel(mylist)
+                        nextentry = ndi.setup.epoch.epochprobemap_daqsystem_vhlab('vhprojector_spike2',...
+                            1,...
+                            'stimulator', ...  % type
+                            ['vhprojector_spike2' ':' mylist{i}], ...  % device string
+                            subject_id);
+                        obj(i) = nextentry;
+                    end
+                    return;
+                end
+
                 trigger_suffix = '_stimulus_triggers_log.tsv';
                 if endsWith([localfile ext], trigger_suffix)
                     % A TSV stimulus trigger log is used by both vhtaste_bpod

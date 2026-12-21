@@ -15,7 +15,8 @@ function epochIndex = matchCellIntervalsToEpochs(cellIntervals, epochIntervals)
 % cell interval is paired with the epoch it overlaps most, provided that
 % overlap covers more than half of the shorter of the two intervals. Each
 % epoch is paired at most once; if two cell intervals would claim the same
-% epoch, the one with the larger overlap keeps it.
+% epoch, the one with the larger overlap keeps it. An epoch whose interval is
+% NaN (it could not be computed) matches no cell interval.
 %
 % Example:
 %   matchCellIntervalsToEpochs([0 10; 20.0004 31], [0 10.5; 20 30])  % returns [1; 2]
@@ -33,7 +34,9 @@ function epochIndex = matchCellIntervalsToEpochs(cellIntervals, epochIntervals)
     for j = 1:n
         overlap = min(cellIntervals(j,2), epochIntervals(:,2)) - max(cellIntervals(j,1), epochIntervals(:,1));
         shorter = min(diff(cellIntervals(j,:)), diff(epochIntervals, 1, 2));
-        ok = overlap > 0.5 * shorter;
+        % min and max skip NaN, so a NaN epoch row would otherwise "overlap" every
+        % cell interval completely and take the longest of them
+        ok = overlap > 0.5 * shorter & all(~isnan(epochIntervals), 2);
         if any(ok)
             overlap(~ok) = -Inf;
             [bestOverlap(j), epochIndex(j)] = max(overlap);
