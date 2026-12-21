@@ -444,6 +444,51 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
         end
 
+        function testABathTakesTheTimeTheIngestedArchiveGivesItsEpoch(testCase)
+            % [bath clock from the ingested epoch table] (Jess Haley,
+            % 2026-12-18) with R4 [a bath on an epoch names the epoch's time
+            % on its clock] (2026-12-02): the fixture of
+            % testABathTakesItsClockFromTheIngestedEpochTable WITHOUT the
+            % second stimulator's element_epoch, so the epoch's only time on
+            % dev_local_time is the one did2.convert.resolveEpochProbemap
+            % mints from the ingested archive. That is Dab: one daq system,
+            % no syncrule, so epochMint mints no epoch time, and in run
+            % 50704024442 all 353 such baths were carried under carry-157
+            % ("has no one time on its clock dev_local_time") because the
+            % bath fold ran before resolveEpochProbemap. The bath fold now
+            % runs after it (resolveBathEpochAnchorFold): the bath is a
+            % manipulation on that time, not carried.
+            subjId  = 'aabb1122ccdd3344_5500000000000061';
+            stimId  = 'aabb1122ccdd3344_5500000000000062';
+            epochId = 'epoch_t00001';
+            bath = makeStimulusBath(stimId, epochId);
+            daq = ingestedDaqBodies(epochId);
+            bodies = [{ ...
+                jsonencode(makeSessionDoc(session())), ...
+                jsonencode(makeSubject(subjId)), ...
+                jsonencode(makeStimulatorElement(stimId, subjId))}, daq, ...
+                {jsonencode(bath)}];
+            result = runMigrate(testCase, bodies);
+            assertNoDeferral(testCase, result);
+            verifyEqual(testCase, result.references.orphan_count, 0, ...
+                ['the graph does not close. ' resultDiag(result)]);
+            r = result.secondPass.deferred;
+            verifyEqual(testCase, r.baths_clock_from_epochtable, 1, resultDiag(result));
+            fold = result.secondPass.epochAnchorFold;
+            verifyNotEmpty(testCase, fold, ['the fold did not run. ' resultDiag(result)]);
+            if isempty(fold); return; end
+            verifyEqual(testCase, fold.bath_anchors_seen, 1, resultDiag(result));
+            verifyEqual(testCase, fold.carried_no_epoch_time, 0, ...
+                ['carried: the fold ran before the ingested time was minted. ' resultDiag(result)]);
+            dose = findByClass(result.destination, 'manipulation');
+            verifyNotEmpty(testCase, dose, ['no bath manipulation. ' resultDiag(result)]);
+            epochDoc = findEntity(result.destination, 'epoch');
+            verifyNotEmpty(testCase, epochDoc, ['no `epoch` entity. ' resultDiag(result)]);
+            if isempty(dose) || isempty(epochDoc); return; end
+            ref = findById(result.destination, depValue(dose, 'time_reference_id'));
+            verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
+        end
+
         function testABathOnAClockItsEpochHasNoTimeOnIsCarriedAsV1(testCase)
             % Decided by Jess Haley, 2026-12-02, R4 [a bath on an epoch names
             % the epoch's time on its clock]: "with no such time the bath is
