@@ -117,7 +117,9 @@ if isempty(at)
 end
 sh = sheets(at);
 r = size(sh.cells, 1) + 1;
-sh.cells(r, :) = {[]};
+% one empty row as wide as the columns: `sh.cells(r, :) = {[]}` on a new
+% sheet's 0 x 0 cell makes it 1 x 1, one cell wider than its columns
+sh.cells = [sh.cells; cell(1, numel(sh.columns))];
 for k = 1:numel(cols)
     sh = setCell(sh, r, cols{k}, vals{k});
 end

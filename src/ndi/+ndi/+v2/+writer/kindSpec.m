@@ -41,17 +41,21 @@ function spec = kindSpec(kind, varargin)
 %   See also ndi.v2.writer.template, ndi.v2.writer.columns.
 
 c = did2.schema.cache.shared();
+% An optional positional text argument needs a validation function:
+% without one, inputParser reads text in that position as a parameter name
+% ("'organism' ... does not match any parameter names").
+textOrTerm = @(x) ischar(x) || isstring(x) || isstruct(x);
 p = inputParser;
 p.addRequired('kind', @(x) any(strcmp(char(x), {'entity', 'statement', 'relation'})));
 switch char(kind)
     case 'entity'
-        p.addOptional('type', '');
+        p.addOptional('type', '', textOrTerm);
     case 'statement'
         p.addRequired('direction');
-        p.addOptional('valueKind', '');
+        p.addOptional('valueKind', '', textOrTerm);
         p.addParameter('Variable', '');
     case 'relation'
-        p.addOptional('relation', '');
+        p.addOptional('relation', '', textOrTerm);
 end
 p.addParameter('File', true);
 p.parse(kind, varargin{:});
