@@ -218,6 +218,45 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEqual(r.outcomes.create, 1);
         end
 
+        function testAStrainAndAProductAreKeyedByDataset(testCase)
+            % [dataset-level entities are keyed by dataset] (Jess Haley,
+            % 2026-12-21) names strains: a strain has no owning session, so
+            % one strain is one entity across the dataset, keyed by dataset
+            % + local_identifier (ndi.v2.writer.datasetKeyedTypes)
+            testCase.verifyTrue(any(strcmp(ndi.v2.writer.datasetKeyedTypes(getenv('DID_SCHEMA_PATH')), ...
+                'NCIT:C14419')), 'Organism Strain is dataset-keyed');
+            spec = ndi.v2.writer.kindSpec('entity', 'Organism Strain');
+            testCase.verifyTrue(spec.datasetKeyed);
+            testCase.verifyFalse(any(strcmp({spec.main.path}, 'session')), 'no session column');
+            spec.fixed(1).value = struct('node', 'NCIT:C14419', 'name', 'Organism Strain');
+            strains = sheet('main', {'local_identifier', 'name'}, {'C57BL/6J', 'C57BL/6J'});
+            [r, w] = testCase.plan(part('strains', spec, strains));
+            testCase.verifyEmpty(r.refusals, 'no session and no placing document are needed');
+            testCase.verifyEqual(r.outcomes.create, 1);
+            testCase.verifyEqual(w.adds{1}.entity_type.node, 'NCIT:C14419');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(part('strains', spec, strains));
+            testCase.verifyEqual(r.outcomes.unchanged, 1, 'found again by dataset + local_identifier');
+            % a product too ([a product is dataset-level], Jess Haley, 2026-12-22)
+            testCase.verifyTrue(any(strcmp(ndi.v2.writer.datasetKeyedTypes(getenv('DID_SCHEMA_PATH')), ...
+                'schema:Product')), 'Product is dataset-keyed');
+            prod = ndi.v2.writer.kindSpec('entity', 'Product');
+            testCase.verifyTrue(prod.datasetKeyed);
+            testCase.verifyFalse(any(strcmp({prod.main.path}, 'session')), 'no session column');
+            prod.fixed(1).value = struct('node', 'schema:Product', 'name', 'Product');
+            items = sheet('main', {'local_identifier', 'name'}, {'JAX:000664', 'C57BL/6J from JAX'});
+            [r, w] = testCase.plan(part('products', prod, items));
+            testCase.verifyEmpty(r.refusals, 'no session and no placing document are needed');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(part('products', prod, items));
+            testCase.verifyEqual(r.outcomes.unchanged, 1, 'one product across the dataset');
+            % a study stays keyed by its owning session: whether a study is
+            % dataset-level is open (Waltham-Data-Science/did-schema#610)
+            study = ndi.v2.writer.kindSpec('entity', 'Study');
+            testCase.verifyFalse(study.datasetKeyed);
+            testCase.verifyTrue(any(strcmp({study.main.path}, 'session')));
+        end
+
         function testARetractionListsItsDependents(testCase)
             testCase.seedMiceAndSession();
             rel = ndi.v2.writer.kindSpec('relation', 'alternative for');
@@ -695,10 +734,74 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
             testCase.addTeardown(@() delete(f));
             rows.cells{1, 4} = f;
+            % a value in a data body writes no value cell (did-schema value.json
+            % rules value_inline_or_body and one_kind_cell; [the one-kind-cell
+            % rule], Jess Haley, 2026-12-03): the row with an inline term too is
+            % refused
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'value and file');
+            rows.cells{1, 3} = '';
             [r, w] = testCase.plan(part('statements', sp, rows));
             testCase.verifyEmpty(r.refusals);
             testCase.verifyNumElements(w.adds, 2, 'the statement and the body it owns, in one commit');
             testCase.verifyEqual(sort({r.documents.class}), {'assertion', 'opaque_body'});
+            isBody = cellfun(@(b) strcmp(b.document_class.class_name, 'opaque_body'), w.adds);
+            st = w.adds{~isBody};
+            b = w.adds{isBody};
+            testCase.verifyTrue(st.external, 'the statement''s value is in its body');
+            testCase.verifyFalse(isfield(st, 'term'), 'and it writes no value cell');
+            testCase.verifyEqual(b.depends_on(1).name, 'owner_id');
+            testCase.verifyEqual(b.depends_on(1).document_id, st.id, 'the body points up at its statement');
+            testCase.verifyEqual(b.format.node, 'EDAM:format_3591', 'the format is a registered term');
+            testCase.verifyEqual(b.files.file_info(1).locations(1).uid, testCase.Ctx.fileUid(f));
+            testCase.verifyEqual(sort(r.per_row(1).documents), sort({st.id, b.id}));
+            % a re-run with the same file writes nothing: both ids are stable
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            [r, w] = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyEmpty(w.adds);
+            testCase.verifyEmpty(w.updates);
+            testCase.verifyEqual(r.per_row(1).id, st.id, 'the same statement id');
+            % @format is required, and is a term like any other ([every term
+            % is checked], Jess Haley, 2026-12-22)
+            rows.cells{1, 5} = '';
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'missing format');
+            rows.cells{1, 5} = 'no such format';
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+            testCase.verifyEqual(r.refusals(1).column, '@format');
+        end
+
+        function testRetractingAStatementRetractsTheBodiesItOwns(testCase)
+            % [retracting a statement retracts the bodies it owns] (Jess
+            % Haley, 2026-12-22): no KeepDependents is needed, and the
+            % preview lists the bodies first
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            f = [tempname '.tif'];
+            fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
+            testCase.addTeardown(@() delete(f));
+            rows = sheet('main', {'entity', 'variable.name', '@file', '@format'}, ...
+                {'mouse_0001', 'species', f, 'TIFF'});
+            [r, w] = testCase.plan(part('statements', sp, rows));
+            testCase.assertEmpty(r.refusals);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            sid = r.per_row(1).id;
+            bid = r.per_row(1).documents{~strcmp(r.per_row(1).documents, sid)};
+            [r, w] = testCase.plan(part('statements', sp, rows), 'Mode', 'retract', 'Reason', 'wrong file');
+            testCase.verifyEmpty(r.refusals, 'an owned body is not a dependent that blocks');
+            testCase.verifyEqual(r.outcomes.retract, 1);
+            testCase.verifyEqual(r.per_row(1).dependents, {bid}, 'the owned body is listed');
+            testCase.verifyEqual(r.per_row(1).documents, {bid, sid}, 'the body first, then the statement');
+            testCase.verifyEqual({w.retracts.id}, {bid, sid});
+            testCase.verifyEqual([w.retracts.BasedOn], [1 1]);
+            % a retraction names the statement: its file need not exist
+            delete(f);
+            r = testCase.plan(part('statements', sp, rows), 'Mode', 'retract', 'Reason', 'wrong file');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.per_row(1).documents, {bid, sid});
+            fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
         end
     end
 

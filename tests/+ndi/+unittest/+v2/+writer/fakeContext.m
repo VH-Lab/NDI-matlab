@@ -7,8 +7,9 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   plan's WRITES into it as a commit would. It is plain code, so the plan's
 %   stages are tested without a database (and the same cases port to
 %   NDI-python). The term registry is a handful of terms; unit factors are
-%   gram 1, milligram 0.001 and kilogram 1000. Person (NCIT:C25190) is the one dataset-level
-%   kind (ctx.sessionLess). A session's members are the entities a
+%   gram 1, milligram 0.001 and kilogram 1000. Person (NCIT:C25190),
+%   Organism Strain (NCIT:C14419) and Product (schema:Product) are the dataset-level kinds
+%   (ctx.datasetKeyed, with organisms, sessions and epochs). A session's members are the entities a
 %   stored placing relation (participates in, or part of) names as child
 %   with the session as parent. STAGED (optional) is the database's
 %   staged-term list ctx.stagedTerms returns (a struct array: label,
@@ -62,17 +63,21 @@ ctx.canonicalUnit = @(t) canonicalUnit(t);
 ctx.unitFactor = @(t) unitFactor(t);
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body);
 ctx.placing = {'RO:0000056', 'BFO:0000050'};
-ctx.sessionLess = {'NCIT:C25190'};
+ctx.datasetKeyed = datasetKeyed();
 ctx.fileUid = @(f) ['f' repmat('0', 1, 15) '_' repmat('0', 1, 16)];
 ctx.now = '2026-12-21T10:00:00.000Z';
 ctx.by = 'tester';
 end
 
+function n = datasetKeyed()
+n = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C25190', 'NCIT:C14419', 'schema:Product'};
+end
+
 function out = findLocal(store, local, sid)
 out = struct('id', {});
 % dataset-keyed: organisms, sessions, epochs and the dataset-level kinds
-% (here Person) ([dataset-level entities are keyed by dataset])
-ds = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C25190'};
+% (here Person, Organism Strain and Product) ([dataset-level entities are keyed by dataset])
+ds = datasetKeyed();
 ks = keys(store);
 for k = 1:numel(ks)
     b = store(ks{k});
@@ -206,7 +211,7 @@ if ~isempty(body)
     doc = struct('document_class', struct('class_name', 'opaque_body', ...
         'superclasses', struct('class_name', {'data_body', 'data', 'document'})), ...
         'depends_on', struct('name', 'owner_id', 'document_id', body.owner), ...
-        'id', id, 'document_creation_timestamp', ts, 'format', struct('node', '', 'name', body.format), ...
+        'id', id, 'document_creation_timestamp', ts, 'format', body.format, ...
         'files', struct('file_list', {{'body_data_0'}}, 'file_info', struct('name', 'body_data_0', ...
         'locations', struct('uid', body.uid, 'location', body.file, 'ingest', 1, 'delete_original', 0, ...
         'location_type', 'file', 'parameters', ''))));

@@ -113,6 +113,79 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyTrue(db.get(r.per_row(1).id).get('retracted'));
         end
 
+        function testARowAttachesAFileAsABodyItOwnsAndRetractsWithIt(testCase)
+            % [a row attaches a file with an @file column] (Jess Haley,
+            % 2026-12-21): the row's statement gets an opaque_body it owns,
+            % written in the same commit with the file ingested into the
+            % database; a missing file refuses the commit; ids are stable on
+            % a re-run, and changed bytes are a new version of the same body
+            db = testCase.Db;
+            ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            d = tempname;
+            mkdir(d);
+            testCase.addTeardown(@() rmdir(d, 's'));
+            f = fullfile(d, 'image.tif');
+            writeBytes(f, 'first image');
+            opts = {'Direction', 'assertion', 'ValueKind', 'term'};
+            row = struct('entity', 'mouse_0001', 'variable', struct('name', 'Species'), ...
+                'at_file', fullfile(d, 'no_such_file.tif'), 'at_format', 'TIFF');
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEqual(r.refusals(1).code, 'missing file');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'no_such_file.tif'));
+            testCase.verifyFalse(r.committed);
+            testCase.verifyEqual(db.count(), 1, 'a missing file commits nothing');
+            row.at_file = f;
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(db.count(), 3, 'the statement and its body, in one commit');
+            sid = r.per_row(1).id;
+            docs = r.per_row(1).documents;
+            testCase.verifyNumElements(docs, 2);
+            bid = docs{~strcmp(docs, sid)};
+            testCase.verifyTrue(logical(db.get(sid).get('external')));
+            b = db.get(bid).toStruct();
+            testCase.verifyEqual(b.document_class.class_name, 'opaque_body');
+            dep = b.depends_on;
+            if iscell(dep), dep = [dep{:}]; end
+            own = dep(strcmp({dep.name}, 'owner_id'));
+            testCase.verifyEqual(char(own(1).document_id), sid, 'the body points up at its statement');
+            p = db.filePath(bid, 'body_data_0');
+            testCase.verifyEqual(readBytes(p), 'first image', 'the file is in the database');
+            testCase.verifyNotEqual(p, f, 'ingested: a copy in the database''s file store');
+            % a re-run with the same file: unchanged, no commit
+            n = numel(db.commits());
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyEqual(r.per_row(1).id, sid, 'the same statement id');
+            testCase.verifyNumElements(db.commits(), n);
+            % changed bytes: a new version of the same body
+            writeBytes(f, 'second image');
+            r = ndi.statement.create(db, row, opts{:}, 'Reason', 'image re-exported');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(r.per_row(1).documents, {bid}, 'only the body is written again');
+            testCase.verifyEqual(db.currentVersion(bid), 2);
+            testCase.verifyEqual(db.currentVersion(sid), 1, 'the statement is unchanged');
+            testCase.verifyEqual(readBytes(db.filePath(bid, 'body_data_0')), 'second image');
+            % retracting the statement retracts the body it owns, in one
+            % commit, as new versions ([retracting a statement retracts the
+            % bodies it owns], Jess Haley, 2026-12-22)
+            n = numel(db.commits());
+            r = ndi.statement.preview(db, row, opts{:}, 'Mode', 'retract', 'Reason', 'wrong image');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.per_row(1).documents, {bid, sid}, 'the preview lists the body first');
+            testCase.verifyFalse(r.committed);
+            r = ndi.statement.retract(db, row, opts{:}, 'Reason', 'wrong image');
+            testCase.verifyEmpty(r.refusals, 'no KeepDependents is needed');
+            testCase.verifyTrue(r.committed);
+            testCase.verifyNumElements(db.commits(), n + 1, 'one commit');
+            testCase.verifyEqual(db.currentVersion(bid), 3, 'the body: a new version, retracted');
+            testCase.verifyEqual(db.currentVersion(sid), 2, 'the statement: a new version, retracted');
+            testCase.verifyTrue(logical(db.get(bid).get('retracted')));
+            testCase.verifyTrue(logical(db.get(sid).get('retracted')));
+        end
+
         function testAStagedTermIsListedSubmittedAndResolved(testCase)
             % writer spec section 10 ([v2 writer design], Jess Haley,
             % 2026-12-18: "terms not in the registry may be staged (label +
@@ -280,4 +353,16 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyEqual(r.outcomes.unchanged, 3);
         end
     end
+end
+
+function writeBytes(f, text)
+fid = fopen(f, 'w');
+fwrite(fid, text, 'char');
+fclose(fid);
+end
+
+function t = readBytes(f)
+fid = fopen(f, 'r');
+t = char(fread(fid, Inf, 'char')');
+fclose(fid);
 end
