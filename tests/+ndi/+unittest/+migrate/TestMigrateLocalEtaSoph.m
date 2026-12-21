@@ -35,6 +35,22 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
 %   download. "Could not run" and "ran and found a defect" are different
 %   results and must stay distinguishable.
 %
+%   SHARDS (VH-Lab/NDI-matlab#1442). The whole corpus no longer fits one job
+%   (run 50704028789: pass 1 alone took 3 h 40 min, and the job was cancelled
+%   at its 350-minute limit 2 h later, with no step after pass 1 finished).
+%   With NDI_SOPH_SHARD_DIR set, the test migrates ONE shard of whole sessions
+%   cut by DID-matlab's tools/shard_corpus.py: <dir>/Soph/*.json (the shard's
+%   documents), <dir>/Soph.sample.json (its manifest) and
+%   <dir>/Soph.session_context/*.json (the other shards' v1 `session`
+%   documents, handed to ndi.migrate.local as 'SessionContext': their
+%   references only). Every assertion is the same, over the shard: the
+%   document count asserted is the manifest's docs_kept, and the manifest's
+%   docs_in_corpus is asserted to be the corpus's 101427. The union of the
+%   shards is the corpus (test-eta-migrate-soph.yml's soph_shards_agree job
+%   checks that, and that an id two shards both mint names one class).
+%   NDI_SOPH_SHARD_DIR set but its shard missing FAILS: it never falls back to
+%   the whole corpus. Unset: the whole corpus, as before.
+%
 %   NOT VERIFIED BY EXECUTION: there is no MATLAB in the authoring container;
 %   validation runs via CI.
 
@@ -45,6 +61,11 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
         % The corpus is NOT held while the migration runs (see gateAndMigrate):
         % BodyCount is its size, and sourceBodies() reads it again.
         BodyCount
+        % The number of v1 documents this run must read: 101427 for the whole
+        % corpus, the manifest's docs_kept for a shard (see SHARDS above).
+        ExpectedCount = 101427
+        % The shard manifest (tools/shard_corpus.py), or [] for the whole corpus.
+        Shard = []
     end
 
     methods (TestClassSetup)
@@ -59,12 +80,22 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
             if isempty(getenv('DID_SCHEMA_PATH'))
                 assumeFail(testCase, 'DID_SCHEMA_PATH unset; skipping.');
             end
-            try
-                testCase.CorpusDir = ensureSophCorpus();
-            catch ME
-                assumeFail(testCase, sprintf( ...
-                    'could not fetch the Soph corpus (%s); skipping.', ...
-                    ME.message));
+            sessionContext = {};
+            shardDir = getenv('NDI_SOPH_SHARD_DIR');
+            if ~isempty(strtrim(shardDir))
+                % ONE SHARD (see SHARDS above). Asked for and missing is a
+                % failure, never a run over something else.
+                [testCase.CorpusDir, testCase.Shard, sessionContext] = ...
+                    readSophShard(testCase, shardDir);
+                testCase.ExpectedCount = double(testCase.Shard.docs_kept);
+            else
+                try
+                    testCase.CorpusDir = ensureSophCorpus();
+                catch ME
+                    assumeFail(testCase, sprintf( ...
+                        'could not fetch the Soph corpus (%s); skipping.', ...
+                        ME.message));
+                end
             end
 
             testCase.SessionRoot = tempname();
@@ -77,12 +108,12 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
             t = tic;
             bodies = readCorpusBodies(testCase.CorpusDir);
             testCase.BodyCount = numel(bodies);
-            fprintf('  [Soph timing] readCorpusBodies: %d docs in %.1f s\n', ...
-                testCase.BodyCount, toc(t));
+            fprintf('  [Soph timing] %s readCorpusBodies: %d docs in %.1f s\n', ...
+                utcNow(), testCase.BodyCount, toc(t));
             t = tic;
             buildV1Sqlite(fullfile(testCase.SessionRoot, '.ndi', 'did-sqlite.sqlite'), ...
                 bodies);
-            fprintf('  [Soph timing] buildV1Sqlite: %.1f s\n', toc(t));
+            fprintf('  [Soph timing] %s buildV1Sqlite: %.1f s\n', utcNow(), toc(t));
             % RELEASED BEFORE THE MIGRATION. ndi.migrate.local reads the corpus
             % from the sqlite just built and never sees this copy; holding all
             % ~101,427 bodies through the migration was one whole-corpus copy
@@ -91,9 +122,11 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
             clear bodies;
 
             t = tic;
+            fprintf('  [Soph timing] %s ndi.migrate.local: start\n', utcNow());
             testCase.Result = ndi.migrate.local(testCase.SessionRoot, ...
-                'Validate', true, 'TargetVersion', 'did_v2', 'Backup', false);
-            fprintf('  [Soph timing] ndi.migrate.local: %.1f s\n', toc(t));
+                'Validate', true, 'TargetVersion', 'did_v2', 'Backup', false, ...
+                'SessionContext', sessionContext);
+            fprintf('  [Soph timing] %s ndi.migrate.local: %.1f s\n', utcNow(), toc(t));
         end
 
     end
@@ -111,6 +144,7 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
 
     methods (Test)
         function testEpochInstrumentCensus(testCase)
+            stampMethod(testCase);
             % Decided by Jess Haley, 2026-11-26 [instrument of an epoch
             % interaction is a link] (did-schema
             % did_v2_go_forward_class_audit.md): before it is built, count
@@ -124,13 +158,14 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
 
 
         function testTheWholeCorpusMigratesWithNothingQuarantinedOrDangling(testCase)
+            stampMethod(testCase);
             % DENOMINATOR FIRST. A pass over zero documents quarantines zero
             % documents, and that reading prints the same digit as a clean
             % migration -- so the corpus size is asserted before anything else.
-            verifyEqual(testCase, testCase.BodyCount, 101427, sprintf( ...
-                ['the Soph corpus did not read as 101427 documents (got %d); ' ...
+            verifyEqual(testCase, testCase.BodyCount, testCase.ExpectedCount, sprintf( ...
+                ['the Soph corpus%s did not read as %d documents (got %d); ' ...
                  'every assertion here would be about a different corpus'], ...
-                testCase.BodyCount));
+                shardLabel(testCase), testCase.ExpectedCount, testCase.BodyCount));
             verifyGreaterThan(testCase, testCase.Result.summary.total, 0, ...
                 'the migration saw no documents at all');
 
@@ -148,9 +183,20 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
             verifyGreaterThan(testCase, testCase.Result.references.edges_examined, 0, ...
                 ['the reference sweep examined 0 edges, so its 0 orphans is a ' ...
                  'statement about the sweep and not about the corpus']);
+            % A SHARD's edges to a session another shard holds are resolved
+            % there (the SessionContext), counted apart from the orphans.
+            nContext = NaN;
+            if isfield(testCase.Result.references, 'context_resolved_count')
+                nContext = testCase.Result.references.context_resolved_count;
+            end
+            fprintf(['  [soph e2e]%s references: %d edge(s) examined, %d orphan(s), ' ...
+                '%g resolved in another shard (NaN: not reported)\n'], shardLabel(testCase), ...
+                testCase.Result.references.edges_examined, ...
+                testCase.Result.references.orphan_count, nContext);
         end
 
         function testEveryDocumentThatDidNotConvertDidSoDeliberately(testCase)
+            stampMethod(testCase);
             % REPORT-ONLY ON THIS FIRST LANDING (see the class header). The
             % pass-1 conversion census names every class a single-document
             % migrator handed straight back; separating a deliberate deferral
@@ -170,8 +216,9 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
             ndi.unittest.migrate.printClassTable(s.unconverted_by_class, '    unconverted');
             ndi.unittest.migrate.printClassTable(s.fragment_by_class,    '    fragment');
 
-            verifyEqual(testCase, s.total, 101427, ...
-                'the pass did not see 101427 documents; this figure is about a different corpus');
+            verifyEqual(testCase, s.total, testCase.ExpectedCount, sprintf( ...
+                'the pass did not see %d documents%s; this figure is about a different corpus', ...
+                testCase.ExpectedCount, shardLabel(testCase)));
 
             % A FRAGMENT IS NEVER DELIBERATE. Unlike a passthrough it is a
             % document the migrator DID emit and that carries nothing -- the
@@ -183,6 +230,7 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
         end
 
         function testNoV1DocumentSurvivesUnfoldedInTheFinalOutput(testCase)
+            stampMethod(testCase);
             % THE BAR-2 INSTRUMENT, report-only (measured, not asserted). The
             % pass-1 census above cannot see the SECOND PASSES that run
             % afterward (epochMint's armed folds, resolveResponseParameters,
@@ -222,8 +270,9 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
 
             % A denominator that read nothing is the silentLoss failure; assert
             % it even while the survivor sets themselves are report-only.
-            verifyEqual(testCase, numel(src), 101427, ...
-                'the source census did not read 101427 documents');
+            verifyEqual(testCase, numel(src), testCase.ExpectedCount, sprintf( ...
+                'the source census did not read %d documents%s', ...
+                testCase.ExpectedCount, shardLabel(testCase)));
             verifyEqual(testCase, census.denominator.source_classified, numel(src), ...
                 'the census could not read a class name from every source document');
             verifyGreaterThan(testCase, numel(dst), 0, ...
@@ -231,6 +280,7 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
         end
 
         function testVariableTermsInTheFinalOutput(testCase)
+            stampMethod(testCase);
             % The per-slot variable-term census DID-matlab prints for its
             % corpus runs (did2.unittest.helpers.printVariableTerms,
             % DID-matlab #548), over THIS run's final documents, after
@@ -245,6 +295,7 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
         end
 
         function testStimulusPresentationFoldByKind(testCase)
+            stampMethod(testCase);
             % REPORT-ONLY. The second pass's stimulus_presentation report:
             % animal routes, per-kind stimulus counts from the NewStim class
             % recogniser (Jess Haley, 2026-10-21), presentations by kind set
@@ -263,6 +314,7 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
         end
 
         function testTheMigratedSessionOpensAndReadsBackThroughNDI(testCase)
+            stampMethod(testCase);
             % THE HEADLINE. If this errors, nothing below it is meaningful.
             % Soph holds 33 sessions in ONE migrated database, so this opens
             % ONE of them (the first `session` document) and confirms NDI can
@@ -318,6 +370,7 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
         end
 
         function testTheCalculatorFamilyKeepsItsIdentities(testCase)
+            stampMethod(testCase);
             % SOPH'S HEADLINE FOLD. Soph is ~70% vision calculators, and the
             % 1->1 fold's whole point is that a calculator output keeps its
             % base.id so downstream references resolve. The orphan count above
@@ -351,6 +404,35 @@ classdef TestMigrateLocalEtaSoph < matlab.unittest.TestCase
                  'A calculator that DISSOLVES loses its id and every downstream ' ...
                  'reference dangles -- the 11,448-orphan failure Soph is named ' ...
                  'for.'], numel(missing), numel(srcIds)));
+        end
+
+        function testTheMintedIdsAreWrittenForTheShardComparison(testCase)
+            stampMethod(testCase);
+            % One shard's half of the shard comparison (test-eta-migrate-soph.yml,
+            % job soph_shards_agree; .github/scripts/soph_shards_agree.py): this
+            % run's destination ids and classes (sorted), its shard and the
+            % number of v1 documents it read, written as JSON to
+            % NDI_SOPH_IDS_OUT. Not asked for (unset): nothing to write.
+            out = getenv('NDI_SOPH_IDS_OUT');
+            if isempty(out)
+                assumeFail(testCase, 'NDI_SOPH_IDS_OUT unset: no ids to write');
+            end
+            [ids, classes] = idsAndClasses(testCase.Result.destination);
+            verifyGreaterThan(testCase, numel(ids), 0, ...
+                'the destination holds no document');
+            shardIndex = -1; shardCount = 1;
+            if ~isempty(testCase.Shard)
+                shardIndex = double(testCase.Shard.shard_index);
+                shardCount = double(testCase.Shard.shard_count);
+            end
+            fid = fopen(out, 'w');
+            assert(fid > 0, 'cannot write %s', out);
+            closer = onCleanup(@() fclose(fid)); %#ok<NASGU>
+            fwrite(fid, jsonencode(struct('shard_index', shardIndex, ...
+                'shard_count', shardCount, 'source_documents', testCase.BodyCount, ...
+                'ids', {ids}, 'classes', {classes}, 'documents', numel(ids))), 'char');
+            fprintf('  [soph e2e]%s %d id(s) written to %s\n', shardLabel(testCase), ...
+                numel(ids), out);
         end
 
     end
@@ -401,6 +483,84 @@ for k = 1:numel(sub)
 end
 error('ndi:corpus:noDir', ...
     'Soph.zip did not extract any directory holding *.json under %s', cacheRoot);
+end
+
+function [corpusDir, manifest, sessionContext] = readSophShard(testCase, shardDir)
+%READSOPHSHARD One shard cut by DID-matlab's tools/shard_corpus.py (SHARDS in
+%   the class header): its documents' folder, its manifest and the other
+%   shards' v1 session documents. Anything missing FAILS (fatal for the class):
+%   the shard was asked for, and nothing else may stand in for it.
+corpusDir = fullfile(shardDir, 'Soph');
+manifestFile = fullfile(shardDir, 'Soph.sample.json');
+contextDir = fullfile(shardDir, 'Soph.session_context');
+testCase.fatalAssertTrue(isfolder(corpusDir), sprintf( ...
+    'NDI_SOPH_SHARD_DIR=%s holds no Soph/ folder: the shard was not cut', shardDir));
+testCase.fatalAssertTrue(isfile(manifestFile), sprintf( ...
+    'NDI_SOPH_SHARD_DIR=%s holds no Soph.sample.json manifest', shardDir));
+testCase.fatalAssertTrue(isfolder(contextDir), sprintf( ...
+    ['NDI_SOPH_SHARD_DIR=%s holds no Soph.session_context/ folder (shard_corpus.py ' ...
+     'always writes it, empty when there is none)'], shardDir));
+manifest = jsondecode(fileread(manifestFile));
+testCase.fatalAssertEqual(char(manifest.mode), 'whole_session_shard', ...
+    'the manifest is not a whole-session shard');
+testCase.fatalAssertEqual(double(manifest.docs_in_corpus), 101427, sprintf( ...
+    ['the shard was cut from a corpus of %d documents, not Soph''s 101427; ' ...
+     'every assertion here would be about a different corpus'], ...
+    double(manifest.docs_in_corpus)));
+ctxFiles = dir(fullfile(contextDir, '*.json'));
+sessionContext = cell(1, numel(ctxFiles));
+for k = 1:numel(ctxFiles)
+    sessionContext{k} = fileread(fullfile(ctxFiles(k).folder, ctxFiles(k).name));
+end
+testCase.fatalAssertEqual(numel(sessionContext), double(manifest.session_context_docs), ...
+    'the session context folder does not hold the documents the manifest names');
+fprintf(['  [soph e2e] %s SHARD %d of %d: %d of %d v1 document(s), %d of %d session(s); ' ...
+    'session context: %d v1 session document(s) of other shards (kept-files sha256 %s)\n'], ...
+    utcNow(), manifest.shard_index, manifest.shard_count, manifest.docs_kept, ...
+    manifest.docs_in_corpus, manifest.sessions_kept, manifest.sessions_in_corpus, ...
+    numel(sessionContext), char(manifest.kept_files_sha256));
+end
+
+function s = shardLabel(testCase)
+% ' (shard K of N)' for a shard run, '' for the whole corpus
+s = '';
+if ~isempty(testCase.Shard)
+    s = sprintf(' (shard %d of %d)', testCase.Shard.shard_index, testCase.Shard.shard_count);
+end
+end
+
+function stampMethod(testCase)
+%STAMPMETHOD "[soph e2e] <UTC> <method>: start" now and ": end (<s>)" when the
+%   method's teardown runs (instrumentation only, VH-Lab/NDI-matlab#1442).
+st = dbstack(1);
+name = 'unknown';
+if ~isempty(st)
+    name = st(1).name;
+end
+fprintf('[soph e2e] %s %s: start\n', utcNow(), name);
+t = tic;
+testCase.addTeardown(@() fprintf('[soph e2e] %s %s: end (%.1f s)\n', utcNow(), name, toc(t)));
+end
+
+function t = utcNow()
+t = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss''Z'''));
+end
+
+function [ids, classes] = idsAndClasses(dstPath)
+%IDSANDCLASSES Every base.id in the destination (sorted) and each one's class
+%   (as TestMigrateLocalEtaB reads them for its two-runs comparison).
+db = did2.database.sqlitedb(dstPath);
+cleanup = onCleanup(@() db.close()); %#ok<NASGU>
+allIds = db.allIds();
+ids = cell(1, numel(allIds));
+classes = cell(1, numel(allIds));
+for k = 1:numel(allIds)
+    st = db.get(allIds{k}).toStruct();
+    ids{k} = char(ndi.document.idOf(st));
+    classes{k} = char(st.document_class.class_name);
+end
+[ids, o] = sort(ids);
+classes = classes(o);
 end
 
 function bodies = sourceBodies(testCase)
