@@ -115,7 +115,6 @@ end
 opts = fillOpts(opts);
 st = state(parts, ctx, opts);
 st = ndi.v2.writer.stagedBindings('prepare', st);
-st = buildScope(st);
 
 % 1-2. read and parse every row of every part
 for p = 1:numel(parts)
@@ -190,8 +189,7 @@ st.ctx = ctx;
 st.opts = opts;
 st.R = blankRow();
 st.R = st.R([]);
-st.refusals = struct('part', {}, 'row', {}, 'sheet', {}, 'column', {}, 'value', {}, ...
-    'code', {}, 'sentence', {});
+st.refusals = ndi.v2.writer.refusal();
 st.sheetRows = struct('part', {}, 'sheet', {}, 'rows', {});
 st.entityIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 st.idIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
@@ -212,17 +210,6 @@ end
 st.stagedLabels = unique(st.stagedLabels, 'stable');
 st.stagedProblems = containers.Map('KeyType', 'char', 'ValueType', 'any');
 st.bindings = ndi.v2.writer.stagedBindings('empty');
-end
-
-function st = buildScope(st)
-% what a build accepts as staged (did2.schema.stagedScope): the labels
-% staged by the call or listed open, and the source units staged bindings
-% add for their variables
-b = struct('variable', {}, 'units', {});
-for k = 1:numel(st.bindings)
-    b(end+1) = struct('variable', st.bindings(k).variable, 'units', {st.bindings(k).units}); %#ok<AGROW>
-end
-st.buildScope = struct('labels', {st.stagedLabels}, 'bindings', b);
 end
 
 function s = emptyStaged()
@@ -277,8 +264,7 @@ else
     part = '';
     row = 0;
 end
-st.refusals(end+1) = struct('part', part, 'row', row, 'sheet', sheet, 'column', column, ...
-    'value', shown(value), 'code', code, 'sentence', sentence);
+st.refusals(end+1) = ndi.v2.writer.refusal(part, row, sheet, column, shown(value), code, sentence);
 end
 
 function t = shown(v)
@@ -397,9 +383,15 @@ if isempty(t) && isKey(st.R(i).vals, 'entity_type.node')
 end
 if isempty(t) && isKey(st.R(i).vals, 'entity_type.name')
     allowed = entityTypeAllowed(spec);
-    hit = find(strcmp({allowed.name}, st.R(i).vals('entity_type.name')), 1);
+    name = strtrim(char(st.R(i).vals('entity_type.name')));
+    hit = find(strcmp({allowed.name}, name), 1);
     if ~isempty(hit)
         t = allowed(hit);
+    elseif any(strcmp(st.callLabels, name)) || ~isempty(openListed(st, name))
+        % a staged entity type ([adding a value to a fixed list is a
+        % widening]); Builder's choice: keyed by its owning session, as
+        % every type not known to be dataset-level
+        t = struct('node', ['label:' name], 'name', name);
     end
 end
 if ~isempty(t)
@@ -561,7 +553,7 @@ if st.R(i).refused
     return;
 end
 placeholder = '0000000000000000_0000000000000000';
-[body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], st.buildScope);
+[body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], ndi.v2.writer.stagedBindings('scope', st));
 if ~isempty(code)
     st = refuse(st, i, 'main', '', '', 'invalid', msg);
     return;
@@ -674,9 +666,31 @@ if ~isempty(col.allowed)
         hit = find(strcmp({a.name}, name), 1);
     end
     if isempty(hit)
-        st = refuse(st, i, sheet, col.term, [node ' ' name], 'not in closed list', ...
-            sprintf('%s must be one of the binding''s values (%s).', col.term, strjoin({a.name}, ', ')));
-        t = [];
+        % a value outside the fixed list: a staged value widens it, a
+        % registered one passes when a staged binding adds it ([adding a
+        % value to a fixed list is a widening], Jess Haley, 2026-12-21)
+        staged = isempty(node) && ~isempty(name) && ...
+            (any(strcmp(st.callLabels, name)) || ~isempty(openListed(st, name)));
+        given = struct('node', node, 'name', name);
+        if ~staged
+            [okReg, filled] = st.ctx.terms(given);
+            if okReg
+                given = filled;
+            end
+        end
+        [st, ok] = ndi.v2.writer.stagedBindings('value', st, i, listTarget(st, i, col), given, ...
+            num2cell(a), sheet, col.term, staged);
+        if ~ok
+            t = [];
+            return;
+        end
+        if ~staged
+            t = struct('node', char(given.node), 'name', char(given.name));
+            return;
+        end
+        % a staged value is a staged term too: on to the staged-term checks
+        col.allowed = [];
+        [t, st] = checkTerm(st, i, struct('node', '', 'name', name), col, sheet);
         return;
     end
     if ~isempty(name) && ~strcmp(name, a(hit).name)
@@ -739,6 +753,20 @@ end
 st = refuse(st, i, sheet, col.term, strtrim([node ' ' name]), 'not in registry', ...
     sprintf('%s: %s. %s%s', col.term, why, how, hint));
 t = [];
+end
+
+function target = listTarget(st, i, col)
+% whose fixed list a closed column is: the template's fixed variable's
+% (its value narrowed to the variable's listed values), else the field's own
+spec = st.parts(st.R(i).part).spec;
+target = struct('field', col.term, 'variable', struct('node', '', 'name', ''));
+if ~isempty(spec.valueCell) && strncmp(col.term, spec.valueCell, numel(spec.valueCell))
+    at = find(strcmp({spec.fixed.path}, 'variable'), 1);
+    if ~isempty(at)
+        target.field = '';
+        target.variable = spec.fixed(at).value;
+    end
+end
 end
 
 function [st, s] = stagedEntry(st, label, given)
@@ -967,7 +995,7 @@ if strcmp(st.opts.Mode, 'retract')
     return;
 end
 [body, code, msg] = st.ctx.build(st.parts(st.R(i).part).spec, fields, cell(0, 3), id, st.ctx.now, [], ...
-    st.buildScope);
+    ndi.v2.writer.stagedBindings('scope', st));
 if ~isempty(code)
     st = refuse(st, i, 'main', '', '', 'invalid', msg);
     return;

@@ -18,7 +18,10 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   species takes a term, assertions, from NCBITaxon; fasting has none.
 %   STAGEDBINDINGS (optional) is the database's staged-binding list.
 %   ctx.ontologyLookup knows NCBITaxon's "house mouse" (NCBITaxon:10090) and
-%   finds several "zebra mouse"; everything else is not found.
+%   finds several "zebra mouse"; everything else is not found. Equipment
+%   Type takes assertions of a term from a fixed list (microscope). Units'
+%   canonical units: gram, milligram and kilogram convert to om:gram,
+%   second to itself; frame has none.
 %
 %   See also ndi.v2.writer.plan, ndi.unittest.v2.writer.fakeApply.
 
@@ -36,7 +39,9 @@ reg = {'NCIT:C81328', 'Body Weight'; 'om:gram', 'gram'; 'om:milligram', 'milligr
     'om:kilogram', 'kilogram'; ...
     'NCBITaxon:10090', 'Mus musculus'; 'NCBITaxon:1', 'species'; 'ZECO:0000114', 'fasting'; ...
     'RO:0002350', 'member of'; 'RO:0000056', 'participates in'; 'BFO:0000050', 'part of'; ...
-    'EMPTY:0000593', 'alternative for'; 'EDAM:format_3591', 'TIFF'};
+    'EMPTY:0000593', 'alternative for'; 'EDAM:format_3591', 'TIFF'; ...
+    'om:second-Time', 'second'; 'EMPTY:0000260', 'frame'; 'NCIT:C14238', 'Mus musculus'; ...
+    'NCIT:C178920', 'Equipment Type'; 'OBI:0400169', 'microscope'};
 ctx = struct();
 ctx.scopeId = 'aaaaaaaaaaaaaaaa_dataset000000001';
 ctx.findLocal = @(local, sid) findLocal(store, local, sid);
@@ -53,6 +58,7 @@ ctx.binding = @(v) binding(v);
 ctx.boundVariables = @(kind) boundVariables(kind);
 ctx.stagedBindings = @() stagedBindings;
 ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
+ctx.canonicalUnit = @(t) canonicalUnit(t);
 ctx.unitFactor = @(t) unitFactor(t);
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body);
 ctx.placing = {'RO:0000056', 'BFO:0000050'};
@@ -237,6 +243,24 @@ switch strtrim(char(v.node))
     case 'NCBITaxon:1'
         R = struct('found', true, 'value_kind', 'term', 'class', {{'assertion'}}, ...
             'units', {{}}, 'ontologies', {{'NCBITaxon'}});
+    case 'NCIT:C178920'
+        R = struct('found', true, 'value_kind', 'term', 'class', {{'assertion'}}, 'units', {{}}, ...
+            'ontologies', {{}}, 'values', {{struct('node', 'OBI:0400169', 'name', 'microscope')}});
+end
+if ~isfield(R, 'values')
+    R.values = {};
+end
+end
+
+function c = canonicalUnit(t)
+% the registry's canonical unit: the stand-in for a unit's quantity
+switch strtrim(char(t.node))
+    case {'om:gram', 'om:milligram', 'om:kilogram'}
+        c = 'om:gram';
+    case 'om:second-Time'
+        c = 'om:second-Time';
+    otherwise
+        c = '';   % frame: no canonical unit
 end
 end
 

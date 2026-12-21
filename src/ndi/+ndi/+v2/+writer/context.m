@@ -51,6 +51,8 @@ ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
 ctx.stagedBindings = @() storedBindings(db);
 ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
+canon = canonicalUnits(c);
+ctx.canonicalUnit = @(t) canonicalUnit(canon, t);
 ctx.stagedTerms = @() storedStaged(db);
 regTerms = registryTerms(c);
 ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
@@ -284,15 +286,54 @@ if ismember('stagedTerms', methods(db))
 end
 end
 
+function m = canonicalUnits(c)
+% unit node and 'name:<name>' -> the registry's canonical_unit node: the
+% stand-in for a unit's quantity in [a refusal hints at its kind]
+m = containers.Map('KeyType', 'char', 'ValueType', 'char');
+reg = c.termRegistry;
+if ~isstruct(reg) || ~isfield(reg, 'terms')
+    return;
+end
+terms = reg.terms;
+if iscell(terms)
+    terms = terms(cellfun(@isstruct, terms));
+else
+    terms = num2cell(terms);
+end
+for k = 1:numel(terms)
+    t = terms{k};
+    if isfield(t, 'canonical_unit') && isstruct(t.canonical_unit) && ~isempty(t.canonical_unit) ...
+            && isfield(t.canonical_unit, 'node') && ~isempty(t.canonical_unit.node)
+        m(char(t.node)) = char(t.canonical_unit.node);
+        m(['name:' char(t.name)]) = char(t.canonical_unit.node);
+    end
+end
+end
+
+function c = canonicalUnit(m, t)
+c = '';
+if isstruct(t) && isfield(t, 'node') && ~isempty(t.node) && isKey(m, char(t.node))
+    c = m(char(t.node));
+elseif isstruct(t) && isfield(t, 'name') && isKey(m, ['name:' char(t.name)])
+    c = m(['name:' char(t.name)]);
+end
+end
+
 function out = storedBindings(db)
 out = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, 'ontologies', {}, ...
-    'units', {}, 'resolved_at', {});
+    'units', {}, 'resolved_at', {}, 'field', {}, 'values', {});
 if ismember('stagedBindings', methods(db))
     b = db.stagedBindings().bindings;
     for k = 1:numel(b)
+        f = '';
+        v = {};
+        if isfield(b, 'field')
+            f = b(k).field;
+            v = b(k).values;
+        end
         out(end+1) = struct('variable', b(k).variable, 'kind', b(k).kind, ...
             'value_kind', b(k).value_kind, 'class', {b(k).class}, 'ontologies', {b(k).ontologies}, ...
-            'units', {b(k).units}, 'resolved_at', b(k).resolved_at); %#ok<AGROW>
+            'units', {b(k).units}, 'resolved_at', b(k).resolved_at, 'field', f, 'values', {v}); %#ok<AGROW>
     end
 end
 end
@@ -327,7 +368,8 @@ function R = registeredBinding(reg, v)
 % the registered binding of variable V: its subject_statement_bindings row
 % (value kind, directions, ontologies) and its unit_bindings row (source
 % units), as plain data for ndi.v2.writer.stagedBindings
-R = struct('found', false, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}});
+R = struct('found', false, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}}, ...
+    'values', {{}});
 for r = bindingRows(reg, 'subject_statement_bindings')
     row = r{1};
     if ~isfield(row, 'variable') || ~sameVariable(row.variable, v)
@@ -338,6 +380,15 @@ for r = bindingRows(reg, 'subject_statement_bindings')
     R.class = reshape(cellstr(row.class), 1, []);
     if isfield(row, 'ontology') && ~isempty(row.ontology)
         R.ontologies{end+1} = char(row.ontology);
+    end
+    if isfield(row, 'values') && ~isempty(row.values)
+        vals = row.values;
+        if isstruct(vals)
+            vals = num2cell(vals);
+        end
+        for k = 1:numel(vals)
+            R.values{end+1} = struct('node', char(vals{k}.node), 'name', char(vals{k}.name));
+        end
     end
     if isfield(row, 'additional_roots') && ~isempty(row.additional_roots)
         extra = row.additional_roots;

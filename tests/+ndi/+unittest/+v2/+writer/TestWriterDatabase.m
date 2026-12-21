@@ -233,6 +233,31 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyEqual(db.stagedTerms().listed, 1, 'it stays on the list');
         end
 
+        function testAStagedRelationNameIsAListedWidening(testCase)
+            % [adding a value to a fixed list is a widening] (Jess Haley,
+            % 2026-12-21): a relation's name takes a staged value, the
+            % widening is listed and submitted, and a release waits for it
+            db = testCase.Db;
+            testCase.assumeTrue(ismember('stagedBindings', methods(db)), ...
+                'the database keeps no staged-binding list (DID-matlab claude/writer-staged-terms)');
+            ndi.entity.create(db, struct('local_identifier', {'mouse_0001', 'mouse_0002'}), 'Type', 'organism');
+            row = struct('child', 'mouse_0001', 'parent', 'mouse_0002', 'relation', struct('name', 'grafted onto'));
+            r = ndi.relation.create(db, row);
+            testCase.verifyEqual(r.refusals(1).code, 'not in closed list');
+            testCase.verifyNotEmpty(r.refusals(1).hint, 'a binding refusal carries its hint');
+            r = ndi.relation.create(db, row, 'StagedTerms', ...
+                struct('label', 'grafted onto', 'definition', 'a tissue grafted onto another'), 'By', 'tester');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            b = db.stagedBindings().bindings;
+            testCase.verifyEqual({b.field}, {'relation'});
+            testCase.verifyEqual(b.values{1}.name, 'grafted onto');
+            sub = ndi.v2.suggestTerms(db);
+            testCase.verifyEqual(sub.bindings(1).field, 'relation');
+            testCase.verifyEqual(sub.bindings(1).documents, 1);
+            testCase.verifyError(@() db.createRelease('v1'), 'did2:database:stagedTerms');
+        end
+
         function testABatchWritesSeveralKindsInOneCommit(testCase)
             db = testCase.Db;
             rows = struct();

@@ -28,7 +28,9 @@ function sub = suggestTerms(where)
 %                   hold ([one contribution workflow for terms and
 %                   bindings], [a staged variable stages its binding],
 %                   [bindings can be staged]): variable, kind, value_kind,
-%                   class, units, ontologies, staged_by, staged_at, and
+%                   class, units, ontologies, `field` and `values` (a
+%                   value added to a fixed list: [adding a value to a fixed
+%                   list is a widening]), staged_by, staged_at, and
 %                   `documents` for a staged variable (how many current
 %                   documents use its label; NaN, not measured, for a
 %                   registered variable's binding)
@@ -116,8 +118,8 @@ end
 
 function out = bindingsOf(ctx, db, use)
 % the open staged bindings the registry does not yet hold
-out = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, 'units', {}, ...
-    'ontologies', {}, 'staged_by', {}, 'staged_at', {}, 'documents', {});
+out = struct('variable', {}, 'field', {}, 'kind', {}, 'value_kind', {}, 'class', {}, 'units', {}, ...
+    'ontologies', {}, 'values', {}, 'staged_by', {}, 'staged_at', {}, 'documents', {});
 if ~ismember('stagedBindings', methods(db))
     return;
 end
@@ -128,19 +130,30 @@ for k = 1:numel(b)
         continue;
     end
     n = NaN;
-    if isempty(x.variable.node)
-        n = numel(unique({use.uses(strcmp({use.uses.name}, x.variable.name)).id}));
+    field = '';
+    vals = {};
+    if isfield(x, 'field')
+        field = x.field;
+        vals = x.values;
     end
-    out(end+1) = struct('variable', x.variable, 'kind', x.kind, 'value_kind', x.value_kind, ...
-        'class', {x.class}, 'units', {x.units}, 'ontologies', {x.ontologies}, ...
-        'staged_by', x.staged_by, 'staged_at', x.staged_at, 'documents', n); %#ok<AGROW>
+    if isempty(field) && isempty(x.variable.node)
+        n = numel(unique({use.uses(strcmp({use.uses.name}, x.variable.name)).id}));
+    elseif ~isempty(vals) && all(cellfun(@(t) isempty(t.node), vals))
+        % a fixed-list widening of staged values: the documents holding them
+        names = cellfun(@(t) t.name, vals, 'UniformOutput', false);
+        n = numel(unique({use.uses(ismember({use.uses.name}, names)).id}));
+    end
+    out(end+1) = struct('variable', x.variable, 'field', field, 'kind', x.kind, ...
+        'value_kind', x.value_kind, 'class', {x.class}, 'units', {x.units}, ...
+        'ontologies', {x.ontologies}, 'values', {vals}, 'staged_by', x.staged_by, ...
+        'staged_at', x.staged_at, 'documents', n); %#ok<AGROW>
 end
 end
 
 function tf = covered(ctx, x)
 % does the loaded registry's binding admit all the staged binding states?
 tf = false;
-if isempty(x.variable.node) || ~isfield(ctx, 'binding')
+if isempty(x.variable.node) || ~isfield(ctx, 'binding') || (isfield(x, 'field') && ~isempty(x.field))
     return;
 end
 R = ctx.binding(x.variable);
@@ -151,6 +164,12 @@ tf = all(ismember(x.class, cellstr(R.class))) && all(ismember(lower(x.ontologies
 for k = 1:numel(x.units)
     u = x.units{k};
     tf = tf && any(cellfun(@(r) strcmpi(char(r.node), char(u.node)), R.units));
+end
+if isfield(x, 'values') && isfield(R, 'values')
+    for k = 1:numel(x.values)
+        u = x.values{k};
+        tf = tf && ~isempty(u.node) && any(cellfun(@(r) strcmpi(char(r.node), char(u.node)), R.values));
+    end
 end
 end
 
