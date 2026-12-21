@@ -35,10 +35,9 @@ function [ctx, db] = context(where)
 c = did2.schema.cache.shared();
 ix = did2.schema.termIndex();
 factors = unitFactors(c);
-c0 = did2.database.sessionLessKinds(c.schemaPath);
 % dataset-keyed: organisms, sessions, epochs, and the dataset-level kinds
 % ([dataset-level entities are keyed by dataset], Jess Haley, 2026-12-21)
-datasetTypes = [{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'}, reshape(c0.type_nodes, 1, [])];
+datasetTypes = ndi.v2.writer.datasetKeyedTypes(c.schemaPath);
 ctx = struct();
 ctx.scopeId = scopeId;
 ctx.findLocal = @(local, sid) findLocal(db, local, sid, datasetTypes);
@@ -59,7 +58,7 @@ ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 ctx.unitFactor = @(t) unitFactor(factors, t);
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
 ctx.placing = placingNodes(c);
-ctx.sessionLess = c0.type_nodes;
+ctx.datasetKeyed = datasetTypes;
 ctx.fileUid = @(f) fileUid(f);
 ctx.now = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z'''));
 ctx.by = '';

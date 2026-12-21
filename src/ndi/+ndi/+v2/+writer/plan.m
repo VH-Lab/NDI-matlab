@@ -70,10 +70,12 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             add)
 %     placing                 cellstr: relation nodes whose row places the
 %                             child in its parent's sessions
-%     sessionLess             cellstr: entity type nodes of the dataset-level
-%                             kinds (no session): keyed by dataset, as an
-%                             organism ([dataset-level entities are keyed by
-%                             dataset]); findLocal(LOCAL, '') finds them
+%     datasetKeyed            cellstr: the entity type nodes keyed by
+%                             dataset + local_identifier: organisms,
+%                             sessions, epochs and the dataset-level kinds
+%                             ([dataset-level entities are keyed by
+%                             dataset]; ndi.v2.writer.datasetKeyedTypes);
+%                             findLocal(LOCAL, '') finds them
 %     fileUid(PATH)           the uid an attached file is stored under
 %     now                     the timestamp new documents get
 %     by                      the default author
@@ -248,11 +250,11 @@ end
 function n = datasetTypes(ctx)
 % organisms, sessions and recording epochs are keyed by dataset +
 % local_identifier ([v2 writer design]), and so are the dataset-level kinds
-% (CTX.sessionLess: people, organizations, strains, ...; [dataset-level
-% entities are keyed by dataset], Jess Haley, 2026-12-21); every other
-% entity by its owning session (the node is how the type is compared:
-% [vocabulary nodes])
-n = [{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'}, reshape(ctx.sessionLess, 1, [])];
+% (people, organizations, strains, ...; [dataset-level entities are keyed
+% by dataset], Jess Haley, 2026-12-21): CTX.datasetKeyed
+% (ndi.v2.writer.datasetKeyedTypes); every other entity by its owning
+% session (the node is how the type is compared: [vocabulary nodes])
+n = reshape(ctx.datasetKeyed, 1, []);
 end
 
 function st = refuse(st, i, sheet, column, value, code, sentence)

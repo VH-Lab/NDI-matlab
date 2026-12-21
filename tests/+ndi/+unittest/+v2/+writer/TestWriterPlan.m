@@ -218,6 +218,32 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEqual(r.outcomes.create, 1);
         end
 
+        function testAStrainIsKeyedByDataset(testCase)
+            % [dataset-level entities are keyed by dataset] (Jess Haley,
+            % 2026-12-21) names strains: a strain has no owning session, so
+            % one strain is one entity across the dataset, keyed by dataset
+            % + local_identifier (ndi.v2.writer.datasetKeyedTypes)
+            testCase.verifyTrue(any(strcmp(ndi.v2.writer.datasetKeyedTypes(getenv('DID_SCHEMA_PATH')), ...
+                'NCIT:C14419')), 'Organism Strain is dataset-keyed');
+            spec = ndi.v2.writer.kindSpec('entity', 'Organism Strain');
+            testCase.verifyTrue(spec.datasetKeyed);
+            testCase.verifyFalse(any(strcmp({spec.main.path}, 'session')), 'no session column');
+            spec.fixed(1).value = struct('node', 'NCIT:C14419', 'name', 'Organism Strain');
+            strains = sheet('main', {'local_identifier', 'name'}, {'C57BL/6J', 'C57BL/6J'});
+            [r, w] = testCase.plan(part('strains', spec, strains));
+            testCase.verifyEmpty(r.refusals, 'no session and no placing document are needed');
+            testCase.verifyEqual(r.outcomes.create, 1);
+            testCase.verifyEqual(w.adds{1}.entity_type.node, 'NCIT:C14419');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(part('strains', spec, strains));
+            testCase.verifyEqual(r.outcomes.unchanged, 1, 'found again by dataset + local_identifier');
+            % a study stays keyed by its owning session: whether a study is
+            % dataset-level is open (Waltham-Data-Science/did-schema#610)
+            study = ndi.v2.writer.kindSpec('entity', 'Study');
+            testCase.verifyFalse(study.datasetKeyed);
+            testCase.verifyTrue(any(strcmp({study.main.path}, 'session')));
+        end
+
         function testARetractionListsItsDependents(testCase)
             testCase.seedMiceAndSession();
             rel = ndi.v2.writer.kindSpec('relation', 'alternative for');

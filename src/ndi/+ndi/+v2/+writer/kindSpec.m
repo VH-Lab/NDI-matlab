@@ -32,8 +32,9 @@ function spec = kindSpec(kind, varargin)
 %
 %   An entity type is keyed by dataset + local_identifier when it is an
 %   organism, a session, a recording epoch, or a dataset-level kind
-%   (session_less_kinds: [dataset-level entities are keyed by dataset],
-%   Jess Haley, 2026-12-21); every other type has a `session` column.
+%   (ndi.v2.writer.datasetKeyedTypes: session_less_kinds and strains;
+%   [dataset-level entities are keyed by dataset], Jess Haley, 2026-12-21);
+%   every other type has a `session` column.
 %
 %   Builder's choice: `data_type`, `source_data_type` and `external` are
 %   derived (left out).
@@ -70,8 +71,7 @@ switch spec.kind
         if ~isempty(a.type)
             t = boundTerm(c, 'entity', 'entity_type', a.type);
             spec.fixed(end+1) = struct('path', 'entity_type', 'value', t);
-            spec.datasetKeyed = any(strcmp(t.node, [{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'}, ...
-                reshape(sessionLessNodes(c), 1, [])]));
+            spec.datasetKeyed = any(strcmp(t.node, ndi.v2.writer.datasetKeyedTypes(c.schemaPath)));
             copts.session = ~spec.datasetKeyed;
         else
             copts.session = true;
@@ -216,11 +216,6 @@ for k = 1:numel(rows)
         end
     end
 end
-end
-
-function n = sessionLessNodes(c)
-k = did2.database.sessionLessKinds(c.schemaPath);
-n = k.type_nodes;
 end
 
 function v = fieldOr(s, name)
