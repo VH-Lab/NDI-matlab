@@ -218,6 +218,14 @@ restore = onCleanup(@() restoreTermModes(armed, prevCollect, isempty(before)));
 [doc, code, msg] = buildPlain(spec, fields, edges, id, ts, []);
 after = did2.build.unregisteredTerms();
 clear restore
+if isempty(code) && isstruct(doc)
+    % did2.build leaves an empty leaf out, so it writes {node: "", name:
+    % <label>} as {name: <label>}; a staged term is written with its empty
+    % node (did-schema docs/plans/did_v2_writer_spec.md section 10), the
+    % shape did2.database.sqlitedb.stagedTermsInUse reads and a release
+    % refuses
+    doc = withStagedNodes(doc, staged);
+end
 if ~isempty(code) || ~armed
     return;
 end
@@ -236,6 +244,49 @@ for k = 1:numel(after)
     msg = sprintf(['"%s": %s. Register it in DID-schema''s term registry first, or stage it ' ...
         '(did2:build:unregisteredTerm).'], a.field, a.reason);
     return;
+end
+end
+
+function x = withStagedNodes(x, labels)
+% every term written by a staged label alone ({name: <label>}, or a term
+% list whose node is absent) gets its empty node back, node first
+if iscell(x)
+    for k = 1:numel(x)
+        x{k} = withStagedNodes(x{k}, labels);
+    end
+    return;
+end
+if ~isstruct(x) || isempty(x)
+    return;
+end
+f = fieldnames(x);
+if isequal(sort(f), {'name'}) || isequal(sort(f), sort({'name'; 'node'}))
+    names = arrayfun(@(e) strtrim(char(e.name)), x, 'UniformOutput', false);
+    hasNode = isfield(x, 'node');
+    stagedHere = false(size(x));
+    for k = 1:numel(x)
+        noNode = ~hasNode || isempty(x(k).node);
+        stagedHere(k) = ischar(x(k).name) && noNode && any(strcmp(labels, names{k}));
+    end
+    if any(stagedHere)
+        y = x;
+        if ~hasNode
+            [y.node] = deal('');
+        end
+        for k = find(stagedHere(:)')
+            y(k).node = '';
+        end
+        x = orderfields(y, {'node', 'name'});
+    end
+    return;
+end
+for k = 1:numel(x)
+    for m = 1:numel(f)
+        v = x(k).(f{m});
+        if isstruct(v) || iscell(v)
+            x(k).(f{m}) = withStagedNodes(v, labels);
+        end
+    end
 end
 end
 
