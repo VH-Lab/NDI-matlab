@@ -1,0 +1,337 @@
+classdef TestHaleyWriterRows < matlab.unittest.TestCase
+%TESTHALEYWRITERROWS The Haley import's sessions, subjects and assertions through the v2 writer.
+%
+%   The first slice of VH-Lab/NDI-matlab#1463: ndi.setup.conv.haley.writerRows
+%   turns the import's session and subject tables into v2 writer rows, and
+%   the writer gives every document an id from its natural key, so
+%     - a re-run over the same source writes nothing and finds the same ids
+%       ([documents are versioned] (vii), "importers mint stable ids");
+%     - a corrected source row writes a new version of the same document,
+%       never a second one;
+%     - the same rows in another database of the same name mint the same ids.
+%   ndi.setup.conv.haley.writerImport previews the fixture and writes the
+%   refusal report, sorted by hint (Jess Haley, 2026-12-21, [the writer
+%   checks every row against its binding], on VH-Lab/NDI-matlab#1463).
+%
+%   Filtered when mksqlite, did2.build, the commit log or a v2 schema with
+%   `entity` is missing.
+
+    methods (TestClassSetup)
+        function needV2(testCase)
+            testCase.assumeTrue(~isempty(which('did2.build.document')), ...
+                'did2.build (DID-matlab V2) is not on the path');
+            schemaPath = getenv('DID_SCHEMA_PATH');
+            testCase.assumeTrue(~isempty(schemaPath) && ...
+                isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
+                'DID_SCHEMA_PATH does not hold a v2 schema with `entity`');
+        end
+    end
+
+    methods (Test)
+        function testRowsTranscribeTheImportsSubjectsAndAssertions(testCase)
+            [sessions, S, strains] = fixtureTables();
+            [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains);
+            testCase.verifyEqual(out.counts.sessions, 2);
+            testCase.verifyEqual(out.counts.subjects, 6);
+            % the sessions are dataset-keyed: no session column
+            ses = partWith(rows.entities, 'entity_type', 'NCIT:C67447');
+            testCase.verifyEqual(column(ses, 'local_identifier'), {'concentration_0001'; 'ecoli_0001'});
+            testCase.verifyFalse(any(strcmp(ses.rows.columns, 'session')));
+            % a worm (organism) is keyed by the dataset; a plate, a patch and a
+            % cohort by their session ([every entity row has a local identifier],
+            % [dataset-level entities are keyed by dataset])
+            worms = partWith(rows.entities, 'entity_type', 'COB:0000022');
+            testCase.verifyEqual(column(worms, 'local_identifier'), {'concentration_worm0451'});
+            testCase.verifyFalse(any(strcmp(worms.rows.columns, 'session')));
+            material = partWith(rows.entities, 'entity_type', 'BFO:0000040');
+            testCase.verifyEqual(sort(column(material, 'local_identifier')), sort({'concentration_assayPlate0011'; ...
+                'ecoli_plate0042'; 'ecoli_plate0042_patch0001'}), 'every plate, and a patch of LB alone');
+            testCase.verifyEqual(column(material, 'session'), {'concentration_0001'; 'ecoli_0001'; 'ecoli_0001'});
+            culture = partWith(rows.entities, 'entity_type', 'OBI:0001876');
+            testCase.verifyEqual(column(culture, 'local_identifier'), {'concentration_assayPlate0011_patch0001'});
+            testCase.verifyEqual(column(culture, 'notes'), {'seeded with OP50'}, 'description is the notes');
+            group = partWith(rows.entities, 'entity_type', 'NCIT:C43359');
+            testCase.verifyEqual(column(group, 'local_identifier'), {'concentration_assayPlate0011_worms'});
+
+            % each organism and culture states its session ([every subject
+            % states its session]); a plate or a cohort does not
+            pin = partWith(rows.relations, 'relation', 'RO:0000056');
+            testCase.verifyEqual(column(pin, 'child'), {'concentration_assayPlate0011_patch0001'; ...
+                'concentration_worm0451'});
+            testCase.verifyEqual(column(pin, 'child_session'), {'concentration_0001'; ''});
+            testCase.verifyEqual(column(pin, 'parent'), {'concentration_0001'; 'concentration_0001'});
+            testCase.verifyEqual(out.counts.participates_in, 2);
+
+            % stage 7, as assertionDocuments states it
+            mt = partWith(rows.statements, 'variable', 'EMPTY:0000354');
+            testCase.verifyEqual(column(mt, 'term.node'), {'EMPTY:0000321'; 'NCIT:C96141'}, ...
+                'an assay plate, and an E. coli plate a Petri Dish');
+            ct = partWith(rows.statements, 'variable', 'EMPTY:0000357');
+            testCase.verifyEqual(column(ct, 'entity'), {'concentration_assayPlate0011_patch0001'}, ...
+                'only a seeded patch is a bacterial patch');
+            testCase.verifyEqual(column(ct, 'entity_session'), {'concentration_0001'});
+            sp = partWith(rows.statements, 'variable', 'NCIT:C45293');
+            testCase.verifyEqual(column(sp, 'entity'), {'concentration_assayPlate0011_patch0001'; ...
+                'concentration_assayPlate0011_worms'}, 'no strain document: the species is stated');
+            testCase.verifyEqual(column(sp, 'term.node'), {'NCBITaxon:562'; 'NCBITaxon:6239'});
+            testCase.verifyEqual(column(sp, 'distributive'), {''; 'true'}, 'distributive on a cohort');
+            sx = partWith(rows.statements, 'variable', 'PATO:0000047');
+            testCase.verifyEqual(column(sx, 'entity'), {'concentration_assayPlate0011_worms'});
+            testCase.verifyEqual(column(sx, 'term.node'), {'PATO:0001340'});
+            lg = partWith(rows.statements, 'valueKind', 'logical');
+            testCase.verifyEqual(column(lg, 'variable.node'), {'EMPTY:0000314'; 'NCIT:C91063'});
+            testCase.verifyEqual(column(lg, 'logical.logical'), {'false'; 'false'});
+            testCase.verifyEqual(column(lg, 'notes'), {'no contrast video'; 'Prepared but not filmed: no video.'}, ...
+                'the exclusion carries its day''s note (decision #73)');
+            ln = partWith(rows.statements, 'valueKind', 'length');
+            testCase.verifyEqual(column(ln, 'variable.node'), {'NCIT:C45786'; 'PATO:0001334'});
+            testCase.verifyEqual(column(ln, 'length.source_numeric'), {10; 3});
+            testCase.verifyEqual(column(ln, 'length.source_unit.node'), {'om:millimetre'; 'om:millimetre'}, ...
+                'the writer converts to metres through the registry');
+            testCase.verifyEqual(ln.sheets.name, 'conditions');
+            testCase.verifyEqual(ln.sheets.cells(:, 1), column(ln, '@row'), 'one condition per target');
+            testCase.verifyEqual(ln.sheets.cells(:, 3), {'EMPTY:0000298'; 'EMPTY:0000298'});
+            testCase.verifyEqual(ln.sheets.cells(:, 5), {'EMPTY:0000299'; 'EMPTY:0000299'});
+            testCase.verifyEqual(out.counts.term, 6);
+            testCase.verifyEqual(out.counts.logical, 2);
+            testCase.verifyEqual(out.counts.length, 2);
+            testCase.verifyNumElements(out.skipped, 2, 'two subjects with no strain document');
+            testCase.verifyEqual(size(out.parts, 2), 2);
+            testCase.verifyEqual(size(out.parts, 1), numel(rows.entities) + numel(rows.relations) ...
+                + numel(rows.statements), 'the legend names every part');
+        end
+
+        function testAKnownStrainIsAnInstanceOfRelation(testCase)
+            [sessions, S, strains] = fixtureTables();
+            ids = containers.Map({'OP50', 'N2'}, {ndi.ido.unique_id(), ndi.ido.unique_id()});
+            [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, 'StrainIds', ids);
+            io = partWith(rows.relations, 'relation', 'EMPTY:0000382');
+            testCase.verifyEqual(column(io, 'child'), {'concentration_assayPlate0011_patch0001'; ...
+                'concentration_assayPlate0011_worms'});
+            testCase.verifyEqual(column(io, 'parent_id'), {ids('OP50'); ids('N2')});
+            testCase.verifyEqual(column(io, 'distributive'), {''; 'true'});
+            testCase.verifyEmpty(partWith(rows.statements, 'variable', 'NCIT:C45293'), ...
+                'the species is the strain''s, not repeated (decision #112)');
+            testCase.verifyEqual(out.counts.instance_of, 2);
+            testCase.verifyEmpty(out.skipped);
+        end
+
+        function testAReRunWritesTheSameIdsAndNoDuplicates(testCase)
+            testCase.needDatabase();
+            db = testCase.newDb('haley.sqlite');
+            rows = placeableRows();
+            r1 = ndi.v2.batch(db, rows, 'By', 'test');
+            testCase.verifyEmpty(r1.refusals);
+            testCase.assertTrue(r1.committed);
+            n = db.count();
+            testCase.verifyEqual(n, numel(r1.per_row), 'one document per row');
+            testCase.verifyEqual(r1.outcomes.create, numel(r1.per_row));
+            % the same source again: every key found, nothing written
+            r2 = ndi.v2.batch(db, rows, 'By', 'test');
+            testCase.verifyEmpty(r2.refusals);
+            testCase.verifyEqual(r2.outcomes.unchanged, numel(r2.per_row));
+            testCase.verifyEqual(r2.outcomes.create, 0);
+            testCase.verifyEqual(db.count(), n, 'no duplicates');
+            testCase.verifyEqual({r2.per_row.id}, {r1.per_row.id}, 'the same ids');
+            testCase.verifyNumElements(db.commits(), 1, 'a re-run that writes nothing records no commit');
+        end
+
+        function testACorrectionIsANewVersionOfTheSameDocument(testCase)
+            testCase.needDatabase();
+            db = testCase.newDb('haley.sqlite');
+            [rows, S] = placeableRows();
+            r1 = ndi.v2.batch(db, rows);
+            testCase.assertTrue(r1.committed);
+            n = db.count();
+            % the source corrects a worm's name and a patch's description
+            S.name{strcmp(S.local_identifier, 'concentration_worm0451')} = 'Worm 451';
+            S.description{strcmp(S.local_identifier, 'concentration_assayPlate0011_patch0001')} = 'seeded with OP50 (corrected)';
+            rows = placeableRows(S);
+            r = ndi.v2.batch(db, rows, 'Preview', true, 'Reason', 'source corrected');
+            testCase.verifyEqual(r.outcomes.new_version, 2);
+            testCase.verifyEqual(db.count(), n, 'a preview writes nothing');
+            r = ndi.v2.batch(db, rows);
+            testCase.verifyEqual({r.refusals.code}, {'no reason', 'no reason'}, ...
+                'a new version needs a reason');
+            testCase.verifyFalse(r.committed);
+            r = ndi.v2.batch(db, rows, 'Reason', 'source corrected', 'By', 'test');
+            testCase.verifyEmpty(r.refusals);
+            testCase.assertTrue(r.committed);
+            testCase.verifyEqual(r.outcomes.new_version, 2);
+            testCase.verifyEqual(db.count(), n, 'a correction adds no document');
+            testCase.verifyEqual({r.per_row.id}, {r1.per_row.id}, 'the same ids');
+            worm = r.per_row(strcmp({r.per_row.outcome}, 'new version'));
+            for k = 1:numel(worm)
+                testCase.verifyEqual(db.currentVersion(worm(k).id), 2);
+            end
+        end
+
+        function testTheSameRowsInAnotherDatabaseMintTheSameIds(testCase)
+            % ids come from the keys, not from chance: the same dataset
+            % imported on another machine gets the same ids (writer spec 4.2)
+            testCase.needDatabase();
+            a = ndi.v2.batch(testCase.newDb('haley.sqlite'), placeableRows());
+            b = ndi.v2.batch(testCase.newDb('haley.sqlite'), placeableRows());
+            testCase.assertTrue(a.committed && b.committed);
+            testCase.verifyEqual({b.per_row.id}, {a.per_row.id});
+        end
+
+        function testAPlateOrACohortWaitsForThePlacementQuestion(testCase)
+            % The writer refuses a new entity keyed by its session unless the
+            % same call places it in that session (writer spec Q1/Q5, NOT
+            % decided: the session-index question). A plate (material entity)
+            % or a cohort (Group) cannot state "participates in" (its binding
+            % takes organisms, cell cultures and devices), so on its own
+            % neither can be written yet. The preview says so, row by row,
+            % and writes nothing.
+            testCase.needDatabase();
+            db = testCase.newDb('haley.sqlite');
+            [sessions, S, strains] = fixtureTables();
+            rows = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains);
+            f = [tempname '.md'];
+            testCase.addTeardown(@() deleteIf(f));
+            [out, r] = ndi.v2.previewReport(db, rows, f);
+            testCase.verifyFalse(r.committed);
+            testCase.verifyEqual(db.count(), 0, 'a preview writes nothing');
+            notPlaced = r.refusals(strcmp({r.refusals.code}, 'not placed'));
+            testCase.verifyNumElements(notPlaced, 4, ...
+                'two plates, the patch of LB alone and the cohort');
+            testCase.verifyEqual(unique({notPlaced.column}), {'session'});
+            testCase.verifyEqual(sum([out.groups.count]), numel(r.refusals));
+            testCase.verifyTrue(isfile(f));
+            testCase.verifySubstring(fileread(f), 'not placed');
+        end
+
+        function testWriterImportPreviewsTheFixture(testCase)
+            % the whole step over TestHaleyRecordings' synthetic source: list
+            % the sessions and subjects, build the rows, preview them against
+            % an empty database and write the report; nothing is kept
+            testCase.needDatabase();
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+            ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
+            f = fullfile(root, 'out', 'preview.md');
+            result = ndi.setup.conv.haley.writerImport(root, 'Sessions', "concentration_0001", ...
+                'ReportFile', f, 'OutputRoot', fullfile(root, 'haley_V2'));
+            testCase.verifyTrue(isfile(f));
+            testCase.verifyFalse(result.report.committed);
+            testCase.verifyEqual(result.counts.subjects, height(result.subjects));
+            testCase.verifyEqual(result.preview.refusals, numel(result.report.refusals));
+            testCase.verifyEqual(sum([result.preview.groups.count]), result.preview.refusals, ...
+                'every refusal is in one group');
+            main = result.report.rows(strcmp({result.report.rows.sheet}, 'main'));
+            testCase.verifyGreaterThan(sum([main.rows]), height(result.subjects), ...
+                'the denominator: every row previewed');
+            testCase.verifyFalse(isfolder(fullfile(root, 'haley_V2', 'concentration')), ...
+                'no session folder is written');
+            txt = fileread(f);
+            testCase.verifySubstring(txt, '## Denominators');
+            testCase.verifySubstring(txt, '## Parts');
+        end
+
+        function testWritingNeedsADatabase(testCase)
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+            ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
+            testCase.verifyError(@() ndi.setup.conv.haley.writerImport(root, 'Preview', false, ...
+                'Sessions', "concentration_0001", 'ReportFile', fullfile(root, 'p.md')), ...
+                'ndi:setup:conv:haley:noWhere');
+        end
+    end
+
+    methods
+        function needDatabase(testCase)
+            testCase.assumeTrue(~isempty(which('mksqlite')), 'mksqlite is not on the path');
+            testCase.assumeTrue(ismember('commitBatch', methods('did2.database.sqlitedb')), ...
+                'the database has no commitBatch (DID-matlab V2 after the writer)');
+        end
+
+        function db = newDb(testCase, name)
+            d = tempname;
+            mkdir(d);
+            db = did2.database.sqlitedb(fullfile(d, name));
+            testCase.addTeardown(@() rmdir(d, 's'));
+            testCase.addTeardown(@() db.close());
+        end
+    end
+end
+
+% ---------------------------------------------------------------------------
+
+function [sessions, S, strains] = fixtureTables()
+% one C. elegans day (marked include = no, with its note) and one E. coli day
+sessions = table({'concentration_0001'; 'ecoli_0001'}, {'Concentration, experiment 1'; 'E. coli, experiment 1'}, ...
+    {'notebook 3'; ''}, [false; true], {'no contrast video'; ''}, ...
+    'VariableNames', {'local_identifier', 'name', 'description', 'include', 'notes'});
+c = 'concentration_0001';
+e = 'ecoli_0001';
+S = table({c; c; c; c; e; e}, ...
+    {'assay_plate'; 'patch'; 'cohort'; 'worm'; 'plate'; 'patch'}, ...
+    {'concentration_assayPlate0011'; 'concentration_assayPlate0011_patch0001'; ...
+     'concentration_assayPlate0011_worms'; 'concentration_worm0451'; 'ecoli_plate0042'; ...
+     'ecoli_plate0042_patch0001'}, ...
+    {'Assay Plate 0011'; 'Patch 0001 on Assay Plate 0011'; 'Worms on Assay Plate 0011'; ...
+     'Worm 0451'; 'Plate 0042'; 'Patch 0001 on Plate 0042'}, ...
+    {''; 'seeded with OP50'; ''; ''; ''; 'LB alone'}, ...
+    {'material'; 'culture'; 'group'; 'organism'; 'material'; 'material'}, ...
+    {''; ''; 'N2'; 'N2'; ''; ''}, ...
+    {''; 'OP50'; ''; ''; ''; ''}, ...
+    [true; false; false; false; false; false], ...
+    [false; true; true; true; true; true], ...
+    [NaN; 3; NaN; NaN; NaN; NaN], ...
+    [10; NaN; NaN; NaN; NaN; NaN], ...
+    'VariableNames', {'session', 'kind', 'local_identifier', 'name', 'description', 'type', ...
+    'strain', 'bacteria', 'exclude', 'filmed', 'lawn_diameter_mm', 'lawn_spacing_mm'});
+strains = {struct('key', 'OP50', 'name', 'OP50', 'species', ...
+               struct('node', 'NCBITaxon:562', 'name', 'Escherichia coli')), ...
+           struct('key', 'N2', 'name', 'N2', 'species', ...
+               struct('node', 'NCBITaxon:6239', 'name', 'Caenorhabditis elegans'), ...
+               'biological_sex', struct('node', 'PATO:0001340', 'name', 'hermaphrodite'))};
+end
+
+function [rows, S] = placeableRows(S)
+% the subjects the writer can place today (a worm and a seeded patch: each
+% states "participates in" its session), their session and their term
+% assertions; no target design (its variables have no binding yet)
+[sessions, S0, strains] = fixtureTables();
+if nargin < 1
+    S = S0(ismember(S0.type, {'organism', 'culture'}), :);
+    S.lawn_diameter_mm(:) = NaN;
+end
+rows = ndi.setup.conv.haley.writerRows(sessions(1, :), S, 'Strains', strains);
+end
+
+function p = partWith(items, what, node)
+% the part whose spec fixes WHAT (entity_type, relation, variable) to NODE,
+% or whose value kind is NODE (WHAT 'valueKind'); [] when none
+p = [];
+for k = 1:numel(items)
+    spec = items{k}.spec;
+    if strcmp(what, 'valueKind')
+        if strcmp(spec.valueKind, node) && ~any(strcmp({spec.fixed.path}, 'variable'))
+            p = items{k};
+            return;
+        end
+        continue;
+    end
+    at = find(strcmp({spec.fixed.path}, what), 1);
+    if ~isempty(at) && strcmp(spec.fixed(at).value.node, node)
+        p = items{k};
+        return;
+    end
+end
+end
+
+function v = column(p, name)
+at = find(strcmp(p.rows.columns, name), 1);
+assert(~isempty(at), 'no column %s', name);
+v = p.rows.cells(:, at);
+end
+
+function deleteIf(f)
+if isfile(f)
+    delete(f);
+end
+end
