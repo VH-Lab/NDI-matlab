@@ -47,7 +47,7 @@ on:
   # Soph no longer runs when its test changes, only when THIS file does.
   # workflow_dispatch is not offered (this file is not on the default
   # branch), so to run Soph by hand, bump the token below and push.
-  #   soph-run-token: 1
+  #   soph-run-token: 2
   push:
     paths:
       - '.github/workflows/test-eta-migrate-soph.yml'
