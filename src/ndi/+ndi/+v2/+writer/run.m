@@ -35,6 +35,12 @@ function report = run(where, parts, varargin)
 %   InputFile's name and SHA-256, Call) is passed to commitBatch, which
 %   writes one log row and links every version it writes to it.
 %
+%   STAGED TERMS (did-schema docs/plans/did_v2_writer_spec.md section 10):
+%   the staged terms the plan uses (REPORT.staged_terms: label, definition,
+%   ontology, node) go to commitBatch's 'StagedTerms', so the database's
+%   staged-term list gains them, with who staged them and when, in the same
+%   transaction; ndi.v2.suggestTerms reads the list.
+%
 %   REPORT is ndi.v2.writer.plan's, with `committed` true only when the
 %   transaction committed, `commit_id`, and `database` (commitBatch's own
 %   report, when it ran).
@@ -79,7 +85,21 @@ if ~isempty(o.InputFile)
     prov.input_name = [n e];
     prov.input_sha256 = ndi.v2.writer.sha256hex(char(o.InputFile), true);
 end
-r = db.commitBatch(adds, ups, writes.retracts, 'Provenance', prov);
+batchArgs = {'Provenance', prov};
+if ~isempty(report.staged_terms)
+    % the staged terms go on the database's staged-term list in the same
+    % transaction (did-schema docs/plans/did_v2_writer_spec.md section 10)
+    if ~ismember('stagedTerms', methods(db))
+        report.refusals(end+1) = struct('part', '', 'row', 0, 'sheet', '', 'column', 'StagedTerms', ...
+            'value', strjoin({report.staged_terms.label}, ', '), 'code', 'no staged-term list', ...
+            'sentence', ['This database keeps no staged-term list (DID-matlab without ' ...
+                         'did2.database.sqlitedb.stagedTerms), so the staged terms cannot be recorded.']);
+        return;
+    end
+    batchArgs = [batchArgs, {'StagedTerms', rmfield(report.staged_terms, ...
+        {'listed', 'fields', 'rows', 'similar'})}];
+end
+r = db.commitBatch(adds, ups, writes.retracts, batchArgs{:});
 report.database = r;
 report.committed = r.committed;
 report.commit_id = r.commit_id;

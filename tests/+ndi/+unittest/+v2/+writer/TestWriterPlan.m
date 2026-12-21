@@ -18,6 +18,11 @@ classdef TestWriterPlan < matlab.unittest.TestCase
 %   rule (a new session-keyed entity must be placed by the same call) is the
 %   spec's recommendation, not a decision.
 %
+%   Staged terms (spec section 10): a term the registry does not hold
+%   passes only when the call stages it, is written as {node: "", name:
+%   <label>}, and is reported with the fields and rows that use it and the
+%   registered terms like it; one label holds one definition.
+%
 %   Filtered when did2.build or a v2 schema with `entity` is missing.
 
     properties
@@ -262,6 +267,79 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEmpty(r.refusals);
             testCase.verifyEqual(r.staged_terms(1).label, 'my odd mouse');
             testCase.verifyEqual(w.adds{1}.term.node, '', 'a staged term is {node: "", name: label}');
+        end
+
+        function testAStagedTermIsReportedWithItsFieldsAndRows(testCase)
+            % writer spec section 10: the staged terms the plan uses, the
+            % fields and rows using each, as the database's list keeps them
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, ...
+                {'mouse_0001', 'species', 'my odd mouse'; 'mouse_0002', 'species', 'my odd mouse'});
+            staged = struct('label', 'my odd mouse', 'definition', 'a mouse we cannot name yet', ...
+                'ontology', 'NCBITaxon', 'node', '');
+            [r, w] = testCase.plan(part('statements', sp, rows), 'StagedTerms', staged);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(r.staged_terms, 1, 'one entry per staged label');
+            e = r.staged_terms(1);
+            testCase.verifyEqual({e.label, e.definition, e.ontology, e.node}, ...
+                {'my odd mouse', 'a mouse we cannot name yet', 'NCBITaxon', ''});
+            testCase.verifyFalse(e.listed, 'not yet on the database''s staged-term list');
+            testCase.verifyEqual(e.fields, {'term'});
+            testCase.verifyEqual(e.rows, {'statements:1', 'statements:2'});
+            testCase.verifyNumElements(w.adds, 2);
+            testCase.verifyEqual(cellfun(@(b) b.term.node, w.adds, 'UniformOutput', false), {'', ''});
+            % a staged label the call does not use is not reported
+            staged(2) = struct('label', 'unused', 'definition', 'x', 'ontology', '', 'node', '');
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', staged);
+            testCase.verifyEqual({r.staged_terms.label}, {'my odd mouse'});
+        end
+
+        function testAnUnregisteredTermNamesRegisteredTermsLikeIt(testCase)
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, {'mouse_0001', 'species', 'body mass'});
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry', 'a synonym is not the registered term');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, '"Body Weight" (NCIT:C81328, synonym match)'), ...
+                r.refusals(1).sentence);
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', ...
+                struct('label', 'body mass', 'definition', 'the mass of the body'));
+            testCase.verifyEmpty(r.refusals, 'staging is not refused for a near match: it is shown');
+            testCase.verifyEqual(r.staged_terms(1).similar(1).node, 'NCIT:C81328');
+            testCase.verifyEqual(r.staged_terms(1).similar(1).match, 'synonym');
+        end
+
+        function testAStagedTermIsWrittenWithNoNode(testCase)
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.node', 'term.name'}, ...
+                {'mouse_0001', 'species', 'EMPTY:9999999', 'my odd mouse'});
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', ...
+                struct('label', 'my odd mouse', 'definition', 'a mouse we cannot name yet', 'node', 'EMPTY:9999999'));
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'leave .node blank'), r.refusals(1).sentence);
+            testCase.verifyEmpty(r.staged_terms);
+        end
+
+        function testOneLabelHoldsOneDefinition(testCase)
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, {'mouse_0001', 'species', 'my odd mouse'});
+            two = struct('label', {'my odd mouse', 'my odd mouse'}, 'definition', {'one meaning', 'another'});
+            testCase.verifyError(@() testCase.plan(part('statements', sp, rows), 'StagedTerms', two), ...
+                'ndi:v2:writer:badStagedTerm');
+            % the database already holds the label: its definition must agree
+            stored = struct('label', 'my odd mouse', 'definition', 'a mouse we cannot name yet');
+            testCase.Ctx = ndi.unittest.v2.writer.fakeContext(testCase.Store, stored);
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', stored);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.staged_terms(1).listed);
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', ...
+                struct('label', 'my odd mouse', 'definition', 'some other mouse'));
+            testCase.verifyEqual(r.refusals(1).code, 'staged differently');
+            testCase.verifyEqual(r.refusals(1).row, 1);
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'a mouse we cannot name yet'));
         end
 
         function testARowAttachesAFile(testCase)

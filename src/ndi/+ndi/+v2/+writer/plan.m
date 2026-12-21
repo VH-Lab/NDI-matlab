@@ -46,11 +46,18 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             an edge to ID
 %     terms(T)                [OK, TERM, WHY]: is T ({node, name}) in the
 %                             term registry; TERM with both halves filled
+%     stagedTerms()           the database's staged-term list: a struct
+%                             array with at least `label`, `definition`
+%                             (optional; none when absent)
+%     similar(LABEL)          registered terms like LABEL, best first
+%                             (ndi.v2.writer.similarTerms; optional)
 %     unitFactor(T)           [FACTOR, OK]: the factor of the unit T to
 %                             its canonical unit (the registry's `factor`)
-%     build(SPEC, FIELDS, EDGES, ID, TS, BODY)  [DOC, CODE, MSG]: the built,
-%                             validated document (BODY: the @file body's
-%                             options, [] for a row's own document)
+%     build(SPEC, FIELDS, EDGES, ID, TS, BODY, STAGED)  [DOC, CODE, MSG]:
+%                             the built, validated document (BODY: the @file
+%                             body's options, [] for a row's own document;
+%                             STAGED: the labels the call stages, which the
+%                             build accepts as {node: "", name: <label>})
 %     placing                 cellstr: relation nodes whose row places the
 %                             child in its parent's sessions
 %     sessionLess             cellstr: entity type nodes of the dataset-level
@@ -74,7 +81,11 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 changed (path, old, new), dependents, documents (ids)
 %     refusals    one per problem: part, row, sheet, column, value, code,
 %                 sentence
-%     staged_terms  label, definition, rows using it
+%     staged_terms  one per staged term the plan uses: label, definition,
+%                 ontology, node (as staged), listed (already on the
+%                 database's staged-term list), fields (the field paths
+%                 using it), rows ('<part>:<row>' using it), similar
+%                 (registered terms like it: ndi.v2.writer.similarTerms)
 %     documents   counts by class of what a commit would write
 %     committed   false (ndi.v2.writer.run sets it)
 %   WRITES: `adds` (bodies), `updates` (struct: doc, BasedOn, Reason, By),
@@ -138,6 +149,15 @@ for k = 1:numel(opts.StagedTerms)
         error('ndi:v2:writer:badStagedTerm', ...
             'Staged term %d needs a label and a definition (spec section 10).', k);
     end
+    for m = 1:k-1
+        u = opts.StagedTerms(m);
+        if strcmp(strtrim(char(u.label)), strtrim(char(t.label))) && ...
+                ~strcmp(strtrim(char(u.definition)), strtrim(char(t.definition)))
+            error('ndi:v2:writer:badStagedTerm', ...
+                'Staged terms %d and %d give "%s" two definitions; one label holds one meaning.', ...
+                m, k, strtrim(char(t.label)));
+        end
+    end
 end
 end
 
@@ -153,7 +173,17 @@ st.refusals = struct('part', {}, 'row', {}, 'sheet', {}, 'column', {}, 'value', 
 st.sheetRows = struct('part', {}, 'sheet', {}, 'rows', {});
 st.entityIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 st.idIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
-st.staged = struct('label', {}, 'definition', {}, 'rows', {});
+st.staged = emptyStaged();
+st.stagedLabels = cellfun(@(x) strtrim(char(x)), {opts.StagedTerms.label}, 'UniformOutput', false);
+st.storedStaged = struct('label', {}, 'definition', {});
+if isfield(ctx, 'stagedTerms')
+    st.storedStaged = ctx.stagedTerms();
+end
+end
+
+function s = emptyStaged()
+s = struct('label', {}, 'definition', {}, 'ontology', {}, 'node', {}, 'listed', {}, ...
+    'fields', {}, 'rows', {}, 'similar', {});
 end
 
 function r = blankRow()
@@ -482,7 +512,7 @@ if st.R(i).refused
     return;
 end
 placeholder = '0000000000000000_0000000000000000';
-[body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, []);
+[body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], st.stagedLabels);
 if ~isempty(code)
     st = refuse(st, i, 'main', '', '', 'invalid', msg);
     return;
@@ -614,22 +644,73 @@ if ok
     t = filled;
     return;
 end
-labels = {st.opts.StagedTerms.label};
-hit = find(strcmp(cellfun(@(x) strtrim(char(x)), labels, 'UniformOutput', false), name), 1);
-if isempty(node) && ~isempty(hit)
-    t = struct('node', '', 'name', name);
-    s = find(strcmp({st.staged.label}, name), 1);
-    if isempty(s)
-        st.staged(end+1) = struct('label', name, ...
-            'definition', char(st.opts.StagedTerms(hit).definition), 'rows', {{}});
-        s = numel(st.staged);
+fieldPath = col.term;
+if ~strcmp(sheet, 'main')
+    fieldPath = [sheet '.' col.term];
+end
+hit = find(strcmp(st.stagedLabels, name), 1);
+if isempty(node) && ~isempty(name) && ~isempty(hit)
+    % a staged term: written as {node: "", name: <label>} (spec section 10)
+    [st, s] = stagedEntry(st, name, st.opts.StagedTerms(hit));
+    rowText = sprintf('%s:%d', st.parts(st.R(i).part).label, st.R(i).row);
+    st.staged(s).rows{end+1} = rowText;
+    if ~any(strcmp(st.staged(s).fields, fieldPath))
+        st.staged(s).fields{end+1} = fieldPath;
     end
-    st.staged(s).rows{end+1} = sprintf('%s:%d', st.parts(st.R(i).part).label, st.R(i).row);
+    at = find(strcmp({st.storedStaged.label}, name), 1);
+    if ~isempty(at) && ~strcmp(strtrim(char(st.storedStaged(at).definition)), st.staged(s).definition)
+        % one label, one meaning: the document holds the label alone
+        st = refuse(st, i, sheet, col.term, name, 'staged differently', ...
+            sprintf(['%s: "%s" is already staged in this database as "%s"; this call stages it ' ...
+                     'as "%s". Use that definition, or stage the new meaning under another label.'], ...
+                    col.term, name, strtrim(char(st.storedStaged(at).definition)), st.staged(s).definition));
+        t = [];
+        return;
+    end
+    t = struct('node', '', 'name', name);
     return;
 end
+hint = '';
+if ~isempty(name) && isfield(st.ctx, 'similar')
+    sim = st.ctx.similar(name);
+    if ~isempty(sim)
+        hint = [' Registered terms like it: ' strjoin(arrayfun(@(x) sprintf('"%s" (%s, %s match)', ...
+            x.name, x.node, x.match), sim, 'UniformOutput', false), '; ') '.'];
+    end
+end
+how = 'Use a registered term, or stage it (StagedTerms: label and definition).';
+if ~isempty(node) && ~isempty(hit)
+    how = ['A staged term is written with no node: leave .node blank (the candidate node ' ...
+           'goes in StagedTerms.node).'];
+end
 st = refuse(st, i, sheet, col.term, strtrim([node ' ' name]), 'not in registry', ...
-    sprintf('%s: %s. Use a registered term, or stage it (StagedTerms: label and definition).', col.term, why));
+    sprintf('%s: %s. %s%s', col.term, why, how, hint));
 t = [];
+end
+
+function [st, s] = stagedEntry(st, label, given)
+% the report's entry for a staged label, made on its first use
+s = find(strcmp({st.staged.label}, label), 1);
+if ~isempty(s)
+    return;
+end
+opt = @(f) optText(given, f);
+sim = struct('node', {}, 'name', {}, 'match', {}, 'via', {});
+if isfield(st.ctx, 'similar')
+    sim = st.ctx.similar(label);
+end
+st.staged(end+1) = struct('label', label, 'definition', strtrim(char(given.definition)), ...
+    'ontology', opt('ontology'), 'node', opt('node'), ...
+    'listed', any(strcmp({st.storedStaged.label}, label)), ...
+    'fields', {{}}, 'rows', {{}}, 'similar', {sim});
+s = numel(st.staged);
+end
+
+function v = optText(s, f)
+v = '';
+if isfield(s, f) && ~isempty(s.(f))
+    v = strtrim(char(s.(f)));
+end
 end
 
 function [fields, st] = deriveCanonical(st, i, spec, fields)
@@ -740,7 +821,8 @@ st.idIndex(id) = i;
 if strcmp(st.opts.Mode, 'retract')
     return;
 end
-[body, code, msg] = st.ctx.build(st.parts(st.R(i).part).spec, fields, cell(0, 3), id, st.ctx.now, []);
+[body, code, msg] = st.ctx.build(st.parts(st.R(i).part).spec, fields, cell(0, 3), id, st.ctx.now, [], ...
+    st.stagedLabels);
 if ~isempty(code)
     st = refuse(st, i, 'main', '', '', 'invalid', msg);
     return;

@@ -12,6 +12,14 @@ function [ctx, db] = context(where)
 %   epochs), is the dataset's id, the session's id for a session alone, or
 %   the database file's name for a bare database.
 %
+%   STAGED TERMS (did-schema docs/plans/did_v2_writer_spec.md section 10):
+%   CTX.stagedTerms() reads the database's staged-term list
+%   (did2.database.sqlitedb.stagedTerms; empty when the database predates
+%   it); CTX.similar(LABEL) the registered terms like LABEL
+%   (ndi.v2.writer.similarTerms); CTX.build's seventh argument is the
+%   labels the call stages, which did2.build then accepts as {node: "",
+%   name: <label>} while TermRegistry stays the check for every other term.
+%
 %   See also ndi.v2.writer.plan, ndi.v2.writer.run.
 
 [db, scopeId] = openDb(where);
@@ -30,8 +38,11 @@ ctx.currentVersion = @(id) db.currentVersion(id);
 ctx.candidates = @(kind, id) candidates(db, kind, id);
 ctx.dependents = @(id) db.searchIds(did2.query('', 'depends_on', '*', id));
 ctx.terms = @(t) termCheck(ix, t);
+ctx.stagedTerms = @() storedStaged(db);
+regTerms = registryTerms(c);
+ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 ctx.unitFactor = @(t) unitFactor(factors, t);
-ctx.build = @(spec, fields, edges, id, ts, body) build(spec, fields, edges, id, ts, body);
+ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
 ctx.placing = placingNodes(c);
 ctx.sessionLess = c0.type_nodes;
 ctx.fileUid = @(f) fileUid(f);
@@ -157,7 +168,61 @@ elseif isstruct(t) && isfield(t, 'name') && isKey(m, ['name:' char(t.name)])
 end
 end
 
-function [doc, code, msg] = build(spec, fields, edges, id, ts, body)
+function [doc, code, msg] = build(spec, fields, edges, id, ts, body, staged)
+% STAGED: the labels the call stages. did2.build's TermRegistry check stays
+% on for every other term: while it builds, unregistered terms are collected
+% instead of thrown, and any that is not a staged label ({node: "", name:
+% <label>}) refuses the row as the armed check would have
+if nargin < 7
+    staged = {};
+end
+if ~isempty(staged) && isempty(body)
+    [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, staged);
+    return;
+end
+[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body);
+end
+
+function [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, staged)
+armed = did2.schema.cache.strictMode('TermRegistry');
+before = did2.build.unregisteredTerms();
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+did2.schema.cache.strictMode('TermRegistry', false);
+restore = onCleanup(@() restoreTermModes(armed, prevCollect, isempty(before)));
+[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, []);
+after = did2.build.unregisteredTerms();
+clear restore
+if ~isempty(code) || ~armed
+    return;
+end
+for k = 1:numel(after)
+    a = after(k);
+    was = before(strcmp({before.name}, a.name) & strcmp({before.node}, a.node) & ...
+        strcmp({before.field}, a.field));
+    if ~isempty(was) && was(1).count >= a.count
+        continue;   % recorded before this build
+    end
+    if isempty(strtrim(char(a.node))) && any(strcmp(staged, strtrim(char(a.name))))
+        continue;   % a staged label
+    end
+    doc = [];
+    code = 'invalid';
+    msg = sprintf(['"%s": %s. Register it in DID-schema''s term registry first, or stage it ' ...
+        '(did2:build:unregisteredTerm).'], a.field, a.reason);
+    return;
+end
+end
+
+function restoreTermModes(armed, prevCollect, wasEmpty)
+did2.schema.cache.strictMode('TermRegistry', armed);
+did2.build.unregisteredTerms('-collect', prevCollect);
+if wasEmpty && ~prevCollect
+    % nothing was collected before: leave nothing behind
+    did2.build.unregisteredTerms('-reset');
+end
+end
+
+function [doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body)
 doc = [];
 code = '';
 msg = '';
@@ -185,6 +250,37 @@ catch err
     doc = [];
     code = 'invalid';
     msg = sprintf('%s (%s)', err.message, err.identifier);
+end
+end
+
+function out = storedStaged(db)
+out = struct('label', {}, 'definition', {});
+if ismember('stagedTerms', methods(db))
+    out = db.stagedTerms().terms;
+end
+end
+
+function out = registryTerms(c)
+% the registered terms as plain records (node, name, synonyms), for
+% ndi.v2.writer.similarTerms
+out = struct('node', {}, 'name', {}, 'synonyms', {});
+reg = c.termRegistry;
+if ~isstruct(reg) || ~isfield(reg, 'terms')
+    return;
+end
+terms = reg.terms;
+if iscell(terms)
+    terms = terms(cellfun(@isstruct, terms));
+else
+    terms = num2cell(terms);
+end
+for k = 1:numel(terms)
+    t = terms{k};
+    syn = {};
+    if isfield(t, 'synonyms') && ~isempty(t.synonyms)
+        syn = cellstr(t.synonyms);
+    end
+    out(end+1) = struct('node', char(t.node), 'name', char(t.name), 'synonyms', {reshape(syn, 1, [])}); %#ok<AGROW>
 end
 end
 

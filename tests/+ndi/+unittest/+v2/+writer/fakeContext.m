@@ -1,4 +1,4 @@
-function [ctx, store] = fakeContext(store)
+function [ctx, store] = fakeContext(store, staged)
 %FAKECONTEXT An in-memory stand-in for the database and schema ndi.v2.writer.plan reads.
 %
 %   [CTX, STORE] = ndi.unittest.v2.writer.fakeContext() returns a CTX with
@@ -10,12 +10,18 @@ function [ctx, store] = fakeContext(store)
 %   gram 1 and milligram 0.001. Person (NCIT:C25190) is the one dataset-level
 %   kind (ctx.sessionLess). A session's members are the entities a
 %   stored placing relation (participates in, or part of) names as child
-%   with the session as parent.
+%   with the session as parent. STAGED (optional) is the database's
+%   staged-term list ctx.stagedTerms returns (a struct array: label,
+%   definition); ctx.similar ranks the registry's terms with
+%   ndi.v2.writer.similarTerms, "body mass" being a synonym of Body Weight.
 %
 %   See also ndi.v2.writer.plan, ndi.unittest.v2.writer.fakeApply.
 
 if nargin < 1 || isempty(store)
     store = containers.Map('KeyType', 'char', 'ValueType', 'any');
+end
+if nargin < 2 || isempty(staged)
+    staged = struct('label', {}, 'definition', {});
 end
 reg = {'NCIT:C81328', 'Body Weight'; 'om:gram', 'gram'; 'om:milligram', 'milligram'; ...
     'NCBITaxon:10090', 'Mus musculus'; 'NCBITaxon:1', 'species'; 'ZECO:0000114', 'fasting'; ...
@@ -29,8 +35,12 @@ ctx.currentVersion = @(id) versionOf(store(id));
 ctx.candidates = @(kind, id) candidates(store, kind, id);
 ctx.dependents = @(id) dependents(store, id);
 ctx.terms = @(t) terms(reg, t);
+ctx.stagedTerms = @() staged;
+regTerms = struct('node', reg(:, 1)', 'name', reg(:, 2)', 'synonyms', {{}});
+regTerms(strcmp({regTerms.name}, 'Body Weight')).synonyms = {'body mass'};
+ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 ctx.unitFactor = @(t) unitFactor(t);
-ctx.build = @(spec, fields, edges, id, ts, body) build(spec, fields, edges, id, ts, body);
+ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body);
 ctx.placing = {'RO:0000056', 'BFO:0000050'};
 ctx.sessionLess = {'NCIT:C25190'};
 ctx.fileUid = @(f) ['f' repmat('0', 1, 15) '_' repmat('0', 1, 16)];
