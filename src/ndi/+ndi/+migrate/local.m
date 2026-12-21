@@ -1381,7 +1381,12 @@ function result = local(path, options)
                 convertResult, ...
                 'Validate',      options.Validate, ...
                 'SchemaCache',   options.SchemaCache, ...
-                'TargetVersion', options.TargetVersion);
+                'TargetVersion', options.TargetVersion, ...
+                ... % the baths resolveBathEpochAnchorFold re-points next:
+                ... % their epoch times on their clocks are kept even where
+                ... % no recording observation names them (an epoch whose
+                ... % probe map holds only the stimulator)
+                'KeepEpochTimesFor', anchorRows(bathAnchors));
         catch ME
             stepErrors(end+1) = struct('step', 'epochProbemapFoldFailed', 'message', ME.message); %#ok<AGROW>
             warning('NDI:migrate:epochProbemapFoldFailed', ...
@@ -3943,7 +3948,7 @@ function out = mergeAnchorFoldReports(a, b)
 %   (A) and of the baths (B, the step after resolveEpochProbemap) as one: a
 %   count is the sum of the two (documents_inspected and the epoch index's
 %   counts, which each call reads in full, the larger), a flag is either's,
-%   a list is both in order, and the onsets block is merged the same way.
+%   a list is both in order; the onsets block is A's (see below).
 %   A report that is not a struct (the step did not run) is the other.
     if ~isstruct(a) || isempty(a)
         out = b;
@@ -3971,8 +3976,12 @@ function out = mergeAnchorFoldReports(a, b)
             out.(name) = w || v;
         elseif isnumeric(v) && isscalar(v) && isnumeric(w) && isscalar(w)
             out.(name) = w + v;
-        elseif isstruct(v) && isscalar(v) && isstruct(w) && isscalar(w) && strcmp(name, 'onsets')
-            out.(name) = mergeAnchorFoldReports(w, v);
+        elseif strcmp(name, 'onsets')
+            % A's: the presentations carry the onset covariates, and each
+            % call counts every document holding them, so the bath call
+            % would count the presentations' a second time (as not
+            % re-pointed); a bath holds none
+            out.(name) = w;
         elseif (isstruct(v) || iscell(v)) && strcmp(class(v), class(w))
             out.(name) = [reshape(w, 1, []), reshape(v, 1, [])];
         end
