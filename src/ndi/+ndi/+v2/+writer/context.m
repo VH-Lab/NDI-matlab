@@ -16,9 +16,18 @@ function [ctx, db] = context(where)
 %   CTX.stagedTerms() reads the database's staged-term list
 %   (did2.database.sqlitedb.stagedTerms; empty when the database predates
 %   it); CTX.similar(LABEL) the registered terms like LABEL
-%   (ndi.v2.writer.similarTerms); CTX.build's seventh argument is the
-%   labels the call stages, which did2.build then accepts as {node: "",
-%   name: <label>} while TermRegistry stays the check for every other term.
+%   (ndi.v2.writer.similarTerms); CTX.build's seventh argument is what
+%   the call stages (did2.schema.stagedScope's `labels` and `bindings`),
+%   which did2.build then accepts as {node: "", name: <label>} while
+%   TermRegistry stays the check for every other term.
+%   STAGED BINDINGS ([a staged variable stages its binding], [bindings can
+%   be staged], Jess Haley, 2026-12-21): CTX.binding(V) is variable V's
+%   registered binding (binding_registry_meta.json subject_statement_bindings
+%   and unit_bindings), CTX.boundVariables(KIND) the variables bound to value
+%   kind KIND, CTX.stagedBindings() the database's staged-binding list.
+%   CTX.ontologyLookup(ONT, LABEL) is ndi.ontology.lookup('<ONT>:<LABEL>')
+%   (ndi-ontology-matlab), the one external-ontology lookup NDI has: an
+%   exact label match in one named ontology, not a search across them.
 %
 %   See also ndi.v2.writer.plan, ndi.v2.writer.run.
 
@@ -38,6 +47,10 @@ ctx.currentVersion = @(id) db.currentVersion(id);
 ctx.candidates = @(kind, id) candidates(db, kind, id);
 ctx.dependents = @(id) db.searchIds(did2.query('', 'depends_on', '*', id));
 ctx.terms = @(t) termCheck(ix, t);
+ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
+ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
+ctx.stagedBindings = @() storedBindings(db);
+ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
 ctx.stagedTerms = @() storedStaged(db);
 regTerms = registryTerms(c);
 ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
@@ -168,22 +181,33 @@ elseif isstruct(t) && isfield(t, 'name') && isKey(m, ['name:' char(t.name)])
 end
 end
 
-function [doc, code, msg] = build(spec, fields, edges, id, ts, body, staged)
-% STAGED: the labels the call stages. did2.build's TermRegistry check stays
-% on for every other term: while it builds, unregistered terms are collected
-% instead of thrown, and any that is not a staged label ({node: "", name:
-% <label>}) refuses the row as the armed check would have
-if nargin < 7
-    staged = {};
+function [doc, code, msg] = build(spec, fields, edges, id, ts, body, scope)
+% SCOPE: what the call stages, as did2.schema.stagedScope takes it (`labels`,
+% `bindings`; a cellstr is taken as the labels). did2.build's TermRegistry
+% check stays on for every other term: while it builds, unregistered terms
+% are collected instead of thrown, and any that is not a staged label
+% ({node: "", name: <label>}) refuses the row as the armed check would
+% have. The scope is set while it builds, so a staged term passes a
+% node_form "curie" binding and a staged source unit passes UnitBindings.
+if nargin < 7 || isempty(scope)
+    scope = struct('labels', {{}}, 'bindings', struct('variable', {}, 'units', {}));
+elseif iscell(scope)
+    scope = struct('labels', {scope}, 'bindings', struct('variable', {}, 'units', {}));
 end
-if ~isempty(staged) && isempty(body)
-    [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, staged);
+if (~isempty(scope.labels) || ~isempty(scope.bindings)) && isempty(body)
+    [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope);
     return;
 end
 [doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body);
 end
 
-function [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, staged)
+function [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope)
+staged = scope.labels;
+hasScope = ~isempty(which('did2.schema.stagedScope'));
+if hasScope
+    prevScope = did2.schema.stagedScope('-set', scope);
+    restoreScope = onCleanup(@() did2.schema.stagedScope('-set', prevScope)); %#ok<NASGU>
+end
 armed = did2.schema.cache.strictMode('TermRegistry');
 before = did2.build.unregisteredTerms();
 prevCollect = did2.build.unregisteredTerms('-collect', true);
@@ -257,6 +281,125 @@ function out = storedStaged(db)
 out = struct('label', {}, 'definition', {});
 if ismember('stagedTerms', methods(db))
     out = db.stagedTerms().terms;
+end
+end
+
+function out = storedBindings(db)
+out = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, 'ontologies', {}, ...
+    'units', {}, 'resolved_at', {});
+if ismember('stagedBindings', methods(db))
+    b = db.stagedBindings().bindings;
+    for k = 1:numel(b)
+        out(end+1) = struct('variable', b(k).variable, 'kind', b(k).kind, ...
+            'value_kind', b(k).value_kind, 'class', {b(k).class}, 'ontologies', {b(k).ontologies}, ...
+            'units', {b(k).units}, 'resolved_at', b(k).resolved_at); %#ok<AGROW>
+    end
+end
+end
+
+function rows = bindingRows(reg, list)
+rows = {};
+if ~isstruct(reg) || ~isfield(reg, list) || isempty(reg.(list))
+    return;
+end
+rows = reg.(list);
+if isstruct(rows)
+    rows = num2cell(rows);
+end
+rows = reshape(rows, 1, []);
+end
+
+function tf = sameVariable(a, v)
+tf = false;
+if ~isstruct(a)
+    return;
+end
+an = strtrim(char(a.node));
+vn = strtrim(char(v.node));
+if ~isempty(an) && ~isempty(vn)
+    tf = strcmp(did2.schema.curieKey(an), did2.schema.curieKey(vn));
+elseif isempty(vn)
+    tf = strcmpi(strtrim(char(a.name)), strtrim(char(v.name)));
+end
+end
+
+function R = registeredBinding(reg, v)
+% the registered binding of variable V: its subject_statement_bindings row
+% (value kind, directions, ontologies) and its unit_bindings row (source
+% units), as plain data for ndi.v2.writer.stagedBindings
+R = struct('found', false, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}});
+for r = bindingRows(reg, 'subject_statement_bindings')
+    row = r{1};
+    if ~isfield(row, 'variable') || ~sameVariable(row.variable, v)
+        continue;
+    end
+    R.found = true;
+    R.value_kind = char(row.value_kind);
+    R.class = reshape(cellstr(row.class), 1, []);
+    if isfield(row, 'ontology') && ~isempty(row.ontology)
+        R.ontologies{end+1} = char(row.ontology);
+    end
+    if isfield(row, 'additional_roots') && ~isempty(row.additional_roots)
+        extra = row.additional_roots;
+        if isstruct(extra)
+            extra = num2cell(extra);
+        end
+        for k = 1:numel(extra)
+            R.ontologies{end+1} = char(extra{k}.ontology);
+        end
+    end
+    break;
+end
+for r = bindingRows(reg, 'unit_bindings')
+    row = r{1};
+    if ~isfield(row, 'variable') || ~sameVariable(row.variable, v)
+        continue;
+    end
+    R.found = true;
+    u = row.source_units;
+    if isstruct(u)
+        u = num2cell(u);
+    end
+    for k = 1:numel(u)
+        R.units{end+1} = struct('node', char(u{k}.node), 'name', char(u{k}.name));
+    end
+    break;
+end
+end
+
+function out = boundVariables(reg, kind)
+% the registered variables whose binding takes value kind KIND
+out = struct('node', {}, 'name', {}, 'synonyms', {});
+for r = bindingRows(reg, 'subject_statement_bindings')
+    row = r{1};
+    if isfield(row, 'value_kind') && strcmp(char(row.value_kind), kind)
+        out(end+1) = struct('node', char(row.variable.node), 'name', char(row.variable.name), ...
+            'synonyms', {{}}); %#ok<AGROW>
+    end
+end
+end
+
+function r = ontologyLookup(ont, label)
+% T19's second step: the term ONT holds with LABEL, by ndi.ontology.lookup
+% (ndi-ontology-matlab; an exact, case-insensitive label match through
+% the ontology's own lookup, OLS for most)
+r = struct('state', 'unavailable', 'node', '', 'name', '', 'message', '');
+if isempty(which('ndi.ontology.lookup')) && isempty(which('ndi.ontology'))
+    r.message = 'ndi.ontology.lookup (ndi-ontology-matlab) is not on the path';
+    return;
+end
+try
+    [id, name] = ndi.ontology.lookup([char(ont) ':' char(label)]);
+    r.state = 'found';
+    r.node = char(id);
+    r.name = char(name);
+catch err
+    r.message = err.message;
+    if endsWith(err.identifier, ':NotFound')
+        r.state = 'not found';
+    elseif endsWith(err.identifier, ':NotUnique')
+        r.state = 'several found';
+    end
 end
 end
 

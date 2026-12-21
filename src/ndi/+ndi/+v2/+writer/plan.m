@@ -51,13 +51,23 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             (optional; none when absent)
 %     similar(LABEL)          registered terms like LABEL, best first
 %                             (ndi.v2.writer.similarTerms; optional)
+%     ontologyLookup(ONT, LABEL)  a term in the ontology ONT with that label
+%                             (optional): `state` ('found', 'not found',
+%                             'several found', 'unavailable'), `node`,
+%                             `name`, `message`
+%     binding(V), boundVariables(KIND), stagedBindings()  registered and
+%                             staged bindings (ndi.v2.writer.stagedBindings;
+%                             optional)
 %     unitFactor(T)           [FACTOR, OK]: the factor of the unit T to
 %                             its canonical unit (the registry's `factor`)
 %     build(SPEC, FIELDS, EDGES, ID, TS, BODY, STAGED)  [DOC, CODE, MSG]:
 %                             the built, validated document (BODY: the @file
 %                             body's options, [] for a row's own document;
-%                             STAGED: the labels the call stages, which the
-%                             build accepts as {node: "", name: <label>})
+%                             STAGED: what the build accepts as staged, a
+%                             did2.schema.stagedScope struct: `labels`,
+%                             accepted as {node: "", name: <label>}, and
+%                             `bindings`, the source units staged bindings
+%                             add)
 %     placing                 cellstr: relation nodes whose row places the
 %                             child in its parent's sessions
 %     sessionLess             cellstr: entity type nodes of the dataset-level
@@ -69,7 +79,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %     by                      the default author
 %
 %   OPTS: Mode ('update' (default), 'create', 'retract'), Reason, By,
-%   StagedTerms (struct array: label, definition, optional ontology, node),
+%   StagedTerms (struct array: label, definition, optional ontology, node,
+%   no_registered_match, no_ontology_match), StagedBindings
+%   (ndi.v2.writer.stagedBindings),
 %   KeepDependents (false).
 %
 %   REPORT (data; its look is mockups to Jess Haley), denominators first:
@@ -85,7 +97,11 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 ontology, node (as staged), listed (already on the
 %                 database's staged-term list), fields (the field paths
 %                 using it), rows ('<part>:<row>' using it), similar
-%                 (registered terms like it: ndi.v2.writer.similarTerms)
+%                 (registered terms like it: ndi.v2.writer.similarTerms),
+%                 ontology_search (state, ontology, node, name, message)
+%     staged_bindings  ndi.v2.writer.stagedBindings('report'): variable,
+%                 kind, value_kind, class, units, ontologies, adds,
+%                 listed, rows, commit
 %     documents   counts by class of what a commit would write
 %     committed   false (ndi.v2.writer.run sets it)
 %   WRITES: `adds` (bodies), `updates` (struct: doc, BasedOn, Reason, By),
@@ -98,6 +114,8 @@ if nargin < 3
 end
 opts = fillOpts(opts);
 st = state(parts, ctx, opts);
+st = ndi.v2.writer.stagedBindings('prepare', st);
+st = buildScope(st);
 
 % 1-2. read and parse every row of every part
 for p = 1:numel(parts)
@@ -128,7 +146,8 @@ end
 
 function opts = fillOpts(opts)
 d = struct('Mode', 'update', 'Reason', '', 'By', '', ...
-    'StagedTerms', struct('label', {}, 'definition', {}), 'KeepDependents', false);
+    'StagedTerms', struct('label', {}, 'definition', {}), 'KeepDependents', false, ...
+    'StagedBindings', struct('variable', {}));
 names = fieldnames(d);
 for k = 1:numel(names)
     if ~isfield(opts, names{k}) || (isempty(opts.(names{k})) && ~islogical(d.(names{k})))
@@ -141,6 +160,9 @@ if ~any(strcmp(opts.Mode, {'update', 'create', 'retract'}))
 end
 if isa(opts.StagedTerms, 'table')
     opts.StagedTerms = table2struct(opts.StagedTerms);
+end
+if isa(opts.StagedBindings, 'table')
+    opts.StagedBindings = table2struct(opts.StagedBindings);
 end
 for k = 1:numel(opts.StagedTerms)
     t = opts.StagedTerms(k);
@@ -174,16 +196,38 @@ st.sheetRows = struct('part', {}, 'sheet', {}, 'rows', {});
 st.entityIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 st.idIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 st.staged = emptyStaged();
-st.stagedLabels = cellfun(@(x) strtrim(char(x)), {opts.StagedTerms.label}, 'UniformOutput', false);
+st.callLabels = cellfun(@(x) strtrim(char(x)), {opts.StagedTerms.label}, 'UniformOutput', false);
 st.storedStaged = struct('label', {}, 'definition', {});
 if isfield(ctx, 'stagedTerms')
     st.storedStaged = ctx.stagedTerms();
 end
+% the labels a build accepts: the call's and the database's open ones
+st.stagedLabels = st.callLabels;
+for k = 1:numel(st.storedStaged)
+    if isempty(openListed(st, strtrim(char(st.storedStaged(k).label))))
+        continue;
+    end
+    st.stagedLabels{end+1} = strtrim(char(st.storedStaged(k).label));
+end
+st.stagedLabels = unique(st.stagedLabels, 'stable');
+st.stagedProblems = containers.Map('KeyType', 'char', 'ValueType', 'any');
+st.bindings = ndi.v2.writer.stagedBindings('empty');
+end
+
+function st = buildScope(st)
+% what a build accepts as staged (did2.schema.stagedScope): the labels
+% staged by the call or listed open, and the source units staged bindings
+% add for their variables
+b = struct('variable', {}, 'units', {});
+for k = 1:numel(st.bindings)
+    b(end+1) = struct('variable', st.bindings(k).variable, 'units', {st.bindings(k).units}); %#ok<AGROW>
+end
+st.buildScope = struct('labels', {st.stagedLabels}, 'bindings', b);
 end
 
 function s = emptyStaged()
 s = struct('label', {}, 'definition', {}, 'ontology', {}, 'node', {}, 'listed', {}, ...
-    'fields', {}, 'rows', {}, 'similar', {});
+    'fields', {}, 'rows', {}, 'similar', {}, 'ontology_search', {});
 end
 
 function r = blankRow()
@@ -502,6 +546,11 @@ for k = 1:numel(spec.fixed)
 end
 [fields, st] = deriveCanonical(st, i, spec, fields);
 st.R(i).fields = fields;
+if strcmp(spec.kind, 'statement')
+    % the statement's variable against its binding, registered or staged
+    % ([a staged variable stages its binding], [bindings can be staged])
+    st = ndi.v2.writer.stagedBindings('check', st, i, spec, fields);
+end
 
 if strcmp(spec.kind, 'entity')
     st = entityKey(st, i, spec, fields);
@@ -512,7 +561,7 @@ if st.R(i).refused
     return;
 end
 placeholder = '0000000000000000_0000000000000000';
-[body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], st.stagedLabels);
+[body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], st.buildScope);
 if ~isempty(code)
     st = refuse(st, i, 'main', '', '', 'invalid', msg);
     return;
@@ -648,22 +697,26 @@ fieldPath = col.term;
 if ~strcmp(sheet, 'main')
     fieldPath = [sheet '.' col.term];
 end
-hit = find(strcmp(st.stagedLabels, name), 1);
-if isempty(node) && ~isempty(name) && ~isempty(hit)
-    % a staged term: written as {node: "", name: <label>} (spec section 10)
-    [st, s] = stagedEntry(st, name, st.opts.StagedTerms(hit));
+hit = find(strcmp(st.callLabels, name), 1);
+listedAt = openListed(st, name);
+if isempty(node) && ~isempty(name) && (~isempty(hit) || ~isempty(listedAt))
+    % a staged term: written as {node: "", name: <label>} (spec section 10).
+    % Staged by this call, or already listed open in the database ([a listed
+    % staged term passes], Jess Haley, 2026-12-21)
+    if ~isempty(hit)
+        given = st.opts.StagedTerms(hit);
+    else
+        given = st.storedStaged(listedAt);
+    end
+    [st, s] = stagedEntry(st, name, given);
     rowText = sprintf('%s:%d', st.parts(st.R(i).part).label, st.R(i).row);
     st.staged(s).rows{end+1} = rowText;
     if ~any(strcmp(st.staged(s).fields, fieldPath))
         st.staged(s).fields{end+1} = fieldPath;
     end
-    at = find(strcmp({st.storedStaged.label}, name), 1);
-    if ~isempty(at) && ~strcmp(strtrim(char(st.storedStaged(at).definition)), st.staged(s).definition)
-        % one label, one meaning: the document holds the label alone
-        st = refuse(st, i, sheet, col.term, name, 'staged differently', ...
-            sprintf(['%s: "%s" is already staged in this database as "%s"; this call stages it ' ...
-                     'as "%s". Use that definition, or stage the new meaning under another label.'], ...
-                    col.term, name, strtrim(char(st.storedStaged(at).definition)), st.staged(s).definition));
+    if isKey(st.stagedProblems, name)
+        pr = st.stagedProblems(name);
+        st = refuse(st, i, sheet, col.term, name, pr.code, sprintf('%s: %s', col.term, pr.sentence));
         t = [];
         return;
     end
@@ -689,7 +742,14 @@ t = [];
 end
 
 function [st, s] = stagedEntry(st, label, given)
-% the report's entry for a staged label, made on its first use
+% the report's entry for a staged label, made on its first use, with the
+% checks a new staging passes (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+% Jess Haley, 2026-12-21): [staging an exact match is refused]; [any field
+% can take a suggested term] (the registered terms that may match are shown
+% and the stager confirms none does, then a term in an existing ontology is
+% looked for, and only then is a new term staged); [a listed staged term
+% passes] with one definition per label. A problem found here refuses
+% every row that uses the label (st.stagedProblems).
 s = find(strcmp({st.staged.label}, label), 1);
 if ~isempty(s)
     return;
@@ -699,11 +759,96 @@ sim = struct('node', {}, 'name', {}, 'match', {}, 'via', {});
 if isfield(st.ctx, 'similar')
     sim = st.ctx.similar(label);
 end
+at = openListed(st, label);
+listed = ~isempty(at);
+search = struct('state', 'not searched', 'ontology', '', 'node', '', 'name', '', 'message', '');
+problem = [];
+fromCall = any(strcmp(st.callLabels, label));
+if listed && fromCall && ~strcmp(strtrim(char(st.storedStaged(at).definition)), strtrim(char(given.definition)))
+    % one label, one meaning: the document holds the label alone
+    problem = struct('code', 'staged differently', 'sentence', sprintf(['"%s" is already staged in ' ...
+        'this database as "%s"; this call stages it as "%s". Use that definition, or stage the new ' ...
+        'meaning under another label.'], label, strtrim(char(st.storedStaged(at).definition)), ...
+        strtrim(char(given.definition))));
+elseif ~listed
+    exact = sim(ismember({sim.match}, {'name', 'synonym'}));
+    if ~isempty(exact)
+        problem = struct('code', 'registered match', 'sentence', sprintf(['"%s" is the %s of the ' ...
+            'registered term "%s" (%s): use that term ([staging an exact match is refused]).'], ...
+            label, exact(1).match, exact(1).name, exact(1).node));
+    elseif ~isempty(sim) && ~confirmed(given, 'no_registered_match')
+        problem = struct('code', 'confirm no match', 'sentence', sprintf(['registered terms may ' ...
+            'match "%s": %s. Use one, or confirm none does (StagedTerms.no_registered_match = ' ...
+            'true).'], label, strjoin(arrayfun(@(x) sprintf('"%s" (%s)', x.name, x.node), sim, ...
+            'UniformOutput', false), '; ')));
+    else
+        search = ontologySearch(st, label, opt('ontology'), opt('node'));
+        if any(strcmp(search.state, {'found', 'several found'})) && ~confirmed(given, 'no_ontology_match')
+            what = sprintf('the term "%s" (%s)', search.name, search.node);
+            if strcmp(search.state, 'several found')
+                what = 'more than one term with that label';
+            end
+            problem = struct('code', 'ontology term found', 'sentence', sprintf(['%s holds %s: ' ...
+                'give its node instead of staging a new term, or confirm it is not the meaning ' ...
+                '(StagedTerms.no_ontology_match = true).'], search.ontology, what));
+        end
+    end
+end
+if ~isempty(problem)
+    st.stagedProblems(label) = problem;
+end
 st.staged(end+1) = struct('label', label, 'definition', strtrim(char(given.definition)), ...
-    'ontology', opt('ontology'), 'node', opt('node'), ...
-    'listed', any(strcmp({st.storedStaged.label}, label)), ...
-    'fields', {{}}, 'rows', {{}}, 'similar', {sim});
+    'ontology', opt('ontology'), 'node', opt('node'), 'listed', listed, ...
+    'fields', {{}}, 'rows', {{}}, 'similar', {sim}, 'ontology_search', search);
 s = numel(st.staged);
+end
+
+function at = openListed(st, label)
+% the database's open staged-term row for LABEL ([] when none)
+at = [];
+for k = 1:numel(st.storedStaged)
+    r = st.storedStaged(k);
+    if strcmp(strtrim(char(r.label)), label) && ...
+            (~isfield(r, 'resolved_node') || isempty(r.resolved_node))
+        at = k;
+        return;
+    end
+end
+end
+
+function tf = confirmed(given, f)
+tf = false;
+if isfield(given, f) && ~isempty(given.(f))
+    v = given.(f);
+    if ischar(v) || isstring(v)
+        tf = any(strcmpi(strtrim(char(v)), {'true', 'yes', '1'}));
+    else
+        tf = logical(v(1));
+    end
+end
+end
+
+function search = ontologySearch(st, label, ontology, node)
+% T19's second step: a term in an existing ontology, looked up by label in
+% the ontology the stager names (CTX.ontologyLookup: ndi.ontology.lookup)
+search = struct('state', 'not searched', 'ontology', ontology, 'node', '', 'name', '', 'message', '');
+if ~isempty(node)
+    search.state = 'node given';
+    return;
+end
+if isempty(ontology)
+    search.message = 'no ontology named (StagedTerms.ontology)';
+    return;
+end
+if ~isfield(st.ctx, 'ontologyLookup')
+    search.state = 'no lookup';
+    return;
+end
+r = st.ctx.ontologyLookup(ontology, label);
+search.state = r.state;
+search.node = r.node;
+search.name = r.name;
+search.message = r.message;
 end
 
 function v = optText(s, f)
@@ -822,7 +967,7 @@ if strcmp(st.opts.Mode, 'retract')
     return;
 end
 [body, code, msg] = st.ctx.build(st.parts(st.R(i).part).spec, fields, cell(0, 3), id, st.ctx.now, [], ...
-    st.stagedLabels);
+    st.buildScope);
 if ~isempty(code)
     st = refuse(st, i, 'main', '', '', 'invalid', msg);
     return;
@@ -1505,6 +1650,7 @@ for i = 1:numel(st.R)
 end
 report = struct('mode', st.opts.Mode, 'rows', st.sheetRows, 'outcomes', counts, ...
     'per_row', perRow, 'refusals', st.refusals, 'staged_terms', st.staged, ...
+    'staged_bindings', ndi.v2.writer.stagedBindings('report', st), ...
     'documents', docCounts, 'committed', false, 'commit_id', '');
 if anyRefused
     % a call with any refusal commits nothing (spec 7.2)

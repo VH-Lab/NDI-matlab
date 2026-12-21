@@ -185,6 +185,54 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyGreaterThanOrEqual(rel.documents, 2);
         end
 
+        function testAStagedVariableAndItsBindingAreListedAndPassLater(testCase)
+            % [any field can take a suggested term], [a staged variable stages
+            % its binding], [a listed staged term passes], [an unused staged
+            % term is not submitted] (Jess Haley, 2026-12-21)
+            db = testCase.Db;
+            testCase.assumeTrue(ismember('stagedBindings', methods(db)), ...
+                'the database keeps no staged-binding list (DID-matlab claude/writer-staged-terms)');
+            ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            row = struct('entity', 'mouse_0001', 'variable', struct('name', 'tail length'), ...
+                'mass', struct('source_numeric', 3, 'source_unit', struct('name', 'gram')));
+            opts = {'Direction', 'assertion', 'ValueKind', 'mass'};
+            t = struct('label', 'tail length', 'definition', 'how long the tail is');
+            b = struct('variable', 'tail length', 'value_kind', 'mass', 'units', 'gram');
+            r = ndi.statement.create(db, row, opts{:}, 'StagedTerms', t);
+            testCase.verifyEqual(r.refusals(1).code, 'binding needed');
+            r = ndi.statement.create(db, row, opts{:}, 'StagedTerms', t, 'StagedBindings', b, 'By', 'tester');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            id = r.per_row(1).id;
+            testCase.verifyEqual(db.get(id).get('variable'), struct('node', '', 'name', 'tail length'));
+            l = db.stagedBindings();
+            testCase.verifyEqual(l.listed, 1);
+            testCase.verifyEqual({l.bindings.kind, l.bindings.value_kind, l.bindings.staged_by}, ...
+                {'staged variable', 'mass', 'tester'});
+            testCase.verifyEqual(l.bindings.class, {'assertion'});
+            testCase.verifyEqual(l.bindings.units{1}.node, 'om:gram');
+            % a later call passes on the lists alone
+            row.mass.source_numeric = 4;
+            r = ndi.statement.create(db, row, opts{:}, 'Reason', 'remeasured');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.new_version, 1);
+            row.mass.source_unit.name = 'milligram';
+            r = ndi.statement.preview(db, row, opts{:}, 'Reason', 'x');
+            testCase.verifyEqual(r.refusals(1).code, 'unit not in binding', 'the stored binding checks it');
+            % the submission: the term and its binding
+            sub = ndi.v2.suggestTerms(db);
+            testCase.verifyEqual({sub.terms.label}, {'tail length'});
+            testCase.verifyEqual(sub.bindings(1).documents, 1);
+            testCase.verifyEqual(sub.bindings(1).kind, 'staged variable');
+            % an unused staged term is listed, not submitted
+            r = ndi.statement.retract(db, struct('id', id), opts{:}, 'Reason', 'wrong measure');
+            testCase.verifyTrue(r.committed);
+            sub = ndi.v2.suggestTerms(db);
+            testCase.verifyEmpty(sub.terms);
+            testCase.verifyEqual(sub.unused, {'tail length'});
+            testCase.verifyEqual(db.stagedTerms().listed, 1, 'it stays on the list');
+        end
+
         function testABatchWritesSeveralKindsInOneCommit(testCase)
             db = testCase.Db;
             rows = struct();

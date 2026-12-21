@@ -21,7 +21,11 @@ classdef TestWriterPlan < matlab.unittest.TestCase
 %   Staged terms (spec section 10): a term the registry does not hold
 %   passes only when the call stages it, is written as {node: "", name:
 %   <label>}, and is reported with the fields and rows that use it and the
-%   registered terms like it; one label holds one definition.
+%   registered terms like it; one label holds one definition. The decisions
+%   of 2026-12-21 (Jess Haley): [a listed staged term passes], [any field
+%   can take a suggested term] (confirm no registered match, then an
+%   existing ontology term), [staging an exact match is refused], [a staged
+%   variable stages its binding], [bindings can be staged].
 %
 %   Filtered when did2.build or a v2 schema with `entity` is missing.
 
@@ -303,11 +307,199 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEqual(r.refusals(1).code, 'not in registry', 'a synonym is not the registered term');
             testCase.verifyTrue(contains(r.refusals(1).sentence, '"Body Weight" (NCIT:C81328, synonym match)'), ...
                 r.refusals(1).sentence);
+        end
+
+        function testStagingAnExactMatchIsRefused(testCase)
+            % [staging an exact match is refused] (Jess Haley, 2026-12-21)
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, {'mouse_0001', 'species', 'body mass'});
             r = testCase.plan(part('statements', sp, rows), 'StagedTerms', ...
-                struct('label', 'body mass', 'definition', 'the mass of the body'));
-            testCase.verifyEmpty(r.refusals, 'staging is not refused for a near match: it is shown');
-            testCase.verifyEqual(r.staged_terms(1).similar(1).node, 'NCIT:C81328');
+                struct('label', 'body mass', 'definition', 'the mass of the body', 'no_registered_match', true));
+            testCase.verifyEqual(r.refusals(1).code, 'registered match', 'a synonym, even confirmed');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, '"Body Weight" (NCIT:C81328)'), r.refusals(1).sentence);
             testCase.verifyEqual(r.staged_terms(1).similar(1).match, 'synonym');
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', ...
+                struct('label', 'BODY_WEIGHT', 'definition', 'x'));
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry', ...
+                'the rows name "body mass", not the staged label');
+        end
+
+        function testAWeakerMatchNeedsTheStagerToConfirmNoneFits(testCase)
+            % [any field can take a suggested term]: the registered terms that
+            % may match are shown, and the stager confirms none does
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, {'mouse_0001', 'species', 'body mass index'});
+            t = struct('label', 'body mass index', 'definition', 'weight over height squared');
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t);
+            testCase.verifyEqual(r.refusals(1).code, 'confirm no match');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'no_registered_match'));
+            testCase.verifyEqual(r.staged_terms(1).similar(1).match, 'words');
+            t.no_registered_match = true;
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t);
+            testCase.verifyEmpty(r.refusals, 'confirmed: staged');
+            t.no_registered_match = 'no';
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t);
+            testCase.verifyEqual(r.refusals(1).code, 'confirm no match', '"no" is not a confirmation');
+        end
+
+        function testAnExistingOntologyTermComesBeforeANewOne(testCase)
+            % [any field can take a suggested term]: then a term in an existing
+            % ontology, and only then a new term (T19's order)
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, {'mouse_0001', 'species', 'house mouse'});
+            t = struct('label', 'house mouse', 'definition', 'the mouse', 'ontology', 'NCBITaxon');
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t);
+            testCase.verifyEqual(r.refusals(1).code, 'ontology term found');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'NCBITaxon:10090'), r.refusals(1).sentence);
+            testCase.verifyEqual(r.staged_terms(1).ontology_search.state, 'found');
+            t.no_ontology_match = true;
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t);
+            testCase.verifyEmpty(r.refusals, 'confirmed it is not the meaning: staged');
+            rows.cells{1, 3} = 'zebra mouse';
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', ...
+                struct('label', 'zebra mouse', 'definition', 'x', 'ontology', 'NCBITaxon'));
+            testCase.verifyEqual(r.refusals(1).code, 'ontology term found', 'several found is shown too');
+            rows.cells{1, 3} = 'wild mouse';
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', ...
+                struct('label', 'wild mouse', 'definition', 'x', 'ontology', 'NCBITaxon'));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.staged_terms(1).ontology_search.state, 'not found');
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', ...
+                struct('label', 'wild mouse', 'definition', 'x'));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.staged_terms(1).ontology_search.state, 'not searched', ...
+                'no ontology named: reported as not searched, never as not found');
+        end
+
+        function testAListedStagedTermPasses(testCase)
+            % [a listed staged term passes] (Jess Haley, 2026-12-21)
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, {'mouse_0001', 'species', 'my odd mouse'});
+            stored = struct('label', 'my odd mouse', 'definition', 'a mouse we cannot name yet', 'resolved_node', '');
+            testCase.Ctx = ndi.unittest.v2.writer.fakeContext(testCase.Store, stored);
+            [r, w] = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEmpty(r.refusals, 'listed open: no need to stage it again');
+            testCase.verifyTrue(r.staged_terms(1).listed);
+            testCase.verifyEqual(w.adds{1}.term, struct('node', '', 'name', 'my odd mouse'));
+            stored.resolved_node = 'NCBITaxon:10090';
+            testCase.Ctx = ndi.unittest.v2.writer.fakeContext(testCase.Store, stored);
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry', 'a resolved label is not open');
+        end
+
+        function testAStagedVariableStagesItsBinding(testCase)
+            % [any field can take a suggested term] (a variable included) and
+            % [a staged variable stages its binding] (Jess Haley, 2026-12-21)
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'observation', 'mass');
+            rows = sheet('main', {'entity', 'variable.name', 'mass.source_numeric', 'mass.source_unit.name', 'frame'}, ...
+                {'mouse_0001', 'tail length', 3, 'gram', 'session_2026_12_01'});
+            t = struct('label', 'tail length', 'definition', 'how long the tail is');
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t);
+            testCase.verifyEqual(r.refusals(1).code, 'binding needed');
+            b = struct('variable', 'tail length', 'value_kind', 'mass', 'units', 'gram');
+            [r, w] = testCase.plan(part('statements', sp, rows), 'StagedTerms', t, 'StagedBindings', b);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(w.adds{1}.variable, struct('node', '', 'name', 'tail length'));
+            sb = r.staged_bindings(1);
+            testCase.verifyEqual({sb.kind, sb.value_kind}, {'staged variable', 'mass'});
+            testCase.verifyEqual(sb.class, {'observation'}, 'no class given: the rows'' direction');
+            testCase.verifyEqual(sb.units{1}.node, 'om:gram');
+            testCase.verifyTrue(sb.commit);
+            testCase.verifyEqual(sb.rows, {'statements:1'});
+            rows.cells{1, 4} = 'milligram';
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t, 'StagedBindings', b);
+            testCase.verifyEqual(r.refusals(1).code, 'unit not in binding');
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t, 'StagedBindings', ...
+                struct('variable', 'tail length', 'value_kind', 'mass'));
+            testCase.verifyEqual(r.refusals(1).code, 'binding needs unit', 'at least value kind and unit');
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t, 'StagedBindings', ...
+                struct('variable', 'tail length', 'units', 'gram'));
+            testCase.verifyEqual(r.refusals(1).code, 'binding needs value kind');
+            r = testCase.plan(part('statements', sp, rows), 'StagedTerms', t, 'StagedBindings', ...
+                struct('variable', 'tail length', 'value_kind', 'length', 'units', 'milligram'));
+            testCase.verifyEqual(r.refusals(1).code, 'binding differs');
+            r = testCase.plan(part('statements', sp, rows), 'StagedBindings', b);
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry', ...
+                'a staged binding''s variable is registered or staged');
+        end
+
+        function testABindingCanBeWidenedButNotGivenANewValueKind(testCase)
+            % [bindings can be staged] (Jess Haley, 2026-12-21)
+            testCase.seedMiceAndSession();
+            % another direction
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'mass');
+            rows = sheet('main', {'entity', 'variable.name', 'mass.source_numeric', 'mass.source_unit.name'}, ...
+                {'mouse_0001', 'Body Weight', 24, 'gram'});
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'direction not in binding');
+            r = testCase.plan(part('statements', sp, rows), 'StagedBindings', ...
+                struct('variable', 'Body Weight', 'class', 'assertion'));
+            testCase.verifyEmpty(r.refusals);
+            sb = r.staged_bindings(1);
+            testCase.verifyEqual(sb.kind, 'widening');
+            testCase.verifyEqual(sb.value_kind, 'mass', 'the registered value kind');
+            testCase.verifyEqual(sb.adds.class, {'assertion'});
+            testCase.verifyTrue(sb.commit);
+            % another source unit
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'mass');
+            rows = sheet('main', {'entity', 'variable.name', 'mass.source_numeric', 'mass.source_unit.name', 'frame'}, ...
+                {'mouse_0001', 'Body Weight', 0.024, 'kilogram', 'session_2026_12_01'});
+            r = testCase.plan(part('statements', obs, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'unit not in binding');
+            r = testCase.plan(part('statements', obs, rows), 'StagedBindings', ...
+                struct('variable', 'Body Weight', 'units', 'kilogram'));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.staged_bindings(1).adds.units{1}.node, 'om:kilogram');
+            % a binding that adds nothing is not staged
+            rows.cells{1, 4} = 'gram';
+            r = testCase.plan(part('statements', obs, rows), 'StagedBindings', ...
+                struct('variable', 'Body Weight', 'class', 'observation'));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.staged_bindings(1).kind, 'covered');
+            testCase.verifyFalse(r.staged_bindings(1).commit);
+            % a wider ontology for a term
+            ts = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, {'mouse_0001', 'species', 'TIFF'});
+            r = testCase.plan(part('statements', ts, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'outside ontology');
+            r = testCase.plan(part('statements', ts, rows), 'StagedBindings', ...
+                struct('variable', 'species', 'ontologies', 'EDAM'));
+            testCase.verifyEmpty(r.refusals);
+            % a new value kind for an existing variable is refused, with guidance
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, {'mouse_0001', 'Body Weight', 'Mus musculus'});
+            r = testCase.plan(part('statements', ts, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'new value kind');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'a term from an existing ontology'), r.refusals(1).sentence);
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'more specific variable'));
+            r = testCase.plan(part('statements', ts, rows), 'StagedBindings', ...
+                struct('variable', 'Body Weight', 'value_kind', 'term'));
+            testCase.verifyTrue(any(strcmp({r.refusals.code}, 'new value kind')), 'staging it is refused too');
+            testCase.verifyTrue(any([r.refusals.row] == 0), 'the staged binding itself, at row 0');
+        end
+
+        function testAStoredStagedBindingChecksLaterRows(testCase)
+            % "the writer checks rows using the variable against that staged
+            % binding until both are registered"
+            testCase.seedMiceAndSession();
+            stored = struct('variable', struct('node', 'NCIT:C81328', 'name', 'Body Weight'), ...
+                'kind', 'widening', 'value_kind', 'mass', 'class', {{'assertion'}}, ...
+                'ontologies', {{}}, 'units', {{}}, 'resolved_at', '');
+            testCase.Ctx = ndi.unittest.v2.writer.fakeContext(testCase.Store, [], stored);
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'mass');
+            rows = sheet('main', {'entity', 'variable.name', 'mass.source_numeric', 'mass.source_unit.name'}, ...
+                {'mouse_0001', 'Body Weight', 24, 'gram'});
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEmpty(r.refusals, 'the stored widening admits assertions');
+            testCase.verifyTrue(r.staged_bindings(1).listed);
+            testCase.verifyFalse(r.staged_bindings(1).commit, 'already listed, not staged again');
+            r = testCase.plan(part('statements', sp, rows), 'StagedBindings', ...
+                struct('variable', 'Body Weight', 'value_kind', 'count'));
+            testCase.verifyTrue(any(strcmp({r.refusals.code}, 'new value kind')));
         end
 
         function testAStagedTermIsWrittenWithNoNode(testCase)
