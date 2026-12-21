@@ -18,7 +18,10 @@ function [ctx, db] = context(where)
 c = did2.schema.cache.shared();
 ix = did2.schema.termIndex();
 factors = unitFactors(c);
-datasetTypes = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'};
+c0 = did2.database.sessionLessKinds(c.schemaPath);
+% dataset-keyed: organisms, sessions, epochs, and the dataset-level kinds
+% ([dataset-level entities are keyed by dataset], Jess Haley, 2026-12-21)
+datasetTypes = [{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'}, reshape(c0.type_nodes, 1, [])];
 ctx = struct();
 ctx.scopeId = scopeId;
 ctx.findLocal = @(local, sid) findLocal(db, local, sid, datasetTypes);
@@ -30,8 +33,7 @@ ctx.terms = @(t) termCheck(ix, t);
 ctx.unitFactor = @(t) unitFactor(factors, t);
 ctx.build = @(spec, fields, edges, id, ts, body) build(spec, fields, edges, id, ts, body);
 ctx.placing = placingNodes(c);
-k = did2.database.sessionLessKinds(c.schemaPath);
-ctx.sessionLess = k.type_nodes;
+ctx.sessionLess = c0.type_nodes;
 ctx.fileUid = @(f) fileUid(f);
 ctx.now = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z'''));
 ctx.by = '';

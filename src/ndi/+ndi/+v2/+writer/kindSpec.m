@@ -28,16 +28,15 @@ function spec = kindSpec(kind, varargin)
 %     valueCell            the statement's own value cell ('' when none)
 %     identifyingEdges     the value kind's own edges ([a statement key
 %                          includes its conditions and value links])
-%     orderInKey           relation nodes whose `order` is part of the key
 %     datasetKeyed         an entity template whose type is keyed by dataset
 %
-%   Builder's choices: `data_type`, `source_data_type` and `external` are
-%   derived (left out); `order` is part of a relation's key for the
-%   relations whose binding row says `child_may_repeat` true, and for
-%   `member of` (RO:0002350), which the decision line names as the case
-%   where order is a position ([order is part of a relation key only where
-%   the child may repeat], Jess Haley, 2026-12-21); the binding registry has
-%   no such column yet (see NOTES).
+%   An entity type is keyed by dataset + local_identifier when it is an
+%   organism, a session, a recording epoch, or a dataset-level kind
+%   (session_less_kinds: [dataset-level entities are keyed by dataset],
+%   Jess Haley, 2026-12-21); every other type has a `session` column.
+%
+%   Builder's choice: `data_type`, `source_data_type` and `external` are
+%   derived (left out).
 %
 %   See also ndi.v2.writer.template, ndi.v2.writer.columns.
 
@@ -59,7 +58,7 @@ p.parse(kind, varargin{:});
 a = p.Results;
 spec = struct('kind', char(kind), 'className', '', 'valueKind', '', 'chain', {{}}, ...
     'main', [], 'lists', [], 'fixed', struct('path', {}, 'value', {}), 'valueCell', '', ...
-    'identifyingEdges', {{}}, 'orderInKey', {{}}, 'datasetKeyed', false);
+    'identifyingEdges', {{}}, 'datasetKeyed', false);
 copts = struct('valueFields', @(t) valueFields(c, t));
 switch spec.kind
     case 'entity'
@@ -67,8 +66,9 @@ switch spec.kind
         if ~isempty(a.type)
             t = boundTerm(c, 'entity', 'entity_type', a.type);
             spec.fixed(end+1) = struct('path', 'entity_type', 'value', t);
-            spec.datasetKeyed = any(strcmp(t.node, {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'}));
-            copts.session = ~spec.datasetKeyed && ~any(strcmp(t.node, sessionLessNodes(c)));
+            spec.datasetKeyed = any(strcmp(t.node, [{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'}, ...
+                reshape(sessionLessNodes(c), 1, [])]));
+            copts.session = ~spec.datasetKeyed;
         else
             copts.session = true;
         end
@@ -116,7 +116,6 @@ spec.fixed = spec.fixed(~cellfun(@isempty, {spec.fixed.value}));
 if strcmp(spec.kind, 'statement') && ~isempty(a.Variable)
     spec = narrowValue(spec, c, spec.fixed(strcmp({spec.fixed.path}, 'variable')).value);
 end
-spec.orderInKey = orderInKey(c);
 end
 
 % ---------------------------------------------------------------------------
@@ -218,18 +217,6 @@ end
 function n = sessionLessNodes(c)
 k = did2.database.sessionLessKinds(c.schemaPath);
 n = k.type_nodes;
-end
-
-function nodes = orderInKey(c)
-nodes = {'RO:0002350'};
-rows = asCell(fieldOr(c.bindingRegistry, 'relation_bindings'));
-for k = 1:numel(rows)
-    r = rows{k};
-    if isfield(r, 'child_may_repeat') && ~isempty(r.child_may_repeat) && logical(r.child_may_repeat)
-        nodes{end+1} = char(r.relation.node); %#ok<AGROW>
-    end
-end
-nodes = unique(nodes, 'stable');
 end
 
 function v = fieldOr(s, name)

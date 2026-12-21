@@ -13,9 +13,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %   the writer answers of 2026-12-20/21 (did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md): [every entity row has a
 %   local identifier], [a statement key includes its conditions and value
-%   links], [a retraction lists its dependents], [order is part of a
-%   relation key only where the child may repeat], [a row attaches a file
-%   with an @file column].
+%   links], [a retraction lists its dependents], [a row attaches a file
+%   with an @file column], [dataset-level entities are keyed by dataset],
+%   [order is never part of a relation key].
 %
 %   It is plain code: no database, schema cache, table or MATLAB object is
 %   touched here. Everything outside comes through CTX, so the same stages
@@ -54,7 +54,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %     placing                 cellstr: relation nodes whose row places the
 %                             child in its parent's sessions
 %     sessionLess             cellstr: entity type nodes of the dataset-level
-%                             kinds (no session)
+%                             kinds (no session): keyed by dataset, as an
+%                             organism ([dataset-level entities are keyed by
+%                             dataset]); findLocal(LOCAL, '') finds them
 %     fileUid(PATH)           the uid an attached file is stored under
 %     now                     the timestamp new documents get
 %     by                      the default author
@@ -179,14 +181,17 @@ end
 
 function tf = needsSession(st, i)
 tf = isEntity(st, i) && ~isempty(st.R(i).typeNode) && ...
-    ~any(strcmp(st.R(i).typeNode, datasetTypes()));
+    ~any(strcmp(st.R(i).typeNode, datasetTypes(st.ctx)));
 end
 
-function n = datasetTypes()
+function n = datasetTypes(ctx)
 % organisms, sessions and recording epochs are keyed by dataset +
-% local_identifier ([v2 writer design]); every other entity by its owning
-% session (the node is how the type is compared: [vocabulary nodes])
-n = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'};
+% local_identifier ([v2 writer design]), and so are the dataset-level kinds
+% (CTX.sessionLess: people, organizations, strains, ...; [dataset-level
+% entities are keyed by dataset], Jess Haley, 2026-12-21); every other
+% entity by its owning session (the node is how the type is compared:
+% [vocabulary nodes])
+n = [{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'}, reshape(ctx.sessionLess, 1, [])];
 end
 
 function st = refuse(st, i, sheet, column, value, code, sentence)
@@ -678,12 +683,6 @@ if isempty(st.R(i).typeNode)
 end
 local = strtrim(fields.local_identifier);
 st.R(i).local = local;
-if any(strcmp(st.R(i).typeNode, st.ctx.sessionLess))
-    st = refuse(st, i, 'main', 'local_identifier', local, 'no key scope', ...
-        ['This type is a dataset-level kind (session_less_kinds): it has no owning session, so ' ...
-         'the decided key (owning session + local_identifier) has no scope. Open question for the team.']);
-    return;
-end
 if needsSession(st, i)
     if ~isKey(st.R(i).vals, 'session')
         st = refuse(st, i, 'main', 'session', '', 'missing key', ...
@@ -979,7 +978,7 @@ end
 function key = keyOf(body, spec)
 % the natural key of a statement or relation, read from a built or stored
 % body (spec section 4; [a statement key includes its conditions and value
-% links]; [order is part of a relation key only where the child may repeat])
+% links]; [order is never part of a relation key])
 key = struct('classes', {sort(bodyChain(body))});
 switch spec.kind
     case 'statement'
@@ -1021,9 +1020,9 @@ switch spec.kind
         key.relation = rel;
         key.parent = edgeTarget(body, 'parent_id');
         key.time = edgeTargets(body, 'time_reference_id');
-        if any(strcmp(rel, spec.orderInKey))
-            key.order = fieldOf(body, 'order');
-        end
+        % `order` is never part of the key: changing it writes a new version
+        % of the same relation ([order is never part of a relation key],
+        % Jess Haley, 2026-12-21)
 end
 end
 

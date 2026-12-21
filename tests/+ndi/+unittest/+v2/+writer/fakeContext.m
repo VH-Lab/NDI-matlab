@@ -7,7 +7,8 @@ function [ctx, store] = fakeContext(store)
 %   plan's WRITES into it as a commit would. It is plain code, so the plan's
 %   stages are tested without a database (and the same cases port to
 %   NDI-python). The term registry is a handful of terms; unit factors are
-%   gram 1 and milligram 0.001. A session's members are the entities a
+%   gram 1 and milligram 0.001. Person (NCIT:C25190) is the one dataset-level
+%   kind (ctx.sessionLess). A session's members are the entities a
 %   stored placing relation (participates in, or part of) names as child
 %   with the session as parent.
 %
@@ -39,7 +40,9 @@ end
 
 function out = findLocal(store, local, sid)
 out = struct('id', {});
-ds = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'};
+% dataset-keyed: organisms, sessions, epochs and the dataset-level kinds
+% (here Person) ([dataset-level entities are keyed by dataset])
+ds = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C25190'};
 ks = keys(store);
 for k = 1:numel(ks)
     b = store(ks{k});

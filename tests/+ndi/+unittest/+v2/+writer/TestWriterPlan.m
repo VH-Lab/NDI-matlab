@@ -11,9 +11,10 @@ classdef TestWriterPlan < matlab.unittest.TestCase
 %   decided writer rules: [v2 writer design], [documents are versioned],
 %   [alternatives are ranked relations] (2026-12-18), [every entity row has
 %   a local identifier], [a statement key includes its conditions and value
-%   links], [a retraction lists its dependents] (2026-12-20), [order is part
-%   of a relation key only where the child may repeat], [a row attaches a
-%   file with an @file column] (2026-12-21), all Jess Haley. The interim Q1
+%   links], [a retraction lists its dependents] (2026-12-20), [a row
+%   attaches a file with an @file column], [dataset-level entities are keyed
+%   by dataset], [order is never part of a relation key] (2026-12-21), all
+%   Jess Haley. The interim Q1
 %   rule (a new session-keyed entity must be placed by the same call) is the
 %   spec's recommendation, not a decision.
 %
@@ -162,10 +163,12 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
             r = testCase.plan([part('groups', grp, g), part('relations', rel, rows), part('placing', place, p)]);
             testCase.verifyEqual(r.outcomes.unchanged, 4, 'the group is found in its session again');
-            % member of: order is a position, so another order is another relation
+            % [order is never part of a relation key]: another position in
+            % `member of` is a new version of the same relation, not a second one
             rows.cells{1, 5} = 7;
-            r = testCase.plan(part('relations', rel, rows));
-            testCase.verifyEqual([r.outcomes.create r.outcomes.unchanged], [1 1]);
+            r = testCase.plan(part('relations', rel, rows), 'Reason', 'moved');
+            testCase.verifyEqual([r.outcomes.create r.outcomes.new_version r.outcomes.unchanged], [0 1 1]);
+            testCase.verifyEqual(r.per_row(1).changed(1).path, 'order');
         end
 
         function testAReRankedAlternativeIsANewVersion(testCase)
@@ -179,6 +182,29 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             r = testCase.plan(part('relations', alt, rows), 'Reason', 're-ranked');
             testCase.verifyEqual(r.outcomes.new_version, 1, ...
                 '"alternative for": order is a rank, content, not key');
+        end
+
+        function testADatasetLevelEntityIsKeyedByDataset(testCase)
+            % [dataset-level entities are keyed by dataset] (Jess Haley,
+            % 2026-12-21): a person has no owning session; its key is
+            % dataset + local_identifier, as an organism's is
+            spec = ndi.v2.writer.kindSpec('entity', 'Person');
+            testCase.verifyTrue(spec.datasetKeyed);
+            testCase.verifyFalse(any(strcmp({spec.main.path}, 'session')), 'no session column');
+            spec.fixed(1).value = struct('node', 'NCIT:C25190', 'name', 'Person');
+            people = sheet('main', {'local_identifier', 'name'}, {'jhaley', 'Jess Haley'});
+            [r, w] = testCase.plan(part('people', spec, people));
+            testCase.verifyEmpty(r.refusals, 'no session is needed and no placing document');
+            testCase.verifyEqual(r.outcomes.create, 1);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(part('people', spec, people));
+            testCase.verifyEqual(r.outcomes.unchanged, 1, 'found again by dataset + local_identifier');
+            % an edge reaches it by local_identifier with no _session column
+            testCase.seedMiceAndSession();
+            rel = ndi.v2.writer.kindSpec('relation', 'alternative for');
+            r = testCase.plan(part('relations', rel, sheet('main', {'child', 'parent'}, {'mouse_0001', 'jhaley'})));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 1);
         end
 
         function testARetractionListsItsDependents(testCase)

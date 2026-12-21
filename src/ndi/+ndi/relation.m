@@ -19,11 +19,11 @@ classdef relation
     %   retract  - withdraw relations, with a reason
     %
     % THE KEY (spec section 4): child + relation + parent, + the time
-    % (time_reference_id), + `order` only where the relation's child may
-    % appear more than once under one parent ([order is part of a relation
-    % key only where the child may repeat], Jess Haley, 2026-12-21): for
-    % `member of` order is a position (part of the key); for "alternative
-    % for" it is a rank (content: re-ranking writes a new version).
+    % (time_reference_id). `order` is never part of the key: no relation
+    % lets the same child appear twice under one parent, so changing the
+    % order (a position in `member of`, a rank in "alternative for") writes
+    % a new version of the same relation ([order is never part of a
+    % relation key], Jess Haley, 2026-12-21).
     %
     % A child or parent is given by id (child_id, parent_id) or by
     % local_identifier (child, parent), with child_session / parent_session
