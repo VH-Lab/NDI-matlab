@@ -1,0 +1,1727 @@
+function [report, writes] = plan(parts, ctx, opts)
+%PLAN What a v2 write call would do, row by row: the preview, and what a commit writes.
+%
+%   [REPORT, WRITES] = ndi.v2.writer.plan(PARTS, CTX, OPTS) runs the stages
+%   of did-schema docs/plans/did_v2_writer_spec.md section 7.1 (parse,
+%   terms, edges, derive, build, key, plan) over every row of every part
+%   and returns the report of section 7.2 and the documents a commit would
+%   write. It writes nothing. ndi.v2.writer.run commits WRITES with one
+%   database transaction when REPORT has no refusal.
+%
+%   It builds Jess Haley's [v2 writer design] (2026-12-18), with [documents
+%   are versioned] and [alternatives are ranked relations] (2026-12-18) and
+%   the writer answers of 2026-12-20/21 (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md): [every entity row has a
+%   local identifier], [a statement key includes its conditions and value
+%   links], [a retraction lists its dependents], [a row attaches a file
+%   with an @file column], [dataset-level entities are keyed by dataset],
+%   [order is never part of a relation key].
+%
+%   It is plain code: no database, schema cache, table or MATLAB object is
+%   touched here. Everything outside comes through CTX, so the same stages
+%   port to Python and the tests run on a fake CTX.
+%
+%   PARTS is a struct array, one per input table: `label` ('entities',
+%   'statements', 'relations', ...), `spec` (ndi.v2.writer.kindSpec) and
+%   `sheets` (ndi.v2.writer.readInput). Entity parts are keyed first, so a
+%   statement or relation row may point at an entity another row of the
+%   same call creates.
+%
+%   CTX is a struct of function handles and values (ndi.v2.writer.context
+%   makes it from a dataset or session):
+%     scopeId                 the dataset's (or a lone session's) id: the
+%                             scope of dataset-keyed entities
+%     findLocal(LOCAL, SID)   stored entities whose local_identifier is
+%                             LOCAL: with SID '' those of a dataset-keyed
+%                             type, else the members of session SID; a
+%                             struct array `id`, retracted ones included
+%     get(ID)                 the stored body (a struct), retracted ones
+%                             included; [] when there is none
+%     currentVersion(ID)      its version
+%     candidates(KIND, ID)    stored bodies that may share a key: KIND
+%                             'statement' (those whose entity_id is ID) or
+%                             'relation' (those whose child_id is ID),
+%                             retracted ones included
+%     dependents(ID)          ids of current, not retracted documents with
+%                             an edge to ID
+%     terms(T)                [OK, TERM, WHY]: is T ({node, name}) in the
+%                             term registry; TERM with both halves filled
+%     stagedTerms()           the database's staged-term list: a struct
+%                             array with at least `label`, `definition`
+%                             (optional; none when absent)
+%     similar(LABEL)          registered terms like LABEL, best first
+%                             (ndi.v2.writer.similarTerms; optional)
+%     ontologyLookup(ONT, LABEL)  a term in the ontology ONT with that label
+%                             (optional): `state` ('found', 'not found',
+%                             'several found', 'unavailable'), `node`,
+%                             `name`, `message`
+%     binding(V), boundVariables(KIND), stagedBindings()  registered and
+%                             staged bindings (ndi.v2.writer.stagedBindings;
+%                             optional)
+%     unitFactor(T)           [FACTOR, OK]: the factor of the unit T to
+%                             its canonical unit (the registry's `factor`)
+%     build(SPEC, FIELDS, EDGES, ID, TS, BODY, STAGED)  [DOC, CODE, MSG]:
+%                             the built, validated document (BODY: the @file
+%                             body's options, [] for a row's own document;
+%                             STAGED: what the build accepts as staged, a
+%                             did2.schema.stagedScope struct: `labels`,
+%                             accepted as {node: "", name: <label>}, and
+%                             `bindings`, the source units staged bindings
+%                             add)
+%     placing                 cellstr: relation nodes whose row places the
+%                             child in its parent's sessions
+%     sessionLess             cellstr: entity type nodes of the dataset-level
+%                             kinds (no session): keyed by dataset, as an
+%                             organism ([dataset-level entities are keyed by
+%                             dataset]); findLocal(LOCAL, '') finds them
+%     fileUid(PATH)           the uid an attached file is stored under
+%     now                     the timestamp new documents get
+%     by                      the default author
+%
+%   OPTS: Mode ('update' (default), 'create', 'retract'), Reason, By,
+%   StagedTerms (struct array: label, definition, optional ontology, node,
+%   no_registered_match, no_ontology_match), StagedBindings
+%   (ndi.v2.writer.stagedBindings),
+%   KeepDependents (false).
+%
+%   REPORT (data; its look is mockups to Jess Haley), denominators first:
+%     rows        struct array per sheet: part, sheet, rows
+%     outcomes    counts: create, new_version, unchanged, retract, refused
+%                 (they sum to the main sheets' rows)
+%     per_row     one per main row: part, row, label, outcome, id, class,
+%                 based_on (the version compared with, 0 for none),
+%                 changed (path, old, new), dependents, documents (ids)
+%     refusals    one per problem: part, row, sheet, column, value, code,
+%                 sentence
+%     staged_terms  one per staged term the plan uses: label, definition,
+%                 ontology, node (as staged), listed (already on the
+%                 database's staged-term list), fields (the field paths
+%                 using it), rows ('<part>:<row>' using it), similar
+%                 (registered terms like it: ndi.v2.writer.similarTerms),
+%                 ontology_search (state, ontology, node, name, message)
+%     staged_bindings  ndi.v2.writer.stagedBindings('report'): variable,
+%                 kind, value_kind, class, units, ontologies, adds,
+%                 listed, rows, commit
+%     documents   counts by class of what a commit would write
+%     committed   false (ndi.v2.writer.run sets it)
+%   WRITES: `adds` (bodies), `updates` (struct: doc, BasedOn, Reason, By),
+%   `retracts` (struct: id, BasedOn, Reason, By).
+%
+%   See also ndi.v2.writer.run, ndi.v2.writer.kindSpec, ndi.v2.batch.
+
+if nargin < 3
+    opts = struct();
+end
+opts = fillOpts(opts);
+st = state(parts, ctx, opts);
+st = ndi.v2.writer.stagedBindings('prepare', st);
+
+% 1-2. read and parse every row of every part
+for p = 1:numel(parts)
+    st = parsePart(st, p);
+end
+% 3-7, entities first (dataset-keyed, then session-keyed), then the rest
+order = [rowsWhere(st, @(r) isEntity(st, r) && ~needsSession(st, r)), ...
+         rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r)), ...
+         rowsWhere(st, @(r) ~isEntity(st, r))];
+for i = order
+    st = planRow(st, i);
+end
+% duplicates inside the call (spec 4.3)
+st = duplicates(st);
+% interim Q1 (spec section 14, recommendation; NOT decided): an entity keyed
+% by its session, new in this call, must be placed by a document of the call
+st = placed(st);
+% 8. the plan, by the mode
+for i = 1:numel(st.R)
+    st = outcome(st, i);
+end
+st = checkDependents(st);
+[report, writes] = finish(st);
+end
+
+% ======================================================================
+% state
+
+function opts = fillOpts(opts)
+d = struct('Mode', 'update', 'Reason', '', 'By', '', ...
+    'StagedTerms', struct('label', {}, 'definition', {}), 'KeepDependents', false, ...
+    'StagedBindings', struct('variable', {}));
+names = fieldnames(d);
+for k = 1:numel(names)
+    if ~isfield(opts, names{k}) || (isempty(opts.(names{k})) && ~islogical(d.(names{k})))
+        opts.(names{k}) = d.(names{k});
+    end
+end
+opts.Mode = lower(char(opts.Mode));
+if ~any(strcmp(opts.Mode, {'update', 'create', 'retract'}))
+    error('ndi:v2:writer:badMode', 'Mode must be update, create or retract; it is "%s".', opts.Mode);
+end
+if isa(opts.StagedTerms, 'table')
+    opts.StagedTerms = table2struct(opts.StagedTerms);
+end
+if isa(opts.StagedBindings, 'table')
+    opts.StagedBindings = table2struct(opts.StagedBindings);
+end
+for k = 1:numel(opts.StagedTerms)
+    t = opts.StagedTerms(k);
+    if ~isfield(t, 'label') || ~isfield(t, 'definition') || isempty(strtrim(char(t.label))) ...
+            || isempty(strtrim(char(t.definition)))
+        error('ndi:v2:writer:badStagedTerm', ...
+            'Staged term %d needs a label and a definition (spec section 10).', k);
+    end
+    for m = 1:k-1
+        u = opts.StagedTerms(m);
+        if strcmp(strtrim(char(u.label)), strtrim(char(t.label))) && ...
+                ~strcmp(strtrim(char(u.definition)), strtrim(char(t.definition)))
+            error('ndi:v2:writer:badStagedTerm', ...
+                'Staged terms %d and %d give "%s" two definitions; one label holds one meaning.', ...
+                m, k, strtrim(char(t.label)));
+        end
+    end
+end
+end
+
+function st = state(parts, ctx, opts)
+st = struct();
+st.parts = parts;
+st.ctx = ctx;
+st.opts = opts;
+st.R = blankRow();
+st.R = st.R([]);
+st.refusals = ndi.v2.writer.refusal();
+st.sheetRows = struct('part', {}, 'sheet', {}, 'rows', {});
+st.entityIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
+st.idIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
+st.staged = emptyStaged();
+st.callLabels = cellfun(@(x) strtrim(char(x)), {opts.StagedTerms.label}, 'UniformOutput', false);
+st.storedStaged = struct('label', {}, 'definition', {});
+if isfield(ctx, 'stagedTerms')
+    st.storedStaged = ctx.stagedTerms();
+end
+% the labels a build accepts: the call's and the database's open ones
+st.stagedLabels = st.callLabels;
+for k = 1:numel(st.storedStaged)
+    if isempty(openListed(st, strtrim(char(st.storedStaged(k).label))))
+        continue;
+    end
+    st.stagedLabels{end+1} = strtrim(char(st.storedStaged(k).label));
+end
+st.stagedLabels = unique(st.stagedLabels, 'stable');
+st.stagedProblems = containers.Map('KeyType', 'char', 'ValueType', 'any');
+st.bindings = ndi.v2.writer.stagedBindings('empty');
+end
+
+function s = emptyStaged()
+s = struct('label', {}, 'definition', {}, 'ontology', {}, 'node', {}, 'listed', {}, ...
+    'fields', {}, 'rows', {}, 'similar', {}, 'ontology_search', {});
+end
+
+function r = blankRow()
+% one row of the plan, every field present
+r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
+    'reason', '', 'file', '', 'format', '', 'givenId', '', 'refused', false, ...
+    'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
+    'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
+    'changed', struct('path', {}, 'old', {}, 'new', {}), ...
+    'dependents', {{}}, 'extra', {{}}, 'fields', []);
+end
+
+function idx = rowsWhere(st, f)
+idx = [];
+for i = 1:numel(st.R)
+    if f(i)
+        idx(end+1) = i; %#ok<AGROW>
+    end
+end
+end
+
+function tf = isEntity(st, i)
+tf = strcmp(st.parts(st.R(i).part).spec.kind, 'entity');
+end
+
+function tf = needsSession(st, i)
+tf = isEntity(st, i) && ~isempty(st.R(i).typeNode) && ...
+    ~any(strcmp(st.R(i).typeNode, datasetTypes(st.ctx)));
+end
+
+function n = datasetTypes(ctx)
+% organisms, sessions and recording epochs are keyed by dataset +
+% local_identifier ([v2 writer design]), and so are the dataset-level kinds
+% (CTX.sessionLess: people, organizations, strains, ...; [dataset-level
+% entities are keyed by dataset], Jess Haley, 2026-12-21); every other
+% entity by its owning session (the node is how the type is compared:
+% [vocabulary nodes])
+n = [{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383'}, reshape(ctx.sessionLess, 1, [])];
+end
+
+function st = refuse(st, i, sheet, column, value, code, sentence)
+if i > 0
+    st.R(i).refused = true;
+    part = st.parts(st.R(i).part).label;
+    row = st.R(i).row;
+else
+    part = '';
+    row = 0;
+end
+st.refusals(end+1) = ndi.v2.writer.refusal(part, row, sheet, column, shown(value), code, sentence);
+end
+
+function t = shown(v)
+if ischar(v)
+    t = v;
+elseif isnumeric(v) || islogical(v)
+    t = mat2str(double(v));
+elseif isstruct(v)
+    t = ndi.v2.writer.canonicalJson(v);
+else
+    t = '';
+end
+end
+
+% ======================================================================
+% 1-2. parse
+
+function st = parsePart(st, p)
+spec = st.parts(p).spec;
+sheets = st.parts(p).sheets;
+main = sheets(strcmp({sheets.name}, 'main'));
+if isempty(main)
+    error('ndi:v2:writer:noMainSheet', 'Part "%s" has no main sheet.', st.parts(p).label);
+end
+main = main(1);
+n = size(main.cells, 1);
+st.sheetRows(end+1) = struct('part', st.parts(p).label, 'sheet', 'main', 'rows', n);
+known = [{spec.main.path}, {'id'}];
+for c = 1:numel(main.columns)
+    if ~any(strcmp(main.columns{c}, known))
+        st = refuse(st, 0, 'main', main.columns{c}, '', 'unknown column', ...
+            sprintf('Part "%s" has a column "%s" its template does not declare.', ...
+            st.parts(p).label, main.columns{c}));
+    end
+end
+first = numel(st.R) + 1;
+for r = 1:n
+    i = numel(st.R) + 1;
+    st.R(i) = blankRow();   % a whole element: every field present
+    st.R(i).part = p;
+    st.R(i).row = r;
+    st.R(i).label = sprintf('%d', r);
+    st.R(i).vals = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    st.R(i).lists = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    st.R(i).refused = false;
+    st.R(i).reason = '';
+    st.R(i).file = '';
+    st.R(i).format = '';
+    st.R(i).givenId = '';
+    st.R(i).typeNode = '';
+    st.R(i).changed = struct('path', {}, 'old', {}, 'new', {});
+    st.R(i).dependents = {};
+    st.R(i).extra = {};
+    st.R(i).basedOn = 0;
+    st.R(i).outcome = '';
+    st.R(i).edges = cell(0, 3);
+    for c = 1:numel(main.columns)
+        col = colRecord(spec.main, main.columns{c});
+        if isempty(col)
+            continue;
+        end
+        [v, present, code, msg] = ndi.v2.writer.parseCell(main.cells{r, c}, col);
+        if ~isempty(code)
+            st = refuse(st, i, 'main', col.path, main.cells{r, c}, code, msg);
+            continue;
+        end
+        if ~present
+            continue;
+        end
+        switch col.path
+            case '@row'
+                st.R(i).label = v;
+            case '@reason'
+                st.R(i).reason = v;
+            case '@file'
+                st.R(i).file = v;
+            case '@format'
+                st.R(i).format = v;
+            case 'id'
+                st.R(i).givenId = v;
+            otherwise
+                st.R(i).vals(col.path) = v;
+        end
+    end
+    st = rowType(st, i);
+end
+% list sheets: entries grouped under the main row their @row names
+for s = 1:numel(sheets)
+    if strcmp(sheets(s).name, 'main')
+        continue;
+    end
+    st = parseList(st, p, sheets(s), first:numel(st.R));
+end
+end
+
+function col = colRecord(records, path)
+col = [];
+if strcmp(path, 'id')
+    col = struct('path', 'id', 'role', 'field', 'type', 'did_uid', 'required', false, 'minimum', []);
+    return;
+end
+at = find(strcmp({records.path}, path), 1);
+if ~isempty(at)
+    col = records(at);
+end
+end
+
+function st = rowType(st, i)
+spec = st.parts(st.R(i).part).spec;
+if ~strcmp(spec.kind, 'entity')
+    return;
+end
+t = fixedValue(spec, 'entity_type');
+if isempty(t) && isKey(st.R(i).vals, 'entity_type.node')
+    t = struct('node', st.R(i).vals('entity_type.node'), 'name', '');
+end
+if isempty(t) && isKey(st.R(i).vals, 'entity_type.name')
+    allowed = entityTypeAllowed(spec);
+    name = strtrim(char(st.R(i).vals('entity_type.name')));
+    hit = find(strcmp({allowed.name}, name), 1);
+    if ~isempty(hit)
+        t = allowed(hit);
+    elseif any(strcmp(st.callLabels, name)) || ~isempty(openListed(st, name))
+        % a staged entity type ([adding a value to a fixed list is a
+        % widening]); Builder's choice: keyed by its owning session, as
+        % every type not known to be dataset-level
+        t = struct('node', ['label:' name], 'name', name);
+    end
+end
+if ~isempty(t)
+    st.R(i).typeNode = char(t.node);
+end
+end
+
+function a = entityTypeAllowed(spec)
+a = struct('node', {}, 'name', {});
+at = find(strcmp({spec.main.path}, 'entity_type.node'), 1);
+if ~isempty(at) && ~isempty(spec.main(at).allowed)
+    a = spec.main(at).allowed;
+end
+end
+
+function v = fixedValue(spec, path)
+v = [];
+for k = 1:numel(spec.fixed)
+    if strcmp(spec.fixed(k).path, path)
+        v = spec.fixed(k).value;
+    end
+end
+end
+
+function st = parseList(st, p, sh, rowIdx)
+spec = st.parts(p).spec;
+li = find(strcmp({spec.lists.name}, sh.name), 1);
+n = size(sh.cells, 1);
+st.sheetRows(end+1) = struct('part', st.parts(p).label, 'sheet', sh.name, 'rows', n);
+if isempty(li)
+    st = refuse(st, 0, sh.name, '', '', 'unknown sheet', ...
+        sprintf('Part "%s" has a sheet "%s" its template does not declare.', st.parts(p).label, sh.name));
+    return;
+end
+if ~strcmp(spec.lists(li).parent, 'main')
+    % a list inside a list entry (covariates.along): its @row counts the
+    % outer sheet's rows; this slice of the writer does not read it yet
+    st = refuse(st, 0, sh.name, '', '', 'not built', sprintf(['Sheet "%s" is a list inside ' ...
+        'a list entry; this version of the writer does not read such sheets yet.'], sh.name));
+    return;
+end
+cols = spec.lists(li).columns;
+rc = find(strcmp(sh.columns, '@row'), 1);
+ic = find(strcmp(sh.columns, '@index'), 1);
+labels = arrayfun(@(i) st.R(i).label, rowIdx, 'UniformOutput', false);
+seq = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for q = 1:n
+    if isempty(rc)
+        st = refuse(st, 0, sh.name, '@row', '', 'no @row', ...
+            sprintf('Sheet "%s" has no @row column: its entries belong to no row.', sh.name));
+        return;
+    end
+    lab = sh.cells{q, rc};
+    if isnumeric(lab) && isscalar(lab)
+        lab = sprintf('%d', lab);
+    end
+    lab = strtrim(char(lab));
+    hit = rowIdx(strcmp(labels, lab));
+    if numel(hit) ~= 1
+        st = refuse(st, 0, sh.name, '@row', lab, 'unresolved', sprintf( ...
+            'Sheet "%s" row %d names @row "%s", which %s.', sh.name, q, lab, ...
+            ternary(isempty(hit), 'no main row has', 'more than one main row has')));
+        continue;
+    end
+    i = hit;
+    if isKey(seq, lab)
+        seq(lab) = seq(lab) + 1;
+    else
+        seq(lab) = 1;
+    end
+    index = seq(lab);
+    if ~isempty(ic) && ~isempty(sh.cells{q, ic})
+        [index, ~, code] = ndi.v2.writer.parseCell(sh.cells{q, ic}, ...
+            struct('path', '@index', 'type', 'integer', 'minimum', 1));
+        if ~isempty(code)
+            st = refuse(st, i, sh.name, '@index', sh.cells{q, ic}, 'wrong type', ...
+                sprintf('Sheet "%s" row %d: @index must be a whole number from 1.', sh.name, q));
+            continue;
+        end
+    end
+    entry = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    for c = 1:numel(sh.columns)
+        if any(strcmp(sh.columns{c}, {'@row', '@index'}))
+            continue;
+        end
+        col = colRecord(cols, sh.columns{c});
+        if isempty(col)
+            st = refuse(st, i, sh.name, sh.columns{c}, '', 'unknown column', ...
+                sprintf('Sheet "%s" has a column "%s" its template does not declare.', sh.name, sh.columns{c}));
+            continue;
+        end
+        [v, present, code, msg] = ndi.v2.writer.parseCell(sh.cells{q, c}, col);
+        if ~isempty(code)
+            st = refuse(st, i, sh.name, col.path, sh.cells{q, c}, code, msg);
+        elseif present
+            entry(col.path) = v;
+        end
+    end
+    if isKey(st.R(i).lists, sh.name)
+        L = st.R(i).lists(sh.name);
+    else
+        L = struct('index', {}, 'vals', {});
+    end
+    L(end+1) = struct('index', index, 'vals', entry); %#ok<AGROW>
+    st.R(i).lists(sh.name) = L;
+end
+end
+
+% ======================================================================
+% 3-7. one row: terms, edges, derive, build, key
+
+function st = planRow(st, i)
+p = st.R(i).part;
+spec = st.parts(p).spec;
+if strcmp(st.opts.Mode, 'retract') && ~isempty(st.R(i).givenId) && st.R(i).vals.Count == 0
+    % a retraction may name its document by id alone
+    st.R(i).id = st.R(i).givenId;
+    st = lookupStored(st, i, st.R(i).givenId);
+    st.idIndex(st.R(i).id) = i;
+    return;
+end
+[fields, st] = assemble(st, i, spec.main, st.R(i).vals, 'main', '');
+names = keys(st.R(i).lists);
+for k = 1:numel(names)
+    li = find(strcmp({spec.lists.name}, names{k}), 1);
+    if isempty(li) || isEdgeList(spec.lists(li))
+        continue;
+    end
+    L = st.R(i).lists(names{k});
+    [~, o] = sort([L.index]);
+    L = L(o);
+    entries = {};
+    for e = 1:numel(L)
+        [ent, st] = assemble(st, i, spec.lists(li).columns, L(e).vals, names{k}, '');
+        if isfield(ent, 'value') && numel(fieldnames(ent)) == 1
+            ent = ent.value;
+        end
+        entries{end+1} = ent; %#ok<AGROW>
+    end
+    fields = placePath(fields, strsplit(names{k}, '.'), joinEntries(entries));
+end
+for k = 1:numel(spec.fixed)
+    fields = placePath(fields, strsplit(spec.fixed(k).path, '.'), spec.fixed(k).value);
+end
+[fields, st] = deriveCanonical(st, i, spec, fields);
+st.R(i).fields = fields;
+if strcmp(spec.kind, 'statement')
+    % the statement's variable against its binding, registered or staged
+    % ([a staged variable stages its binding], [bindings can be staged])
+    st = ndi.v2.writer.stagedBindings('check', st, i, spec, fields);
+end
+
+if strcmp(spec.kind, 'entity')
+    st = entityKey(st, i, spec, fields);
+    return;
+end
+st = resolveEdges(st, i, spec);
+if st.R(i).refused
+    return;
+end
+placeholder = '0000000000000000_0000000000000000';
+[body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], ndi.v2.writer.stagedBindings('scope', st));
+if ~isempty(code)
+    st = refuse(st, i, 'main', '', '', 'invalid', msg);
+    return;
+end
+st.R(i).keyText = ndi.v2.writer.canonicalJson(keyOf(body, spec));
+id = '';
+cands = {};
+if strcmp(spec.kind, 'statement')
+    cands = st.ctx.candidates('statement', edgeTarget(body, 'entity_id'));
+elseif strcmp(spec.kind, 'relation')
+    cands = st.ctx.candidates('relation', edgeTarget(body, 'child_id'));
+end
+for c = 1:numel(cands)
+    if strcmp(ndi.v2.writer.canonicalJson(keyOf(cands{c}, spec)), st.R(i).keyText)
+        if ~isempty(id)
+            st = refuse(st, i, 'main', '', '', 'ambiguous', ...
+                'More than one stored document has this row''s key.');
+            return;
+        end
+        id = char(cands{c}.id);
+    end
+end
+if isempty(id)
+    id = ndi.v2.writer.mintId(spec.kind, st.R(i).keyText);
+else
+    st = lookupStored(st, i, id);
+end
+st = checkGivenId(st, i, id);
+st.R(i).id = id;
+body.id = id;
+st.R(i).body = body;
+st.idIndex(id) = i;
+st = attachFileBody(st, i, spec, body);
+end
+
+function tf = isEdgeList(l)
+tf = any(strcmp({l.columns.role}, 'edge'));
+end
+
+function x = joinEntries(entries)
+if isempty(entries)
+    x = [];
+elseif all(cellfun(@isstruct, entries))
+    x = entries{1};
+    for k = 2:numel(entries)
+        x = appendStruct(x, entries{k});
+    end
+else
+    x = entries;
+end
+end
+
+function list = appendStruct(list, e)
+names = union(fieldnames(list), fieldnames(e));
+for k = 1:numel(names)
+    if ~isfield(list, names{k})
+        [list.(names{k})] = deal([]);
+    end
+    if ~isfield(e, names{k})
+        e.(names{k}) = [];
+    end
+end
+list(end+1) = orderfields(e, list(1));
+end
+
+function [fields, st] = assemble(st, i, cols, vals, sheet, prefix)
+% the present cells as a nested struct, terms joined and checked
+fields = struct();
+done = {};
+ks = keys(vals);
+for k = 1:numel(ks)
+    path = ks{k};
+    col = colRecord(cols, path);
+    if isempty(col) || ~strcmp(col.role, 'field') && ~strcmp(col.role, 'key')
+        continue;
+    end
+    if ~isempty(col.term)
+        if any(strcmp(done, col.term))
+            continue;
+        end
+        done{end+1} = col.term; %#ok<AGROW>
+        t = struct('node', valOr(vals, [col.term '.node']), 'name', valOr(vals, [col.term '.name']));
+        [t, st] = checkTerm(st, i, t, col, sheet);
+        if isempty(t)
+            continue;
+        end
+        fields = placePath(fields, strsplit(joinPath(prefix, col.term), '.'), t);
+        continue;
+    end
+    fields = placePath(fields, strsplit(joinPath(prefix, path), '.'), vals(path));
+end
+end
+
+function v = valOr(m, k)
+v = '';
+if isKey(m, k)
+    v = m(k);
+end
+end
+
+function [t, st] = checkTerm(st, i, t, col, sheet)
+node = strtrim(char(t.node));
+name = strtrim(char(t.name));
+if ~isempty(col.allowed)
+    a = col.allowed;
+    hit = [];
+    if ~isempty(node)
+        hit = find(strcmp({a.node}, node), 1);
+    elseif ~isempty(name)
+        hit = find(strcmp({a.name}, name), 1);
+    end
+    if isempty(hit)
+        % a value outside the fixed list: a staged value widens it, a
+        % registered one passes when a staged binding adds it ([adding a
+        % value to a fixed list is a widening], Jess Haley, 2026-12-21)
+        staged = isempty(node) && ~isempty(name) && ...
+            (any(strcmp(st.callLabels, name)) || ~isempty(openListed(st, name)));
+        given = struct('node', node, 'name', name);
+        if ~staged
+            [okReg, filled] = st.ctx.terms(given);
+            if okReg
+                given = filled;
+            end
+        end
+        [st, ok] = ndi.v2.writer.stagedBindings('value', st, i, listTarget(st, i, col), given, ...
+            num2cell(a), sheet, col.term, staged);
+        if ~ok
+            t = [];
+            return;
+        end
+        if ~staged
+            t = struct('node', char(given.node), 'name', char(given.name));
+            return;
+        end
+        % a staged value is a staged term too: on to the staged-term checks
+        col.allowed = [];
+        [t, st] = checkTerm(st, i, struct('node', '', 'name', name), col, sheet);
+        return;
+    end
+    if ~isempty(name) && ~strcmp(name, a(hit).name)
+        st = refuse(st, i, sheet, col.term, [node ' ' name], 'term disagrees', ...
+            sprintf('%s: node %s is "%s", not "%s".', col.term, node, a(hit).name, name));
+        t = [];
+        return;
+    end
+    t = struct('node', char(a(hit).node), 'name', char(a(hit).name));
+    return;
+end
+[ok, filled, why] = st.ctx.terms(struct('node', node, 'name', name));
+if ok
+    t = filled;
+    return;
+end
+fieldPath = col.term;
+if ~strcmp(sheet, 'main')
+    fieldPath = [sheet '.' col.term];
+end
+hit = find(strcmp(st.callLabels, name), 1);
+listedAt = openListed(st, name);
+if isempty(node) && ~isempty(name) && (~isempty(hit) || ~isempty(listedAt))
+    % a staged term: written as {node: "", name: <label>} (spec section 10).
+    % Staged by this call, or already listed open in the database ([a listed
+    % staged term passes], Jess Haley, 2026-12-21)
+    if ~isempty(hit)
+        given = st.opts.StagedTerms(hit);
+    else
+        given = st.storedStaged(listedAt);
+    end
+    [st, s] = stagedEntry(st, name, given);
+    rowText = sprintf('%s:%d', st.parts(st.R(i).part).label, st.R(i).row);
+    st.staged(s).rows{end+1} = rowText;
+    if ~any(strcmp(st.staged(s).fields, fieldPath))
+        st.staged(s).fields{end+1} = fieldPath;
+    end
+    if isKey(st.stagedProblems, name)
+        pr = st.stagedProblems(name);
+        st = refuse(st, i, sheet, col.term, name, pr.code, sprintf('%s: %s', col.term, pr.sentence));
+        t = [];
+        return;
+    end
+    t = struct('node', '', 'name', name);
+    return;
+end
+hint = '';
+if ~isempty(name) && isfield(st.ctx, 'similar')
+    sim = st.ctx.similar(name);
+    if ~isempty(sim)
+        hint = [' Registered terms like it: ' strjoin(arrayfun(@(x) sprintf('"%s" (%s, %s match)', ...
+            x.name, x.node, x.match), sim, 'UniformOutput', false), '; ') '.'];
+    end
+end
+how = 'Use a registered term, or stage it (StagedTerms: label and definition).';
+if ~isempty(node) && ~isempty(hit)
+    how = ['A staged term is written with no node: leave .node blank (the candidate node ' ...
+           'goes in StagedTerms.node).'];
+end
+st = refuse(st, i, sheet, col.term, strtrim([node ' ' name]), 'not in registry', ...
+    sprintf('%s: %s. %s%s', col.term, why, how, hint));
+t = [];
+end
+
+function target = listTarget(st, i, col)
+% whose fixed list a closed column is: the template's fixed variable's
+% (its value narrowed to the variable's listed values), else the field's own
+spec = st.parts(st.R(i).part).spec;
+target = struct('field', col.term, 'variable', struct('node', '', 'name', ''));
+if ~isempty(spec.valueCell) && strncmp(col.term, spec.valueCell, numel(spec.valueCell))
+    at = find(strcmp({spec.fixed.path}, 'variable'), 1);
+    if ~isempty(at)
+        target.field = '';
+        target.variable = spec.fixed(at).value;
+    end
+end
+end
+
+function [st, s] = stagedEntry(st, label, given)
+% the report's entry for a staged label, made on its first use, with the
+% checks a new staging passes (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+% Jess Haley, 2026-12-21): [staging an exact match is refused]; [any field
+% can take a suggested term] (the registered terms that may match are shown
+% and the stager confirms none does, then a term in an existing ontology is
+% looked for, and only then is a new term staged); [a listed staged term
+% passes] with one definition per label. A problem found here refuses
+% every row that uses the label (st.stagedProblems).
+s = find(strcmp({st.staged.label}, label), 1);
+if ~isempty(s)
+    return;
+end
+opt = @(f) optText(given, f);
+sim = struct('node', {}, 'name', {}, 'match', {}, 'via', {});
+if isfield(st.ctx, 'similar')
+    sim = st.ctx.similar(label);
+end
+at = openListed(st, label);
+listed = ~isempty(at);
+search = struct('state', 'not searched', 'ontology', '', 'node', '', 'name', '', 'message', '');
+problem = [];
+fromCall = any(strcmp(st.callLabels, label));
+if listed && fromCall && ~strcmp(strtrim(char(st.storedStaged(at).definition)), strtrim(char(given.definition)))
+    % one label, one meaning: the document holds the label alone
+    problem = struct('code', 'staged differently', 'sentence', sprintf(['"%s" is already staged in ' ...
+        'this database as "%s"; this call stages it as "%s". Use that definition, or stage the new ' ...
+        'meaning under another label.'], label, strtrim(char(st.storedStaged(at).definition)), ...
+        strtrim(char(given.definition))));
+elseif ~listed
+    exact = sim(ismember({sim.match}, {'name', 'synonym'}));
+    if ~isempty(exact)
+        problem = struct('code', 'registered match', 'sentence', sprintf(['"%s" is the %s of the ' ...
+            'registered term "%s" (%s): use that term ([staging an exact match is refused]).'], ...
+            label, exact(1).match, exact(1).name, exact(1).node));
+    elseif ~isempty(sim) && ~confirmed(given, 'no_registered_match')
+        problem = struct('code', 'confirm no match', 'sentence', sprintf(['registered terms may ' ...
+            'match "%s": %s. Use one, or confirm none does (StagedTerms.no_registered_match = ' ...
+            'true).'], label, strjoin(arrayfun(@(x) sprintf('"%s" (%s)', x.name, x.node), sim, ...
+            'UniformOutput', false), '; ')));
+    else
+        search = ontologySearch(st, label, opt('ontology'), opt('node'));
+        if any(strcmp(search.state, {'found', 'several found'})) && ~confirmed(given, 'no_ontology_match')
+            what = sprintf('the term "%s" (%s)', search.name, search.node);
+            if strcmp(search.state, 'several found')
+                what = 'more than one term with that label';
+            end
+            problem = struct('code', 'ontology term found', 'sentence', sprintf(['%s holds %s: ' ...
+                'give its node instead of staging a new term, or confirm it is not the meaning ' ...
+                '(StagedTerms.no_ontology_match = true).'], search.ontology, what));
+        end
+    end
+end
+if ~isempty(problem)
+    st.stagedProblems(label) = problem;
+end
+st.staged(end+1) = struct('label', label, 'definition', strtrim(char(given.definition)), ...
+    'ontology', opt('ontology'), 'node', opt('node'), 'listed', listed, ...
+    'fields', {{}}, 'rows', {{}}, 'similar', {sim}, 'ontology_search', search);
+s = numel(st.staged);
+end
+
+function at = openListed(st, label)
+% the database's open staged-term row for LABEL ([] when none)
+at = [];
+for k = 1:numel(st.storedStaged)
+    r = st.storedStaged(k);
+    if strcmp(strtrim(char(r.label)), label) && ...
+            (~isfield(r, 'resolved_node') || isempty(r.resolved_node))
+        at = k;
+        return;
+    end
+end
+end
+
+function tf = confirmed(given, f)
+tf = false;
+if isfield(given, f) && ~isempty(given.(f))
+    v = given.(f);
+    if ischar(v) || isstring(v)
+        tf = any(strcmpi(strtrim(char(v)), {'true', 'yes', '1'}));
+    else
+        tf = logical(v(1));
+    end
+end
+end
+
+function search = ontologySearch(st, label, ontology, node)
+% T19's second step: a term in an existing ontology, looked up by label in
+% the ontology the stager names (CTX.ontologyLookup: ndi.ontology.lookup)
+search = struct('state', 'not searched', 'ontology', ontology, 'node', '', 'name', '', 'message', '');
+if ~isempty(node)
+    search.state = 'node given';
+    return;
+end
+if isempty(ontology)
+    search.message = 'no ontology named (StagedTerms.ontology)';
+    return;
+end
+if ~isfield(st.ctx, 'ontologyLookup')
+    search.state = 'no lookup';
+    return;
+end
+r = st.ctx.ontologyLookup(ontology, label);
+search.state = r.state;
+search.node = r.node;
+search.name = r.name;
+search.message = r.message;
+end
+
+function v = optText(s, f)
+v = '';
+if isfield(s, f) && ~isempty(s.(f))
+    v = strtrim(char(s.(f)));
+end
+end
+
+function [fields, st] = deriveCanonical(st, i, spec, fields)
+% a value cell's canonical number from source_numeric and source_unit
+% (spec section 9.1), with the registry's factor
+if isempty(spec.valueCell) || ~isfield(fields, spec.valueCell)
+    return;
+end
+cellv = fields.(spec.valueCell);
+canon = spec.main(~cellfun(@isempty, {spec.main.derived_from}));
+given = false;
+for k = 1:numel(canon)
+    leaf = canon(k).path(numel(spec.valueCell)+2:end);
+    given = given || isfield(cellv, leaf);
+end
+if given || ~isfield(cellv, 'source_numeric')
+    return;
+end
+if numel(canon) ~= 1
+    st = refuse(st, i, 'main', [spec.valueCell '.source_numeric'], cellv.source_numeric, 'canonical needed', ...
+        sprintf('%s has %d canonical columns; give the one this number is in.', spec.valueCell, numel(canon)));
+    return;
+end
+if ~isfield(cellv, 'source_unit') || ~isnumeric(cellv.source_numeric)
+    st = refuse(st, i, 'main', [spec.valueCell '.source_unit'], '', 'canonical needed', ...
+        sprintf('%s: give %s, or a numeric source_numeric with its source_unit.', spec.valueCell, canon(1).path));
+    return;
+end
+[factor, ok] = st.ctx.unitFactor(cellv.source_unit);
+if ~ok
+    st = refuse(st, i, 'main', [spec.valueCell '.source_unit'], cellv.source_unit, 'no conversion', ...
+        sprintf('The registry gives no factor for %s; give %s.', shown(cellv.source_unit), canon(1).path));
+    return;
+end
+leaf = canon(1).path(numel(spec.valueCell)+2:end);
+cellv.(leaf) = cellv.source_numeric * factor;
+fields.(spec.valueCell) = cellv;
+end
+
+% ---- entities -------------------------------------------------------
+
+function st = entityKey(st, i, spec, fields)
+if ~isfield(fields, 'local_identifier') || isempty(fields.local_identifier)
+    st = refuse(st, i, 'main', 'local_identifier', '', 'missing key', ...
+        'Every entity row needs a local_identifier ([every entity row has a local identifier]).');
+    return;
+end
+if isempty(st.R(i).typeNode)
+    st = refuse(st, i, 'main', 'entity_type', '', 'missing key', 'The entity''s type is not given.');
+    return;
+end
+local = strtrim(fields.local_identifier);
+st.R(i).local = local;
+if needsSession(st, i)
+    if ~isKey(st.R(i).vals, 'session')
+        st = refuse(st, i, 'main', 'session', '', 'missing key', ...
+            'This entity is keyed by its owning session: give the session''s local_identifier.');
+        return;
+    end
+    [sid, st] = resolveLocal(st, i, 'main', 'session', st.R(i).vals('session'), '', {'entity'});
+    if isempty(sid)
+        return;
+    end
+    st.R(i).scope = sid;
+else
+    st.R(i).scope = st.ctx.scopeId;
+end
+key = struct('kind', 'entity', 'scope', st.R(i).scope, 'local_identifier', local);
+st.R(i).keyText = ndi.v2.writer.canonicalJson(key);
+ix = [st.R(i).scope '|' local];
+if isKey(st.entityIndex, ix)
+    j = st.entityIndex(ix);
+    st = refuse(st, i, 'main', 'local_identifier', local, 'duplicate', ...
+        sprintf('Rows %d and %d have the same key.', st.R(j).row, st.R(i).row));
+    st = refuse(st, j, 'main', 'local_identifier', local, 'duplicate', ...
+        sprintf('Rows %d and %d have the same key.', st.R(j).row, st.R(i).row));
+    return;
+end
+sessionArg = '';
+if needsSession(st, i)
+    sessionArg = st.R(i).scope;
+end
+found = st.ctx.findLocal(local, sessionArg);
+if numel(found) > 1
+    st = refuse(st, i, 'main', 'local_identifier', local, 'ambiguous', ...
+        sprintf('%d stored entities have local_identifier "%s" in this scope.', numel(found), local));
+    return;
+end
+if isempty(found)
+    id = ndi.v2.writer.mintId('entity', st.R(i).keyText);
+else
+    id = char(found(1).id);
+    st = lookupStored(st, i, id);
+    storedType = '';
+    if isfield(st.R(i).stored.body, 'entity_type')
+        storedType = char(st.R(i).stored.body.entity_type.node);
+    end
+    if ~strcmp(storedType, st.R(i).typeNode)
+        st = refuse(st, i, 'main', 'entity_type', st.R(i).typeNode, 'type differs', ...
+            sprintf('The stored entity "%s" is of type %s, not %s.', local, storedType, st.R(i).typeNode));
+        return;
+    end
+end
+st = checkGivenId(st, i, id);
+st.R(i).id = id;
+st.entityIndex(ix) = i;
+st.idIndex(id) = i;
+if strcmp(st.opts.Mode, 'retract')
+    return;
+end
+[body, code, msg] = st.ctx.build(st.parts(st.R(i).part).spec, fields, cell(0, 3), id, st.ctx.now, [], ...
+    ndi.v2.writer.stagedBindings('scope', st));
+if ~isempty(code)
+    st = refuse(st, i, 'main', '', '', 'invalid', msg);
+    return;
+end
+st.R(i).body = body;
+end
+
+function st = checkGivenId(st, i, id)
+if ~isempty(st.R(i).givenId) && ~strcmp(st.R(i).givenId, id)
+    st = refuse(st, i, 'main', 'id', st.R(i).givenId, 'id disagrees', ...
+        sprintf('The row gives id %s, but its key finds %s.', st.R(i).givenId, id));
+end
+end
+
+function st = lookupStored(st, i, id)
+b = st.ctx.get(id);
+if isempty(b)
+    st.R(i).stored = [];
+    return;
+end
+st.R(i).stored = struct('body', b, 'version', st.ctx.currentVersion(id), ...
+    'retracted', isfield(b, 'retracted') && ~isempty(b.retracted) && logical(b.retracted));
+end
+
+% ---- edges ----------------------------------------------------------
+
+function st = resolveEdges(st, i, spec)
+edgeCols = spec.main(strcmp({spec.main.role}, 'edge'));
+out = cell(0, 3);
+for k = 1:numel(edgeCols)
+    e = edgeCols(k);
+    triples = edgeCells(st, i, spec, e);
+    for t = 1:size(triples, 1)
+        [id, st] = resolveOne(st, i, e, triples(t, :));
+        if isempty(id)
+            continue;
+        end
+        version = [];
+        if e.pinned
+            version = pinVersion(st, id);
+        end
+        out(end+1, :) = {e.edge, id, version}; %#ok<AGROW>
+    end
+    if e.required && ~any(strcmp(out(:, 1), e.edge)) && ~st.R(i).refused
+        st = refuse(st, i, 'main', e.edge, '', 'missing edge', ...
+            sprintf('%s is required: give %s, or the target''s local_identifier.', e.edge, e.edge));
+    end
+end
+st.R(i).edges = out;
+end
+
+function triples = edgeCells(st, i, spec, e)
+% {sheet, idValue, localValue, sessionValue} per target of edge E
+cols = spec.main(strcmp({spec.main.edge}, e.edge));
+names = {cols.path};
+get = @(m, role) valOr(m, pick(names, {cols.role}, role));
+triples = cell(0, 4);
+v = st.R(i).vals;
+if ~isempty(get(v, 'edge')) || ~isempty(get(v, 'edge_local'))
+    triples(end+1, :) = {'main', get(v, 'edge'), get(v, 'edge_local'), get(v, 'edge_session')};
+end
+if e.multiple && isKey(st.R(i).lists, e.edge)
+    L = st.R(i).lists(e.edge);
+    [~, o] = sort([L.index]);
+    L = L(o);
+    for k = 1:numel(L)
+        triples(end+1, :) = {e.edge, get(L(k).vals, 'edge'), get(L(k).vals, 'edge_local'), ...
+            get(L(k).vals, 'edge_session')}; %#ok<AGROW>
+    end
+end
+end
+
+function p = pick(names, roles, role)
+p = '';
+at = find(strcmp(roles, role), 1);
+if ~isempty(at)
+    p = names{at};
+end
+end
+
+function [id, st] = resolveOne(st, i, e, t)
+sheet = t{1};
+idv = t{2};
+local = t{3};
+sess = t{4};
+id = '';
+if ~isempty(idv)
+    [ok, st] = checkTarget(st, i, sheet, e.edge, idv, e.targets);
+    if ~ok
+        return;
+    end
+    id = idv;
+end
+if ~isempty(local)
+    sid = '';
+    if ~isempty(sess)
+        [sid, st] = resolveLocal(st, i, sheet, [baseOf(e.edge) '_session'], sess, '', {'entity'});
+        if isempty(sid)
+            id = '';
+            return;
+        end
+    end
+    [lid, st] = resolveLocal(st, i, sheet, baseOf(e.edge), local, sid, e.targets);
+    if isempty(lid)
+        id = '';
+        return;
+    end
+    if ~isempty(id) && ~strcmp(id, lid)
+        st = refuse(st, i, sheet, e.edge, idv, 'edge disagrees', ...
+            sprintf('%s is %s but %s "%s" is %s.', e.edge, id, baseOf(e.edge), local, lid));
+        id = '';
+        return;
+    end
+    id = lid;
+end
+end
+
+function b = baseOf(edge)
+b = regexprep(edge, '_id$', '');
+end
+
+function [id, st] = resolveLocal(st, i, sheet, column, local, sessionId, targets)
+% the one entity with LOCAL in its scope (spec 5.2), in the call or stored
+id = '';
+if ~any(strcmp(targets, 'entity'))
+    st = refuse(st, i, sheet, column, local, 'wrong target class', ...
+        sprintf('%s cannot be given by local_identifier: it does not point at an entity.', column));
+    return;
+end
+scope = sessionId;
+if isempty(scope)
+    scope = st.ctx.scopeId;
+end
+hits = {};
+ix = [scope '|' local];
+if isKey(st.entityIndex, ix)
+    j = st.entityIndex(ix);
+    if ~st.R(j).refused
+        hits{end+1} = st.R(j).id;
+    end
+end
+found = st.ctx.findLocal(local, sessionId);
+for k = 1:numel(found)
+    if ~any(strcmp(hits, char(found(k).id)))
+        hits{end+1} = char(found(k).id); %#ok<AGROW>
+    end
+end
+where = 'the dataset (organisms, sessions, epochs)';
+if ~isempty(sessionId)
+    where = sprintf('session %s', sessionId);
+end
+if isempty(hits)
+    st = refuse(st, i, sheet, column, local, 'unresolved', sprintf( ...
+        'No entity has local_identifier "%s" in %s.', local, where));
+    return;
+end
+if numel(hits) > 1
+    st = refuse(st, i, sheet, column, local, 'ambiguous', sprintf( ...
+        '%d entities have local_identifier "%s" in %s.', numel(hits), local, where));
+    return;
+end
+[ok, st] = checkTarget(st, i, sheet, column, hits{1}, targets);
+if ok
+    id = hits{1};
+end
+end
+
+function [ok, st] = checkTarget(st, i, sheet, column, id, targets)
+ok = false;
+if isKey(st.idIndex, id)
+    j = st.idIndex(id);
+    chain = st.parts(st.R(j).part).spec.chain;
+    if ~any(ismember(targets, chain)) && ~any(strcmp(targets, 'document'))
+        st = refuse(st, i, sheet, column, id, 'wrong target class', ...
+            sprintf('%s points at a %s, which it does not allow (%s).', column, chain{end}, strjoin(targets, ', ')));
+        return;
+    end
+    ok = true;
+    return;
+end
+b = st.ctx.get(id);
+if isempty(b)
+    st = refuse(st, i, sheet, column, id, 'unresolved', sprintf('No document has id %s.', id));
+    return;
+end
+chain = bodyChain(b);
+if ~any(ismember(targets, chain)) && ~any(strcmp(targets, 'document'))
+    st = refuse(st, i, sheet, column, id, 'wrong target class', ...
+        sprintf('%s points at a %s, which it does not allow (%s).', column, chain{1}, strjoin(targets, ', ')));
+    return;
+end
+if isfield(b, 'retracted') && ~isempty(b.retracted) && logical(b.retracted)
+    reason = '';
+    if isfield(b, 'version_reason')
+        reason = char(b.version_reason);
+    end
+    st = refuse(st, i, sheet, column, id, 'target retracted', ...
+        sprintf('%s points at %s, which is retracted: "%s".', column, id, reason));
+    return;
+end
+ok = true;
+end
+
+function c = bodyChain(b)
+c = {};
+if isfield(b, 'document_class')
+    dc = b.document_class;
+    c = {char(dc.class_name)};
+    if isfield(dc, 'superclasses') && ~isempty(dc.superclasses)
+        sc = dc.superclasses;
+        if iscell(sc)
+            sc = [sc{:}];
+        end
+        c = [c, arrayfun(@(s) char(s.class_name), reshape(sc, 1, []), 'UniformOutput', false)];
+    end
+end
+end
+
+function v = pinVersion(st, id)
+% a provenance edge pins the version it used ([documents are versioned] (iv))
+if isKey(st.idIndex, id)
+    j = st.idIndex(id);
+    if ~isempty(st.R(j).stored)
+        v = st.R(j).stored.version;   % may become +1 if that row changes; see NOTES
+    else
+        v = 1;
+    end
+    return;
+end
+v = st.ctx.currentVersion(id);
+end
+
+% ---- keys -----------------------------------------------------------
+
+function key = keyOf(body, spec)
+% the natural key of a statement or relation, read from a built or stored
+% body (spec section 4; [a statement key includes its conditions and value
+% links]; [order is never part of a relation key])
+key = struct('classes', {sort(bodyChain(body))});
+switch spec.kind
+    case 'statement'
+        key.entity = edgeTarget(body, 'entity_id');
+        key.variable = termKey(fieldOf(body, 'variable'));
+        key.method = edgeTargets(body, 'method_id');
+        if isempty(key.method)
+            m = fieldOf(body, 'method');
+            if isstruct(m) && isfield(m, 'term')
+                key.method = termKey(m.term);
+            end
+        end
+        key.time = edgeTargets(body, 'time_reference_id');
+        if isempty(key.time)
+            tr = fieldOf(body, 'time_reference');
+            frames = sort(edgeTargets(body, 'frame_id'));
+            if ~isempty(tr) || ~isempty(frames)
+                key.time = struct('frames', {frames}, 'inline', ndi.v2.writer.canonicalJson(normal(tr)));
+            end
+        end
+        conds = fieldOf(body, 'conditions');
+        cj = {};
+        for k = 1:numel(conds)
+            if iscell(conds)
+                cj{end+1} = ndi.v2.writer.canonicalJson(normal(conds{k})); %#ok<AGROW>
+            else
+                cj{end+1} = ndi.v2.writer.canonicalJson(normal(conds(k))); %#ok<AGROW>
+            end
+        end
+        key.conditions = sort(cj);
+        links = struct();
+        for k = 1:numel(spec.identifyingEdges)
+            links.(spec.identifyingEdges{k}) = edgeTargets(body, spec.identifyingEdges{k});
+        end
+        key.links = links;
+    case 'relation'
+        key.child = edgeTarget(body, 'child_id');
+        rel = termKey(fieldOf(body, 'relation'));
+        key.relation = rel;
+        key.parent = edgeTarget(body, 'parent_id');
+        key.time = edgeTargets(body, 'time_reference_id');
+        % `order` is never part of the key: changing it writes a new version
+        % of the same relation ([order is never part of a relation key],
+        % Jess Haley, 2026-12-21)
+end
+end
+
+function k = termKey(t)
+k = '';
+if isstruct(t) && isfield(t, 'node')
+    k = strtrim(char(t.node));
+    if isempty(k) && isfield(t, 'name')
+        k = ['name:' strtrim(char(t.name))];
+    end
+end
+end
+
+function v = fieldOf(body, name)
+v = [];
+if isfield(body, name)
+    v = body.(name);
+end
+end
+
+function id = edgeTarget(body, name)
+ids = edgeTargets(body, name);
+id = '';
+if ~isempty(ids)
+    id = ids{1};
+end
+end
+
+function ids = edgeTargets(body, name)
+ids = {};
+if ~isfield(body, 'depends_on') || isempty(body.depends_on)
+    return;
+end
+d = body.depends_on;
+if iscell(d)
+    d = [d{:}];
+end
+for k = 1:numel(d)
+    if strcmp(char(d(k).name), name)
+        if isfield(d(k), 'document_id')
+            ids{end+1} = char(d(k).document_id); %#ok<AGROW>
+        elseif isfield(d(k), 'value')
+            ids{end+1} = char(d(k).value); %#ok<AGROW>
+        end
+    end
+end
+end
+
+function st = duplicates(st)
+% two rows with the same key in one call are refused, both named (spec 4.3)
+seen = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for i = 1:numel(st.R)
+    if isEntity(st, i) || isempty(st.R(i).keyText) || st.R(i).refused
+        continue;
+    end
+    k = [st.parts(st.R(i).part).spec.kind '|' st.R(i).keyText];
+    if isKey(seen, k)
+        j = seen(k);
+        msg = sprintf('Rows %s:%d and %s:%d have the same key.', st.parts(st.R(j).part).label, ...
+            st.R(j).row, st.parts(st.R(i).part).label, st.R(i).row);
+        st = refuse(st, j, 'main', '', '', 'duplicate', msg);
+        st = refuse(st, i, 'main', '', '', 'duplicate', msg);
+    else
+        seen(k) = i;
+    end
+end
+end
+
+% ---- @file ([a row attaches a file with an @file column]) -------------
+
+function st = attachFileBody(st, i, spec, body)
+if isempty(st.R(i).file)
+    return;
+end
+if ~strcmp(spec.kind, 'statement')
+    st = refuse(st, i, 'main', '@file', st.R(i).file, 'wrong kind', ...
+        'Only a statement row attaches a file (its data body).');
+    return;
+end
+f = st.R(i).file;
+if exist(f, 'file') ~= 2
+    st = refuse(st, i, 'main', '@file', f, 'missing file', sprintf('There is no file %s.', f));
+    return;
+end
+if isempty(st.R(i).format)
+    st = refuse(st, i, 'main', '@format', '', 'missing format', ...
+        'An attached file needs @format (an opaque_body requires its format).');
+    return;
+end
+bodyId = ndi.v2.writer.mintId('opaque_body', ndi.v2.writer.canonicalJson( ...
+    struct('owner', body.id, 'role', 'body')));
+opt = struct('file', f, 'format', st.R(i).format, 'uid', st.ctx.fileUid(f), 'owner', body.id);
+[b, code, msg] = st.ctx.build(spec, struct(), cell(0, 3), bodyId, st.ctx.now, opt);
+if ~isempty(code)
+    st = refuse(st, i, 'main', '@file', f, 'invalid', msg);
+    return;
+end
+stored = [];
+sb = st.ctx.get(bodyId);
+if ~isempty(sb)
+    stored = struct('body', sb, 'version', st.ctx.currentVersion(bodyId), ...
+        'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
+end
+st.R(i).extra{end+1} = struct('id', bodyId, 'body', b, 'stored', stored);
+end
+
+% ======================================================================
+% interim Q1: an entity keyed by its session is placed by the same call
+
+function st = placed(st)
+for i = 1:numel(st.R)
+    if ~isEntity(st, i) || ~needsSession(st, i) || st.R(i).refused || ~isempty(st.R(i).stored) ...
+            || strcmp(st.opts.Mode, 'retract')
+        continue;
+    end
+    ok = false;
+    for j = 1:numel(st.R)
+        if isEntity(st, j) || st.R(j).refused || isempty(st.R(j).body)
+            continue;
+        end
+        b = st.R(j).body;
+        spec = st.parts(st.R(j).part).spec;
+        if strcmp(spec.kind, 'relation') && strcmp(edgeTarget(b, 'child_id'), st.R(i).id) ...
+                && strcmp(edgeTarget(b, 'parent_id'), st.R(i).scope) ...
+                && any(strcmp(termKey(fieldOf(b, 'relation')), st.ctx.placing))
+            ok = true;
+        elseif any(strcmp(spec.chain, 'interaction')) && strcmp(edgeTarget(b, 'entity_id'), st.R(i).id) ...
+                && any(strcmp(edgeTargets(b, 'frame_id'), st.R(i).scope))
+            ok = true;
+        end
+        if ok
+            break;
+        end
+    end
+    if ~ok
+        st = refuse(st, i, 'main', 'session', st.R(i).scope, 'not placed', ...
+            ['A new entity keyed by its session must be placed in that session by a document ' ...
+             'of the same call (a placing relation to the session, such as participates in, ' ...
+             'or an interaction framed by it), or a re-run cannot find it. Interim rule: the ' ...
+             'spec''s Q1/Q5 are not decided.']);
+    end
+end
+end
+
+% ======================================================================
+% 8. the plan
+
+function st = outcome(st, i)
+r = st.R(i);
+if r.refused
+    st.R(i).outcome = 'refused';
+    return;
+end
+reason = r.reason;
+if isempty(reason)
+    reason = char(st.opts.Reason);
+end
+mode = st.opts.Mode;
+s = r.stored;
+switch mode
+    case 'create'
+        if ~isempty(s)
+            st = refuse(st, i, 'main', '', '', 'exists', ...
+                sprintf('A document with this key is stored (%s); Mode create writes only new keys.', r.id));
+            st.R(i).outcome = 'refused';
+            return;
+        end
+        st.R(i).outcome = 'create';
+    case 'update'
+        if isempty(s)
+            st.R(i).outcome = 'create';
+        else
+            st.R(i).basedOn = s.version;
+            [same, changed] = compare(s.body, r.body);
+            if same && ~s.retracted
+                st.R(i).outcome = 'unchanged';
+            else
+                st.R(i).changed = changed;
+                st.R(i).outcome = 'new version';
+            end
+        end
+        st = bodyOutcome(st, i);
+    case 'retract'
+        if isempty(s)
+            st = refuse(st, i, 'main', '', '', 'not found', 'No stored document has this row''s key.');
+            st.R(i).outcome = 'refused';
+            return;
+        end
+        if s.retracted
+            st = refuse(st, i, 'main', '', '', 'already retracted', sprintf('%s is already retracted.', r.id));
+            st.R(i).outcome = 'refused';
+            return;
+        end
+        st.R(i).basedOn = s.version;
+        st.R(i).outcome = 'retract';
+end
+if any(strcmp(st.R(i).outcome, {'new version', 'retract'})) && isempty(strtrim(reason))
+    st = refuse(st, i, 'main', '@reason', '', 'no reason', ...
+        'A new version or a retraction needs a reason: give Reason, or this row''s @reason.');
+    st.R(i).outcome = 'refused';
+    return;
+end
+st.R(i).reason = reason;
+end
+
+function st = bodyOutcome(st, i)
+% an attached file's body: created, unchanged or a new version
+for k = 1:numel(st.R(i).extra)
+    x = st.R(i).extra{k};
+    if isempty(x.stored)
+        x.outcome = 'create';
+    else
+        [same, ~] = compare(x.stored.body, x.body);
+        if same && ~x.stored.retracted
+            x.outcome = 'unchanged';
+        else
+            x.outcome = 'new version';
+        end
+    end
+    st.R(i).extra{k} = x;
+    if strcmp(st.R(i).outcome, 'unchanged') && ~strcmp(x.outcome, 'unchanged')
+        st.R(i).outcome = 'new version';
+        st.R(i).changed(end+1) = struct('path', '@file', 'old', '', 'new', st.R(i).file);
+    end
+end
+end
+
+function [same, changed] = compare(stored, built)
+% spec 6.1: canonical JSON of the whole document, the version and identity
+% fields left out; a blank optional cell is absent in the new version
+a = flat(content(stored), '');
+b = flat(content(built), '');
+same = isequal(sortrows(a), sortrows(b));
+changed = struct('path', {}, 'old', {}, 'new', {});
+if same
+    return;
+end
+paths = union(a(:, 1), b(:, 1));
+for k = 1:numel(paths)
+    oa = lookup(a, paths{k});
+    ob = lookup(b, paths{k});
+    if ~strcmp(oa, ob)
+        changed(end+1) = struct('path', paths{k}, 'old', oa, 'new', ob); %#ok<AGROW>
+    end
+end
+end
+
+function v = lookup(pairs, p)
+v = '';
+at = find(strcmp(pairs(:, 1), p), 1);
+if ~isempty(at)
+    v = pairs{at, 2};
+end
+end
+
+function x = content(body)
+x = normal(body);
+for f = {'id', 'document_creation_timestamp', 'version', 'version_reason', 'version_by', 'retracted'}
+    if isfield(x, f{1})
+        x = rmfield(x, f{1});
+    end
+end
+if isfield(x, 'files') && isstruct(x.files) && isfield(x.files, 'file_info')
+    fi = x.files.file_info;
+    for k = 1:numel(fi)
+        if iscell(fi)
+            e = fi{k};
+        else
+            e = fi(k);
+        end
+        if isfield(e, 'locations')
+            L = e.locations;
+            for drop = {'location', 'delete_original', 'parameters'}
+                if isstruct(L) && isfield(L, drop{1})
+                    L = rmfield(L, drop{1});
+                end
+            end
+            e.locations = L;
+        end
+        if iscell(fi)
+            fi{k} = e;
+        else
+            fi(k) = e;
+        end
+    end
+    x.files.file_info = fi;
+end
+end
+
+function x = normal(x)
+% the value as JSON reads it back, so a built and a stored body compare alike
+if isempty(x)
+    return;
+end
+x = jsondecode(jsonencode(x));
+end
+
+function pairs = flat(x, prefix)
+% (path, canonical JSON) for every leaf; an array is one leaf
+pairs = cell(0, 2);
+if isstruct(x) && isscalar(x)
+    names = fieldnames(x);
+    for k = 1:numel(names)
+        pairs = [pairs; flat(x.(names{k}), joinPath(prefix, names{k}))]; %#ok<AGROW>
+    end
+else
+    pairs = {prefix, ndi.v2.writer.canonicalJson(x)};
+end
+end
+
+% ---- [a retraction lists its dependents] -----------------------------
+
+function st = checkDependents(st)
+retracting = {};
+for i = 1:numel(st.R)
+    if strcmp(st.R(i).outcome, 'retract')
+        retracting{end+1} = st.R(i).id; %#ok<AGROW>
+    end
+end
+for i = 1:numel(st.R)
+    if ~strcmp(st.R(i).outcome, 'retract')
+        continue;
+    end
+    deps = st.ctx.dependents(st.R(i).id);
+    st.R(i).dependents = deps;
+    staying = setdiff(deps, retracting);
+    if ~isempty(staying) && ~logical(st.opts.KeepDependents)
+        st = refuse(st, i, 'main', '', st.R(i).id, 'has dependents', sprintf( ...
+            ['%d current document(s) point at %s and are not retracted in this call: %s. ' ...
+             'Retract them in the same call, or pass KeepDependents (they stay, and a link ' ...
+             'from them shows this retraction''s reason).'], numel(staying), st.R(i).id, ...
+            strjoin(staying, ', ')));
+        st.R(i).outcome = 'refused';
+    end
+end
+end
+
+% ======================================================================
+% the report
+
+function [report, writes] = finish(st)
+writes = struct('adds', {{}}, 'updates', struct('doc', {}, 'BasedOn', {}, 'Reason', {}, 'By', {}), ...
+    'retracts', struct('id', {}, 'BasedOn', {}, 'Reason', {}, 'By', {}));
+by = char(st.opts.By);
+if isempty(by) && isfield(st.ctx, 'by')
+    by = char(st.ctx.by);
+end
+counts = struct('create', 0, 'new_version', 0, 'unchanged', 0, 'retract', 0, 'refused', 0);
+perRow = struct('part', {}, 'row', {}, 'label', {}, 'outcome', {}, 'id', {}, 'class', {}, ...
+    'based_on', {}, 'changed', {}, 'dependents', {}, 'documents', {});
+docCounts = struct('class', {}, 'count', {});
+anyRefused = ~isempty(st.refusals);
+for i = 1:numel(st.R)
+    r = st.R(i);
+    spec = st.parts(r.part).spec;
+    o = r.outcome;
+    if r.refused
+        o = 'refused';
+    end
+    counts.(strrep(o, ' ', '_')) = counts.(strrep(o, ' ', '_')) + 1;
+    docs = {};
+    switch o
+        case 'create'
+            writes.adds{end+1} = r.body;
+            docs{end+1} = r.id; %#ok<AGROW>
+            docCounts = countDoc(docCounts, spec.className);
+        case 'new version'
+            if ~isempty(r.body) && ~(isfield(r, 'changed') && numel(r.changed) == 1 && ...
+                    strcmp(r.changed(1).path, '@file'))
+                writes.updates(end+1) = struct('doc', r.body, 'BasedOn', r.basedOn, ...
+                    'Reason', r.reason, 'By', by);
+                docs{end+1} = r.id; %#ok<AGROW>
+                docCounts = countDoc(docCounts, spec.className);
+            end
+        case 'retract'
+            writes.retracts(end+1) = struct('id', r.id, 'BasedOn', r.basedOn, 'Reason', r.reason, 'By', by);
+            docs{end+1} = r.id; %#ok<AGROW>
+            docCounts = countDoc(docCounts, spec.className);
+    end
+    if ~strcmp(o, 'refused')
+        for k = 1:numel(r.extra)
+            x = r.extra{k};
+            if strcmp(x.outcome, 'create')
+                writes.adds{end+1} = x.body;
+            elseif strcmp(x.outcome, 'new version')
+                writes.updates(end+1) = struct('doc', x.body, 'BasedOn', x.stored.version, ...
+                    'Reason', r.reason, 'By', by);
+            else
+                continue;
+            end
+            docs{end+1} = x.id; %#ok<AGROW>
+            docCounts = countDoc(docCounts, 'opaque_body');
+        end
+    end
+    perRow(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', r.label, ...
+        'outcome', o, 'id', r.id, 'class', spec.className, 'based_on', r.basedOn, ...
+        'changed', r.changed, 'dependents', {r.dependents}, 'documents', {docs}); %#ok<AGROW>
+end
+report = struct('mode', st.opts.Mode, 'rows', st.sheetRows, 'outcomes', counts, ...
+    'per_row', perRow, 'refusals', st.refusals, 'staged_terms', st.staged, ...
+    'staged_bindings', ndi.v2.writer.stagedBindings('report', st), ...
+    'documents', docCounts, 'committed', false, 'commit_id', '');
+if anyRefused
+    % a call with any refusal commits nothing (spec 7.2)
+    writes = struct('adds', {{}}, 'updates', writes.updates([]), 'retracts', writes.retracts([]));
+end
+end
+
+function c = countDoc(c, cls)
+at = find(strcmp({c.class}, cls), 1);
+if isempty(at)
+    c(end+1) = struct('class', cls, 'count', 1);
+else
+    c(at).count = c(at).count + 1;
+end
+end
+
+% ======================================================================
+% small helpers
+
+function s = placePath(s, parts, v)
+if numel(parts) == 1
+    s.(parts{1}) = v;
+    return;
+end
+inner = struct();
+if isfield(s, parts{1}) && isstruct(s.(parts{1})) && isscalar(s.(parts{1}))
+    inner = s.(parts{1});
+end
+s.(parts{1}) = placePath(inner, parts(2:end), v);
+end
+
+function p = joinPath(prefix, name)
+if isempty(prefix)
+    p = name;
+else
+    p = [prefix '.' name];
+end
+end
+
+function out = ternary(c, a, b)
+if c
+    out = a;
+else
+    out = b;
+end
+end
