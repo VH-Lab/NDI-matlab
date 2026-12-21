@@ -7,8 +7,8 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   plan's WRITES into it as a commit would. It is plain code, so the plan's
 %   stages are tested without a database (and the same cases port to
 %   NDI-python). The term registry is a handful of terms; unit factors are
-%   gram 1, milligram 0.001 and kilogram 1000. Person (NCIT:C25190) and
-%   Organism Strain (NCIT:C14419) are the dataset-level kinds
+%   gram 1, milligram 0.001 and kilogram 1000. Person (NCIT:C25190),
+%   Organism Strain (NCIT:C14419) and Product (schema:Product) are the dataset-level kinds
 %   (ctx.datasetKeyed, with organisms, sessions and epochs). A session's members are the entities a
 %   stored placing relation (participates in, or part of) names as child
 %   with the session as parent. STAGED (optional) is the database's
@@ -70,13 +70,13 @@ ctx.by = 'tester';
 end
 
 function n = datasetKeyed()
-n = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C25190', 'NCIT:C14419'};
+n = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C25190', 'NCIT:C14419', 'schema:Product'};
 end
 
 function out = findLocal(store, local, sid)
 out = struct('id', {});
 % dataset-keyed: organisms, sessions, epochs and the dataset-level kinds
-% (here Person and Organism Strain) ([dataset-level entities are keyed by dataset])
+% (here Person, Organism Strain and Product) ([dataset-level entities are keyed by dataset])
 ds = datasetKeyed();
 ks = keys(store);
 for k = 1:numel(ks)

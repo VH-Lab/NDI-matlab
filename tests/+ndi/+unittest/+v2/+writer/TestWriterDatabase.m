@@ -113,7 +113,7 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyTrue(db.get(r.per_row(1).id).get('retracted'));
         end
 
-        function testARowAttachesAFileAsABodyItOwns(testCase)
+        function testARowAttachesAFileAsABodyItOwnsAndRetractsWithIt(testCase)
             % [a row attaches a file with an @file column] (Jess Haley,
             % 2026-12-21): the row's statement gets an opaque_body it owns,
             % written in the same commit with the file ingested into the
@@ -168,6 +168,22 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyEqual(db.currentVersion(bid), 2);
             testCase.verifyEqual(db.currentVersion(sid), 1, 'the statement is unchanged');
             testCase.verifyEqual(readBytes(db.filePath(bid, 'body_data_0')), 'second image');
+            % retracting the statement retracts the body it owns, in one
+            % commit, as new versions ([retracting a statement retracts the
+            % bodies it owns], Jess Haley, 2026-12-22)
+            n = numel(db.commits());
+            r = ndi.statement.preview(db, row, opts{:}, 'Mode', 'retract', 'Reason', 'wrong image');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.per_row(1).documents, {bid, sid}, 'the preview lists the body first');
+            testCase.verifyFalse(r.committed);
+            r = ndi.statement.retract(db, row, opts{:}, 'Reason', 'wrong image');
+            testCase.verifyEmpty(r.refusals, 'no KeepDependents is needed');
+            testCase.verifyTrue(r.committed);
+            testCase.verifyNumElements(db.commits(), n + 1, 'one commit');
+            testCase.verifyEqual(db.currentVersion(bid), 3, 'the body: a new version, retracted');
+            testCase.verifyEqual(db.currentVersion(sid), 2, 'the statement: a new version, retracted');
+            testCase.verifyTrue(logical(db.get(bid).get('retracted')));
+            testCase.verifyTrue(logical(db.get(sid).get('retracted')));
         end
 
         function testAStagedTermIsListedSubmittedAndResolved(testCase)

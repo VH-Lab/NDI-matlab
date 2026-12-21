@@ -32,7 +32,8 @@ function spec = kindSpec(kind, varargin)
 %
 %   An entity type is keyed by dataset + local_identifier when it is an
 %   organism, a session, a recording epoch, or a dataset-level kind
-%   (ndi.v2.writer.datasetKeyedTypes: session_less_kinds and strains;
+%   (ndi.v2.writer.datasetKeyedTypes: session_less_kinds, strains and
+%   products;
 %   [dataset-level entities are keyed by dataset], Jess Haley, 2026-12-21);
 %   every other type has a `session` column.
 %

@@ -12,20 +12,23 @@ function nodes = datasetKeyedTypes(schemaPath)
 %       dataset], Jess Haley, 2026-12-21: "people, organizations, strains
 %       and the other session-less kinds"): the entity types of the binding
 %       registry's `session_less_kinds` (did2.database.sessionLessKinds,
-%       read under SCHEMAPATH), and Organism Strain (NCIT:C14419).
+%       read under SCHEMAPATH), Organism Strain (NCIT:C14419), and Product
+%       (schema:Product: [a product is dataset-level], Jess Haley,
+%       2026-12-22, "a catalogue item a strain or subject points at by
+%       `distributed as`, is keyed by dataset like a strain").
 %
-%   A strain is listed here and not in `session_less_kinds`: that list is
-%   who may have no session membership, and a strain takes the sessions of
-%   the documents that point at it, so one that nothing uses is still an
-%   orphan (did-schema [relations place by link and by containment] (3),
-%   Jess Haley, 2026-12-11). Being keyed by dataset says only that a strain
-%   has no OWNING session: one strain is one entity across the dataset.
-%   Study (NCIT:C63536) is not listed: whether a study is dataset-level is
-%   open (Waltham-Data-Science/did-schema#610). Product (schema:Product) is
-%   not listed: the decision does not name it.
+%   Strains and products are listed here and not in `session_less_kinds`:
+%   that list is who may have no session membership, and a strain or a
+%   product takes the sessions of the documents that point at it, so one
+%   that nothing uses is still an orphan (did-schema [relations place by
+%   link and by containment] (3), Jess Haley, 2026-12-11). Being keyed by
+%   dataset says only that it has no OWNING session: one strain or product
+%   is one entity across the dataset. Study (NCIT:C63536) is not listed:
+%   whether a study is dataset-level is open
+%   (Waltham-Data-Science/did-schema#610).
 %
-%   With no registry the list is the organism, session, epoch and strain
-%   nodes alone.
+%   With no registry the list is the organism, session, epoch, strain and
+%   product nodes alone.
 %
 %   See also did2.database.sessionLessKinds, ndi.v2.writer.kindSpec,
 %   ndi.v2.writer.context.
@@ -34,6 +37,6 @@ if nargin < 1
     schemaPath = '';
 end
 k = did2.database.sessionLessKinds(schemaPath);
-nodes = unique([{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C14419'}, ...
+nodes = unique([{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C14419', 'schema:Product'}, ...
     reshape(k.type_nodes, 1, [])], 'stable');
 end

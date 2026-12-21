@@ -218,7 +218,7 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEqual(r.outcomes.create, 1);
         end
 
-        function testAStrainIsKeyedByDataset(testCase)
+        function testAStrainAndAProductAreKeyedByDataset(testCase)
             % [dataset-level entities are keyed by dataset] (Jess Haley,
             % 2026-12-21) names strains: a strain has no owning session, so
             % one strain is one entity across the dataset, keyed by dataset
@@ -237,6 +237,19 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
             r = testCase.plan(part('strains', spec, strains));
             testCase.verifyEqual(r.outcomes.unchanged, 1, 'found again by dataset + local_identifier');
+            % a product too ([a product is dataset-level], Jess Haley, 2026-12-22)
+            testCase.verifyTrue(any(strcmp(ndi.v2.writer.datasetKeyedTypes(getenv('DID_SCHEMA_PATH')), ...
+                'schema:Product')), 'Product is dataset-keyed');
+            prod = ndi.v2.writer.kindSpec('entity', 'Product');
+            testCase.verifyTrue(prod.datasetKeyed);
+            testCase.verifyFalse(any(strcmp({prod.main.path}, 'session')), 'no session column');
+            prod.fixed(1).value = struct('node', 'schema:Product', 'name', 'Product');
+            items = sheet('main', {'local_identifier', 'name'}, {'JAX:000664', 'C57BL/6J from JAX'});
+            [r, w] = testCase.plan(part('products', prod, items));
+            testCase.verifyEmpty(r.refusals, 'no session and no placing document are needed');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(part('products', prod, items));
+            testCase.verifyEqual(r.outcomes.unchanged, 1, 'one product across the dataset');
             % a study stays keyed by its owning session: whether a study is
             % dataset-level is open (Waltham-Data-Science/did-schema#610)
             study = ndi.v2.writer.kindSpec('entity', 'Study');
@@ -758,6 +771,37 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             r = testCase.plan(part('statements', sp, rows));
             testCase.verifyEqual(r.refusals(1).code, 'not in registry');
             testCase.verifyEqual(r.refusals(1).column, '@format');
+        end
+
+        function testRetractingAStatementRetractsTheBodiesItOwns(testCase)
+            % [retracting a statement retracts the bodies it owns] (Jess
+            % Haley, 2026-12-22): no KeepDependents is needed, and the
+            % preview lists the bodies first
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            f = [tempname '.tif'];
+            fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
+            testCase.addTeardown(@() delete(f));
+            rows = sheet('main', {'entity', 'variable.name', '@file', '@format'}, ...
+                {'mouse_0001', 'species', f, 'TIFF'});
+            [r, w] = testCase.plan(part('statements', sp, rows));
+            testCase.assertEmpty(r.refusals);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            sid = r.per_row(1).id;
+            bid = r.per_row(1).documents{~strcmp(r.per_row(1).documents, sid)};
+            [r, w] = testCase.plan(part('statements', sp, rows), 'Mode', 'retract', 'Reason', 'wrong file');
+            testCase.verifyEmpty(r.refusals, 'an owned body is not a dependent that blocks');
+            testCase.verifyEqual(r.outcomes.retract, 1);
+            testCase.verifyEqual(r.per_row(1).dependents, {bid}, 'the owned body is listed');
+            testCase.verifyEqual(r.per_row(1).documents, {bid, sid}, 'the body first, then the statement');
+            testCase.verifyEqual({w.retracts.id}, {bid, sid});
+            testCase.verifyEqual([w.retracts.BasedOn], [1 1]);
+            % a retraction names the statement: its file need not exist
+            delete(f);
+            r = testCase.plan(part('statements', sp, rows), 'Mode', 'retract', 'Reason', 'wrong file');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.per_row(1).documents, {bid, sid});
+            fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
         end
     end
 

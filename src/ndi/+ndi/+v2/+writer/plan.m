@@ -15,7 +15,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %   local identifier], [a statement key includes its conditions and value
 %   links], [a retraction lists its dependents], [a row attaches a file
 %   with an @file column], [dataset-level entities are keyed by dataset],
-%   [order is never part of a relation key].
+%   [order is never part of a relation key]; and of 2026-12-22: [a product
+%   is dataset-level], [retracting a statement retracts the bodies it owns],
+%   [an @file column writes an opaque body].
 %
 %   It is plain code: no database, schema cache, table or MATLAB object is
 %   touched here. Everything outside comes through CTX, so the same stages
@@ -1376,6 +1378,13 @@ if ~strcmp(spec.kind, 'statement')
         'Only a statement row attaches a file (its data body).');
     return;
 end
+if strcmp(st.opts.Mode, 'retract')
+    % a retraction names the statement only: its file need not exist, and
+    % its owned bodies are found from the database ([retracting a statement
+    % retracts the bodies it owns]; checkDependents)
+    fields.external = true;
+    return;
+end
 if exist(f, 'file') ~= 2
     st = refuse(st, i, 'main', '@file', f, 'missing file', sprintf( ...
         ['There is no file %s. The attached file must exist when the call runs; ' ...
@@ -1415,7 +1424,7 @@ tf = isempty(v) || (isstruct(v) && all(cellfun(@(f) blankValue(v.(f)), fieldname
 end
 
 function st = attachFileBody(st, i, spec, body)
-if isempty(st.R(i).file) || isempty(st.R(i).formatTerm)
+if isempty(st.R(i).file) || isempty(st.R(i).formatTerm) || strcmp(st.opts.Mode, 'retract')
     return;
 end
 plans = fileBodyPlans(st, i);
@@ -1664,6 +1673,29 @@ end
 
 % ---- [a retraction lists its dependents] -----------------------------
 
+function ids = ownedBodies(st, i, deps)
+% the data bodies among DEPS that row I's statement owns: a body (opaque_body or
+% sampled_body) whose every `owner_id` names ID. Builder's choice: a body
+% shared with another owner (owner_id repeats, T15) is not owned by one of
+% them, and stays a dependent.
+ids = {};
+id = st.R(i).id;
+if ~strcmp(st.parts(st.R(i).part).spec.kind, 'statement')
+    return;
+end
+for k = 1:numel(deps)
+    b = st.ctx.get(deps{k});
+    if isempty(b) || ~isfield(b, 'document_class') || ...
+            ~any(strcmp(char(b.document_class.class_name), {'opaque_body', 'sampled_body'}))
+        continue;
+    end
+    owners = edgeTargets(b, 'owner_id');
+    if ~isempty(owners) && all(strcmp(owners, id))
+        ids{end+1} = deps{k}; %#ok<AGROW>
+    end
+end
+end
+
 function st = checkDependents(st)
 retracting = {};
 for i = 1:numel(st.R)
@@ -1676,8 +1708,19 @@ for i = 1:numel(st.R)
         continue;
     end
     deps = st.ctx.dependents(st.R(i).id);
+    % the data bodies the statement owns are retracted with it, without
+    % KeepDependents, and listed first ([retracting a statement retracts
+    % the bodies it owns], Jess Haley, 2026-12-22)
+    owned = ownedBodies(st, i, deps);
+    for k = 1:numel(owned)
+        b = st.ctx.get(owned{k});
+        st.R(i).extra{end+1} = struct('id', owned{k}, 'body', b, ...
+            'stored', struct('body', b, 'version', st.ctx.currentVersion(owned{k}), 'retracted', false), ...
+            'class', char(b.document_class.class_name), 'outcome', 'retract');
+    end
+    deps = [owned, reshape(setdiff(deps, owned, 'stable'), 1, [])];
     st.R(i).dependents = deps;
-    staying = setdiff(deps, retracting);
+    staying = setdiff(deps, [retracting, owned]);
     if ~isempty(staying) && ~logical(st.opts.KeepDependents)
         st = refuse(st, i, 'main', '', st.R(i).id, 'has dependents', sprintf( ...
             ['%d current document(s) point at %s and are not retracted in this call: %s. ' ...
@@ -1727,6 +1770,16 @@ for i = 1:numel(st.R)
                 docCounts = countDoc(docCounts, spec.className);
             end
         case 'retract'
+            % the bodies the statement owns first, then the statement
+            for k = 1:numel(r.extra)
+                x = r.extra{k};
+                if strcmp(x.outcome, 'retract')
+                    writes.retracts(end+1) = struct('id', x.id, 'BasedOn', x.stored.version, ...
+                        'Reason', r.reason, 'By', by);
+                    docs{end+1} = x.id; %#ok<AGROW>
+                    docCounts = countDoc(docCounts, x.class);
+                end
+            end
             writes.retracts(end+1) = struct('id', r.id, 'BasedOn', r.basedOn, 'Reason', r.reason, 'By', by);
             docs{end+1} = r.id; %#ok<AGROW>
             docCounts = countDoc(docCounts, spec.className);
