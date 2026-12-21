@@ -56,6 +56,7 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             testCase.verifyEqual(T.shenBlankEnd', ["visualOffset" "light" "light" "visualOffset" "light"]);
             testCase.verifyEqual(T.shenLightOnsetSkip', [0.5 0.5 0.5 0 0.5]);
             testCase.verifyEqual(T.shenVisualOnlyEnd', ["light" "light" "light" "visualOffset" "light"]);
+            testCase.verifyEqual(T.shenLightAnchor', ["visual" "projector" "projector" "visual" "projector"]);
             testCase.verifyTrue(all(~cellfun(@isempty, ...
                 regexp(cellstr(T.subjectIdentifier), '^ferret_\d+\.\d+@vhlab\.org$', 'once'))));
             testCase.verifyTrue(all(datetime(T.dateOfBirth) < datetime(T.experimentDate)));
@@ -169,8 +170,35 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
                 'Window', "afterLight", 'BlankStimid', 80);
             testCase.verifyEqual(w(2, :), [21 22]);
+            % Shen's saved tables of 2017-05-19 on: from the light onset
+            w = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
+                'LightOnset', onset - 0.25);
+            testCase.verifyEqual(w, [10.25 10.75; 20.25 20.75; 30.25 30.75], 'AbsTol', 1e-12);
+            testCase.verifyError(@() ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, light, stimid, ...
+                'LightOnset', [1; 2]), 'ndi:setup:conv:vhlab:wang2026ResponseWindows:SizeMismatch');
             testCase.verifyError(@() ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, [1; 1], stimid), ...
                 'ndi:setup:conv:vhlab:wang2026ResponseWindows:SizeMismatch');
+        end
+
+        function shenLightTimesFollowHisTimeCorrection(testCase)
+            % projector clock 0.1 s behind and running 1e-4 fast: the first
+            % light onset lands on the first trigger, the rest follow at the
+            % fitted rate, offsets too
+            visualOnset = [10; 20; 30; 40];
+            projectorOnset = (visualOnset - 0.1) * (1 + 1e-4);
+            projectorOffset = projectorOnset + 1;
+            [on, off] = ndi.setup.conv.vhlab.wang2026ShenLightTimes(visualOnset, projectorOnset, projectorOffset);
+            q = 1 / (1 + 1e-4);
+            testCase.verifyEqual(on, visualOnset, 'AbsTol', 1e-9);
+            testCase.verifyEqual(off - on, q * ones(4, 1), 'AbsTol', 1e-9);
+            testCase.verifyEqual(on(1), 10);
+            [on, off] = ndi.setup.conv.vhlab.wang2026ShenLightTimes(5, 4.9, 5.9);
+            testCase.verifyEqual([on off], [5 6], 'AbsTol', 1e-12);
+            [on, off] = ndi.setup.conv.vhlab.wang2026ShenLightTimes(zeros(0, 1), zeros(0, 1), zeros(0, 1));
+            testCase.verifyEmpty(on);
+            testCase.verifyEmpty(off);
+            testCase.verifyError(@() ndi.setup.conv.vhlab.wang2026ShenLightTimes([1; 2], [1; 2], 1), ...
+                'ndi:setup:conv:vhlab:wang2026ShenLightTimes:SizeMismatch');
         end
 
         function spikeRatesCountInclusiveWindows(testCase)

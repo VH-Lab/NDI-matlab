@@ -56,6 +56,14 @@ function T = wang2026Responses(S, options)
 % |                           |   a mask, Shen's 'Black') at the visual offset,  |
 % |                           |   as Shen's earlier code did (see                |
 % |                           |   shenVisualOnlyEnd of wang2026ExperimentTable)  |
+% | LightAnchor ("visual")    | "projector" starts the "light" window at the     |
+% |                           |   light onset as Shen's time correction placed   |
+% |                           |   it and ends it at the light offset (see        |
+% |                           |   ndi.setup.conv.vhlab.wang2026ShenLightTimes    |
+% |                           |   and shenLightAnchor of                         |
+% |                           |   wang2026ExperimentTable); "visual" counts from |
+% |                           |   the visual onset, as the archived              |
+% |                           |   CrossSuppressionTable.m does                   |
 % | AfterLightStimuli ([])    | Passed to wang2026ResponseWindows. Empty means   |
 % |                           |   every stimulus that shows a visual grating     |
 % |                           |   (contrast > 0), i.e. all but the light-only    |
@@ -80,6 +88,7 @@ function T = wang2026Responses(S, options)
         options.BlankEnd (1,1) string {mustBeMember(options.BlankEnd, ["light", "visualOffset"])} = "light"
         options.LightOnsetSkip (1,1) double {mustBeNonnegative} = 0.5
         options.VisualOnlyEnd (1,1) string {mustBeMember(options.VisualOnlyEnd, ["light", "visualOffset"])} = "light"
+        options.LightAnchor (1,1) string {mustBeMember(options.LightAnchor, ["visual", "projector"])} = "visual"
     end
 
     visual = S.getprobes('type', 'stimulator', 'name', 'vhvis_spike2');
@@ -122,6 +131,16 @@ function T = wang2026Responses(S, options)
                 epochId, numel(stimid), numel(projectorStimid));
         end
         lightDuration = [pTime.offset]' - [pTime.onset]';
+        shenLightOnset = [];
+        if options.LightAnchor == "projector"
+            if ~strcmp(char(pTime(1).clocktype), char(vTime(1).clocktype))
+                error('ndi:setup:conv:vhlab:wang2026Responses:ClockMismatch', ...
+                    'Epoch %s: the visual and projector presentation times are on different clocks.', epochId);
+            end
+            [shenLightOnset, shenLightOffset] = ndi.setup.conv.vhlab.wang2026ShenLightTimes( ...
+                [vTime.onset]', [pTime.onset]', [pTime.offset]');
+            lightDuration = shenLightOffset - shenLightOnset;
+        end
         stimuli = unique(stimid)';
         baseAngle = baseDirection(vp, pp, stimid, projectorStimid);
         afterLight = options.AfterLightStimuli;
@@ -136,14 +155,16 @@ function T = wang2026Responses(S, options)
                 ~isfield(pp.stimuli(projectorStimid(find(stimid == s, 1))).parameters, 'image_PreferredC'), stimuli));
         end
         for n = 1:numel(neurons)
-            [onset, offset, neuronEpoch] = toNeuronTime(S, visual, vTime, epochId, neurons{n});
+            [onset, offset, neuronEpoch, lightOnset] = toNeuronTime(S, visual, vTime, epochId, neurons{n}, ...
+                shenLightOnset);
             if isempty(neuronEpoch)
                 continue; % this neuron was not recorded in this epoch
             end
             windows = ndi.setup.conv.vhlab.wang2026ResponseWindows(onset, offset, lightDuration, stimid, ...
                 'Window', options.Window, 'BlankStimid', numel(vp.stimuli), ...
                 'AfterLightStimuli', afterLight, 'BlankEnd', options.BlankEnd, ...
-                'LightOnsetSkip', options.LightOnsetSkip, 'VisualOnlyStimuli', visualOnly);
+                'LightOnsetSkip', options.LightOnsetSkip, 'VisualOnlyStimuli', visualOnly, ...
+                'LightOnset', lightOnset);
             [~, spikeTimes] = neurons{n}.readtimeseries(neuronEpoch, -Inf, Inf);
             rates = ndi.setup.conv.vhlab.wang2026SpikeRates(spikeTimes, windows);
             for s = stimuli
@@ -182,18 +203,20 @@ function docs = presentationDocs(S, stim)
     end
 end
 
-function [onset, offset, neuronEpoch] = toNeuronTime(S, stim, presentationTime, epochId, neuron)
-    % visual onsets and offsets on the neuron's clock, and the neuron's epoch
+function [onset, offset, neuronEpoch, extra] = toNeuronTime(S, stim, presentationTime, epochId, neuron, extraTimes)
+    % visual onsets and offsets on the neuron's clock, the neuron's epoch, and
+    % EXTRATIMES (on the stimulator's clock) converted the same way
     timeref = ndi.time.timereference(stim, ndi.time.clocktype(presentationTime(1).clocktype), epochId, 0);
-    t = [[presentationTime.onset]'; [presentationTime.offset]'];
+    t = [[presentationTime.onset]'; [presentationTime.offset]'; extraTimes(:)];
     [tOut, neuronRef] = S.syncgraph.time_convert(timeref, t, neuron, ndi.time.clocktype('dev_local_time'));
     if isempty(tOut)
-        onset = []; offset = []; neuronEpoch = [];
+        onset = []; offset = []; neuronEpoch = []; extra = [];
         return;
     end
     n = numel(presentationTime);
     onset = tOut(1:n);
-    offset = tOut(n+1:end);
+    offset = tOut(n+1:2*n);
+    extra = reshape(tOut(2*n+1:end), [], 1);
     neuronEpoch = neuronRef.epoch;
 end
 

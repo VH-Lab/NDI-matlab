@@ -31,13 +31,18 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
 %     black projector image (visual stimulation only; table rows 66-89, i.e.
 %     stimuli 65-88, of a 137-stimulus run) and the blank counted to the visual
 %     offset. VisualOnlyStimuli and BlankEnd "visualOffset" give those.
+%     On 2017-05-19, 2017-05-30 and 2017-06-08 Shen's saved tables count
+%     from the light onset + 0.5 s to the light offset, with the projector
+%     times as his time correction placed them
+%     (ndi.setup.conv.vhlab.wang2026ShenLightTimes), not from the visual
+%     onset: pass those onsets as LightOnset.
 %
 % 'afterLight' (CrossSuppressionTable_after1s.m):
 %     for the stimuli in AfterLightStimuli and for the blank, from the visual
 %     onset + LIGHTDURATION to the visual offset; for any other stimulus, from the
 %     visual onset to the visual onset + LIGHTDURATION.
 %
-% Both assume that the light comes on with the visual stimulus. In these
+% Without LightOnset both assume that the light comes on with the visual stimulus. In these
 % experiments the projector computer was triggered at the start of the visual
 % stimulus's 0.5 s pre-time and showed its mask after its own 0.42 s pre-time, so
 % the light came on about 0.08 s before the grating.
@@ -59,6 +64,10 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
 % |                           |   offset, like the blank with BlankEnd           |
 % |                           |   "visualOffset" (Shen's earlier code, for the   |
 % |                           |   stimuli without light)                         |
+% | LightOnset ([])           | N x 1 light onsets; if given, the "light"        |
+% |                           |   window runs from LightOnset + LightOnsetSkip   |
+% |                           |   to LightOnset + LIGHTDURATION instead of       |
+% |                           |   starting from the visual onset                 |
 %
 % Example:
 %   w = ndi.setup.conv.vhlab.wang2026ResponseWindows([10 20], [12 22], [1 1], [1 2]);
@@ -77,12 +86,22 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
         options.LightOnsetSkip (1,1) double {mustBeNonnegative} = 0.5
         options.BlankEnd (1,1) string {mustBeMember(options.BlankEnd, ["light", "visualOffset"])} = "light"
         options.VisualOnlyStimuli (1,:) double = []
+        options.LightOnset (:,1) double = []
     end
 
     n = numel(visualOnset);
     if numel(visualOffset) ~= n || numel(lightDuration) ~= n || numel(stimid) ~= n
         error('ndi:setup:conv:vhlab:wang2026ResponseWindows:SizeMismatch', ...
             'All inputs must have one entry per stimulus presentation.');
+    end
+
+    lightOnset = visualOnset;
+    if ~isempty(options.LightOnset)
+        if numel(options.LightOnset) ~= n
+            error('ndi:setup:conv:vhlab:wang2026ResponseWindows:SizeMismatch', ...
+                'LightOnset must have one entry per stimulus presentation.');
+        end
+        lightOnset = options.LightOnset;
     end
 
     blankStimid = options.BlankStimid;
@@ -94,8 +113,8 @@ function windows = wang2026ResponseWindows(visualOnset, visualOffset, lightDurat
     windows = nan(numel(visualOnset), 2);
     switch options.Window
         case "light"
-            windows(:, 1) = visualOnset + options.LightOnsetSkip;
-            windows(:, 2) = visualOnset + lightDuration;
+            windows(:, 1) = lightOnset + options.LightOnsetSkip;
+            windows(:, 2) = lightOnset + lightDuration;
             if options.BlankEnd == "visualOffset"
                 windows(isBlank, 2) = visualOffset(isBlank);
             end
