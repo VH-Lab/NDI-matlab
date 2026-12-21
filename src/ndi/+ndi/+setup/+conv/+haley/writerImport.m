@@ -1,0 +1,119 @@
+function result = writerImport(dataParentDir, options)
+%WRITERIMPORT The Haley import's sessions, subjects and their assertions, through the v2 writer.
+%
+%   RESULT = ndi.setup.conv.haley.writerImport(DATAPARENTDIR) lists the
+%   sessions and subjects from the raw data in DATAPARENTDIR/haley (the
+%   import's stages 3 and 4, ndi.setup.conv.haley.import_V2 with nothing
+%   written), turns them and their stage 7 assertions into writer rows
+%   (ndi.setup.conv.haley.writerRows) and PREVIEWS them with the v2 writer:
+%   the refusals are written to 'ReportFile', sorted by their hint, for
+%   Jess Haley to review before the import runs (Jess Haley, 2026-12-21,
+%   [the writer checks every row against its binding], on
+%   VH-Lab/NDI-matlab#1463). Nothing is written to any database by default.
+%
+%   With 'Preview', false the same rows are committed in ONE transaction
+%   (ndi.v2.batch) into 'Where', unless the preview refused any row (then
+%   nothing is written). Every id comes from the row's natural key, so a
+%   second run over the same source writes nothing new, and a corrected
+%   source row writes a new version of the same document (with 'Reason').
+%
+%   This is the first slice of VH-Lab/NDI-matlab#1463: import_V2's own
+%   write path (session folders, the dataset) is unchanged, and the other
+%   stages are not on the writer yet (writerRows lists them).
+%
+%   Options:
+%     'Where'        the v2 database to preview against or write into (an
+%                    ndi.dataset, an ndi.session or a did2.database.sqlitedb).
+%                    Default: a new, empty database in a temporary folder,
+%                    removed afterwards (the preview of a first import);
+%                    'Preview', false needs one
+%     'Preview'      default true
+%     'ReportFile'   where the refusal report goes (default:
+%                    <OutputRoot>/writer_preview.md)
+%     'OutputRoot'   as import_V2 (default <DATAPARENTDIR>/haley_V2)
+%     'Sessions'     local_identifiers of the sessions (default: all)
+%     'Spec'         as import_V2
+%     'StrainIds'    containers.Map, strain key -> strain document id, as
+%                    ndi.setup.conv.haley.writerRows
+%     'IncludeSessions'  as writerRows (default true)
+%     'Reason', 'By'     of any new version (ndi.v2.batch)
+%     'StagedTerms'      as ndi.v2.batch
+%
+%   RESULT: sessions, subjects (the tables listed), rows, counts and
+%   skipped (writerRows), preview (ndi.v2.writer.refusalReport's output),
+%   report (the writer's report: the preview's, or the commit's), file.
+%
+%   See also ndi.setup.conv.haley.writerRows, ndi.v2.previewReport,
+%   ndi.v2.batch.
+
+arguments
+    dataParentDir (1,:) char {mustBeFolder}
+    options.Where = []
+    options.Preview (1,1) logical = true
+    options.ReportFile (1,:) char = ''
+    options.OutputRoot (1,:) char = ''
+    options.Sessions (1,:) string = string.empty(1, 0)
+    options.Spec (1,:) char = fullfile(fileparts(mfilename('fullpath')), 'import_V2_spec.json')
+    options.StrainIds = containers.Map()
+    options.IncludeSessions (1,1) logical = true
+    options.Reason (1,:) char = ''
+    options.By (1,:) char = ''
+    options.StagedTerms = struct('label', {}, 'definition', {})
+end
+
+outRoot = options.OutputRoot;
+if isempty(outRoot)
+    outRoot = fullfile(dataParentDir, 'haley_V2');
+end
+file = options.ReportFile;
+if isempty(file)
+    file = fullfile(outRoot, 'writer_preview.md');
+end
+folder = fileparts(file);
+if ~isempty(folder) && ~isfolder(folder)
+    mkdir(folder);
+end
+
+listed = ndi.setup.conv.haley.import_V2(dataParentDir, 'Stages', ["sessions", "subjects"], ...
+    'Sessions', options.Sessions, 'OutputRoot', outRoot, 'Spec', options.Spec, 'Write', false);
+spec = jsondecode(fileread(options.Spec));
+strains = struct([]);
+if isfield(spec, 'strains'), strains = spec.strains; end
+[rows, built] = ndi.setup.conv.haley.writerRows(listed.sessions, listed.subjects, ...
+    'Strains', strains, 'StrainIds', options.StrainIds, 'IncludeSessions', options.IncludeSessions);
+
+where = options.Where;
+if isempty(where)
+    if ~options.Preview
+        error('ndi:setup:conv:haley:noWhere', ...
+            'Writing needs ''Where'': the dataset, session or database to write into.');
+    end
+    d = tempname;
+    mkdir(d);
+    where = did2.database.sqlitedb(fullfile(d, 'haley_preview.sqlite'));
+    cleanup = onCleanup(@() closeAndRemove(where, d)); %#ok<NASGU> (removed on return)
+end
+args = {'Reason', options.Reason, 'By', options.By, 'StagedTerms', options.StagedTerms};
+[preview, report] = ndi.v2.previewReport(where, rows, file, args{:}, ...
+    'Title', 'Haley import (sessions, subjects, assertions): v2 writer preview', ...
+    'Legend', built.parts);
+fprintf('writer preview: %d refusal(s); report: %s\n', preview.refusals, file);
+if ~options.Preview && preview.refusals == 0
+    report = ndi.v2.batch(where, rows, args{:});
+    fprintf('written: %d new, %d new version(s), %d unchanged; committed %d\n', ...
+        report.outcomes.create, report.outcomes.new_version, report.outcomes.unchanged, report.committed);
+end
+result = struct('sessions', listed.sessions, 'subjects', listed.subjects, 'rows', rows, ...
+    'counts', built.counts, 'skipped', {built.skipped}, 'preview', preview, 'report', report, ...
+    'file', file);
+end
+
+function closeAndRemove(db, d)
+try
+    db.close();
+catch
+end
+if isfolder(d)
+    rmdir(d, 's');
+end
+end
