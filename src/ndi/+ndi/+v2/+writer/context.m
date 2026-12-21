@@ -12,6 +12,23 @@ function [ctx, db] = context(where)
 %   epochs), is the dataset's id, the session's id for a session alone, or
 %   the database file's name for a bare database.
 %
+%   STAGED TERMS (did-schema docs/plans/did_v2_writer_spec.md section 10):
+%   CTX.stagedTerms() reads the database's staged-term list
+%   (did2.database.sqlitedb.stagedTerms; empty when the database predates
+%   it); CTX.similar(LABEL) the registered terms like LABEL
+%   (ndi.v2.writer.similarTerms); CTX.build's seventh argument is what
+%   the call stages (did2.schema.stagedScope's `labels` and `bindings`),
+%   which did2.build then accepts as {node: "", name: <label>} while
+%   TermRegistry stays the check for every other term.
+%   STAGED BINDINGS ([a staged variable stages its binding], [bindings can
+%   be staged], Jess Haley, 2026-12-21): CTX.binding(V) is variable V's
+%   registered binding (binding_registry_meta.json subject_statement_bindings
+%   and unit_bindings), CTX.boundVariables(KIND) the variables bound to value
+%   kind KIND, CTX.stagedBindings() the database's staged-binding list.
+%   CTX.ontologyLookup(ONT, LABEL) is ndi.ontology.lookup('<ONT>:<LABEL>')
+%   (ndi-ontology-matlab), the one external-ontology lookup NDI has: an
+%   exact label match in one named ontology, not a search across them.
+%
 %   See also ndi.v2.writer.plan, ndi.v2.writer.run.
 
 [db, scopeId] = openDb(where);
@@ -30,8 +47,17 @@ ctx.currentVersion = @(id) db.currentVersion(id);
 ctx.candidates = @(kind, id) candidates(db, kind, id);
 ctx.dependents = @(id) db.searchIds(did2.query('', 'depends_on', '*', id));
 ctx.terms = @(t) termCheck(ix, t);
+ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
+ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
+ctx.stagedBindings = @() storedBindings(db);
+ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
+canon = canonicalUnits(c);
+ctx.canonicalUnit = @(t) canonicalUnit(canon, t);
+ctx.stagedTerms = @() storedStaged(db);
+regTerms = registryTerms(c);
+ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 ctx.unitFactor = @(t) unitFactor(factors, t);
-ctx.build = @(spec, fields, edges, id, ts, body) build(spec, fields, edges, id, ts, body);
+ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
 ctx.placing = placingNodes(c);
 ctx.sessionLess = c0.type_nodes;
 ctx.fileUid = @(f) fileUid(f);
@@ -157,7 +183,123 @@ elseif isstruct(t) && isfield(t, 'name') && isKey(m, ['name:' char(t.name)])
 end
 end
 
-function [doc, code, msg] = build(spec, fields, edges, id, ts, body)
+function [doc, code, msg] = build(spec, fields, edges, id, ts, body, scope)
+% SCOPE: what the call stages, as did2.schema.stagedScope takes it (`labels`,
+% `bindings`; a cellstr is taken as the labels). did2.build's TermRegistry
+% check stays on for every other term: while it builds, unregistered terms
+% are collected instead of thrown, and any that is not a staged label
+% ({node: "", name: <label>}) refuses the row as the armed check would
+% have. The scope is set while it builds, so a staged term passes a
+% node_form "curie" binding and a staged source unit passes UnitBindings.
+if nargin < 7 || isempty(scope)
+    scope = struct('labels', {{}}, 'bindings', struct('variable', {}, 'units', {}));
+elseif iscell(scope)
+    scope = struct('labels', {scope}, 'bindings', struct('variable', {}, 'units', {}));
+end
+if (~isempty(scope.labels) || ~isempty(scope.bindings)) && isempty(body)
+    [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope);
+    return;
+end
+[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body);
+end
+
+function [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope)
+staged = scope.labels;
+hasScope = ~isempty(which('did2.schema.stagedScope'));
+if hasScope
+    prevScope = did2.schema.stagedScope('-set', scope);
+    restoreScope = onCleanup(@() did2.schema.stagedScope('-set', prevScope)); %#ok<NASGU>
+end
+armed = did2.schema.cache.strictMode('TermRegistry');
+before = did2.build.unregisteredTerms();
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+did2.schema.cache.strictMode('TermRegistry', false);
+restore = onCleanup(@() restoreTermModes(armed, prevCollect, isempty(before)));
+[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, []);
+after = did2.build.unregisteredTerms();
+clear restore
+if isempty(code) && isstruct(doc)
+    % did2.build leaves an empty leaf out, so it writes {node: "", name:
+    % <label>} as {name: <label>}; a staged term is written with its empty
+    % node (did-schema docs/plans/did_v2_writer_spec.md section 10), the
+    % shape did2.database.sqlitedb.stagedTermsInUse reads and a release
+    % refuses
+    doc = withStagedNodes(doc, staged);
+end
+if ~isempty(code) || ~armed
+    return;
+end
+for k = 1:numel(after)
+    a = after(k);
+    was = before(strcmp({before.name}, a.name) & strcmp({before.node}, a.node) & ...
+        strcmp({before.field}, a.field));
+    if ~isempty(was) && was(1).count >= a.count
+        continue;   % recorded before this build
+    end
+    if isempty(strtrim(char(a.node))) && any(strcmp(staged, strtrim(char(a.name))))
+        continue;   % a staged label
+    end
+    doc = [];
+    code = 'invalid';
+    msg = sprintf(['"%s": %s. Register it in DID-schema''s term registry first, or stage it ' ...
+        '(did2:build:unregisteredTerm).'], a.field, a.reason);
+    return;
+end
+end
+
+function x = withStagedNodes(x, labels)
+% every term written by a staged label alone ({name: <label>}, or a term
+% list whose node is absent) gets its empty node back, node first
+if iscell(x)
+    for k = 1:numel(x)
+        x{k} = withStagedNodes(x{k}, labels);
+    end
+    return;
+end
+if ~isstruct(x) || isempty(x)
+    return;
+end
+f = fieldnames(x);
+if isequal(sort(f), {'name'}) || isequal(sort(f), sort({'name'; 'node'}))
+    names = arrayfun(@(e) strtrim(char(e.name)), x, 'UniformOutput', false);
+    hasNode = isfield(x, 'node');
+    stagedHere = false(size(x));
+    for k = 1:numel(x)
+        noNode = ~hasNode || isempty(x(k).node);
+        stagedHere(k) = ischar(x(k).name) && noNode && any(strcmp(labels, names{k}));
+    end
+    if any(stagedHere)
+        y = x;
+        if ~hasNode
+            [y.node] = deal('');
+        end
+        for k = find(stagedHere(:)')
+            y(k).node = '';
+        end
+        x = orderfields(y, {'node', 'name'});
+    end
+    return;
+end
+for k = 1:numel(x)
+    for m = 1:numel(f)
+        v = x(k).(f{m});
+        if isstruct(v) || iscell(v)
+            x(k).(f{m}) = withStagedNodes(v, labels);
+        end
+    end
+end
+end
+
+function restoreTermModes(armed, prevCollect, wasEmpty)
+did2.schema.cache.strictMode('TermRegistry', armed);
+did2.build.unregisteredTerms('-collect', prevCollect);
+if wasEmpty && ~prevCollect
+    % nothing was collected before: leave nothing behind
+    did2.build.unregisteredTerms('-reset');
+end
+end
+
+function [doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body)
 doc = [];
 code = '';
 msg = '';
@@ -185,6 +327,205 @@ catch err
     doc = [];
     code = 'invalid';
     msg = sprintf('%s (%s)', err.message, err.identifier);
+end
+end
+
+function out = storedStaged(db)
+out = struct('label', {}, 'definition', {});
+if ismember('stagedTerms', methods(db))
+    out = db.stagedTerms().terms;
+end
+end
+
+function m = canonicalUnits(c)
+% unit node and 'name:<name>' -> the registry's canonical_unit node: the
+% stand-in for a unit's quantity in [a refusal hints at its kind]
+m = containers.Map('KeyType', 'char', 'ValueType', 'char');
+reg = c.termRegistry;
+if ~isstruct(reg) || ~isfield(reg, 'terms')
+    return;
+end
+terms = reg.terms;
+if iscell(terms)
+    terms = terms(cellfun(@isstruct, terms));
+else
+    terms = num2cell(terms);
+end
+for k = 1:numel(terms)
+    t = terms{k};
+    if isfield(t, 'canonical_unit') && isstruct(t.canonical_unit) && ~isempty(t.canonical_unit) ...
+            && isfield(t.canonical_unit, 'node') && ~isempty(t.canonical_unit.node)
+        m(char(t.node)) = char(t.canonical_unit.node);
+        m(['name:' char(t.name)]) = char(t.canonical_unit.node);
+    end
+end
+end
+
+function c = canonicalUnit(m, t)
+c = '';
+if isstruct(t) && isfield(t, 'node') && ~isempty(t.node) && isKey(m, char(t.node))
+    c = m(char(t.node));
+elseif isstruct(t) && isfield(t, 'name') && isKey(m, ['name:' char(t.name)])
+    c = m(['name:' char(t.name)]);
+end
+end
+
+function out = storedBindings(db)
+out = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, 'ontologies', {}, ...
+    'units', {}, 'resolved_at', {}, 'field', {}, 'values', {});
+if ismember('stagedBindings', methods(db))
+    b = db.stagedBindings().bindings;
+    for k = 1:numel(b)
+        f = '';
+        v = {};
+        if isfield(b, 'field')
+            f = b(k).field;
+            v = b(k).values;
+        end
+        out(end+1) = struct('variable', b(k).variable, 'kind', b(k).kind, ...
+            'value_kind', b(k).value_kind, 'class', {b(k).class}, 'ontologies', {b(k).ontologies}, ...
+            'units', {b(k).units}, 'resolved_at', b(k).resolved_at, 'field', f, 'values', {v}); %#ok<AGROW>
+    end
+end
+end
+
+function rows = bindingRows(reg, list)
+rows = {};
+if ~isstruct(reg) || ~isfield(reg, list) || isempty(reg.(list))
+    return;
+end
+rows = reg.(list);
+if isstruct(rows)
+    rows = num2cell(rows);
+end
+rows = reshape(rows, 1, []);
+end
+
+function tf = sameVariable(a, v)
+tf = false;
+if ~isstruct(a)
+    return;
+end
+an = strtrim(char(a.node));
+vn = strtrim(char(v.node));
+if ~isempty(an) && ~isempty(vn)
+    tf = strcmp(did2.schema.curieKey(an), did2.schema.curieKey(vn));
+elseif isempty(vn)
+    tf = strcmpi(strtrim(char(a.name)), strtrim(char(v.name)));
+end
+end
+
+function R = registeredBinding(reg, v)
+% the registered binding of variable V: its subject_statement_bindings row
+% (value kind, directions, ontologies) and its unit_bindings row (source
+% units), as plain data for ndi.v2.writer.stagedBindings
+R = struct('found', false, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}}, ...
+    'values', {{}});
+for r = bindingRows(reg, 'subject_statement_bindings')
+    row = r{1};
+    if ~isfield(row, 'variable') || ~sameVariable(row.variable, v)
+        continue;
+    end
+    R.found = true;
+    R.value_kind = char(row.value_kind);
+    R.class = reshape(cellstr(row.class), 1, []);
+    if isfield(row, 'ontology') && ~isempty(row.ontology)
+        R.ontologies{end+1} = char(row.ontology);
+    end
+    if isfield(row, 'values') && ~isempty(row.values)
+        vals = row.values;
+        if isstruct(vals)
+            vals = num2cell(vals);
+        end
+        for k = 1:numel(vals)
+            R.values{end+1} = struct('node', char(vals{k}.node), 'name', char(vals{k}.name));
+        end
+    end
+    if isfield(row, 'additional_roots') && ~isempty(row.additional_roots)
+        extra = row.additional_roots;
+        if isstruct(extra)
+            extra = num2cell(extra);
+        end
+        for k = 1:numel(extra)
+            R.ontologies{end+1} = char(extra{k}.ontology);
+        end
+    end
+    break;
+end
+for r = bindingRows(reg, 'unit_bindings')
+    row = r{1};
+    if ~isfield(row, 'variable') || ~sameVariable(row.variable, v)
+        continue;
+    end
+    R.found = true;
+    u = row.source_units;
+    if isstruct(u)
+        u = num2cell(u);
+    end
+    for k = 1:numel(u)
+        R.units{end+1} = struct('node', char(u{k}.node), 'name', char(u{k}.name));
+    end
+    break;
+end
+end
+
+function out = boundVariables(reg, kind)
+% the registered variables whose binding takes value kind KIND
+out = struct('node', {}, 'name', {}, 'synonyms', {});
+for r = bindingRows(reg, 'subject_statement_bindings')
+    row = r{1};
+    if isfield(row, 'value_kind') && strcmp(char(row.value_kind), kind)
+        out(end+1) = struct('node', char(row.variable.node), 'name', char(row.variable.name), ...
+            'synonyms', {{}}); %#ok<AGROW>
+    end
+end
+end
+
+function r = ontologyLookup(ont, label)
+% T19's second step: the term ONT holds with LABEL, by ndi.ontology.lookup
+% (ndi-ontology-matlab; an exact, case-insensitive label match through
+% the ontology's own lookup, OLS for most)
+r = struct('state', 'unavailable', 'node', '', 'name', '', 'message', '');
+if isempty(which('ndi.ontology.lookup')) && isempty(which('ndi.ontology'))
+    r.message = 'ndi.ontology.lookup (ndi-ontology-matlab) is not on the path';
+    return;
+end
+try
+    [id, name] = ndi.ontology.lookup([char(ont) ':' char(label)]);
+    r.state = 'found';
+    r.node = char(id);
+    r.name = char(name);
+catch err
+    r.message = err.message;
+    if endsWith(err.identifier, ':NotFound')
+        r.state = 'not found';
+    elseif endsWith(err.identifier, ':NotUnique')
+        r.state = 'several found';
+    end
+end
+end
+
+function out = registryTerms(c)
+% the registered terms as plain records (node, name, synonyms), for
+% ndi.v2.writer.similarTerms
+out = struct('node', {}, 'name', {}, 'synonyms', {});
+reg = c.termRegistry;
+if ~isstruct(reg) || ~isfield(reg, 'terms')
+    return;
+end
+terms = reg.terms;
+if iscell(terms)
+    terms = terms(cellfun(@isstruct, terms));
+else
+    terms = num2cell(terms);
+end
+for k = 1:numel(terms)
+    t = terms{k};
+    syn = {};
+    if isfield(t, 'synonyms') && ~isempty(t.synonyms)
+        syn = cellstr(t.synonyms);
+    end
+    out(end+1) = struct('node', char(t.node), 'name', char(t.name), 'synonyms', {reshape(syn, 1, [])}); %#ok<AGROW>
 end
 end
 

@@ -8,8 +8,15 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
 %   provenance], Jess Haley, 2026-12-21; DID-matlab claude/v2-writer).
 %   Builds part of Jess Haley's [v2 writer design] (2026-12-18).
 %
+%   A staged term (spec section 10) goes on the database's staged-term list
+%   in the commit that writes it, is submitted by ndi.v2.suggestTerms, keeps
+%   a release refused, and ndi.v2.resolveStagedTerms writes its documents
+%   again with the registered node.
+%
 %   Filtered when mksqlite, did2.build, the commit log (DID-matlab
-%   claude/v2-writer) or a v2 schema with `entity` is missing.
+%   claude/v2-writer) or a v2 schema with `entity` is missing; the staged-term
+%   case also when the database keeps no staged-term list (DID-matlab
+%   claude/writer-staged-terms).
 
     properties
         Db
@@ -104,6 +111,151 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
                 'Reason', 'wrong animal', 'KeepDependents', true);
             testCase.verifyTrue(r.committed);
             testCase.verifyTrue(db.get(r.per_row(1).id).get('retracted'));
+        end
+
+        function testAStagedTermIsListedSubmittedAndResolved(testCase)
+            % writer spec section 10 ([v2 writer design], Jess Haley,
+            % 2026-12-18: "terms not in the registry may be staged (label +
+            % definition) and submitted with `suggestTerms`, and a release
+            % refuses staged terms")
+            db = testCase.Db;
+            testCase.assumeTrue(ismember('stagedTerms', methods(db)), ...
+                'the database keeps no staged-term list (DID-matlab claude/writer-staged-terms)');
+            ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            row = struct('entity', 'mouse_0001', 'variable', struct('name', 'Species'), ...
+                'term', struct('name', 'my odd mouse'));
+            opts = {'Direction', 'assertion', 'ValueKind', 'term'};
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+            testCase.verifyFalse(r.committed);
+            staged = struct('label', 'my odd mouse', 'definition', 'a mouse we cannot name yet', ...
+                'ontology', 'NCBITaxon', 'node', '');
+            r = ndi.statement.create(db, row, opts{:}, 'StagedTerms', staged, 'By', 'tester');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            id = r.per_row(1).id;
+            testCase.verifyEqual(db.get(id).get('term'), struct('node', '', 'name', 'my odd mouse'), ...
+                'a staged term is written as {node: "", name: <label>}');
+            % the database's staged-term list: label, definition, who and when
+            l = db.stagedTerms();
+            testCase.verifyEqual(l.listed, 1);
+            testCase.verifyEqual({l.terms.label, l.terms.definition, l.terms.ontology, l.terms.staged_by}, ...
+                {'my odd mouse', 'a mouse we cannot name yet', 'NCBITaxon', 'tester'});
+            testCase.verifyEqual(l.terms.commit_id, r.commit_id);
+            % the submission
+            sub = ndi.v2.suggestTerms(db);
+            testCase.verifyEqual(sub.listed, 1, 'denominators first');
+            testCase.verifyGreaterThanOrEqual(sub.scanned, 2);
+            testCase.verifyNumElements(sub.terms, 1);
+            t = sub.terms(1);
+            testCase.verifyEqual({t.label, t.definition, t.ontology}, ...
+                {'my odd mouse', 'a mouse we cannot name yet', 'NCBITaxon'});
+            testCase.verifyTrue(t.listed);
+            testCase.verifyEqual(t.documents, 1);
+            testCase.verifyEqual(t.fields, {'term'});
+            testCase.verifyEqual(t.example.id, id);
+            testCase.verifyEqual(t.example.class, 'assertion');
+            % a release refuses staged terms
+            testCase.verifyError(@() db.createRelease('v1'), 'did2:database:stagedTerms');
+            % resolving: refusals first, then a preview, then the write
+            r = ndi.v2.resolveStagedTerms(db, struct('label', {'nobody staged this', 'my odd mouse'}, ...
+                'node', {'NCBITaxon:10090', 'EMPTY:9999999'}));
+            testCase.verifyEqual({r.refusals.code}, {'not staged', 'not in registry'});
+            testCase.verifyFalse(r.committed);
+            map = struct('label', 'my odd mouse', 'node', 'NCBITaxon:10090');
+            r = ndi.v2.resolveStagedTerms(db, map, 'Preview', true);
+            testCase.verifyEqual([r.labels r.documents], [1 1]);
+            testCase.verifyFalse(r.committed);
+            testCase.verifyEqual(db.currentVersion(id), 1, 'a preview writes nothing');
+            r = ndi.v2.resolveStagedTerms(db, map, 'By', 'tester');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(r.per_term(1).name, 'Mus musculus', 'the name as registered');
+            testCase.verifyEqual(db.currentVersion(id), 2);
+            testCase.verifyEqual(db.get(id).get('term'), struct('node', 'NCBITaxon:10090', 'name', 'Mus musculus'));
+            h = db.history(id);
+            testCase.verifyEqual(h(end).commit_id, r.commit_id);
+            testCase.verifyEqual(h(end).reason, 'staged term my odd mouse registered as NCBITaxon:10090');
+            testCase.verifyEqual(h(end).by, 'tester');
+            l = db.stagedTerms();
+            testCase.verifyEqual([l.open l.resolved], [0 1]);
+            testCase.verifyEqual(l.terms.resolved_node, 'NCBITaxon:10090');
+            testCase.verifyEmpty(ndi.v2.suggestTerms(db).terms, 'nothing left to submit');
+            rel = db.createRelease('v1');
+            testCase.verifyGreaterThanOrEqual(rel.documents, 2);
+        end
+
+        function testAStagedVariableAndItsBindingAreListedAndPassLater(testCase)
+            % [any field can take a suggested term], [a staged variable stages
+            % its binding], [a listed staged term passes], [an unused staged
+            % term is not submitted] (Jess Haley, 2026-12-21)
+            db = testCase.Db;
+            testCase.assumeTrue(ismember('stagedBindings', methods(db)), ...
+                'the database keeps no staged-binding list (DID-matlab claude/writer-staged-terms)');
+            ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            row = struct('entity', 'mouse_0001', 'variable', struct('name', 'tail length'), ...
+                'mass', struct('source_numeric', 3, 'source_unit', struct('name', 'gram')));
+            opts = {'Direction', 'assertion', 'ValueKind', 'mass'};
+            t = struct('label', 'tail length', 'definition', 'how long the tail is');
+            b = struct('variable', 'tail length', 'value_kind', 'mass', 'units', 'gram');
+            r = ndi.statement.create(db, row, opts{:}, 'StagedTerms', t);
+            testCase.verifyEqual(r.refusals(1).code, 'binding needed');
+            r = ndi.statement.create(db, row, opts{:}, 'StagedTerms', t, 'StagedBindings', b, 'By', 'tester');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            id = r.per_row(1).id;
+            testCase.verifyEqual(db.get(id).get('variable'), struct('node', '', 'name', 'tail length'));
+            l = db.stagedBindings();
+            testCase.verifyEqual(l.listed, 1);
+            testCase.verifyEqual({l.bindings.kind, l.bindings.value_kind, l.bindings.staged_by}, ...
+                {'staged variable', 'mass', 'tester'});
+            testCase.verifyEqual(l.bindings.class, {'assertion'});
+            testCase.verifyEqual(l.bindings.units{1}.node, 'om:gram');
+            % a later call passes on the lists alone
+            row.mass.source_numeric = 4;
+            r = ndi.statement.create(db, row, opts{:}, 'Reason', 'remeasured');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.new_version, 1);
+            row.mass.source_unit.name = 'milligram';
+            r = ndi.statement.preview(db, row, opts{:}, 'Reason', 'x');
+            testCase.verifyEqual(r.refusals(1).code, 'unit not in binding', 'the stored binding checks it');
+            % the submission: the term and its binding
+            sub = ndi.v2.suggestTerms(db);
+            testCase.verifyEqual({sub.terms.label}, {'tail length'});
+            testCase.verifyEqual(sub.bindings(1).documents, 1);
+            testCase.verifyEqual(sub.bindings(1).kind, 'staged variable');
+            % an unused staged term is listed, not submitted
+            r = ndi.statement.retract(db, struct('id', id), opts{:}, 'Reason', 'wrong measure');
+            testCase.verifyTrue(r.committed);
+            sub = ndi.v2.suggestTerms(db);
+            testCase.verifyEmpty(sub.terms);
+            testCase.verifyEqual(sub.unused, {'tail length'});
+            testCase.verifyEqual(db.stagedTerms().listed, 1, 'it stays on the list');
+        end
+
+        function testAStagedRelationNameIsAListedWidening(testCase)
+            % [adding a value to a fixed list is a widening] (Jess Haley,
+            % 2026-12-21): a relation's name takes a staged value, the
+            % widening is listed and submitted, and a release waits for it
+            db = testCase.Db;
+            testCase.assumeTrue(ismember('stagedBindings', methods(db)), ...
+                'the database keeps no staged-binding list (DID-matlab claude/writer-staged-terms)');
+            ndi.entity.create(db, struct('local_identifier', {'mouse_0001', 'mouse_0002'}), 'Type', 'organism');
+            row = struct('child', 'mouse_0001', 'parent', 'mouse_0002', 'relation', struct('name', 'grafted onto'));
+            r = ndi.relation.create(db, row);
+            testCase.verifyEqual(r.refusals(1).code, 'not in closed list');
+            testCase.verifyNotEmpty(r.refusals(1).hint, 'a binding refusal carries its hint');
+            r = ndi.relation.create(db, row, 'StagedTerms', ...
+                struct('label', 'grafted onto', 'definition', 'a tissue grafted onto another'), 'By', 'tester');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            b = db.stagedBindings().bindings;
+            testCase.verifyEqual({b.field}, {'relation'});
+            testCase.verifyEqual(b.values{1}.name, 'grafted onto');
+            sub = ndi.v2.suggestTerms(db);
+            testCase.verifyEqual(sub.bindings(1).field, 'relation');
+            testCase.verifyEqual(sub.bindings(1).documents, 1);
+            testCase.verifyError(@() db.createRelease('v1'), 'did2:database:stagedTerms');
         end
 
         function testABatchWritesSeveralKindsInOneCommit(testCase)

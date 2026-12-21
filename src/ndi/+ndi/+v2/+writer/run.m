@@ -22,7 +22,10 @@ function report = run(where, parts, varargin)
 %                       @reason wins over Reason)
 %     'StagedTerms'     terms not yet in the registry: a table or struct
 %                       array with label and definition (and optional
-%                       ontology, node)
+%                       ontology, node, and the confirmations
+%                       no_registered_match, no_ontology_match)
+%     'StagedBindings'  bindings staged with them, or widening a
+%                       registered one (ndi.v2.writer.stagedBindings)
 %     'KeepDependents'  a retraction leaves the documents that point at it
 %                       in place ([a retraction lists its dependents])
 %     'Preview'         true: plan only, write nothing
@@ -35,6 +38,14 @@ function report = run(where, parts, varargin)
 %   InputFile's name and SHA-256, Call) is passed to commitBatch, which
 %   writes one log row and links every version it writes to it.
 %
+%   STAGED TERMS (did-schema docs/plans/did_v2_writer_spec.md section 10):
+%   the staged terms the plan uses (REPORT.staged_terms: label, definition,
+%   ontology, node) go to commitBatch's 'StagedTerms', so the database's
+%   staged-term list gains them, with who staged them and when, in the same
+%   transaction; ndi.v2.suggestTerms reads the list. The staged bindings
+%   the rows use (REPORT.staged_bindings with `commit` true) go to
+%   commitBatch's 'StagedBindings' the same way.
+%
 %   REPORT is ndi.v2.writer.plan's, with `committed` true only when the
 %   transaction committed, `commit_id`, and `database` (commitBatch's own
 %   report, when it ran).
@@ -46,6 +57,7 @@ p.addParameter('Mode', 'update');
 p.addParameter('Reason', '');
 p.addParameter('By', '');
 p.addParameter('StagedTerms', struct('label', {}, 'definition', {}));
+p.addParameter('StagedBindings', struct('variable', {}));
 p.addParameter('KeepDependents', false);
 p.addParameter('Preview', false);
 p.addParameter('InputFile', '');
@@ -62,7 +74,8 @@ for k = 1:numel(parts)
 end
 parts = rmfield(parts, 'rows');
 popts = struct('Mode', o.Mode, 'Reason', char(o.Reason), 'By', char(o.By), ...
-    'StagedTerms', o.StagedTerms, 'KeepDependents', logical(o.KeepDependents));
+    'StagedTerms', o.StagedTerms, 'KeepDependents', logical(o.KeepDependents), ...
+    'StagedBindings', o.StagedBindings);
 [report, writes] = ndi.v2.writer.plan(parts, ctx, popts);
 if logical(o.Preview) || ~isempty(report.refusals)
     return;
@@ -79,13 +92,43 @@ if ~isempty(o.InputFile)
     prov.input_name = [n e];
     prov.input_sha256 = ndi.v2.writer.sha256hex(char(o.InputFile), true);
 end
-r = db.commitBatch(adds, ups, writes.retracts, 'Provenance', prov);
+batchArgs = {'Provenance', prov};
+if ~isempty(report.staged_terms)
+    % the staged terms go on the database's staged-term list in the same
+    % transaction (did-schema docs/plans/did_v2_writer_spec.md section 10)
+    if ~ismember('stagedTerms', methods(db))
+        report.refusals(end+1) = ndi.v2.writer.refusal('', 0, '', 'StagedTerms', ...
+            strjoin({report.staged_terms.label}, ', '), 'no staged-term list', ...
+            ['This database keeps no staged-term list (DID-matlab without ' ...
+             'did2.database.sqlitedb.stagedTerms), so the staged terms cannot be recorded.']);
+        return;
+    end
+    batchArgs = [batchArgs, {'StagedTerms', rmfield(report.staged_terms, ...
+        {'listed', 'fields', 'rows', 'similar', 'ontology_search'})}];
+end
+sb = report.staged_bindings;
+if ~isempty(sb)
+    sb = sb([sb.commit]);
+end
+if ~isempty(sb)
+    % the staged bindings rows use go on the database's staged-binding list
+    % ([a staged variable stages its binding], [bindings can be staged])
+    if ~ismember('stagedBindings', methods(db))
+        report.refusals(end+1) = ndi.v2.writer.refusal('', 0, '', 'StagedBindings', '', ...
+            'no staged-binding list', ['This database keeps no staged-binding list (DID-matlab ' ...
+            'without did2.database.sqlitedb.stagedBindings), so the staged bindings cannot be recorded.']);
+        return;
+    end
+    batchArgs = [batchArgs, {'StagedBindings', rmfield(sb, {'adds', 'listed', 'rows', 'commit'})}];
+    % (variable, field, kind, value_kind, class, units, ontologies, values)
+end
+r = db.commitBatch(adds, ups, writes.retracts, batchArgs{:});
 report.database = r;
 report.committed = r.committed;
 report.commit_id = r.commit_id;
 for k = 1:numel(r.refusals)
-    report.refusals(end+1) = struct('part', '', 'row', 0, 'sheet', '', 'column', '', ...
-        'value', r.refusals(k).id, 'code', r.refusals(k).code, 'sentence', r.refusals(k).message);
+    report.refusals(end+1) = ndi.v2.writer.refusal('', 0, '', '', r.refusals(k).id, ...
+        r.refusals(k).code, r.refusals(k).message);
 end
 end
 

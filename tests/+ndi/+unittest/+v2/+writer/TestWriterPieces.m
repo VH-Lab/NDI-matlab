@@ -4,7 +4,9 @@ classdef TestWriterPieces < matlab.unittest.TestCase
 %   ndi.v2.writer.parseCell (did-schema docs/plans/did_v2_writer_spec.md
 %   section 9.2), canonicalJson and mintId (sections 4.1, 4.2, 6.1), the
 %   struct form and its sheets (section 9.4), and the template converters
-%   toTable / toStruct. None of these needs a database or a schema.
+%   toTable / toStruct, and similarTerms (section 10: the registered terms
+%   shown with an unregistered or staged term). None of these needs a
+%   database or a schema.
 %   Builds part of Jess Haley's [v2 writer design] (2026-12-18).
 
     methods (Test)
@@ -87,6 +89,34 @@ classdef TestWriterPieces < matlab.unittest.TestCase
             [T2, sheets] = ndi.v2.writer.toTable(S);
             testCase.verifyEqual(T2.Properties.VariableNames, {'@row', 'local_identifier', 'name'});
             testCase.verifyEqual(sheets{1, 1}, 'global_identifiers');
+        end
+
+        function testSimilarRegisteredTermsAreRanked(testCase)
+            % the suggestions shown with an unregistered or staged term
+            % (writer spec section 10; the ranking is a builder's choice)
+            terms = struct('node', {'NCIT:C81328', 'UO:0000106', 'NCIT:C25190', 'NCIT:C45293'}, ...
+                'name', {'Body Weight', 'hertz', 'Person', 'Species'}, ...
+                'synonyms', {{'body mass'}, {'Hz', 'spikes per second'}, {}, {}});
+            s = ndi.v2.writer.similarTerms('Body_Mass', terms);
+            testCase.verifyEqual({s.node}, {'NCIT:C81328'});
+            testCase.verifyEqual(s.match, 'synonym', 'case, spaces and underscores ignored');
+            testCase.verifyEqual(s.via, 'body mass');
+            s = ndi.v2.writer.similarTerms('body-weight', terms);
+            testCase.verifyEqual(s(1).match, 'name');
+            s = ndi.v2.writer.similarTerms('spikes', terms);
+            testCase.verifyEqual(s(1).name, 'hertz');
+            testCase.verifyEqual(s(1).match, 'words', 'every word of the label is a word of a synonym');
+            s = ndi.v2.writer.similarTerms('personnel', terms);
+            testCase.verifyEqual(s(1).name, 'Person');
+            testCase.verifyEqual(s(1).match, 'contains');
+            testCase.verifyEmpty(ndi.v2.writer.similarTerms('zebrafish', terms), 'no match, no suggestion');
+            testCase.verifyEmpty(ndi.v2.writer.similarTerms('', terms));
+            % best match first, then the closer length
+            terms(end+1) = struct('node', 'EMPTY:1', 'name', 'body weight gain', 'synonyms', {{}});
+            s = ndi.v2.writer.similarTerms('body weight', terms);
+            testCase.verifyEqual({s.name}, {'Body Weight', 'body weight gain'});
+            testCase.verifyEqual({s.match}, {'name', 'words'});
+            testCase.verifyNumElements(ndi.v2.writer.similarTerms('body weight', terms, 1), 1);
         end
     end
 end

@@ -1,4 +1,4 @@
-function [ctx, store] = fakeContext(store)
+function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %FAKECONTEXT An in-memory stand-in for the database and schema ndi.v2.writer.plan reads.
 %
 %   [CTX, STORE] = ndi.unittest.v2.writer.fakeContext() returns a CTX with
@@ -7,20 +7,41 @@ function [ctx, store] = fakeContext(store)
 %   plan's WRITES into it as a commit would. It is plain code, so the plan's
 %   stages are tested without a database (and the same cases port to
 %   NDI-python). The term registry is a handful of terms; unit factors are
-%   gram 1 and milligram 0.001. Person (NCIT:C25190) is the one dataset-level
+%   gram 1, milligram 0.001 and kilogram 1000. Person (NCIT:C25190) is the one dataset-level
 %   kind (ctx.sessionLess). A session's members are the entities a
 %   stored placing relation (participates in, or part of) names as child
-%   with the session as parent.
+%   with the session as parent. STAGED (optional) is the database's
+%   staged-term list ctx.stagedTerms returns (a struct array: label,
+%   definition); ctx.similar ranks the registry's terms with
+%   ndi.v2.writer.similarTerms, "body mass" being a synonym of Body Weight.
+%   Bindings: Body Weight takes mass, observations, in gram or milligram;
+%   species takes a term, assertions, from NCBITaxon; fasting has none.
+%   STAGEDBINDINGS (optional) is the database's staged-binding list.
+%   ctx.ontologyLookup knows NCBITaxon's "house mouse" (NCBITaxon:10090) and
+%   finds several "zebra mouse"; everything else is not found. Equipment
+%   Type takes assertions of a term from a fixed list (microscope). Units'
+%   canonical units: gram, milligram and kilogram convert to om:gram,
+%   second to itself; frame has none.
 %
 %   See also ndi.v2.writer.plan, ndi.unittest.v2.writer.fakeApply.
 
 if nargin < 1 || isempty(store)
     store = containers.Map('KeyType', 'char', 'ValueType', 'any');
 end
+if nargin < 2 || isempty(staged)
+    staged = struct('label', {}, 'definition', {});
+end
+if nargin < 3 || isempty(stagedBindings)
+    stagedBindings = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, ...
+        'ontologies', {}, 'units', {}, 'resolved_at', {});
+end
 reg = {'NCIT:C81328', 'Body Weight'; 'om:gram', 'gram'; 'om:milligram', 'milligram'; ...
+    'om:kilogram', 'kilogram'; ...
     'NCBITaxon:10090', 'Mus musculus'; 'NCBITaxon:1', 'species'; 'ZECO:0000114', 'fasting'; ...
     'RO:0002350', 'member of'; 'RO:0000056', 'participates in'; 'BFO:0000050', 'part of'; ...
-    'EMPTY:0000593', 'alternative for'; 'EDAM:format_3591', 'TIFF'};
+    'EMPTY:0000593', 'alternative for'; 'EDAM:format_3591', 'TIFF'; ...
+    'om:second-Time', 'second'; 'EMPTY:0000260', 'frame'; 'NCIT:C14238', 'Mus musculus'; ...
+    'NCIT:C178920', 'Equipment Type'; 'OBI:0400169', 'microscope'};
 ctx = struct();
 ctx.scopeId = 'aaaaaaaaaaaaaaaa_dataset000000001';
 ctx.findLocal = @(local, sid) findLocal(store, local, sid);
@@ -29,8 +50,17 @@ ctx.currentVersion = @(id) versionOf(store(id));
 ctx.candidates = @(kind, id) candidates(store, kind, id);
 ctx.dependents = @(id) dependents(store, id);
 ctx.terms = @(t) terms(reg, t);
+ctx.stagedTerms = @() staged;
+regTerms = struct('node', reg(:, 1)', 'name', reg(:, 2)', 'synonyms', {{}});
+regTerms(strcmp({regTerms.name}, 'Body Weight')).synonyms = {'body mass'};
+ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
+ctx.binding = @(v) binding(v);
+ctx.boundVariables = @(kind) boundVariables(kind);
+ctx.stagedBindings = @() stagedBindings;
+ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
+ctx.canonicalUnit = @(t) canonicalUnit(t);
 ctx.unitFactor = @(t) unitFactor(t);
-ctx.build = @(spec, fields, edges, id, ts, body) build(spec, fields, edges, id, ts, body);
+ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body);
 ctx.placing = {'RO:0000056', 'BFO:0000050'};
 ctx.sessionLess = {'NCIT:C25190'};
 ctx.fileUid = @(f) ['f' repmat('0', 1, 15) '_' repmat('0', 1, 16)];
@@ -162,6 +192,8 @@ switch t.node
         f = 1;
     case 'om:milligram'
         f = 0.001;
+    case 'om:kilogram'
+        f = 1000;
     otherwise
         ok = false;
 end
@@ -198,5 +230,54 @@ if strcmp(spec.kind, 'statement') && ~isfield(doc, 'variable')
     doc = [];
     code = 'invalid';
     msg = 'A statement requires `variable` (did2:build:missingField).';
+end
+end
+
+function R = binding(v)
+R = struct('found', false, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}});
+switch strtrim(char(v.node))
+    case 'NCIT:C81328'
+        R = struct('found', true, 'value_kind', 'mass', 'class', {{'observation'}}, ...
+            'units', {{struct('node', 'om:gram', 'name', 'gram'), ...
+                       struct('node', 'om:milligram', 'name', 'milligram')}}, 'ontologies', {{}});
+    case 'NCBITaxon:1'
+        R = struct('found', true, 'value_kind', 'term', 'class', {{'assertion'}}, ...
+            'units', {{}}, 'ontologies', {{'NCBITaxon'}});
+    case 'NCIT:C178920'
+        R = struct('found', true, 'value_kind', 'term', 'class', {{'assertion'}}, 'units', {{}}, ...
+            'ontologies', {{}}, 'values', {{struct('node', 'OBI:0400169', 'name', 'microscope')}});
+end
+if ~isfield(R, 'values')
+    R.values = {};
+end
+end
+
+function c = canonicalUnit(t)
+% the registry's canonical unit: the stand-in for a unit's quantity
+switch strtrim(char(t.node))
+    case {'om:gram', 'om:milligram', 'om:kilogram'}
+        c = 'om:gram';
+    case 'om:second-Time'
+        c = 'om:second-Time';
+    otherwise
+        c = '';   % frame: no canonical unit
+end
+end
+
+function out = boundVariables(kind)
+out = struct('node', {}, 'name', {}, 'synonyms', {});
+if strcmp(kind, 'mass')
+    out = struct('node', 'NCIT:C81328', 'name', 'Body Weight', 'synonyms', {{}});
+elseif strcmp(kind, 'term')
+    out = struct('node', 'NCBITaxon:1', 'name', 'species', 'synonyms', {{}});
+end
+end
+
+function r = ontologyLookup(ont, label)
+r = struct('state', 'not found', 'node', '', 'name', '', 'message', '');
+if strcmp(ont, 'NCBITaxon') && strcmp(label, 'house mouse')
+    r = struct('state', 'found', 'node', 'NCBITaxon:10090', 'name', 'Mus musculus', 'message', '');
+elseif strcmp(ont, 'NCBITaxon') && strcmp(label, 'zebra mouse')
+    r.state = 'several found';
 end
 end
