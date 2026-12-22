@@ -177,7 +177,7 @@ jobs:
             addpath(genpath("src"));
             addpath(genpath("tools"));
             depLoc = fullfile(getenv("HOME"), "matbox-reqs"); if isfolder(depLoc), addpath(genpath(depLoc)); end
-            matbox.installRequirements(fullfile(nditools.projectdir(), "tests"), "InstallationLocation", depLoc);
+            matbox.installRequirements(fullfile(pwd, "tests"), "InstallationLocation", depLoc);  % the checkout, as test-eta-migrate-e2e.yml does: with the cached dependencies on the path, nditools.projectdir() can resolve to a cached copy that has no tests/requirements.txt
 
       - name: Save the dependency downloads
         if: always() && steps.depcache1install.outcome == 'success' && steps.depcache1.outputs.cache-hit != 'true' && steps.depcache1key.outputs.key != ''
