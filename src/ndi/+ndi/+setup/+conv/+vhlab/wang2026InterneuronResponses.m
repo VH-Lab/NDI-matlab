@@ -14,11 +14,11 @@ function T = wang2026InterneuronResponses(S, options)
 % "projector" (ProjectorScope 2; CrossSuppressionTable_inhibition.m): the
 %     window runs from the light onset to the light offset, as Shen's time
 %     correction placed them (ndi.setup.conv.vhlab.wang2026ShenLightTimes),
-%     for every stimulus, the blank included. The light level is the number
-%     between the third and fourth underscore of the name of the image the
-%     projector showed (e.g. 50 in 'Center_0_PreferredC_50_OrthoC_0_.bmp'),
-%     and 0 for the black image ('blank.bmp', Shen's 'Black'), as in his
-%     code. These are ndi.setup.conv.vhlab.wang2026Responses with LightAnchor
+%     for every stimulus, the blank included. The light level is in the name
+%     of the image the projector showed (e.g. 10 in
+%     'FullfieldMasksInhibit_intensity_10_.bmp'; otherwise, as in Shen's code,
+%     the number between the third and fourth underscore), and 0 for the
+%     black image ('blank.bmp', Shen's 'Black'). These are ndi.setup.conv.vhlab.wang2026Responses with LightAnchor
 %     "projector", LightOnsetSkip 0 and BlankEnd "light". The blank is the
 %     last stimulus of the script (NewStim's blank).
 %
@@ -190,11 +190,16 @@ function T = laserRows(S, visual, vDoc, neurons, epochId, options)
 end
 
 function level = projectorLightLevel(imageFile)
-    % Shen's rule: the number between the 3rd and 4th underscore of the image name; 0 for the black image
+    % the number after 'intensity_' in the image name (e.g. 10 in
+    % 'FullfieldMasksInhibit_intensity_10_.bmp'); otherwise Shen's rule, the number
+    % between the 3rd and 4th underscore; 0 for the black image
     parts = regexp(char(imageFile), '[\\/]', 'split');
     name = parts{end};
+    hit = regexp(name, 'intensity_(\d+(\.\d+)?)', 'tokens', 'once', 'ignorecase');
     tokens = strsplit(name, '_');
-    if numel(tokens) >= 5
+    if ~isempty(hit)
+        level = str2double(hit{1});
+    elseif numel(tokens) >= 5
         level = str2double(tokens{4});
     elseif startsWith(lower(name), 'blank') || strcmpi(name, 'Black')
         level = 0;
