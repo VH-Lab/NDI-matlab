@@ -29,6 +29,9 @@ function report = wang2026ResponseDocuments(S, T, options)
 %      tuning curve but not out of the response document. This is the input
 %      of ndi.calc.vis.vis_opto_normalization (NDIcalc-vis-matlab). Epochs
 %      without plaids (not cross-orientation runs) get no tuning curve.
+%      With TuningCurve "interneuron", the tuning curve is instead over
+%      'contrast' and 'light_level' (the columns of
+%      ndi.setup.conv.vhlab.wang2026InterneuronResponses), with every stimulus.
 %
 % The session must have the 'stimulus_presentation' and 'control_stimulus_ids'
 % documents of the visual stimulator (ndi.setup.conv.vhlab.importWang2026Experiment
@@ -47,6 +50,12 @@ function report = wang2026ResponseDocuments(S, T, options)
 % |                           |   options are kept apart                         |
 % | Description ("")          | A description of the windows in words            |
 % | OptoOriRange (30)         | Passed to wang2026NormalizationInputs            |
+% | TuningCurve               | "normalization" (the four inputs of the          |
+% |   ("normalization")       |   normalization model) or "interneuron"          |
+% |                           |   (contrast and light level)                     |
+% | WindowFunction            | The function that counted the responses,         |
+% |   ("ndi.setup.conv.vhlab. |   recorded in the parameters document            |
+% |   wang2026Responses")     |                                                  |
 % | Overwrite (false)         | Remake documents that exist for a neuron, epoch  |
 % |                           |   and parameters document                        |
 % |---------------------------|--------------------------------------------------|
@@ -66,10 +75,16 @@ function report = wang2026ResponseDocuments(S, T, options)
         options.Description (1,1) string = ""
         options.OptoOriRange (1,1) double = 30
         options.Overwrite (1,1) logical = false
+        options.TuningCurve (1,1) string {mustBeMember(options.TuningCurve, ["normalization", "interneuron"])} = "normalization"
+        options.WindowFunction (1,1) string = "ndi.setup.conv.vhlab.wang2026Responses"
     end
 
-    windowFunction = 'ndi.setup.conv.vhlab.wang2026Responses';
-    labels = {'vis_pref_contrast,vis_orth_contrast,opto_pref_drive,opto_orth_drive'};
+    windowFunction = char(options.WindowFunction);
+    if options.TuningCurve == "interneuron"
+        labels = {'contrast,light_level'};
+    else
+        labels = {'vis_pref_contrast,vis_orth_contrast,opto_pref_drive,opto_orth_drive'};
+    end
 
     visual = S.getprobes('type', 'stimulator', 'name', 'vhvis_spike2');
     if isempty(visual)
@@ -177,7 +192,11 @@ function report = wang2026ResponseDocuments(S, T, options)
         status(k) = "made";
 
         % the tuning curve over the four inputs of the normalization model
-        inputs = ndi.setup.conv.vhlab.wang2026NormalizationInputs(rows, 'OptoOriRange', options.OptoOriRange);
+        if options.TuningCurve == "interneuron"
+            inputs = [rows.contrast(:) rows.lightLevel(:)];
+        else
+            inputs = ndi.setup.conv.vhlab.wang2026NormalizationInputs(rows, 'OptoOriRange', options.OptoOriRange);
+        end
         use = find(all(~isnan(inputs), 2));
         if isempty(use)
             status(k) = "made (no tuning curve: not a cross-orientation run)";

@@ -4,6 +4,8 @@ function results = importWang2026Study(rootDir, options)
 % RESULTS = IMPORTWANG2026STUDY(ROOTDIR, ...)
 %
 % Imports each experiment of ndi.setup.conv.vhlab.wang2026ExperimentTable
+% (the cross-orientation experiments) and of
+% ndi.setup.conv.vhlab.wang2026InterneuronTable (the interneuron experiments)
 % that is found in ROOTDIR (for example, '/Users/vanhoosr/data/shen', which
 % holds the directories 2017-02-17, 2017-05-19, ...) with
 % ndi.setup.conv.vhlab.importWang2026Experiment. Each experiment is first
@@ -18,7 +20,8 @@ function results = importWang2026Study(rootDir, options)
 % This function takes name/value pairs that modify its behavior:
 % |--------------------------|----------------------------------------------------|
 % | 'Experiments' ([])       | A string array of experiment dates to import.      |
-% |                          | Default is every experiment of the table.          |
+% |                          | Default is every experiment of the part(s) chosen. |
+% | 'Part' ("all")           | "crossOrientation", "interneuron" or "all".        |
 % | 'ValidateOnly' (false)   | Only validate the experiments.                     |
 % | 'ComputeResponses' (true)| Passed to importWang2026Experiment.                |
 % | 'StimulusEpochs'         | Passed to importWang2026Experiment.                |
@@ -39,15 +42,24 @@ function results = importWang2026Study(rootDir, options)
         options.ComputeResponses (1,1) logical = true
         options.StimulusEpochs (1,1) string {mustBeMember(options.StimulusEpochs, ["study", "tuning", "all"])} = "study"
         options.Overwrite (1,1) logical = false
+        options.Part (1,1) string {mustBeMember(options.Part, ["all", "crossOrientation", "interneuron"])} = "all"
     end
 
     T = ndi.setup.conv.vhlab.wang2026ExperimentTable();
-    experiments = T.experimentDate;
+    TI = ndi.setup.conv.vhlab.wang2026InterneuronTable();
+    switch options.Part
+        case "crossOrientation"
+            experiments = T.experimentDate;
+        case "interneuron"
+            experiments = TI.experimentDate;
+        otherwise
+            experiments = [T.experimentDate; TI.experimentDate];
+    end
     if ~isempty(options.Experiments)
         unknown = setdiff(options.Experiments, experiments);
         if ~isempty(unknown)
             error('ndi:setup:conv:vhlab:importWang2026Study:UnknownExperiment', ...
-                'Not in wang2026ExperimentTable: %s', strjoin(unknown, ', '));
+                'Not in the experiment tables of this part: %s', strjoin(unknown, ', '));
         end
         experiments = options.Experiments(:);
     end

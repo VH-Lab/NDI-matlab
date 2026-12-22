@@ -72,6 +72,32 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             testCase.verifyTrue(all(cellT.unit(cellT.cellIndex ~= 2) == 251));
         end
 
+        function interneuronTableIsConsistent(testCase)
+            [T, cellT] = ndi.setup.conv.vhlab.wang2026InterneuronTable();
+            testCase.verifyEqual(height(T), 4);
+            testCase.verifyEqual(numel(unique(T.subjectIdentifier)), 4);
+            testCase.verifyEqual(T.lightSource', ["projector" "projector" "projector" "laser"]);
+            testCase.verifyTrue(all(datetime(T.dateOfBirth) < datetime(T.experimentDate)));
+            % the 47 cells of Shen's isn_pca_analysis_alldata.m, 26 driven by the light
+            testCase.verifyEqual(height(cellT), 47);
+            testCase.verifyEqual(cellT.cellIndex, (1:47)');
+            testCase.verifyEqual(sum(cellT.cellClass == "putative inhibitory"), 26);
+            testCase.verifyTrue(all(startsWith(cellT.shenLabel(27:47), "exc")));
+            testCase.verifyFalse(any(startsWith(cellT.shenLabel(1:26), "exc")));
+            for i = 1:height(T)
+                here = cellT.experimentDate == T.experimentDate(i);
+                testCase.verifyEqual(sum(here), T.numCells(i));
+                testCase.verifyTrue(all(cellT.epoch(here) == T.mainEpoch(i)));
+            end
+            % each cell is one unit, named as in the experiment file
+            testCase.verifyEqual(numel(unique(cellT.cellName)), 47);
+            testCase.verifyEqual(cellT.cellName(1), "cell_extra_t8_002_252_2018_12_19");
+            testCase.verifyEqual(cellT.cellName(26), "cell_extra_t3_002_253_2019_02_19");
+            % no day is in both parts of the study
+            TX = ndi.setup.conv.vhlab.wang2026ExperimentTable();
+            testCase.verifyEmpty(intersect(T.experimentDate, TX.experimentDate));
+        end
+
         function validDirectoryPasses(testCase)
             d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
             [S, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);

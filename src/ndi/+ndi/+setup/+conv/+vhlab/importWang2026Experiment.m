@@ -6,8 +6,9 @@ function [S, report] = importWang2026Experiment(dirname, options)
 % Imports the experiment directory DIRNAME (for example,
 % '/Users/vanhoosr/data/shen/2017-05-19') of the ferret V1 ChR2 study of
 % Wang, Palmigiano, Miller and Van Hooser (2026) into an NDI session. The
-% experiment must be listed in ndi.setup.conv.vhlab.wang2026ExperimentTable.
-% The steps are:
+% experiment must be listed in ndi.setup.conv.vhlab.wang2026ExperimentTable
+% (the cross-orientation experiments) or ndi.setup.conv.vhlab.wang2026InterneuronTable
+% (the interneuron experiments; see below). The steps are:
 %
 %   1. Write 'subject.txt' in DIRNAME if it is not already there.
 %   2. Check the directory: 'analysis/experiment' must exist, and each epoch
@@ -61,6 +62,23 @@ function [S, report] = importWang2026Experiment(dirname, options)
 %
 % Steps 7-11 are each tried in turn; a failure is given as a warning and
 % recorded in REPORT.steps, and the steps before it stand.
+%
+% The interneuron experiments (wang2026InterneuronTable; ChR2 in inhibitory
+% neurons) differ:
+%   - Step 4 records the virus AAV9-mDlx-ChR2-mCherry-Fishell-3.
+%   - Step 6 imports only the paper's 47 cells (the cellName column of
+%     wang2026InterneuronTable).
+%   - Steps 7-8 use each day's main epoch (the light x contrast run); the
+%     projector stimuli are imported on the projector days only. Steps 9-10
+%     are skipped.
+%   - Step 11 counts the rates in Shen Wang's windows with
+%     ndi.setup.conv.vhlab.wang2026InterneuronResponses (REPORT.shenResponses.interneuron)
+%     and, if 'ShenDocuments' is true, stores them with a 'stimulus_tuningcurve'
+%     over 'contrast' and 'light_level' (REPORT.shenDocuments.interneuron).
+%     'ShenWindows' does not apply.
+%   - Step 11 also records each cell's class, 'putative inhibitory' or
+%     'putative excitatory', as an 'ontologyTableRow' document of the neuron
+%     (EMPTY:0000071, investigator-defined cell type).
 %
 % The optogenetic stimulus of the paired epochs was shown by a second NewStim
 % computer driving the projector; its record is stims_alt.mat, read by the
@@ -126,13 +144,33 @@ function [S, report] = importWang2026Experiment(dirname, options)
     [~, expName] = fileparts(dirname);
     [T, cellT] = ndi.setup.conv.vhlab.wang2026ExperimentTable();
     row = T(T.experimentDate == expName, :);
+    isInterneuron = false;
+    if isempty(row)
+        [TI, cellTI] = ndi.setup.conv.vhlab.wang2026InterneuronTable();
+        row = TI(TI.experimentDate == expName, :);
+        isInterneuron = ~isempty(row);
+    end
     if isempty(row)
         error('ndi:setup:conv:vhlab:importWang2026Experiment:UnknownExperiment', ...
-            'Experiment ''%s'' is not in wang2026ExperimentTable.', expName);
+            'Experiment ''%s'' is not in wang2026ExperimentTable or wang2026InterneuronTable.', expName);
     end
-    cellsHere = cellT(cellT.experimentDate == expName, :);
-    tuningEpochs = cellstr(unique(cellsHere.tuningEpoch, 'stable'));
-    studyEpochs = cellstr(unique([cellsHere.tuningEpoch; cellsHere.pairedEpoch], 'stable'));
+    if isInterneuron
+        % the 47 cells of the interneuron experiments, each with one main epoch
+        cellsHere = cellTI(cellTI.experimentDate == expName, :);
+        studyEpochs = cellstr(unique(cellsHere.epoch, 'stable'));
+        tuningEpochs = studyEpochs; % no separate tuning epochs: the main epoch stands for both
+        pairedEpochs = {};
+        if row.lightSource == "projector"
+            pairedEpochs = studyEpochs;
+        end
+        virusName = "AAV9-mDlx-ChR2-mCherry-Fishell-3";
+    else
+        cellsHere = cellT(cellT.experimentDate == expName, :);
+        tuningEpochs = cellstr(unique(cellsHere.tuningEpoch, 'stable'));
+        studyEpochs = cellstr(unique([cellsHere.tuningEpoch; cellsHere.pairedEpoch], 'stable'));
+        pairedEpochs = cellstr(unique(cellsHere.pairedEpoch, 'stable'));
+        virusName = "AAV9.CamKIIa.hChR2(E123T/T159C).mCherry.WPRE.hGH";
+    end
 
     % --- Step 1: subject file ---
 
@@ -153,8 +191,7 @@ function [S, report] = importWang2026Experiment(dirname, options)
 
     % --- Step 2: validation ---
 
-    report.validation = validateWang2026Directory(dirname, studyEpochs, ...
-        cellstr(unique(cellsHere.pairedEpoch, 'stable')));
+    report.validation = validateWang2026Directory(dirname, studyEpochs, pairedEpochs);
     if ~isempty(report.validation)
         disp(report.validation);
     end
@@ -215,7 +252,7 @@ function [S, report] = importWang2026Experiment(dirname, options)
         virusTerm = 'EMPTY:Treatment: Virus injection';
         if haveTerm(virusTerm)
             treatmentT(end+1, :) = {string(S.getpath()), subjectIdentifier, "treatment", ...
-                string(virusTerm), "AAV9.CamKIIa.hChR2(E123T/T159C).mCherry.WPRE.hGH", NaN};
+                string(virusTerm), virusName, NaN};
         else
             warning('ndi:setup:conv:vhlab:importWang2026Experiment:NoVirusTerm', ...
                 ['The ontology term ''%s'' (EMPTY:0000592) was not found, so the virus injection ' ...
@@ -250,7 +287,11 @@ function [S, report] = importWang2026Experiment(dirname, options)
 
     neurons = S.getelements('element.type', 'spikes');
     if isempty(neurons)
-        ndi.setup.conv.vhlab.importMeasuredDataCells(S);
+        if isInterneuron
+            ndi.setup.conv.vhlab.importMeasuredDataCells(S, 'CellNames', cellsHere.cellName);
+        else
+            ndi.setup.conv.vhlab.importMeasuredDataCells(S);
+        end
         neurons = S.getelements('element.type', 'spikes');
         [stepName, stepStatus] = addStep(stepName, stepStatus, "neurons", ...
             sprintf("%d imported", numel(neurons)));
@@ -296,13 +337,23 @@ function [S, report] = importWang2026Experiment(dirname, options)
             else
                 projectorEpochs = epochs;
             end
-            try
-                report.projectorPresentations = ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs(S, ...
-                    'Epochs', projectorEpochs(:)', 'Overwrite', options.Overwrite, ...
-                    'StimulatorName', 'vhprojector_spike2');
-                [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", "done");
-            catch ME
-                [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", failed(ME));
+            if isInterneuron
+                % only the main epoch of a projector day; none on the laser day
+                projectorEpochs = intersect(projectorEpochs, pairedEpochs, 'stable');
+            end
+            if isempty(projectorEpochs)
+                % an empty list would mean every epoch to makeStimulusPresentationDocs
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", ...
+                    "none: no paired epoch with projector stimuli");
+            else
+                try
+                    report.projectorPresentations = ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs(S, ...
+                        'Epochs', projectorEpochs(:)', 'Overwrite', options.Overwrite, ...
+                        'StimulatorName', 'vhprojector_spike2');
+                    [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", "done");
+                catch ME
+                    [stepName, stepStatus] = addStep(stepName, stepStatus, "projector presentations", failed(ME));
+                end
             end
         end
 
@@ -330,67 +381,162 @@ function [S, report] = importWang2026Experiment(dirname, options)
         else
             docExistsAction = 'NoAction';
         end
-        oriApp = ndi.app.oridirtuning(S);
-        nCurves = 0;
-        for i = 1:numel(neurons)
-            try
-                tc = oriApp.calculate_all_tuning_curves(neurons{i}, docExistsAction);
-                nCurves = nCurves + numel(tc);
-            catch ME
-                warning('ndi:setup:conv:vhlab:importWang2026Experiment:TuningCurveFailed', ...
-                    '%s: %s', neurons{i}.elementstring(), ME.message);
-            end
-        end
-        [stepName, stepStatus] = addStep(stepName, stepStatus, "tuning curves", sprintf("%d", nCurves));
-
-        if ~options.OriDirFits
-            [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", ...
-                "skipped: 'OriDirFits' is false");
-        elseif exist('ndi.calc.vis.oridir_tuning', 'class')
-            try
-                fitDocs = ndi.calc.vis.oridir_tuning(S).run(docExistsAction);
-                [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", sprintf("%d", numel(fitDocs)));
-            catch ME
-                [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", failed(ME));
-            end
+        if isInterneuron
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "tuning curves", ...
+                "skipped: interneuron experiment (no direction tuning epochs)");
         else
-            [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", ...
-                "skipped: NDIcalc-vis-matlab (ndi.calc.vis.oridir_tuning) is not on the path");
+            oriApp = ndi.app.oridirtuning(S);
+            nCurves = 0;
+            for i = 1:numel(neurons)
+                try
+                    tc = oriApp.calculate_all_tuning_curves(neurons{i}, docExistsAction);
+                    nCurves = nCurves + numel(tc);
+                catch ME
+                    warning('ndi:setup:conv:vhlab:importWang2026Experiment:TuningCurveFailed', ...
+                        '%s: %s', neurons{i}.elementstring(), ME.message);
+                end
+            end
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "tuning curves", sprintf("%d", nCurves));
+
+            if ~options.OriDirFits
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", ...
+                    "skipped: 'OriDirFits' is false");
+            elseif exist('ndi.calc.vis.oridir_tuning', 'class')
+                try
+                    fitDocs = ndi.calc.vis.oridir_tuning(S).run(docExistsAction);
+                    [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", sprintf("%d", numel(fitDocs)));
+                catch ME
+                    [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", failed(ME));
+                end
+            else
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", ...
+                    "skipped: NDIcalc-vis-matlab (ndi.calc.vis.oridir_tuning) is not on the path");
+            end
         end
 
         % --- Step 11: firing rates in Shen Wang's windows ---
-        for w = options.ShenWindows
-            if isempty(S.getprobes('type', 'stimulator', 'name', 'vhprojector_spike2'))
-                [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, "skipped: no projector stimuli");
-                continue;
-            end
-            try
-                R = ndi.setup.conv.vhlab.wang2026Responses(S, 'Window', w, 'Neurons', neurons, ...
-                    'BlankEnd', row.shenBlankEnd, 'LightOnsetSkip', row.shenLightOnsetSkip, ...
-                    'VisualOnlyEnd', row.shenVisualOnlyEnd, 'LightAnchor', row.shenLightAnchor);
-                report.shenResponses.(w) = R;
-                [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, ...
-                    sprintf("%d rows for %d neurons", height(R), numel(unique(R.neuron))));
-                if options.ShenDocuments
-                    windowOptions = struct('Window', char(w), 'BlankEnd', char(row.shenBlankEnd), ...
-                        'LightOnsetSkip', row.shenLightOnsetSkip, 'VisualOnlyEnd', char(row.shenVisualOnlyEnd), ...
-                        'LightAnchor', char(row.shenLightAnchor));
-                    D = ndi.setup.conv.vhlab.wang2026ResponseDocuments(S, R, 'WindowOptions', windowOptions, ...
-                        'Description', windowDescription(w), 'Overwrite', options.Overwrite);
-                    report.shenDocuments.(w) = D;
-                    [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w + " documents", ...
-                        sprintf("%d made, %d existed, %d tuning curves, %d not made", ...
-                        sum(startsWith(D.status, "made")), sum(D.status == "exists"), ...
-                        sum(D.tuningCurveId ~= ""), sum(~startsWith(D.status, "made") & D.status ~= "exists")));
+        if isInterneuron
+            [stepName, stepStatus, report] = interneuronResponses(S, row, cellsHere, neurons, studyEpochs, ...
+                options, stepName, stepStatus, report);
+        else
+            for w = options.ShenWindows
+                if isempty(S.getprobes('type', 'stimulator', 'name', 'vhprojector_spike2'))
+                    [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, "skipped: no projector stimuli");
+                    continue;
                 end
-            catch ME
-                [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, failed(ME));
+                try
+                    R = ndi.setup.conv.vhlab.wang2026Responses(S, 'Window', w, 'Neurons', neurons, ...
+                        'BlankEnd', row.shenBlankEnd, 'LightOnsetSkip', row.shenLightOnsetSkip, ...
+                        'VisualOnlyEnd', row.shenVisualOnlyEnd, 'LightAnchor', row.shenLightAnchor);
+                    report.shenResponses.(w) = R;
+                    [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, ...
+                        sprintf("%d rows for %d neurons", height(R), numel(unique(R.neuron))));
+                    if options.ShenDocuments
+                        windowOptions = struct('Window', char(w), 'BlankEnd', char(row.shenBlankEnd), ...
+                            'LightOnsetSkip', row.shenLightOnsetSkip, 'VisualOnlyEnd', char(row.shenVisualOnlyEnd), ...
+                            'LightAnchor', char(row.shenLightAnchor));
+                        D = ndi.setup.conv.vhlab.wang2026ResponseDocuments(S, R, 'WindowOptions', windowOptions, ...
+                            'Description', windowDescription(w), 'Overwrite', options.Overwrite);
+                        report.shenDocuments.(w) = D;
+                        [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w + " documents", ...
+                            sprintf("%d made, %d existed, %d tuning curves, %d not made", ...
+                            sum(startsWith(D.status, "made")), sum(D.status == "exists"), ...
+                            sum(D.tuningCurveId ~= ""), sum(~startsWith(D.status, "made") & D.status ~= "exists")));
+                    end
+                catch ME
+                    [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, failed(ME));
+                end
             end
         end
     end
 
     report.steps = table(stepName, stepStatus, 'VariableNames', {'step', 'status'});
     disp(report.steps);
+end
+
+function [stepName, stepStatus, report] = interneuronResponses(S, row, cellsHere, neurons, epochs, ...
+        options, stepName, stepStatus, report)
+% INTERNEURONRESPONSES - step 11 of an interneuron day: Shen's responses, their documents, and the cell classes
+    try
+        R = ndi.setup.conv.vhlab.wang2026InterneuronResponses(S, 'Neurons', neurons, 'Epochs', epochs, ...
+            'LightSource', row.lightSource);
+        report.shenResponses.interneuron = R;
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen interneuron", ...
+            sprintf("%d rows for %d neurons", height(R), numel(unique(R.neuron))));
+        if options.ShenDocuments
+            if row.lightSource == "laser"
+                windowOptions = struct('LightSource', 'laser', 'LaserWindow', 1.1, 'LaserBlankStimid', 6);
+                description = ['Spike rate in the window of Shen Wang''s CrossSuppressionTable_inhibition_laser ' ...
+                    '(the paper''s interneuron figures): 1.1 s from the visual onset. light_level is column 3 ' ...
+                    'of iontophoresis_instruction.txt for each stimulus; see ' ...
+                    'ndi.setup.conv.vhlab.wang2026InterneuronResponses.'];
+            else
+                windowOptions = struct('LightSource', 'projector');
+                description = ['Spike rate in the window of Shen Wang''s CrossSuppressionTable_inhibition ' ...
+                    '(the paper''s interneuron figures): from the light onset to the light offset of the ' ...
+                    'projector. light_level is the level in the name of the projector''s image (0 for ' ...
+                    'the black image); see ndi.setup.conv.vhlab.wang2026InterneuronResponses.'];
+            end
+            D = ndi.setup.conv.vhlab.wang2026ResponseDocuments(S, R, 'WindowOptions', windowOptions, ...
+                'Description', description, 'Overwrite', options.Overwrite, 'TuningCurve', "interneuron", ...
+                'WindowFunction', "ndi.setup.conv.vhlab.wang2026InterneuronResponses");
+            report.shenDocuments.interneuron = D;
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen interneuron documents", ...
+                sprintf("%d made, %d existed, %d tuning curves, %d not made", ...
+                sum(startsWith(D.status, "made")), sum(D.status == "exists"), ...
+                sum(D.tuningCurveId ~= ""), sum(~startsWith(D.status, "made") & D.status ~= "exists")));
+        end
+    catch ME
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen interneuron", failed(ME));
+    end
+    try
+        [nMade, nExist, missing] = cellClassDocuments(S, cellsHere, neurons, options.Overwrite);
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "cell classes", ...
+            sprintf("%d made, %d existed, %d cells without a neuron", nMade, nExist, numel(missing)));
+        for k = 1:numel(missing)
+            warning('ndi:setup:conv:vhlab:importWang2026Experiment:NoNeuron', ...
+                'Cell %s has no neuron in the session.', missing(k));
+        end
+    catch ME
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "cell classes", failed(ME));
+    end
+end
+
+function [nMade, nExist, missing] = cellClassDocuments(S, cellsHere, neurons, overwrite)
+% CELLCLASSDOCUMENTS - the paper's class of each cell ('putative inhibitory' or
+% 'putative excitatory') as an 'ontologyTableRow' document that depends on the
+% neuron, with the term EMPTY:0000071 (investigator-defined cell type)
+    nMade = 0;
+    nExist = 0;
+    missing = strings(0, 1);
+    neuronNames = string(cellfun(@(e) e.name, neurons, 'UniformOutput', false));
+    neuronRefs = cellfun(@(e) e.reference, neurons);
+    for i = 1:height(cellsHere)
+        here = find(neuronNames == cellsHere.probeName(i) + "_" + cellsHere.unit(i) & ...
+            neuronRefs == cellsHere.ref(i), 1);
+        if isempty(here)
+            missing(end+1) = cellsHere.cellName(i); %#ok<AGROW>
+            continue;
+        end
+        neuron = neurons{here};
+        old = S.database_search(ndi.query('', 'isa', 'ontologyTableRow') & ...
+            ndi.query('', 'depends_on', 'document_id', neuron.id()) & ...
+            ndi.query('ontologyTableRow.ontologyNodes', 'exact_string', 'EMPTY:0000071'));
+        if ~isempty(old)
+            if ~overwrite
+                nExist = nExist + 1;
+                continue;
+            end
+            S.database_rm(old);
+        end
+        row = struct('names', 'investigator-defined cell type', ...
+            'variableNames', 'investigatorDefinedCellType', 'ontologyNodes', 'EMPTY:0000071', ...
+            'data', struct('investigatorDefinedCellType', char(cellsHere.cellClass(i))));
+        doc = ndi.document('ontologyTableRow', 'ontologyTableRow', row) + S.newdocument();
+        doc = doc.set_dependency_value('document_id', neuron.id());
+        S.database_add(doc);
+        nMade = nMade + 1;
+    end
 end
 
 function d = windowDescription(w)
