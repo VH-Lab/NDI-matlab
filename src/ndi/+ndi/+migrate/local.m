@@ -1186,24 +1186,25 @@ function result = local(path, options)
         %   the bath. The folds of the old shape (`epoch_bounded_reference`
         %   placeholders, `relative_time_reference` bath anchors) read classes
         %   the time model retired, and are removed (did-schema#569).
+        %   THE PRESENTATIONS ONLY: the baths are folded by the step after
+        %   did2.convert.resolveEpochProbemap (resolveBathEpochAnchorFold).
         %   BATCH-PASS-READS: entity(epoch), result.epoch_mint,
-        %       ndi.bath_anchors, ndi.presentation_anchors,
-        %       time_reference(epoch time on a clock), time_reference(bath anchor),
+        %       ndi.presentation_anchors,
+        %       time_reference(epoch time on a clock),
         %       time_reference(presentation anchor)
         %   BATCH-PASS-ADDS: NONE -- it re-points or carries; the v1 documents
         %       it carries replace the documents made from them (CHANGES)
-        %   BATCH-PASS-CHANGES: manipulation(bath), observation(bath),
-        %       formulation, chemical, manipulation(stimulus presentation)
-        %   BATCH-PASS-REMOVES: NONE -- a carried bath's or presentation's
-        %       documents give way to its v1 document (CHANGES)
+        %   BATCH-PASS-CHANGES: manipulation(stimulus presentation)
+        %   BATCH-PASS-REMOVES: NONE -- a carried presentation's documents
+        %       give way to its v1 document (CHANGES)
         try
-            % the bath anchors and, [presentation anchored to its epoch]
-            % (Jess Haley, 2026-10-27), each presentation manipulation's
-            % session anchor: one fold re-points both at the minted epoch
+            % [presentation anchored to its epoch] (Jess Haley, 2026-10-27):
+            % each presentation manipulation's session anchor, re-pointed at
+            % the minted epoch
             noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
             [convertResult, epochAnchorReport] = ...
                 resolveEpochAnchorFold(convertResult, epochMintReport, options, ...
-                    [anchorRows(bathAnchors), anchorRows(presentationAnchors)]);
+                    anchorRows(presentationAnchors));
             stimulusSequenceReport = tallyPresentationAnchors( ...
                 stimulusSequenceReport, presentationAnchors, epochAnchorReport);
             printOnsetOffsets(epochAnchorReport);
@@ -1380,7 +1381,12 @@ function result = local(path, options)
                 convertResult, ...
                 'Validate',      options.Validate, ...
                 'SchemaCache',   options.SchemaCache, ...
-                'TargetVersion', options.TargetVersion);
+                'TargetVersion', options.TargetVersion, ...
+                ... % the baths resolveBathEpochAnchorFold re-points next:
+                ... % their epoch times on their clocks are kept even where
+                ... % no recording observation names them (an epoch whose
+                ... % probe map holds only the stimulator)
+                'KeepEpochTimesFor', anchorRows(bathAnchors));
         catch ME
             stepErrors(end+1) = struct('step', 'epochProbemapFoldFailed', 'message', ME.message); %#ok<AGROW>
             warning('NDI:migrate:epochProbemapFoldFailed', ...
@@ -1398,6 +1404,44 @@ function result = local(path, options)
             fprintf('[migrate step]   resolveEpochProbemap %s\n', keepLines{kl});
         end
         tStep = migrateStepMark('resolveEpochProbemap', tStart, tStep, convertResult);
+        %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
+        %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
+        %   second pass's order from these and checks it.
+        %   THE BATHS' EPOCH ANCHOR FOLD ([a bath on an epoch names the epoch's
+        %   time on its clock], R4, Jess Haley, 2026-12-02): each bath's
+        %   documents are re-pointed at their epoch's time on v1's clock, or
+        %   the bath is carried whole as v1 (carry-157) when the epoch holds no
+        %   one such time. AFTER did2.convert.resolveEpochProbemap, because a
+        %   bath whose clock is its ingested epoch table's ([bath clock from
+        %   the ingested epoch table], Jess Haley, 2026-12-18) names the
+        %   epoch's time on that clock, and that time is minted there, from the
+        %   ingested archive. Folded with the presentations before it, all 353
+        %   such Dab baths were carried ("has no one time on its clock
+        %   dev_local_time"; Dab run 50704024442). Its report is added into
+        %   the presentations' (mergeAnchorFoldReports), so
+        %   secondPass.epochAnchorFold counts both.
+        %   BATCH-PASS-READS: entity(epoch), result.epoch_mint,
+        %       ndi.bath_anchors, time_reference(epoch time on a clock),
+        %       time_reference(bath anchor)
+        %   BATCH-PASS-ADDS: NONE -- it re-points or carries; the v1 documents
+        %       it carries replace the documents made from them (CHANGES)
+        %   BATCH-PASS-CHANGES: manipulation(bath), observation(bath),
+        %       formulation, chemical
+        %   BATCH-PASS-REMOVES: NONE -- a carried bath's documents give way to
+        %       its v1 document (CHANGES)
+        try
+            noteSessions(convertResult);   % stated: each body's session for this pass (bodySessions)
+            [convertResult, bathAnchorReport] = ...
+                resolveEpochAnchorFold(convertResult, epochMintReport, options, ...
+                    anchorRows(bathAnchors));
+            epochAnchorReport = mergeAnchorFoldReports(epochAnchorReport, bathAnchorReport);
+        catch ME
+            stepErrors(end+1) = struct('step', 'bathEpochAnchorFoldFailed', 'message', ME.message); %#ok<AGROW>
+            warning('NDI:migrate:bathEpochAnchorFoldFailed', ...
+                ['Second-pass bath epoch anchor fold failed (%s); leaving the ' ...
+                 'bath documents on the session''s time.'], ME.message);
+        end
+        tStep = migrateStepMark('resolveBathEpochAnchorFold', tStart, tStep, convertResult);
         % [no observes relation in v2] (Decided by Jess Haley, 2026-11-26,
         % did-schema did_v2_standing_wiring_plan.md; it supersedes the
         % `observes` parts of [observes retires in the second pass] and [DID
@@ -3899,6 +3943,51 @@ function [convertResult, report] = carryOnNoEpochTime(convertResult, report)
     convertResult.summary = recountSummary(convertResult);
 end
 
+function out = mergeAnchorFoldReports(a, b)
+%MERGEANCHORFOLDREPORTS The epoch anchor fold's report of the presentations
+%   (A) and of the baths (B, the step after resolveEpochProbemap) as one: a
+%   count is the sum of the two (documents_inspected and the epoch index's
+%   counts, which each call reads in full, the larger), a flag is either's,
+%   a list is both in order; the onsets block is A's (see below).
+%   A report that is not a struct (the step did not run) is the other.
+    if ~isstruct(a) || isempty(a)
+        out = b;
+        return;
+    end
+    if ~isstruct(b) || isempty(b)
+        out = a;
+        return;
+    end
+    out = a;
+    whole = {'documents_inspected', 'documents_unreadable', 'epoch_index_rows', ...
+        'epoch_index_pairs_usable'};
+    f = fieldnames(b);
+    for k = 1:numel(f)
+        name = f{k};
+        v = b.(name);
+        if ~isfield(out, name)
+            out.(name) = v;
+            continue;
+        end
+        w = out.(name);
+        if any(strcmp(name, whole)) && isnumeric(v) && isnumeric(w)
+            out.(name) = max(w, v);
+        elseif islogical(v) && isscalar(v) && islogical(w) && isscalar(w)
+            out.(name) = w || v;
+        elseif isnumeric(v) && isscalar(v) && isnumeric(w) && isscalar(w)
+            out.(name) = w + v;
+        elseif strcmp(name, 'onsets')
+            % A's: the presentations carry the onset covariates, and each
+            % call counts every document holding them, so the bath call
+            % would count the presentations' a second time (as not
+            % re-pointed); a bath holds none
+            out.(name) = w;
+        elseif (isstruct(v) || iscell(v)) && strcmp(class(v), class(w))
+            out.(name) = [reshape(w, 1, []), reshape(v, 1, [])];
+        end
+    end
+end
+
 function printOnsetOffsets(report)
 %PRINTONSETOFFSETS The [many onsets are data] report line (Jess Haley,
 %   2026-11-30, did-schema did_v2_go_forward_class_audit.md; tracked in
@@ -3929,8 +4018,8 @@ function rows = anchorRows(a)
     % (epochAnchorFold; {} when not given)
     % `v1_body`: a bath's v1 document, which the time model carries as v1
     % when its epoch holds no time on its clock (epochAnchorFold, carry-157)
-    % `clock_owner_id`: whose clock a presentation's row states (its
-    % stimulator's acquisition system; '' for a bath and when not known)
+    % `clock_owner_id`: whose clock a presentation's or a bath's row states
+    % (its stimulator's acquisition system; '' when not known)
     rows = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, ...
         'epoch_clock', {}, 'document_ids', {}, 'v1_body', {}, 'clock_owner_id', {});
     for k = 1:numel(a)

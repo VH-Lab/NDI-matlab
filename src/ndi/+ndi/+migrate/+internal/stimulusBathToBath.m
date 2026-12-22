@@ -36,8 +36,13 @@ function [bathBody, timeRefBody, extraBodies, anchorInfo] = stimulusBathToBath(v
 %                  a term). A pH or osmolarity row is a property of the whole
 %                  mixture and lands on the formulation's `ph` / `osmolarity`,
 %                  as DID-side does.
-%     anchorInfo   struct {anchor_id, session_id, epoch_string, epoch_clock}
-%                  for epochAnchorFold; [] when no anchor was minted.
+%     anchorInfo   struct {anchor_id, session_id, epoch_string, epoch_clock,
+%                  document_ids, v1_body, clock_owner_id} for epochAnchorFold;
+%                  [] when no anchor was minted. clock_owner_id is the
+%                  stimulator's acquisition system for the epoch
+%                  (resolver.acquisitionSystemOfElement; '' when not exactly
+%                  one), whose time the fold takes when the epoch holds
+%                  several on the bath's clock ([device clocks on one epoch]).
 %
 %   The mixture table is read with DID-side's parser (quoted names that hold
 %   commas; the header row is not a chemical) -- the pre-#88 reader split on
@@ -226,6 +231,19 @@ if ~isempty(epochId) && isempty(epochClock)
          '%s; it is carried as v1, not assembled ([one-reading quick answers] Q2).'], ...
         bathId, epochId, stimulatorId);
 end
+% WHOSE CLOCK. [device clocks on one epoch] (Jess Haley, 2026-10-26,
+% did-schema did_v2_go_forward_class_audit.md): an epoch several systems
+% read holds one time per system on a device clock. The bath's clock is its
+% stimulator's acquisition system's (the daq system whose probe map names
+% the stimulator for the epoch, the one [bath clock from the ingested epoch
+% table] reads), so its row names that system, as a presentation's row does
+% (ndi.migrate.local resolveStimulusPresentations), and epochAnchorFold takes
+% that device's time when the clock alone names several ('' when not exactly
+% one system, or when the resolver cannot say).
+clockOwner = '';
+if ~isempty(epochId) && ~isempty(epochClock) && isfield(resolver, 'acquisitionSystemOfElement')
+    clockOwner = char(resolver.acquisitionSystemOfElement(stimulatorId, epochId));
+end
 
 % --- time reference (vetaBath, below) --------------------------------------
 % A `relative_time_reference` "during the session", which epochAnchorFold
@@ -258,11 +276,12 @@ if ~did2.convert.isV2Set(targetVersion)   % 'did_v2' ([V_eta not kept as an alia
         targetVersion);
 end
 [bathBody, timeRefBody, extraBodies, anchorInfo] = vetaBath(v1Body, ...
-    stimulatorId, epochId, sessionId, datestamp, bathId, subjectId, epochClock);
+    stimulatorId, epochId, sessionId, datestamp, bathId, subjectId, epochClock, ...
+    clockOwner);
 end
 
 function [dose, anchor, extra, anchorInfo] = vetaBath(v1Body, stimulatorId, ...
-        epochId, sessionId, datestamp, bathId, subjectId, epochClock)
+        epochId, sessionId, datestamp, bathId, subjectId, epochClock, clockOwner)
 %VETABATH The did-schema #88 bath: manipulation valued by a formulation + chemicals,
 %   anchored "during the session" until epochAnchorFold re-points the anchor at
 %   the stimulator's epoch (see the header).
@@ -293,7 +312,7 @@ if ~isempty(epochId) && ~strcmp(epochClock, 'no_time')
     trIds = {ndi.document.idOf(anchor)};
     anchorInfo = struct('anchor_id', ndi.document.idOf(anchor), 'session_id', sessionId, ...
         'epoch_string', epochId, 'epoch_clock', epochClock, 'document_ids', {{}}, ...
-        'v1_body', v1Body);
+        'v1_body', v1Body, 'clock_owner_id', clockOwner);
 end
 
 mixture = parseMixture88(v1Body);
