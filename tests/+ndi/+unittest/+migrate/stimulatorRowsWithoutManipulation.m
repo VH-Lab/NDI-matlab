@@ -111,10 +111,16 @@ for i = 1:numel(sids)
 end
 
 % ---- without: every Stimulator manipulation removed ---------------------
+% in one batch remove (one transaction, one upkeep of the session index and
+% the membership cache), as the old-data ones were added in one batch: one
+% remove per document re-derived, each time, every document that reads the
+% rig or the subject, which on Dab are in all 1605 epochs (DID-matlab #727,
+% the membership cache), and 200 of them did not finish in 2 h (run
+% 50941409226)
 remove = unique([written, added], 'stable');
 raw = did2.database.sqlitedb(v2file);
-for k = 1:numel(remove)
-    raw.remove(remove{k});
+if ~isempty(remove)
+    raw.remove(remove);
 end
 raw.close();
 R.removed = numel(remove);

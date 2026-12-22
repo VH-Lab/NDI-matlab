@@ -1957,6 +1957,14 @@ function result = local(path, options)
     % nothing is carried (ndi.migrate.internal.bodySessions('stated')).
     % DID-matlab performs the carry; each v2 body's session comes from this
     % run's map (a stated body names none).
+    % CHANGED 2026-12-22 by Decided by Jess Haley, 2026-12-22 [unnamed
+    % entities are placed by participation] (which replaces [an unnamed probe
+    % stays carried as v1] for migration; built in DID-matlab #727,
+    % carryUnnamedEntities 'Unplaced' 'participate', its default): such an
+    % entity now stays v2, with its assertions, and gets a `participates in`
+    % relation to its v1 session; only one whose v1 document names no session
+    % is still carried whole as v1 ([a carry kept for missing placement is
+    % reported]).
     unnamedEntitiesReport = struct('not_measured', ...
         'membership is not stated (the schema stores the session id)');
     if isstruct(passOneRecord) && iscell(convertResult.migrated) ...
@@ -1987,6 +1995,14 @@ function result = local(path, options)
                 r.entities_unnamed, r.entities_carried, r.assertions_carried, ...
                 r.v1_sources_carried, r.v2_documents_removed, r.refused_pointed_at, ...
                 r.refused_no_v1_source, r.refused_source_shared);
+            % [unnamed entities are placed by participation] (Jess Haley,
+            % 2026-12-22; DID-matlab #727): the unnamed entities placed by
+            % a `participates in` relation instead of being carried
+            if isfield(r, 'entities_placed') && isfield(r, 'participation_written')
+                fprintf(['[migrate step]   unnamed entities placed by participates in ' ...
+                    '(not carried): %d of %d unnamed; %d relation(s) written\n'], ...
+                    r.entities_placed, r.entities_unnamed, r.participation_written);
+            end
         end
     end
     tStep = migrateStepMark('carryUnnamedEntities', tStart, tStep, convertResult);
