@@ -32,6 +32,10 @@ function report = wang2026ResponseDocuments(S, T, options)
 %      With TuningCurve "interneuron", the tuning curve is instead over
 %      'contrast' and 'light_level' (the columns of
 %      ndi.setup.conv.vhlab.wang2026InterneuronResponses), with every stimulus.
+%      With TuningCurve "orientationSpecificity", it is over 'mask_orientation',
+%      'mask_intensity', 'mask_range' and 'mask_width' (the columns of
+%      ndi.setup.conv.vhlab.wang2026OriSpecificityResponses), with every
+%      stimulus; the blank has all four at 0.
 %
 % The session must have the 'stimulus_presentation' and 'control_stimulus_ids'
 % documents of the visual stimulator (ndi.setup.conv.vhlab.importWang2026Experiment
@@ -51,8 +55,10 @@ function report = wang2026ResponseDocuments(S, T, options)
 % | Description ("")          | A description of the windows in words            |
 % | OptoOriRange (30)         | Passed to wang2026NormalizationInputs            |
 % | TuningCurve               | "normalization" (the four inputs of the          |
-% |   ("normalization")       |   normalization model) or "interneuron"          |
-% |                           |   (contrast and light level)                     |
+% |   ("normalization")       |   normalization model), "interneuron" (contrast  |
+% |                           |   and light level) or "orientationSpecificity"   |
+% |                           |   (the light mask's orientation, intensity,      |
+% |                           |   range and width)                               |
 % | WindowFunction            | The function that counted the responses,         |
 % |   ("ndi.setup.conv.vhlab. |   recorded in the parameters document            |
 % |   wang2026Responses")     |                                                  |
@@ -75,13 +81,15 @@ function report = wang2026ResponseDocuments(S, T, options)
         options.Description (1,1) string = ""
         options.OptoOriRange (1,1) double = 30
         options.Overwrite (1,1) logical = false
-        options.TuningCurve (1,1) string {mustBeMember(options.TuningCurve, ["normalization", "interneuron"])} = "normalization"
+        options.TuningCurve (1,1) string {mustBeMember(options.TuningCurve, ["normalization", "interneuron", "orientationSpecificity"])} = "normalization"
         options.WindowFunction (1,1) string = "ndi.setup.conv.vhlab.wang2026Responses"
     end
 
     windowFunction = char(options.WindowFunction);
     if options.TuningCurve == "interneuron"
         labels = {'contrast,light_level'};
+    elseif options.TuningCurve == "orientationSpecificity"
+        labels = {'mask_orientation,mask_intensity,mask_range,mask_width'};
     else
         labels = {'vis_pref_contrast,vis_orth_contrast,opto_pref_drive,opto_orth_drive'};
     end
@@ -194,6 +202,8 @@ function report = wang2026ResponseDocuments(S, T, options)
         % the tuning curve over the four inputs of the normalization model
         if options.TuningCurve == "interneuron"
             inputs = [rows.contrast(:) rows.lightLevel(:)];
+        elseif options.TuningCurve == "orientationSpecificity"
+            inputs = [rows.maskOrientation(:) rows.maskIntensity(:) rows.maskRange(:) rows.maskWidth(:)];
         else
             inputs = ndi.setup.conv.vhlab.wang2026NormalizationInputs(rows, 'OptoOriRange', options.OptoOriRange);
         end

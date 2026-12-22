@@ -98,6 +98,43 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             testCase.verifyEmpty(intersect(T.experimentDate, TX.experimentDate));
         end
 
+        function oriSpecificityTableIsConsistent(testCase)
+            [T, epochT] = ndi.setup.conv.vhlab.wang2026OriSpecificityTable();
+            testCase.verifyEqual(height(T), 4);
+            testCase.verifyEqual(numel(unique(T.subjectIdentifier)), 4);
+            testCase.verifyTrue(all(datetime(T.dateOfBirth) < datetime(T.experimentDate)));
+            % the 20 points of Fig. 2D: 16 without blockers, 4 with NBQX and APV
+            testCase.verifyEqual(height(epochT), 20);
+            testCase.verifyEqual(sum(epochT.condition == "control"), 16);
+            testCase.verifyEqual(sum(epochT.condition == "NBQX+APV"), 4);
+            testCase.verifyTrue(all(ismember(epochT.experimentDate, T.experimentDate)));
+            testCase.verifyEqual(numel(unique(epochT.experimentDate + "/" + epochT.shenFolder)), 20);
+            testCase.verifyEqual(epochT.epoch(epochT.shenFolder == "t00015_2"), "t00015");
+            testCase.verifyTrue(all(strlength(epochT.epoch) == 6));
+            % no day is in another part of the study
+            TX = ndi.setup.conv.vhlab.wang2026ExperimentTable();
+            TI = ndi.setup.conv.vhlab.wang2026InterneuronTable();
+            testCase.verifyEmpty(intersect(T.experimentDate, [TX.experimentDate; TI.experimentDate]));
+        end
+
+        function orientationSpecificityFollowsShen(testCase)
+            % 4 orientations x intensities 20, 50, 100 x range 15 (and 30) x width 1, 4 trials each,
+            % and a blank of 4 trials at 1 spike/s; ori 0 at the two highest intensities gives 5
+            [o, c, r] = ndgrid([0 45 90 135], [20 50 100], [15 30]);
+            x = [o(:) c(:) r(:) ones(numel(o), 1); 0 0 0 0];
+            rates = ones(size(x, 1), 4);
+            rates(x(:, 1) == 0 & x(:, 2) >= 50 & x(:, 3) == 15, :) = 5;
+            tc = struct('independent_variable_value', x, 'individual_responses_real', rates');
+            % plain means: only orientation 0 responds above the blank
+            [si, d] = ndi.setup.conv.vhlab.wang2026OrientationSpecificity(tc, 'Averaging', "trials");
+            testCase.verifyEqual(si, 1, 'AbsTol', 1e-12);
+            testCase.verifyEqual(d.intensities', [50 100]);
+            testCase.verifyEqual(d.range, 15);
+            % Shen's averaging divides by 3 intensities x 4 blank trials: circular variance 0.2
+            si = ndi.setup.conv.vhlab.wang2026OrientationSpecificity(tc);
+            testCase.verifyEqual(si, 0.8, 'AbsTol', 1e-12);
+        end
+
         function validDirectoryPasses(testCase)
             d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
             [S, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);

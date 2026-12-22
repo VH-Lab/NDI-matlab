@@ -7,8 +7,10 @@ function [S, report] = importWang2026Experiment(dirname, options)
 % '/Users/vanhoosr/data/shen/2017-05-19') of the ferret V1 ChR2 study of
 % Wang, Palmigiano, Miller and Van Hooser (2026) into an NDI session. The
 % experiment must be listed in ndi.setup.conv.vhlab.wang2026ExperimentTable
-% (the cross-orientation experiments) or ndi.setup.conv.vhlab.wang2026InterneuronTable
-% (the interneuron experiments; see below). The steps are:
+% (the cross-orientation experiments), ndi.setup.conv.vhlab.wang2026InterneuronTable
+% (the interneuron experiments; see below) or
+% ndi.setup.conv.vhlab.wang2026OriSpecificityTable (the orientation-specificity
+% experiments of Fig. 2; see below). The steps are:
 %
 %   1. Write 'subject.txt' in DIRNAME if it is not already there.
 %   2. Check the directory: 'analysis/experiment' must exist, and each epoch
@@ -80,6 +82,20 @@ function [S, report] = importWang2026Experiment(dirname, options)
 %     'putative excitatory', as an 'ontologyTableRow' document of the neuron
 %     (EMPTY:0000071, investigator-defined cell type).
 %
+% The orientation-specificity experiments (wang2026OriSpecificityTable; light
+% masks from the orientation map, with a grey screen) differ:
+%   - Step 6 imports every cell of the day's experiment file.
+%   - Steps 7-8 use the epochs of Fig. 2C-D. Every stimulus has contrast 0,
+%     so the control stimulus is set to the last one (NewStim's blank).
+%     Steps 9-10 are skipped.
+%   - Step 11 counts the rates in Shen Wang's windows with
+%     ndi.setup.conv.vhlab.wang2026OriSpecificityResponses
+%     (REPORT.shenResponses.oriSpecificity) and, if 'ShenDocuments' is true,
+%     stores them with a 'stimulus_tuningcurve' over 'mask_orientation',
+%     'mask_intensity', 'mask_range' and 'mask_width'
+%     (REPORT.shenDocuments.oriSpecificity). Shen's specificity index is
+%     ndi.setup.conv.vhlab.wang2026OrientationSpecificity of that tuning curve.
+%
 % The optogenetic stimulus of the paired epochs was shown by a second NewStim
 % computer driving the projector; its record is stims_alt.mat, read by the
 % vhprojector_spike2 DAQ system. The visual stimulus computer triggered each
@@ -145,16 +161,30 @@ function [S, report] = importWang2026Experiment(dirname, options)
     [T, cellT] = ndi.setup.conv.vhlab.wang2026ExperimentTable();
     row = T(T.experimentDate == expName, :);
     isInterneuron = false;
+    isOriSpecificity = false;
     if isempty(row)
         [TI, cellTI] = ndi.setup.conv.vhlab.wang2026InterneuronTable();
         row = TI(TI.experimentDate == expName, :);
         isInterneuron = ~isempty(row);
     end
     if isempty(row)
-        error('ndi:setup:conv:vhlab:importWang2026Experiment:UnknownExperiment', ...
-            'Experiment ''%s'' is not in wang2026ExperimentTable or wang2026InterneuronTable.', expName);
+        [TO, epochTO] = ndi.setup.conv.vhlab.wang2026OriSpecificityTable();
+        row = TO(TO.experimentDate == expName, :);
+        isOriSpecificity = ~isempty(row);
     end
-    if isInterneuron
+    if isempty(row)
+        error('ndi:setup:conv:vhlab:importWang2026Experiment:UnknownExperiment', ...
+            ['Experiment ''%s'' is not in wang2026ExperimentTable, wang2026InterneuronTable ' ...
+            'or wang2026OriSpecificityTable.'], expName);
+    end
+    if isOriSpecificity
+        % the epochs of Fig. 2C-D: light masks only (grey screen); every cell of the day
+        cellsHere = table();
+        studyEpochs = cellstr(unique(epochTO.epoch(epochTO.experimentDate == expName), 'stable'));
+        tuningEpochs = studyEpochs;
+        pairedEpochs = studyEpochs;
+        virusName = "AAV9.CamKIIa.hChR2(E123T/T159C).mCherry.WPRE.hGH";
+    elseif isInterneuron
         % the 47 cells of the interneuron experiments, each with one main epoch
         cellsHere = cellTI(cellTI.experimentDate == expName, :);
         studyEpochs = cellstr(unique(cellsHere.epoch, 'stable'));
@@ -320,6 +350,12 @@ function [S, report] = importWang2026Experiment(dirname, options)
                 n = laserControlDocuments(S, epochs, 6);
                 [stepName, stepStatus] = addStep(stepName, stepStatus, "laser control stimulus", ...
                     sprintf("%d made (stimulus 6)", n));
+            elseif isOriSpecificity
+                % every stimulus shows a grey screen (contrast 0), so each may be
+                % marked 'isblank'; the blank is the last stimulus
+                n = laserControlDocuments(S, epochs, Inf);
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "control stimulus", ...
+                    sprintf("%d made (the last stimulus)", n));
             end
         catch ME
             [stepName, stepStatus] = addStep(stepName, stepStatus, "stimulus presentations", failed(ME));
@@ -342,7 +378,7 @@ function [S, report] = importWang2026Experiment(dirname, options)
             else
                 projectorEpochs = epochs;
             end
-            if isInterneuron
+            if isInterneuron || isOriSpecificity
                 % only the main epoch of a projector day; none on the laser day
                 projectorEpochs = intersect(projectorEpochs, pairedEpochs, 'stable');
             end
@@ -386,9 +422,9 @@ function [S, report] = importWang2026Experiment(dirname, options)
         else
             docExistsAction = 'NoAction';
         end
-        if isInterneuron
+        if isInterneuron || isOriSpecificity
             [stepName, stepStatus] = addStep(stepName, stepStatus, "tuning curves", ...
-                "skipped: interneuron experiment (no direction tuning epochs)");
+                "skipped: no direction tuning epochs in this part of the study");
         else
             oriApp = ndi.app.oridirtuning(S);
             nCurves = 0;
@@ -422,6 +458,9 @@ function [S, report] = importWang2026Experiment(dirname, options)
         % --- Step 11: firing rates in Shen Wang's windows ---
         if isInterneuron
             [stepName, stepStatus, report] = interneuronResponses(S, row, cellsHere, neurons, studyEpochs, ...
+                options, stepName, stepStatus, report);
+        elseif isOriSpecificity
+            [stepName, stepStatus, report] = oriSpecificityResponses(S, neurons, studyEpochs, ...
                 options, stepName, stepStatus, report);
         else
             for w = options.ShenWindows
@@ -507,6 +546,35 @@ function [stepName, stepStatus, report] = interneuronResponses(S, row, cellsHere
     end
 end
 
+function [stepName, stepStatus, report] = oriSpecificityResponses(S, neurons, epochs, ...
+        options, stepName, stepStatus, report)
+% ORISPECIFICITYRESPONSES - step 11 of an orientation-specificity day: Shen's responses and their documents
+    try
+        R = ndi.setup.conv.vhlab.wang2026OriSpecificityResponses(S, 'Neurons', neurons, 'Epochs', epochs);
+        report.shenResponses.oriSpecificity = R;
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen orientation specificity", ...
+            sprintf("%d rows for %d neurons", height(R), numel(unique(R.neuron))));
+        if options.ShenDocuments
+            windowOptions = struct('LightSource', 'projector');
+            description = ['Spike rate in the window of Shen Wang''s powercurvessheetlet3_process ' ...
+                '(the paper''s Fig. 2C-D): from the light onset to the light offset of the projector, ' ...
+                'with a grey screen. The mask''s orientation, intensity, orientation range and width ' ...
+                'are in the name of its image; see ndi.setup.conv.vhlab.wang2026OriSpecificityResponses.'];
+            D = ndi.setup.conv.vhlab.wang2026ResponseDocuments(S, R, 'WindowOptions', windowOptions, ...
+                'Description', description, 'Overwrite', options.Overwrite, ...
+                'TuningCurve', "orientationSpecificity", ...
+                'WindowFunction', "ndi.setup.conv.vhlab.wang2026OriSpecificityResponses");
+            report.shenDocuments.oriSpecificity = D;
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen orientation specificity documents", ...
+                sprintf("%d made, %d existed, %d tuning curves, %d not made", ...
+                sum(startsWith(D.status, "made")), sum(D.status == "exists"), ...
+                sum(D.tuningCurveId ~= ""), sum(~startsWith(D.status, "made") & D.status ~= "exists")));
+        end
+    catch ME
+        [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen orientation specificity", failed(ME));
+    end
+end
+
 function nMade = laserControlDocuments(S, epochs, controlStimid)
 % LASERCONTROLDOCUMENTS - control_stimulus_ids documents for the laser runs
 %
@@ -534,7 +602,11 @@ function nMade = laserControlDocuments(S, epochs, controlStimid)
         end
         sp = presDoc.document_properties.stimulus_presentation;
         stimids = sp.presentation_order(:)';
-        controls = find(stimids == controlStimid);
+        controlHere = controlStimid;
+        if isinf(controlHere)
+            controlHere = numel(sp.stimuli); % the last stimulus (NewStim's blank)
+        end
+        controls = find(stimids == controlHere);
         if isempty(controls)
             continue;
         end
@@ -543,7 +615,7 @@ function nMade = laserControlDocuments(S, epochs, controlStimid)
             controls(end+1:max(reps)) = controls(end); % an incomplete last repetition uses the last control
         end
         csIds = controls(reps);
-        method = struct('method', 'pseudorandom', 'controlid', 'stimid', 'controlid_value', controlStimid);
+        method = struct('method', 'pseudorandom', 'controlid', 'stimid', 'controlid_value', controlHere);
         doc = ndi.document('control_stimulus_ids', 'control_stimulus_ids', ...
             struct('control_stimulus_ids', csIds(:), 'control_stimulus_id_method', method)) + S.newdocument();
         doc = doc.set_dependency_value('stimulus_presentation_id', presDoc.id());
