@@ -727,73 +727,88 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             % manipulation or a calculation, on an epoch or not: Decided by
             % Jess Haley, 2026-11-30 [any instrument is a link]) or a
             % `connected to` (RO:0002170) wiring relation names.
-            % electrode16 has a recording; rayostim is named by no statement
-            % and no wiring (it has no epochs: the corpus zip has no epoch
-            % files, NDI-matlab #785, and migrated PRED holds no stimulus
-            % presentation naming it). Migrated PRED holds no interaction
-            % naming either device, so both are carried whole as v1 under
-            % carry-206 and read back as in v1: getelements lists both
-            % ([unnamed devices carry as v1], did-schema
-            % docs/plans/did_v2_go_forward_class_audit.md, which replaces the
-            % "keeps its v2 device entity" clause of [unlinked device is not
-            % an element]).
+            % Neither device is named by a statement (migrated PRED holds no
+            % interaction) or by a wiring relation (the corpus zip has no
+            % epoch files, NDI-matlab #785, so no probe-map row is wired).
+            % electrode16 is an element because a document carried whole as
+            % v1 names it: PRED's one `pyraview`
+            % (41269628e2d51bf1_40a0cb9f87794ccb, carried under carry-198)
+            % names it by its v1 `element_id` edge. Decided by Jess Haley,
+            % 2026-11-30 [a carried v1 document naming a device is a link]:
+            % "a document carried whole as v1 that names a device ... counts
+            % as a link for [any instrument is a link], so the device still
+            % reads as an element". rayostim is named by nothing, so it is a
+            % device and not an element. Decided by Jess Haley, 2026-11-11
+            % [unlinked device is not an element]: "it keeps its v2 device
+            % entity, its type and its subject link, ... and `getelements`
+            % does not list it. ... This is a recorded difference from v1
+            % ... Found on PRED, where `rayostim` (stimulator) has no epochs
+            % ...: `getelements` returns 1 (electrode16), not v1's 2."
+            % Neither device is carried as v1 any more. Decided by Jess
+            % Haley, 2026-12-22 [unnamed entities are placed by
+            % participation] (did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md; built by
+            % DID-matlab #727): "an entity no interaction in its session
+            % names (carry-206) is migrated as v2 with a `participates in`
+            % relation from it to its v1 session". That decision replaces
+            % [an unnamed probe stays carried as v1] (2026-12-20), which had
+            % kept the carry of [unnamed devices carry as v1] (2026-12-12),
+            % and that carry was what made both devices read back as in v1.
+            % On a schema that stores the session nothing is carried either,
+            % so both schemas expect the same elements.
+            % CHANGED 2026-12-22: until then, where membership is stated,
+            % this test expected both devices carried as v1 and 2 elements.
             els = s.getelements();
-            if ~ndi.v2.sessionIsStated()
-                % a schema that stores the session: nothing is carried;
-                % rayostim keeps its device entity and is no element
-                % ([unlinked device is not an element])
-                assertEqual(testCase, numel(els), 1, sprintf( ...
-                    ['getelements returned %d; PRED holds 1 element by its links ' ...
-                     '(electrode16; rayostim is named by no statement and no wiring, ' ...
-                     '[unlinked device is not an element], [any instrument is a link]). Zero is the ' ...
-                     'pre-ndi.vintage symptom; two would mean rayostim is ' ...
-                     'listed without a link; three would mean the lookup ' ...
-                     'reached `isa subject` and swept in the animal.'], ...
-                    numel(els)));
-                names = cellfun(@(x) string(x.name), els(:)');
-                assertEqual(testCase, names, "electrode16", ...
-                    'the one element is not PRED''s recorded probe');
-                classes = cellfun(@(x) string(class(x)), els(:)');
-                assertEqual(testCase, classes, "ndi.probe.timeseries.mfdaq", ...
-                    'the element did not rebuild as its recorded probe class');
-                ray = s.database_search(ndi.v2.idQuery('exact_string', ...
-                    '41269628e2a05b26_40cd9fd316374422', ''));
-                verifyNumElements(testCase, ray, 1, ...
-                    'rayostim''s device entity is not in the migrated session');
-            else
-                assertEqual(testCase, numel(els), 2, sprintf( ...
-                    ['getelements returned %d; PRED holds 2 elements, both carried ' ...
-                     'as v1 ([unnamed devices carry as v1]). Zero is the ' ...
-                     'pre-ndi.vintage symptom; three would mean the lookup ' ...
-                     'reached `isa subject` and swept in the animal.'], ...
-                    numel(els)));
-
-                names = cellfun(@(x) string(x.name), els(:)');
-                [names, order] = sort(names);
-                assertEqual(testCase, names, ["electrode16", "rayostim"], ...
-                    'the elements are not PRED''s two probes');
-
-                % The MATLAB class is the v1 element's own (its carried
-                % document's ndi_element_class), so this is what proves the
-                % object-class hop worked rather than some default being
-                % constructed.
-                classes = cellfun(@(x) string(class(x)), els(:)');
-                classes = classes(order);
-                assertEqual(testCase, classes, ["ndi.probe.timeseries.mfdaq", ...
-                    "ndi.probe.timeseries.stimulator"], ...
-                    'the elements did not rebuild as their v1 probe classes');
-
-                % rayostim is its carried v1 element under its v1 id
-                % ([unnamed devices carry as v1]).
-                ray = s.database_search(ndi.v2.idQuery('exact_string', ...
-                    '41269628e2a05b26_40cd9fd316374422', ''));
-                verifyNumElements(testCase, ray, 1, ...
-                    'rayostim''s v1 element is not in the migrated session');
-                if isscalar(ray)
-                    verifyTrue(testCase, isfield(ray{1}.document_properties, 'element') && ...
-                        ~ndi.v2.isFlatDocument(ray{1}.document_properties), ...
-                        'rayostim is not carried as its v1 element');
+            assertEqual(testCase, numel(els), 1, sprintf( ...
+                ['getelements returned %d; PRED holds 1 element by its links ' ...
+                 '(electrode16, named by the carried v1 pyraview, [a carried v1 ' ...
+                 'document naming a device is a link]; rayostim is named by nothing, ' ...
+                 '[unlinked device is not an element], placed by participation, ' ...
+                 '[unnamed entities are placed by participation]). Zero is the ' ...
+                 'pre-ndi.vintage symptom; two would mean rayostim is ' ...
+                 'listed without a link; three would mean the lookup ' ...
+                 'reached `isa subject` and swept in the animal.'], ...
+                numel(els)));
+            names = cellfun(@(x) string(x.name), els(:)');
+            assertEqual(testCase, names, "electrode16", ...
+                'the one element is not PRED''s electrode16');
+            classes = cellfun(@(x) string(class(x)), els(:)');
+            assertEqual(testCase, classes, "ndi.probe.timeseries.mfdaq", ...
+                'the element did not rebuild as its v1 probe class');
+            % why electrode16 is the element: the carried pyraview is its
+            % link evidence ([a carried v1 document naming a device is a link])
+            scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+            L = ndi.vintage.linkedElements(s);
+            clear scope
+            electrode16 = '41269628e2a03088_c085f412b5d8c08d';
+            rayostim = '41269628e2a05b26_40cd9fd316374422';
+            verifyTrue(testCase, isKey(L.evidence, electrode16), ...
+                'electrode16''s device entity is not a linked element');
+            if isKey(L.evidence, electrode16)
+                verifyTrue(testCase, any(strcmp(L.evidence(electrode16), ...
+                    '41269628e2d51bf1_40a0cb9f87794ccb')), ...
+                    'the carried v1 pyraview is not the evidence that makes electrode16 an element');
+            end
+            verifyFalse(testCase, isKey(L.kind, rayostim), ...
+                'rayostim, named by no statement, no wiring and no carried document, is linked');
+            % both devices are v2 device entities under their v1 element ids,
+            % neither carried whole as v1
+            for dev = {electrode16, rayostim}
+                d = s.database_search(ndi.v2.idQuery('exact_string', dev{1}, ''));
+                verifyNumElements(testCase, d, 1, ...
+                    sprintf('device %s is not in the migrated session', dev{1}));
+                if isscalar(d)
+                    verifyTrue(testCase, ndi.v2.isFlatDocument(d{1}.document_properties) ...
+                        || ~isfield(d{1}.document_properties, 'element'), ...
+                        sprintf('device %s is still carried as its v1 element', dev{1}));
                 end
+            end
+            if ndi.v2.sessionIsStated()
+                % [unnamed entities are placed by participation]: each is the
+                % child of a `participates in` relation to the session
+                placed = ndi.vintage.sessionParticipants(s);
+                verifyTrue(testCase, all(ismember({electrode16, rayostim}, placed)), ...
+                    'electrode16 or rayostim has no `participates in` relation to its session');
             end
 
             % ---- getsubjects: THE ANIMAL, NOT THE PROBES ------------------
@@ -805,16 +820,10 @@ classdef TestMigrateLocalEtaPRED < matlab.unittest.TestCase
             % 2026-10-21), the animal and not the probes.
             subIds = cellfun(@(d) char(d.id()), subs, 'UniformOutput', false);
             elIds = ndi.vintage.elementSubjectIds(s);
-            if ndi.v2.sessionIsStated()
-                assertEqual(testCase, numel(elIds), 0, ...
-                    ['PRED holds no v2 element: both probes are carried as v1 ' ...
-                     '([unnamed devices carry as v1])']);
-            else
-                assertEqual(testCase, numel(elIds), 1, ...
-                    ['PRED holds 1 element by its links (electrode16; rayostim ' ...
-                     'is a device no statement and no wiring names, [unlinked ' ...
-                     'device is not an element], [any instrument is a link])']);
-            end
+            assertEqual(testCase, numel(elIds), 1, ...
+                ['PRED holds 1 element by its links (electrode16, [a carried v1 ' ...
+                 'document naming a device is a link]; rayostim is a device nothing ' ...
+                 'names, [unlinked device is not an element])']);
             verifyFalse(testCase, any(ismember(elIds, subIds)), ...
                 'an element (a device entity) came back from `isa subject`');
             gs = s.getsubjects();
