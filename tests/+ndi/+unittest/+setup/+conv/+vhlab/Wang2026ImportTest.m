@@ -72,6 +72,69 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             testCase.verifyTrue(all(cellT.unit(cellT.cellIndex ~= 2) == 251));
         end
 
+        function interneuronTableIsConsistent(testCase)
+            [T, cellT] = ndi.setup.conv.vhlab.wang2026InterneuronTable();
+            testCase.verifyEqual(height(T), 4);
+            testCase.verifyEqual(numel(unique(T.subjectIdentifier)), 4);
+            testCase.verifyEqual(T.lightSource', ["projector" "projector" "projector" "laser"]);
+            testCase.verifyTrue(all(datetime(T.dateOfBirth) < datetime(T.experimentDate)));
+            % the 47 cells of Shen's isn_pca_analysis_alldata.m, 26 driven by the light
+            testCase.verifyEqual(height(cellT), 47);
+            testCase.verifyEqual(cellT.cellIndex, (1:47)');
+            testCase.verifyEqual(sum(cellT.cellClass == "putative inhibitory"), 26);
+            testCase.verifyTrue(all(startsWith(cellT.shenLabel(27:47), "exc")));
+            testCase.verifyFalse(any(startsWith(cellT.shenLabel(1:26), "exc")));
+            for i = 1:height(T)
+                here = cellT.experimentDate == T.experimentDate(i);
+                testCase.verifyEqual(sum(here), T.numCells(i));
+                testCase.verifyTrue(all(cellT.epoch(here) == T.mainEpoch(i)));
+            end
+            % each cell is one unit, named as in the experiment file
+            testCase.verifyEqual(numel(unique(cellT.cellName)), 47);
+            testCase.verifyEqual(cellT.cellName(1), "cell_extra_t8_002_252_2018_12_19");
+            testCase.verifyEqual(cellT.cellName(26), "cell_extra_t3_002_253_2019_02_19");
+            % no day is in both parts of the study
+            TX = ndi.setup.conv.vhlab.wang2026ExperimentTable();
+            testCase.verifyEmpty(intersect(T.experimentDate, TX.experimentDate));
+        end
+
+        function oriSpecificityTableIsConsistent(testCase)
+            [T, epochT] = ndi.setup.conv.vhlab.wang2026OriSpecificityTable();
+            testCase.verifyEqual(height(T), 4);
+            testCase.verifyEqual(numel(unique(T.subjectIdentifier)), 4);
+            testCase.verifyTrue(all(datetime(T.dateOfBirth) < datetime(T.experimentDate)));
+            % the 20 points of Fig. 2D: 16 without blockers, 4 with NBQX and APV
+            testCase.verifyEqual(height(epochT), 20);
+            testCase.verifyEqual(sum(epochT.condition == "control"), 16);
+            testCase.verifyEqual(sum(epochT.condition == "NBQX+APV"), 4);
+            testCase.verifyTrue(all(ismember(epochT.experimentDate, T.experimentDate)));
+            testCase.verifyEqual(numel(unique(epochT.experimentDate + "/" + epochT.shenFolder)), 20);
+            testCase.verifyEqual(epochT.epoch(epochT.shenFolder == "t00015_2"), "t00015");
+            testCase.verifyTrue(all(strlength(epochT.epoch) == 6));
+            % no day is in another part of the study
+            TX = ndi.setup.conv.vhlab.wang2026ExperimentTable();
+            TI = ndi.setup.conv.vhlab.wang2026InterneuronTable();
+            testCase.verifyEmpty(intersect(T.experimentDate, [TX.experimentDate; TI.experimentDate]));
+        end
+
+        function orientationSpecificityFollowsShen(testCase)
+            % 4 orientations x intensities 20, 50, 100 x range 15 (and 30) x width 1, 4 trials each,
+            % and a blank of 4 trials at 1 spike/s; ori 0 at the two highest intensities gives 5
+            [o, c, r] = ndgrid([0 45 90 135], [20 50 100], [15 30]);
+            x = [o(:) c(:) r(:) ones(numel(o), 1); 0 0 0 0];
+            rates = ones(size(x, 1), 4);
+            rates(x(:, 1) == 0 & x(:, 2) >= 50 & x(:, 3) == 15, :) = 5;
+            tc = struct('independent_variable_value', x, 'individual_responses_real', rates');
+            % plain means: only orientation 0 responds above the blank
+            [si, d] = ndi.setup.conv.vhlab.wang2026OrientationSpecificity(tc, 'Averaging', "trials");
+            testCase.verifyEqual(si, 1, 'AbsTol', 1e-12);
+            testCase.verifyEqual(d.intensities', [50 100]);
+            testCase.verifyEqual(d.range, 15);
+            % Shen's averaging divides by 3 intensities x 4 blank trials: circular variance 0.2
+            si = ndi.setup.conv.vhlab.wang2026OrientationSpecificity(tc);
+            testCase.verifyEqual(si, 0.8, 'AbsTol', 1e-12);
+        end
+
         function validDirectoryPasses(testCase)
             d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
             [S, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
@@ -122,6 +185,22 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             testCase.verifyError(@() ndi.setup.conv.vhlab.importWang2026Experiment(d, ...
                 'ValidateOnly', true, 'SubjectIdentifier', "ferret_000.0000@vhlab.org"), ...
                 'ndi:setup:conv:vhlab:importWang2026Experiment:SubjectFileMismatch');
+        end
+
+        function probeReferenceMismatchIsAnError(testCase)
+            d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            % an epoch outside the study, as 2018-12-19/t00011: 'extra' in reference.txt, 'extra1' in the grouping
+            e = fullfile(d, 't00099');
+            mkdir(e);
+            writelines(["name" + char(9) + "ref" + char(9) + "type"; "extra" + char(9) + "3" + char(9) + "singleEC"], ...
+                fullfile(e, 'reference.txt'));
+            writelines(["name" + char(9) + "ref" + char(9) + "channel_list"; "extra1" + char(9) + "3" + char(9) + "[1 2 3 4]"], ...
+                fullfile(e, 'vhintan_channelgrouping.txt'));
+            [~, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
+            hit = report.validation.location == "t00099/reference.txt";
+            testCase.verifyEqual(sum(hit), 1);
+            testCase.verifyEqual(report.validation.level(hit), "error");
+            testCase.verifyTrue(contains(report.validation.message(hit), "extra1 ref 3 (0 entries)"));
         end
 
         function unknownExperimentIsAnError(testCase)
@@ -226,6 +305,46 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             testCase.verifyEqual(asRow(V(struct('angle', 180, 'contrast', 0.5), black, 90, false)), [90 0 180 0.5 0 0 0]);
             % the blank
             testCase.verifyEqual(asRow(V(struct('angle', 90, 'contrast', 0), black, 90, true)), zeros(1, 7));
+        end
+
+        function normalizationInputsFollowTable31(testCase)
+            % Shen's table columns: BaseOri BaseContrast OrthoOri OrthoContrast PreferredC OrthoC OriRange
+            M = [0 0 0 0 0 0 0; ...                  % 1 the blank
+                90 0.16 NaN NaN 0 10 15; ...         % 2 grating + orthogonal light, range 15: not used
+                90 0.16 NaN NaN 0 10 30; ...         % 3 grating + orthogonal light
+                90 0.16 180 0.32 0 0 0; ...          % 4 plaid
+                90 0.16 180 0 0 0 0; ...             % 5 preferred grating alone
+                90 0 180 0.32 0 0 0; ...             % 6 orthogonal grating alone
+                NaN NaN NaN NaN 32 10 30; ...        % 7 light only
+                180 0.5 NaN NaN 32 0 30; ...         % 8 orthogonal grating + preferred light
+                45 0.5 NaN NaN 0 0 30];              % 9 a grating at another orientation
+            n = size(M, 1);
+            T = table(M(:,1) == 0 & M(:,2) == 0 & M(:,3) == 0, M(:,1), M(:,2), M(:,3), M(:,4), M(:,5), M(:,6), M(:,7), ...
+                'VariableNames', {'isBlank', 'baseOri', 'baseContrast', 'orthoOri', 'orthoContrast', ...
+                'preferredC', 'orthoC', 'oriRange'});
+            T.isBlank(2:n) = false;
+            [inputs, pref] = ndi.setup.conv.vhlab.wang2026NormalizationInputs(T);
+            testCase.verifyEqual(pref, 90);
+            expected = [0 0 0 0; NaN NaN NaN NaN; 0.16 0 0 10; 0.16 0.32 0 0; 0.16 0 0 0; ...
+                0 0.32 0 0; 0 0 32 10; 0 0.5 32 0; NaN NaN NaN NaN];
+            testCase.verifyEqual(inputs, expected, 'AbsTol', 1e-12);
+            % with the other orientation range, row 2 is used and row 3 is not
+            inputs = ndi.setup.conv.vhlab.wang2026NormalizationInputs(T, 'OptoOriRange', 15);
+            testCase.verifyEqual(inputs(2, :), [0.16 0 0 10]);
+            testCase.verifyTrue(all(isnan(inputs(3, :))));
+            % no plaids: not a cross-orientation run
+            [inputs, pref] = ndi.setup.conv.vhlab.wang2026NormalizationInputs(T([1 2 3 7], :));
+            testCase.verifyTrue(isnan(pref));
+            testCase.verifyTrue(all(isnan(inputs(:))));
+        end
+
+        function windowParametersDocumentExists(testCase)
+            d = ndi.document('stimulus_response_scalar_parameters_window', ...
+                'stimulus_response_scalar_parameters_window', struct('window_function', ...
+                'ndi.setup.conv.vhlab.wang2026Responses', 'window_options', struct('Window', 'light'), ...
+                'response_measure', 'spike rate', 'response_units', 'spikes/s', 'description', ''));
+            testCase.verifyTrue(d.doc_isa('stimulus_response_scalar_parameters'));
+            testCase.verifyEqual(d.document_properties.stimulus_response_scalar_parameters_window.window_options.Window, 'light');
         end
 
         function nestedStimulusObjectsBecomeParameters(testCase)

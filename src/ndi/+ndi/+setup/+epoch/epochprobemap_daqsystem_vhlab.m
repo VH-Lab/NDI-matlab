@@ -211,7 +211,9 @@ classdef epochprobemap_daqsystem_vhlab < ndi.epoch.epochprobemap_daqsystem
                 for i=1:length(ndi_struct)
                     tf_name = strcmp(ndi_struct(i).name,{ref_struct.name});
                     tf_ref = [ndi_struct(i).ref == [ref_struct.ref]];
-                    index = intersect(tf_name,tf_ref);
+                    % the entries that match both name and ref (intersect of the two logical
+                    % vectors compared their values, not their positions)
+                    index = find(tf_name & tf_ref);
                     if numel(index)~=1
                         disp(['Error: Looking for name ' ndi_struct(i).name ' and ref ' int2str(ndi_struct(i).ref) '.']);
                         disp(['Ref struct is '])
