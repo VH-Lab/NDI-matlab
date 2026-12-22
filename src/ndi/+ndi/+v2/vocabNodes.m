@@ -183,6 +183,10 @@ switch kind
             % session] (Jess Haley, 2026-12-11): a subject's or a rig's
             % relation to each session it belongs to
             'participates_in',    {'RO:0000056'}
+            % [a study is on the dataset-level list] (Jess Haley, 2026-12-22,
+            % did-schema did_v2_go_forward_class_audit.md): a study's relation
+            % to each subject that takes part in it
+            'has_participant',    {'RO:0000057'}
             % [alternatives are ranked relations] (Jess Haley, 2026-12-18):
             % one of several results to the entity whose data was analysed
             % (ordered: the rank), and what an analysis leaves out to it
@@ -199,6 +203,7 @@ switch kind
             'gene alias mapping',       'gene_alias_mapping'
             'temporally aligned with',  'temporally_aligned_with'
             'participates in',          'participates_in'
+            'has participant',          'has_participant'
             };
     case 'entity_type'
         % node per did-schema binding_registry_meta entity_type_bindings at
