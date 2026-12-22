@@ -316,6 +316,11 @@ function [S, report] = importWang2026Experiment(dirname, options)
             report.stimulusPresentations = ndi.setup.conv.vhlab.twophoton.makeStimulusPresentationDocs(S, ...
                 'Epochs', epochs(:)', 'Overwrite', options.Overwrite, 'StimulatorName', 'vhvis_spike2');
             [stepName, stepStatus] = addStep(stepName, stepStatus, "stimulus presentations", "done");
+            if isInterneuron && row.lightSource == "laser"
+                n = laserControlDocuments(S, epochs, 6);
+                [stepName, stepStatus] = addStep(stepName, stepStatus, "laser control stimulus", ...
+                    sprintf("%d made (stimulus 6)", n));
+            end
         catch ME
             [stepName, stepStatus] = addStep(stepName, stepStatus, "stimulus presentations", failed(ME));
             report.steps = table(stepName, stepStatus, 'VariableNames', {'step', 'status'});
@@ -502,6 +507,51 @@ function [stepName, stepStatus, report] = interneuronResponses(S, row, cellsHere
     end
 end
 
+function nMade = laserControlDocuments(S, epochs, controlStimid)
+% LASERCONTROLDOCUMENTS - control_stimulus_ids documents for the laser runs
+%
+% In the laser runs, the stimulus at contrast 0 is marked 'isblank' at every
+% laser level, so ndi.app.stimulus.tuning_response/control_stimulus finds 9
+% control stimuli and makes no document. Shen Wang took stimulus 6 (contrast 0,
+% laser level 0) as the blank. This makes the document with that stimulus as
+% the control, paired as the 'pseudorandom' method pairs them: the control
+% presentation of the same repetition of the stimulus set.
+    nMade = 0;
+    visual = S.getprobes('type', 'stimulator', 'name', 'vhvis_spike2');
+    visual = visual{1};
+    for e = 1:numel(epochs)
+        presDoc = S.database_search(ndi.query('', 'isa', 'stimulus_presentation') & ...
+            ndi.query('', 'depends_on', 'stimulus_element_id', visual.id()) & ...
+            ndi.query('epochid.epochid', 'exact_string', epochs{e}));
+        if isempty(presDoc)
+            continue;
+        end
+        presDoc = presDoc{1};
+        old = S.database_search(ndi.query('', 'isa', 'control_stimulus_ids') & ...
+            ndi.query('', 'depends_on', 'stimulus_presentation_id', presDoc.id()));
+        if ~isempty(old)
+            continue;
+        end
+        sp = presDoc.document_properties.stimulus_presentation;
+        stimids = sp.presentation_order(:)';
+        controls = find(stimids == controlStimid);
+        if isempty(controls)
+            continue;
+        end
+        reps = vlt.neuro.stimulus.stimids2reps(stimids, numel(sp.stimuli));
+        if max(reps) > numel(controls)
+            controls(end+1:max(reps)) = controls(end); % an incomplete last repetition uses the last control
+        end
+        csIds = controls(reps);
+        method = struct('method', 'pseudorandom', 'controlid', 'stimid', 'controlid_value', controlStimid);
+        doc = ndi.document('control_stimulus_ids', 'control_stimulus_ids', ...
+            struct('control_stimulus_ids', csIds(:), 'control_stimulus_id_method', method)) + S.newdocument();
+        doc = doc.set_dependency_value('stimulus_presentation_id', presDoc.id());
+        S.database_add(doc);
+        nMade = nMade + 1;
+    end
+end
+
 function [nMade, nExist, missing] = cellClassDocuments(S, cellsHere, neurons, overwrite)
 % CELLCLASSDOCUMENTS - the paper's class of each cell ('putative inhibitory' or
 % 'putative excitatory') as an 'ontologyTableRow' document that depends on the
@@ -620,6 +670,43 @@ function report = validateWang2026Directory(dirname, studyEpochs, pairedEpochs)
         if isempty(dir(fullfile(epochDir, 'intan_st_*.txt')))
             report(end+1, :) = {"warning", string(studyEpochs{i}), ...
                 "No intan_st_* spike files; the cells of this epoch come only from analysis/experiment."}; %#ok<AGROW>
+        end
+    end
+    report = checkProbeReferences(dirname, report);
+end
+
+function report = checkProbeReferences(dirname, report)
+% CHECKPROBEREFERENCES - every channel group of every epoch must be in that epoch's reference.txt
+%
+% ndi.setup.vhlab reads every epoch of the directory, not only those of the
+% study, and stops if a name/ref of vhintan_channelgrouping.txt is not listed
+% exactly once in reference.txt.
+    epochDirs = dir(fullfile(dirname, 't*'));
+    epochDirs = epochDirs([epochDirs.isdir]);
+    for i = 1:numel(epochDirs)
+        epochDir = fullfile(dirname, epochDirs(i).name);
+        groupFile = fullfile(epochDir, 'vhintan_channelgrouping.txt');
+        refFile = fullfile(epochDir, 'reference.txt');
+        if ~isfile(groupFile) || ~isfile(refFile) || dir(groupFile).bytes == 0 || dir(refFile).bytes == 0
+            continue; % missing files are reported for the study epochs above
+        end
+        try
+            groups = vlt.file.loadStructArray(groupFile);
+            refs = vlt.file.loadStructArray(refFile);
+        catch ME
+            report(end+1, :) = {"error", string(epochDirs(i).name), "Could not read the probe files: " + string(ME.message)}; %#ok<AGROW>
+            continue;
+        end
+        bad = strings(0, 1);
+        for j = 1:numel(groups)
+            n = sum(strcmp(groups(j).name, {refs.name}) & groups(j).ref == [refs.ref]);
+            if n ~= 1
+                bad(end+1) = sprintf('%s ref %d (%d entries)', groups(j).name, groups(j).ref, n); %#ok<AGROW>
+            end
+        end
+        if ~isempty(bad)
+            report(end+1, :) = {"error", string(epochDirs(i).name) + "/reference.txt", ...
+                "Channel groups of vhintan_channelgrouping.txt not listed exactly once: " + strjoin(bad, ", ")}; %#ok<AGROW>
         end
     end
 end

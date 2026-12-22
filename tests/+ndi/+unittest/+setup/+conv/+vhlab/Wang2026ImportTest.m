@@ -150,6 +150,22 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
                 'ndi:setup:conv:vhlab:importWang2026Experiment:SubjectFileMismatch');
         end
 
+        function probeReferenceMismatchIsAnError(testCase)
+            d = ndi.unittest.setup.conv.vhlab.Wang2026ImportTest.fixtureDirectory(testCase.TempFolder, "2017-02-17");
+            % an epoch outside the study, as 2018-12-19/t00011: 'extra' in reference.txt, 'extra1' in the grouping
+            e = fullfile(d, 't00099');
+            mkdir(e);
+            writelines(["name" + char(9) + "ref" + char(9) + "type"; "extra" + char(9) + "3" + char(9) + "singleEC"], ...
+                fullfile(e, 'reference.txt'));
+            writelines(["name" + char(9) + "ref" + char(9) + "channel_list"; "extra1" + char(9) + "3" + char(9) + "[1 2 3 4]"], ...
+                fullfile(e, 'vhintan_channelgrouping.txt'));
+            [~, report] = ndi.setup.conv.vhlab.importWang2026Experiment(d, 'ValidateOnly', true);
+            hit = report.validation.location == "t00099/reference.txt";
+            testCase.verifyEqual(sum(hit), 1);
+            testCase.verifyEqual(report.validation.level(hit), "error");
+            testCase.verifyTrue(contains(report.validation.message(hit), "extra1 ref 3 (0 entries)"));
+        end
+
         function unknownExperimentIsAnError(testCase)
             d = fullfile(testCase.TempFolder, '2001-01-01');
             mkdir(d);
