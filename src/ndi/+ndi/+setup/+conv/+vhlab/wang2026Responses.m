@@ -27,6 +27,7 @@ function T = wang2026Responses(S, options)
 %   meanRate, semRate - mean firing rate (spikes/s) and its standard error
 %   trialRates       - the firing rate of each presentation, in presentation order
 %   visualParameters - all parameters of the visual stimulus
+%   neuronEpoch      - the neuron's epoch id for this stimulus epoch
 %
 % The base direction of a run (Shen's p.angle, the BaseOri of the visual-only
 % stimuli) is the visual angle of the first stimulus whose mask has
@@ -177,14 +178,14 @@ function T = wang2026Responses(S, options)
                 rows(end+1, :) = {string(neurons{n}.elementstring()), string(epochId), s, isBlank, ...
                     sv.BaseOri, sv.BaseContrast, sv.OrthoOri, sv.OrthoContrast, ...
                     sv.PreferredC, sv.OrthoC, sv.OriRange, imageName(pParams), numel(r), mean(r), ...
-                    std(r) / sqrt(numel(r)), {r}, {vParams}}; %#ok<AGROW>
+                    std(r) / sqrt(numel(r)), {r}, {vParams}, string(neuronEpoch)}; %#ok<AGROW>
             end
         end
     end
 
     names = {'neuron', 'epoch', 'stimid', 'isBlank', 'baseOri', 'baseContrast', 'orthoOri', ...
         'orthoContrast', 'preferredC', 'orthoC', 'oriRange', 'imageFile', 'nTrials', 'meanRate', 'semRate', 'trialRates', ...
-        'visualParameters'};
+        'visualParameters', 'neuronEpoch'};
     if isempty(rows)
         T = cell2table(cell(0, numel(names)), 'VariableNames', names);
     else

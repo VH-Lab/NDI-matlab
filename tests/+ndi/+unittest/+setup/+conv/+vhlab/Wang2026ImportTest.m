@@ -228,6 +228,46 @@ classdef Wang2026ImportTest < matlab.unittest.TestCase
             testCase.verifyEqual(asRow(V(struct('angle', 90, 'contrast', 0), black, 90, true)), zeros(1, 7));
         end
 
+        function normalizationInputsFollowTable31(testCase)
+            % Shen's table columns: BaseOri BaseContrast OrthoOri OrthoContrast PreferredC OrthoC OriRange
+            M = [0 0 0 0 0 0 0; ...                  % 1 the blank
+                90 0.16 NaN NaN 0 10 15; ...         % 2 grating + orthogonal light, range 15: not used
+                90 0.16 NaN NaN 0 10 30; ...         % 3 grating + orthogonal light
+                90 0.16 180 0.32 0 0 0; ...          % 4 plaid
+                90 0.16 180 0 0 0 0; ...             % 5 preferred grating alone
+                90 0 180 0.32 0 0 0; ...             % 6 orthogonal grating alone
+                NaN NaN NaN NaN 32 10 30; ...        % 7 light only
+                180 0.5 NaN NaN 32 0 30; ...         % 8 orthogonal grating + preferred light
+                45 0.5 NaN NaN 0 0 30];              % 9 a grating at another orientation
+            n = size(M, 1);
+            T = table(M(:,1) == 0 & M(:,2) == 0 & M(:,3) == 0, M(:,1), M(:,2), M(:,3), M(:,4), M(:,5), M(:,6), M(:,7), ...
+                'VariableNames', {'isBlank', 'baseOri', 'baseContrast', 'orthoOri', 'orthoContrast', ...
+                'preferredC', 'orthoC', 'oriRange'});
+            T.isBlank(2:n) = false;
+            [inputs, pref] = ndi.setup.conv.vhlab.wang2026NormalizationInputs(T);
+            testCase.verifyEqual(pref, 90);
+            expected = [0 0 0 0; NaN NaN NaN NaN; 0.16 0 0 10; 0.16 0.32 0 0; 0.16 0 0 0; ...
+                0 0.32 0 0; 0 0 32 10; 0 0.5 32 0; NaN NaN NaN NaN];
+            testCase.verifyEqual(inputs, expected, 'AbsTol', 1e-12);
+            % with the other orientation range, row 2 is used and row 3 is not
+            inputs = ndi.setup.conv.vhlab.wang2026NormalizationInputs(T, 'OptoOriRange', 15);
+            testCase.verifyEqual(inputs(2, :), [0.16 0 0 10]);
+            testCase.verifyTrue(all(isnan(inputs(3, :))));
+            % no plaids: not a cross-orientation run
+            [inputs, pref] = ndi.setup.conv.vhlab.wang2026NormalizationInputs(T([1 2 3 7], :));
+            testCase.verifyTrue(isnan(pref));
+            testCase.verifyTrue(all(isnan(inputs(:))));
+        end
+
+        function windowParametersDocumentExists(testCase)
+            d = ndi.document('stimulus_response_scalar_parameters_window', ...
+                'stimulus_response_scalar_parameters_window', struct('window_function', ...
+                'ndi.setup.conv.vhlab.wang2026Responses', 'window_options', struct('Window', 'light'), ...
+                'response_measure', 'spike rate', 'response_units', 'spikes/s', 'description', ''));
+            testCase.verifyTrue(d.doc_isa('stimulus_response_scalar_parameters'));
+            testCase.verifyEqual(d.document_properties.stimulus_response_scalar_parameters_window.window_options.Window, 'light');
+        end
+
         function nestedStimulusObjectsBecomeParameters(testCase)
             % a plaid's ps_add is an object; NDI stores its parameters instead
             p = struct('angle', 90, 'ps_add', containers.Map({'angle'}, {180}), 'name', "x", ...

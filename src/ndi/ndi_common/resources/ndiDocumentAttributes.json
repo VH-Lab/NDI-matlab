@@ -229,6 +229,11 @@
       "Metadata"
     ]
   },
+  "stimulus_response_scalar_parameters_window": {
+    "attributes": [
+      "Metadata"
+    ]
+  },
   "stimulus_tuningcurve": {
     "attributes": [
       "Derived data"

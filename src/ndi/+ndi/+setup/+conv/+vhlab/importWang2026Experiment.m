@@ -43,14 +43,21 @@ function [S, report] = importWang2026Experiment(dirname, options)
 %      ('stimulus_response_scalar' documents; ndi.app.stimulus.tuning_response).
 %   9. Make the direction tuning curves of the epochs whose stimuli vary only
 %      in angle ('stimulus_tuningcurve' documents; ndi.app.oridirtuning).
-%  10. Fit them with ndi.calc.vis.oridir_tuning (needs NDIcalc-vis-matlab):
-%      the double-Gaussian fit, tuning width, and orientation and direction
-%      indexes ('oridir_tuning' documents).
+%  10. Only if 'OriDirFits' is true: fit them with ndi.calc.vis.oridir_tuning
+%      (needs NDIcalc-vis-matlab): the double-Gaussian fit, tuning width, and
+%      orientation and direction indexes ('oridir_tuning' documents). The
+%      paper does not use these fits, so by default they are not made.
 %  11. Count the firing rates of the paired epochs in the windows of Shen
 %      Wang's original analysis, which the paper's numbers come from
-%      (ndi.setup.conv.vhlab.wang2026Responses; returned in REPORT.shenResponses,
-%      not stored in the session). Step 8 counts over the whole visual
-%      stimulus instead.
+%      (ndi.setup.conv.vhlab.wang2026Responses; returned in REPORT.shenResponses).
+%      Step 8 counts over the whole visual stimulus instead. If
+%      'ShenDocuments' is true they are also stored in the session
+%      (ndi.setup.conv.vhlab.wang2026ResponseDocuments): a
+%      'stimulus_response_scalar' document for each neuron and epoch, and a
+%      'stimulus_tuningcurve' over the inputs of the paper's normalization
+%      model, the input of ndi.calc.vis.vis_opto_normalization; their
+%      'stimulus_response_scalar_parameters_window' document records the
+%      window and its options. REPORT.shenDocuments has their tables.
 %
 % Steps 7-11 are each tried in turn; a failure is given as a warning and
 % recorded in REPORT.steps, and the steps before it stand.
@@ -67,7 +74,9 @@ function [S, report] = importWang2026Experiment(dirname, options)
 % makeStimulusPresentationDocs for the visual stimulator), 'projectorPresentations'
 % (the same for the projector), 'numNeurons', 'shenResponses' (a structure with
 % the tables of ndi.setup.conv.vhlab.wang2026Responses for each window asked for
-% by 'ShenWindows'), and 'steps' (a table of the status of each step).
+% by 'ShenWindows'), 'shenDocuments' (the tables of
+% ndi.setup.conv.vhlab.wang2026ResponseDocuments for each window), and 'steps'
+% (a table of the status of each step).
 %
 % This function takes name/value pairs that modify its behavior:
 % |--------------------------|----------------------------------------------------|
@@ -83,6 +92,8 @@ function [S, report] = importWang2026Experiment(dirname, options)
 % | 'ShenWindows'            | The windows of step 11: any of "light" (Shen's     |
 % |   (["light" "afterLight"])| CrossSuppressionTable) and "afterLight"          |
 % |                          | (CrossSuppressionTable_after1s); [] skips step 11. |
+% | 'ShenDocuments' (true)   | Store the responses of step 11 as documents.       |
+% | 'OriDirFits' (false)     | Make the oridir_tuning fits of step 10.            |
 % | 'ValidateOnly' (false)   | Stop after step 2; do not create a session.        |
 % | 'Overwrite' (false)      | Remake the treatments of step 4 and the documents  |
 % |                          | of steps 7-10.                                     |
@@ -102,11 +113,13 @@ function [S, report] = importWang2026Experiment(dirname, options)
         options.ValidateOnly (1,1) logical = false
         options.Overwrite (1,1) logical = false
         options.ShenWindows (1,:) string {mustBeMember(options.ShenWindows, ["light", "afterLight"])} = ["light", "afterLight"]
+        options.ShenDocuments (1,1) logical = true
+        options.OriDirFits (1,1) logical = false
     end
 
     S = [];
     report = struct('validation', [], 'stimulusPresentations', [], 'projectorPresentations', [], ...
-        'numNeurons', NaN, 'shenResponses', struct(), 'steps', []);
+        'numNeurons', NaN, 'shenResponses', struct(), 'shenDocuments', struct(), 'steps', []);
     stepName = strings(0, 1);
     stepStatus = strings(0, 1);
 
@@ -330,7 +343,10 @@ function [S, report] = importWang2026Experiment(dirname, options)
         end
         [stepName, stepStatus] = addStep(stepName, stepStatus, "tuning curves", sprintf("%d", nCurves));
 
-        if exist('ndi.calc.vis.oridir_tuning', 'class')
+        if ~options.OriDirFits
+            [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", ...
+                "skipped: 'OriDirFits' is false");
+        elseif exist('ndi.calc.vis.oridir_tuning', 'class')
             try
                 fitDocs = ndi.calc.vis.oridir_tuning(S).run(docExistsAction);
                 [stepName, stepStatus] = addStep(stepName, stepStatus, "oridir fits", sprintf("%d", numel(fitDocs)));
@@ -355,6 +371,18 @@ function [S, report] = importWang2026Experiment(dirname, options)
                 report.shenResponses.(w) = R;
                 [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, ...
                     sprintf("%d rows for %d neurons", height(R), numel(unique(R.neuron))));
+                if options.ShenDocuments
+                    windowOptions = struct('Window', char(w), 'BlankEnd', char(row.shenBlankEnd), ...
+                        'LightOnsetSkip', row.shenLightOnsetSkip, 'VisualOnlyEnd', char(row.shenVisualOnlyEnd), ...
+                        'LightAnchor', char(row.shenLightAnchor));
+                    D = ndi.setup.conv.vhlab.wang2026ResponseDocuments(S, R, 'WindowOptions', windowOptions, ...
+                        'Description', windowDescription(w), 'Overwrite', options.Overwrite);
+                    report.shenDocuments.(w) = D;
+                    [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w + " documents", ...
+                        sprintf("%d made, %d existed, %d tuning curves, %d not made", ...
+                        sum(startsWith(D.status, "made")), sum(D.status == "exists"), ...
+                        sum(D.tuningCurveId ~= ""), sum(~startsWith(D.status, "made") & D.status ~= "exists")));
+                end
             catch ME
                 [stepName, stepStatus] = addStep(stepName, stepStatus, "Shen " + w, failed(ME));
             end
@@ -363,6 +391,18 @@ function [S, report] = importWang2026Experiment(dirname, options)
 
     report.steps = table(stepName, stepStatus, 'VariableNames', {'step', 'status'});
     disp(report.steps);
+end
+
+function d = windowDescription(w)
+% WINDOWDESCRIPTION - the window of step 11 in words
+    if w == "light"
+        d = ['Spike rate in the window of Shen Wang''s CrossSuppressionTable (the tNNNNNtable.mat ' ...
+            'files and the paper''s Figures 3-4): from the light onset (or LightOnsetSkip after the ' ...
+            'visual onset) to the end of the light; see ndi.setup.conv.vhlab.wang2026ResponseWindows.'];
+    else
+        d = ['Spike rate in the window of Shen Wang''s CrossSuppressionTable_after1s (the ' ...
+            'tNNNNNtable_after1s.mat files): after the light; see ndi.setup.conv.vhlab.wang2026ResponseWindows.'];
+    end
 end
 
 function tf = haveTerm(term)

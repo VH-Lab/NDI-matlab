@@ -1,0 +1,20 @@
+{
+	"document_class": {
+		"definition":						"$NDIDOCUMENTPATH\/stimulus\/stimulus_response_scalar_parameters_window.json",
+		"validation":						"$NDISCHEMAPATH\/stimulus\/stimulus_response_scalar_parameters_window_schema.json",
+		"class_name":						"stimulus_response_scalar_parameters_window",
+		"property_list_name":					"stimulus_response_scalar_parameters_window",
+		"class_version":					1,
+		"superclasses": [
+			{ "definition":                                 "$NDIDOCUMENTPATH\/base.json"},
+			{ "definition":                                 "$NDIDOCUMENTPATH\/stimulus\/stimulus_response_scalar_parameters.json"}
+		]
+	},
+	"stimulus_response_scalar_parameters_window": {
+		"window_function":					"",
+		"window_options":					{},
+		"response_measure":					"spike rate",
+		"response_units":					"spikes/s",
+		"description":						""
+	}
+}
