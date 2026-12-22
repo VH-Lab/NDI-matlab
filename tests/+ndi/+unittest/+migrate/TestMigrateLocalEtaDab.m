@@ -394,23 +394,33 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % the observations and manipulations made with the element, or,
             % where none names it, is carried as the element's subject
             % ([one-field carry in the migration report], 2026-11-19).
-            % Dab holds no presentations, and since audit batch 2 (b) (Jess
-            % Haley, 2026-11-26, building [one-reading quick answers] Q2) no
-            % bath manipulation: of its 1,605 baths, 1,172 are carried for
-            % their units (carry-155, [Dab bath units are Dabrowska's]) and
-            % the other 433 because no clock record gives their
-            % stimulator's epoch (carry-157,
-            % testBathsTakeTheirClockFromTheIngestedEpochTable). Since
-            % [bath clock from the ingested epoch table] (Jess Haley,
-            % 2026-12-18) 432 of the 433 take their clock from the ingested
-            % epoch table; in Dab run job 155664707086 (2026-12-19) 79 of
-            % them are carried for an unmapped chemical (carry-180) and the
-            % rest are still not left as bath manipulations (this test passed
-            % unchanged there). So no Dab element's
-            % subject is read from a presentation or a bath, and every
-            % stimulator's subject is carried (read back from the carried
-            % fields, checked below). The bath rule itself is
-            % TestObservesRetirement's.
+            % Dab holds no presentations. Of its 1,605 baths, 1,172 are
+            % carried for their units (carry-155, [Dab bath units are
+            % Dabrowska's]). Until 2026-12-22 the other 433 were not left as
+            % bath manipulations either (carry-157 for no clock record; after
+            % [bath clock from the ingested epoch table] still not, run job
+            % 155664707086, 2026-12-19), so this test expected 0 baths and 0
+            % elements named by one.
+            % CHANGED 2026-12-22 for Decided by Jess Haley, 2026-12-18 [bath
+            % clock from the ingested epoch table] (did-schema
+            % did_v2_go_forward_class_audit.md: "baths take their clock in
+            % the same order as stimulus presentations: a clock record, then
+            % the ingested epoch table of the daq system whose probe map
+            % names the element, then the existing fallbacks"), whose NDI
+            % build VH-Lab/NDI-matlab#1465 (the bath's clock_owner_id) lets
+            % the epoch anchor fold keep them: a bath with a table clock that
+            % no chemical check carries (carry-180) is now a bath
+            % manipulation (value kind formulation). Dab run 50970900445: 432
+            % baths with a table clock, 79 carried for an unmapped chemical,
+            % 353 bath manipulations (bath anchors seen 353, 0 carried for no
+            % epoch time) naming 128 instruments. The expected count is read
+            % from resolveDeferred's and the epoch anchor fold's own reports
+            % (no Dab bath has a clock record, so every bath the chemical
+            % check reaches has a table clock), not hard-coded; the elements
+            % a bath names now read their subject from it (named_by_bath),
+            % and the rest of the stimulators' subjects are still carried
+            % (read back from the carried fields, checked below). The bath
+            % rule itself is TestObservesRetirement's.
             % INVERTED 2026-11-27 for [no observes relation in v2]: until
             % then this test counted the `observes` relations retired on a
             % presentation, on a bath, and with the subject carried
@@ -421,10 +431,26 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             r = ndi.unittest.migrate.verifyObservesRetirement(testCase, testCase.Result, 'Dab');
             testCase.verifyEqual(r.named_by_presentation, 0, ...
                 'a Dab element''s subject was read from a presentation Dab does not hold');
-            testCase.verifyEqual(r.bath_manipulations, 0, ...
-                'a Dab bath was converted: every one is carried (carry-155, carry-157)');
-            testCase.verifyEqual(r.named_by_bath, 0, ...
-                'a Dab element''s subject was read from a bath manipulation Dab does not hold');
+            [converted, d, fold] = convertedDabBaths(testCase, testCase.Result);
+            fprintf(['    baths converted ([bath clock from the ingested epoch table]): ' ...
+                '%d of %d deferral(s) (table clock %d, carried for an unmapped chemical %d, ' ...
+                'for no epoch time %d; bath anchors seen %d); bath manipulations %d ' ...
+                'naming %d instrument(s); elements named by a bath %d\n'], converted, ...
+                d.deferred_seen, d.baths_clock_from_epochtable, ...
+                d.baths_carried_unmapped_chemical, fold.carried_no_epoch_time, ...
+                fold.bath_anchors_seen, r.bath_manipulations, r.bath_instruments, r.named_by_bath);
+            testCase.verifyGreaterThan(converted, 0, ...
+                'no Dab bath takes its clock from the ingested epoch table (nothing measured)');
+            testCase.verifyEqual(fold.bath_anchors_seen, converted, ...
+                'the epoch anchor fold saw a different number of baths than resolveDeferred converted');
+            testCase.verifyEqual(r.bath_manipulations, converted, ...
+                ['the Dab bath manipulations are not the baths [bath clock from the ingested ' ...
+                 'epoch table] converts (table clock, not carried for an unmapped chemical ' ...
+                 'or for no epoch time)']);
+            testCase.verifyGreaterThan(r.named_by_bath, 0, ...
+                'no Dab element''s subject was read from the bath manipulations made with it');
+            testCase.verifyLessThanOrEqual(r.named_by_bath, r.bath_instruments, ...
+                'more elements were named by a bath than the baths name instruments');
             testCase.verifyGreaterThan(r.carried, 0, ...
                 'no Dab element''s subject was carried (nothing measured)');
             % [one-field carry in the migration report]: an element whose
@@ -876,13 +902,19 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             assertNotEmpty(testCase, r, 'the Dabrowska map did not run');
             verifyGreaterThan(testCase, r.migrated_documents_read, 0, ...
                 'the map read zero migrated documents');
+            % the baths [bath clock from the ingested epoch table] converts
+            % (see the MOVED BY +baths note below), read from the generic
+            % stage's own reports, as `loc` below is
+            baths = convertedDabBaths(testCase, testCase.Result);
+            fprintf('\n  DAB MAP: %d bath manipulation(s) from the generic stage to re-attribute\n', baths);
             before = struct( ...
                 'v1_documents_read', 14644, 'epoch_index_entries', 1605, ...
                 'stimulators', 202, 'slice_bath_stimulators', 202, ...
                 'stimulators_not_a_slice_bath', 0, 'stimulators_animal_mismatch', 0, ...
                 'slices', 203, 'new_animals', 1, 'epochs_on_a_nested_date', 11, ...
                 'new_animal_strain_assertions_copied', 1, ...
-                'epoch_statements_examined', 5209 - 1592 + 1579 - 433, 'epoch_statements_matched', 5183 - 1592 + 1579 - 433, ...
+                'epoch_statements_examined', 5209 - 1592 + 1579 - 433 + baths, ...
+                'epoch_statements_matched', 5183 - 1592 + 1579 - 433 + baths, ...
                 'epoch_statements_unmatched', 26, ...
                 'unanchored_statements_examined', 0, 'unanchored_statements_matched', 0, ...
                 'unanchored_statements_ambiguous', 0, ...
@@ -894,10 +926,10 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 'treatment_manipulations_found', 0, ...
                 'documents_minted', 520 + 3 * 201, 'minted_folded', 520 + 3 * 201, ...
                 'minted_quarantined', 0, ...
-                'documents_reattributed', 5782 - 1592 - 201 + 1579 - 433 - 398, ...
+                'documents_reattributed', 5782 - 1592 - 201 + 1579 - 433 - 398 + baths, ...
                 'documents_removed', 635 + 3 * 166, ...
                 'removals_withheld_still_referenced', 0, ...
-                'reattributions_applied', 5782 - 1592 - 201 + 1579 - 433 - 398, ...
+                'reattributions_applied', 5782 - 1592 - 201 + 1579 - 433 - 398 + baths, ...
                 'removals_applied', 635 + 3 * 166, ...
                 'replacements_refused_have_files', 0, ...
                 'region_parts_of_an_organism', 166, 'region_parts_moved_under_slices', 166, ...
@@ -963,6 +995,22 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % the fold carrying the assembled baths (carry-157); the count
             % the fold carries is printed by
             % testBathsTakeTheirClockFromTheIngestedEpochTable.
+            % MOVED BY +baths (2026-12-22) for the same decision, [bath clock
+            % from the ingested epoch table] (Jess Haley, 2026-12-18), once its
+            % NDI build VH-Lab/NDI-matlab#1465 (the bath's clock_owner_id)
+            % let the epoch anchor fold keep those baths: the baths with a
+            % table clock that no chemical check carries are bath
+            % manipulations again (formulation, 353 in Dab run 50970900445),
+            % and the map re-attributes each to its slice as the second-pass
+            % step re-attributed the 433 before the MOVED BY 433 note (V2
+            % decision 1 of sliceTetanus: "The baths on it ... are
+            % re-attributed from the animal to the slice"). So epoch
+            % statements examined and matched, documents re-attributed and
+            % re-attributions applied each +baths, unmatched unchanged, and
+            % formulation_manipulation 0 -> baths in the by-class table.
+            % BATHS is read from the generic stage's reports
+            % (convertedDabBaths), not pinned: run 50970900445 gave 5116,
+            % 5090, 5090, 5090 and formulation_manipulation 353.
             % MOVED BY 13 for the probe-map subject rule (Jess Haley,
             % 2026-11-26, on #1309: "This is malformed v1", then "Yes";
             % built by DID-matlab's +migrators_j/element.m, carry-170): the
@@ -984,8 +1032,10 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
             % (MERGED 2026-11-30: with the probe locations no longer
             % statements about the animal, term_observation 398 -> 0, as in
             % the MOVED note for [recording attribution only for recordings]
-            % above; formulation_manipulation 0 per the MOVED BY 433 note.)
+            % above; formulation_manipulation 0 per the MOVED BY 433 note,
+            % BATHS per the MOVED BY +baths note.)
             byClass = struct( ...
+                'formulation_manipulation', baths, ...
                 'voltage_manipulation', 1579, ...
                 'voltage_observation', 1579, ...
                 'current_observation', 1579);
@@ -1288,6 +1338,28 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
 end
 
 % ===================== harness ============================================
+
+function [n, d, fold] = convertedDabBaths(testCase, result)
+%CONVERTEDDABBATHS The Dab baths left as bath manipulations, from the second pass's own reports.
+%   Decided by Jess Haley, 2026-12-18 [bath clock from the ingested epoch
+%   table] (did-schema did_v2_go_forward_class_audit.md; built in NDI by
+%   VH-Lab/NDI-matlab#1465): a bath with no clock record takes its clock from
+%   the ingested epoch table, then passes the chemical check (carry-180) and
+%   the epoch anchor fold (carry-157 for no epoch time). No Dab bath has a
+%   clock record (testBathsTakeTheirClockFromTheIngestedEpochTable), so the
+%   baths converted are the table-clock baths less those two carries. N is
+%   0 when nothing is measured; the callers check it.
+d = result.secondPass.deferred;
+fold = result.secondPass.epochAnchorFold;
+testCase.assertTrue(isstruct(d) && isfield(d, 'baths_clock_from_epochtable') ...
+    && isfield(d, 'baths_carried_unmapped_chemical'), ...
+    'resolveDeferred reported no bath clocks (nothing measured)');
+testCase.assertTrue(isstruct(fold) && isfield(fold, 'bath_anchors_seen') ...
+    && isfield(fold, 'carried_no_epoch_time'), ...
+    'the epoch anchor fold reported no bath anchors (nothing measured)');
+n = d.baths_clock_from_epochtable - d.baths_carried_unmapped_chemical ...
+    - fold.carried_no_epoch_time;
+end
 
 function tf = etaEnabled()
 v = getenv('NDI_TEST_ETA');
