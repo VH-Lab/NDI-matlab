@@ -28,6 +28,13 @@ function [ctx, db] = context(where)
 %   CTX.ontologyLookup(ONT, LABEL) is ndi.ontology.lookup('<ONT>:<LABEL>')
 %   (ndi-ontology-matlab), the one external-ontology lookup NDI has: an
 %   exact label match in one named ontology, not a search across them.
+%   CTX.ontologyPrefixes() is what ndi.v2.writer.markUnsupported reads
+%   ([an unsupported ontology files a lookup issue], Jess Haley,
+%   2026-12-21): `lookup`, the prefixes ndi-ontology-matlab maps to an
+%   ontology it can look up (ndi.ontology.getPrefixOntologyMappings; [] and
+%   `lookupMessage` when it cannot be read), and `known`, every name
+%   did-schema knows a CURIE prefix by (ndi.v2.curiePrefixes). It reads
+%   the two lists only; no ontology is asked.
 %
 %   See also ndi.v2.writer.plan, ndi.v2.writer.run.
 
@@ -50,6 +57,7 @@ ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
 ctx.stagedBindings = @() storedBindings(db);
 ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
+ctx.ontologyPrefixes = @() ontologyPrefixes(c.schemaPath);
 canon = canonicalUnits(c);
 ctx.canonicalUnit = @(t) canonicalUnit(canon, t);
 ctx.stagedTerms = @() storedStaged(db);
@@ -510,6 +518,21 @@ catch err
         r.state = 'several found';
     end
 end
+end
+
+function p = ontologyPrefixes(schemaPath)
+% the prefix lists ndi.v2.writer.markUnsupported reads: ndi-ontology-matlab's
+% prefix-to-ontology mappings (the prefixes its lookup dispatches on) and
+% the names did-schema knows a CURIE prefix by
+p = struct('lookup', [], 'lookupMessage', '', 'known', {{}});
+try
+    m = ndi.ontology.getPrefixOntologyMappings();
+    p.lookup = reshape(arrayfun(@(x) char(x.prefix), m, 'UniformOutput', false), 1, []);
+catch err
+    p.lookupMessage = ['ndi-ontology-matlab''s ontology list was not read: ' err.message];
+end
+ix = ndi.v2.curiePrefixes(schemaPath);
+p.known = reshape(keys(ix.names), 1, []);
 end
 
 function out = registryTerms(c)
