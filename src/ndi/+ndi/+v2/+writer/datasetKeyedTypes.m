@@ -23,12 +23,16 @@ function nodes = datasetKeyedTypes(schemaPath)
 %   that nothing uses is still an orphan (did-schema [relations place by
 %   link and by containment] (3), Jess Haley, 2026-12-11). Being keyed by
 %   dataset says only that it has no OWNING session: one strain or product
-%   is one entity across the dataset. Study (NCIT:C63536) is not listed:
-%   whether a study is dataset-level is open
-%   (Waltham-Data-Science/did-schema#610).
+%   is one entity across the dataset. A study (NCIT:C63536) is
+%   dataset-level ([the four experimental units], Jess Haley, 2026-12-22: "A
+%   study is a designed investigation ... that may span sessions; it is
+%   dataset-level and links to its sessions and subjects by relations"), so
+%   it is keyed by dataset too; [a study is on the dataset-level list] adds
+%   it to `session_less_kinds` after this build, and it is then read from
+%   there as well.
 %
-%   With no registry the list is the organism, session, epoch, strain and
-%   product nodes alone.
+%   With no registry the list is the organism, session, epoch, strain,
+%   product and study nodes alone.
 %
 %   See also did2.database.sessionLessKinds, ndi.v2.writer.kindSpec,
 %   ndi.v2.writer.context.
@@ -37,6 +41,7 @@ if nargin < 1
     schemaPath = '';
 end
 k = did2.database.sessionLessKinds(schemaPath);
-nodes = unique([{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C14419', 'schema:Product'}, ...
+nodes = unique([{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C14419', 'schema:Product', ...
+    'NCIT:C63536'}, ...
     reshape(k.type_nodes, 1, [])], 'stable');
 end

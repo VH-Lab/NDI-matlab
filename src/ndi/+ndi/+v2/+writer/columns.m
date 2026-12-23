@@ -29,6 +29,9 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %                  (a `time`) and for a union (['time', 'datetime'])
 %     session      true: add the `session` column (an entity whose type is
 %                  keyed by its owning session, spec section 5.3)
+%     epoch        true (with session): add the optional `epoch` column, the
+%                  local_identifier of a recording epoch of that session the
+%                  entity participates in
 %     keyFirst     cellstr: columns moved to the front, after the control
 %                  and local_identifier/session columns, in order (the key
 %                  columns of a statement or relation)
@@ -49,7 +52,7 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %                   an edge column ('entity_id', 'entity', 'entity_session')
 %                   or a control column ('@row', '@reason', '@file', ...)
 %     role          'control' | 'key' | 'field' | 'edge' | 'edge_local' |
-%                   'edge_session' | 'session'
+%                   'edge_session' | 'session' | 'epoch'
 %     type          the declared type ('char', 'integer', 'ontology_term
 %                   node', ...); a union's alternatives joined by '|'
 %     required      true when the class requires it (for a term half, or an
@@ -94,7 +97,14 @@ keyCols = emptyRecords();
 if opts.session
     keyCols(end+1) = record('session', 'session', 'char', true, ...
         ['The owning session''s local_identifier: the scope this entity''s ' ...
-         'local_identifier is unique in (a lookup, not a stored field: T21).']);
+         'local_identifier is unique in (a lookup, not a stored field: T21). The row ' ...
+         'also writes the entity''s participates in relation to it.']);
+    if opts.epoch
+        keyCols(end+1) = record('epoch', 'epoch', 'char', false, ...
+            ['Optional: the local_identifier of a recording epoch of that session the ' ...
+             'entity takes part in. The participates in relation then goes to the epoch ' ...
+             '(the entity is in the session too: membership passes upward).']);
+    end
 end
 [fieldCols, lists] = walk(asCell(fieldDefs), '', 'main', opts, lists, '');
 % the key column of an entity comes first ([every entity row has a local
@@ -125,7 +135,8 @@ end
 % ---------------------------------------------------------------------------
 
 function opts = defaults(opts)
-d = struct('fixed', {{}}, 'valueCell', '', 'valueFields', [], 'session', false, 'file', false, ...
+d = struct('fixed', {{}}, 'valueCell', '', 'valueFields', [], 'session', false, 'epoch', false, ...
+    'file', false, ...
     'keyFirst', {{}});
 names = fieldnames(d);
 for k = 1:numel(names)

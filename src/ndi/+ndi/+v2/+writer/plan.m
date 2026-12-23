@@ -17,7 +17,10 @@ function [report, writes] = plan(parts, ctx, opts)
 %   with an @file column], [dataset-level entities are keyed by dataset],
 %   [order is never part of a relation key]; and of 2026-12-22: [a product
 %   is dataset-level], [retracting a statement retracts the bodies it owns],
-%   [an @file column writes an opaque body].
+%   [an @file column writes an opaque body], [time places statements,
+%   participation places entities] (placement, writer spec Q1/Q5: a
+%   session-keyed entity row writes `participates in` to its session or its
+%   `epoch`; a group is placed through the memberships the call writes).
 %
 %   It is plain code: no database, schema cache, table or MATLAB object is
 %   touched here. Everything outside comes through CTX, so the same stages
@@ -72,6 +75,13 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             add)
 %     placing                 cellstr: relation nodes whose row places the
 %                             child in its parent's sessions
+%     participation           the `participates in` relation spec
+%                             (ndi.v2.writer.kindSpec) a session-keyed
+%                             entity row writes; absent or [] writes none
+%     sessionsOf(ID)          the sessions the store places ID in (optional)
+%     groupTypes, membership  Group's node(s) and `member of`'s node
+%     epochType, epochPlacing the recording epoch node, and the relations
+%                             (isPartOf) that put an epoch in a session
 %     datasetKeyed            cellstr: the entity type nodes keyed by
 %                             dataset + local_identifier: organisms,
 %                             sessions, epochs and the dataset-level kinds
@@ -131,10 +141,15 @@ order = [rowsWhere(st, @(r) isEntity(st, r) && ~needsSession(st, r)), ...
 for i = order
     st = planRow(st, i);
 end
+% the `session` (or `epoch`) column writes the participation that places a
+% session-keyed entity (writer spec Q5, [time places statements,
+% participation places entities])
+st = participation(st);
 % duplicates inside the call (spec 4.3)
 st = duplicates(st);
-% interim Q1 (spec section 14, recommendation; NOT decided): an entity keyed
-% by its session, new in this call, must be placed by a document of the call
+% a new session-keyed entity must be placed so a re-run finds it (writer
+% spec Q1): by its participation, a placing row, an interaction framed by the
+% session, or, for a group, by its members
 st = placed(st);
 % 8. the plan, by the mode
 for i = 1:numel(st.R)
@@ -228,7 +243,7 @@ r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
     'changed', struct('path', {}, 'old', {}, 'new', {}), ...
-    'dependents', {{}}, 'extra', {{}}, 'fields', []);
+    'dependents', {{}}, 'extra', {{}}, 'fields', [], 'unit', '', 'unitLocal', '', 'placedBy', '');
 end
 
 function idx = rowsWhere(st, f)
@@ -961,6 +976,12 @@ if needsSession(st, i)
         return;
     end
     st.R(i).scope = sid;
+    if isKey(st.R(i).vals, 'epoch') && ~isempty(st.R(i).vals('epoch'))
+        st = rowEpoch(st, i);
+        if st.R(i).refused
+            return;
+        end
+    end
 else
     st.R(i).scope = st.ctx.scopeId;
 end
@@ -1014,6 +1035,36 @@ if ~isempty(code)
     return;
 end
 st.R(i).body = body;
+end
+
+function st = rowEpoch(st, i)
+% the epoch an entity row's `epoch` column names: a recording epoch, given by
+% its local_identifier (epochs are keyed by dataset)
+local = st.R(i).vals('epoch');
+[eid, st] = resolveLocal(st, i, 'main', 'epoch', local, '', {'entity'});
+if isempty(eid)
+    return;
+end
+epochType = 'EMPTY:0000383';
+if isfield(st.ctx, 'epochType')
+    epochType = st.ctx.epochType;
+end
+node = '';
+if isKey(st.idIndex, eid)
+    node = st.R(st.idIndex(eid)).typeNode;
+else
+    b = st.ctx.get(eid);
+    if isstruct(b) && isfield(b, 'entity_type') && isstruct(b.entity_type)
+        node = char(b.entity_type.node);
+    end
+end
+if ~strcmp(node, epochType)
+    st = refuse(st, i, 'main', 'epoch', local, 'not an epoch', sprintf( ...
+        '"%s" is an entity of type %s, not a recording epoch (%s).', local, node, epochType));
+    return;
+end
+st.R(i).unit = eid;
+st.R(i).unitLocal = local;
 end
 
 function st = checkGivenId(st, i, id)
@@ -1446,7 +1497,8 @@ for k = 1:numel(plans)
         stored = struct('body', sb, 'version', st.ctx.currentVersion(bodyId), ...
             'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
     end
-    st.R(i).extra{end+1} = struct('id', bodyId, 'body', b, 'stored', stored, 'class', pl.class);
+    st.R(i).extra{end+1} = struct('id', bodyId, 'body', b, 'stored', stored, 'class', pl.class, ...
+        'path', '@file', 'value', st.R(i).file);
 end
 end
 
@@ -1468,7 +1520,203 @@ plans = struct('role', 'body', 'class', 'opaque_body', 'file', st.R(i).file, ...
 end
 
 % ======================================================================
-% interim Q1: an entity keyed by its session is placed by the same call
+% placement: the `session` (or `epoch`) column writes participation
+%
+% did-schema did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+% 2026-12-22 [time places statements, participation places entities]: "An
+% entity is in a unit when a placed statement names it, or a relation states
+% it (`participates in` a session or an epoch, for any entity ...)", "a group
+% follows its members"; [NDI reads by dataset, with units as filters]. The
+% writer spec's Q5 (an entity row's `session` column writes the relation that
+% places it) and Q1 (how a session-keyed entity is placed so a re-run finds
+% it) are answered by them (VH-Lab/NDI-matlab#1470): a session-keyed entity
+% row that is not a group writes `participates in` (RO:0000056) from the
+% entity to its session, or to the epoch its `epoch` column names (an epoch
+% of that session: membership passes upward, so the entity is in the session
+% too), as a second document of the row, unless the call or the store
+% already holds that relation. A group writes none: it is placed through the
+% memberships the same call writes (placed, below).
+
+function st = participation(st)
+if strcmp(st.opts.Mode, 'retract') || ~isfield(st.ctx, 'participation') ...
+        || isempty(st.ctx.participation)
+    return;
+end
+spec = st.ctx.participation;
+for i = 1:numel(st.R)
+    if ~isEntity(st, i) || ~needsSession(st, i) || st.R(i).refused || isempty(st.R(i).id) ...
+            || isGroup(st, i)
+        continue;
+    end
+    target = st.R(i).scope;
+    if ~isempty(st.R(i).unit)
+        if ~epochInSession(st, st.R(i).unit, st.R(i).scope)
+            st = refuse(st, i, 'main', 'epoch', st.R(i).unitLocal, 'epoch not in session', sprintf( ...
+                ['The epoch "%s" is not in session %s: give an epoch of the row''s session ' ...
+                 '(stored in it, or made part of it by an isPartOf row of this call), or leave ' ...
+                 'epoch blank.'], st.R(i).unitLocal, st.R(i).scope));
+            continue;
+        end
+        target = st.R(i).unit;
+    end
+    if ~isempty(callRelation(st, st.R(i).id, target, participationNode(st)))
+        st.R(i).placedBy = 'row';
+        continue;   % a relation row of the call states it
+    end
+    fields = struct();
+    for k = 1:numel(spec.fixed)
+        fields = placePath(fields, strsplit(spec.fixed(k).path, '.'), spec.fixed(k).value);
+    end
+    edges = {'child_id', st.R(i).id, []; 'parent_id', target, []};
+    placeholder = '0000000000000000_0000000000000000';
+    [b, code, msg] = st.ctx.build(spec, fields, edges, placeholder, st.ctx.now, [], ...
+        ndi.v2.writer.stagedBindings('scope', st));
+    if ~isempty(code)
+        st = refuse(st, i, 'main', 'session', target, 'invalid', ...
+            sprintf('The row''s participates in relation cannot be built: %s', msg));
+        continue;
+    end
+    keyText = ndi.v2.writer.canonicalJson(keyOf(b, spec));
+    id = '';
+    cands = st.ctx.candidates('relation', st.R(i).id);
+    for c = 1:numel(cands)
+        if strcmp(ndi.v2.writer.canonicalJson(keyOf(cands{c}, spec)), keyText)
+            id = char(cands{c}.id);
+            break;
+        end
+    end
+    if isempty(id)
+        id = ndi.v2.writer.mintId('relation', keyText);
+    end
+    b.id = id;
+    stored = [];
+    sb = st.ctx.get(id);
+    if ~isempty(sb)
+        stored = struct('body', sb, 'version', st.ctx.currentVersion(id), ...
+            'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
+    end
+    st.R(i).extra{end+1} = struct('id', id, 'body', b, 'stored', stored, ...
+        'class', spec.className, 'path', '@participation', 'value', target);
+    st.R(i).placedBy = 'participation';
+end
+end
+
+function n = participationNode(st)
+n = 'RO:0000056';
+if isfield(st.ctx, 'participation') && ~isempty(st.ctx.participation)
+    f = st.ctx.participation.fixed(strcmp({st.ctx.participation.fixed.path}, 'relation'));
+    if ~isempty(f)
+        n = termKey(f(1).value);
+    end
+end
+end
+
+function tf = isGroup(st, i)
+groups = {'NCIT:C43359'};
+if isfield(st.ctx, 'groupTypes')
+    groups = st.ctx.groupTypes;
+end
+tf = any(strcmp(st.R(i).typeNode, groups));
+end
+
+function j = callRelation(st, child, parent, nodes)
+% the first relation row of the call, not refused, from CHILD to PARENT whose
+% relation is one of NODES ([] when none)
+if ischar(nodes)
+    nodes = {nodes};
+end
+j = [];
+for k = 1:numel(st.R)
+    if isEntity(st, k) || st.R(k).refused || isempty(st.R(k).body) ...
+            || ~strcmp(st.parts(st.R(k).part).spec.kind, 'relation')
+        continue;
+    end
+    b = st.R(k).body;
+    if strcmp(edgeTarget(b, 'child_id'), child) && strcmp(edgeTarget(b, 'parent_id'), parent) ...
+            && any(strcmp(termKey(fieldOf(b, 'relation')), nodes))
+        j = k;
+        return;
+    end
+end
+end
+
+function tf = epochInSession(st, epochId, sessionId)
+% the epoch is stored in the session, or an isPartOf row of the call puts it there
+tf = false;
+if isfield(st.ctx, 'sessionsOf') && ~isempty(st.ctx.get(epochId))
+    tf = any(strcmp(st.ctx.sessionsOf(epochId), sessionId));
+end
+if ~tf
+    nodes = {'schema:isPartOf'};
+    if isfield(st.ctx, 'epochPlacing')
+        nodes = st.ctx.epochPlacing;
+    end
+    tf = ~isempty(callRelation(st, epochId, sessionId, nodes));
+end
+end
+
+function tf = placedIn(st, id, sessionId)
+% is ID placed in SESSIONID by this call or the store: a session-keyed entity
+% row of the call in that session, a placing relation row of the call to it,
+% or a stored document the session index lists in it
+tf = false;
+if isKey(st.idIndex, id)
+    j = st.idIndex(id);
+    if isEntity(st, j) && ~st.R(j).refused && needsSession(st, j) && strcmp(st.R(j).scope, sessionId) ...
+            && ~isempty(st.R(j).placedBy)
+        tf = true;
+        return;
+    end
+end
+nodes = unique([reshape(st.ctx.placing, 1, []), {participationNode(st)}]);
+if ~isempty(callRelation(st, id, sessionId, nodes))
+    tf = true;
+    return;
+end
+% a participates in row of the call to an epoch of the session: membership
+% passes upward
+for k = 1:numel(st.R)
+    if isEntity(st, k) || st.R(k).refused || isempty(st.R(k).body) ...
+            || ~strcmp(st.parts(st.R(k).part).spec.kind, 'relation')
+        continue;
+    end
+    b = st.R(k).body;
+    if strcmp(edgeTarget(b, 'child_id'), id) && strcmp(termKey(fieldOf(b, 'relation')), participationNode(st)) ...
+            && epochInSession(st, edgeTarget(b, 'parent_id'), sessionId)
+        tf = true;
+        return;
+    end
+end
+if isfield(st.ctx, 'sessionsOf') && ~isempty(st.ctx.get(id))
+    tf = any(strcmp(st.ctx.sessionsOf(id), sessionId));
+end
+end
+
+function ok = placedByMembers(st, i)
+% a group is placed in its session when a `member of` row of the call names
+% it as parent and that member is placed in the session ([time places
+% statements, participation places entities]: "a group follows its members")
+ok = false;
+member = 'RO:0002350';
+if isfield(st.ctx, 'membership')
+    member = st.ctx.membership;
+end
+for k = 1:numel(st.R)
+    if isEntity(st, k) || st.R(k).refused || isempty(st.R(k).body) ...
+            || ~strcmp(st.parts(st.R(k).part).spec.kind, 'relation')
+        continue;
+    end
+    b = st.R(k).body;
+    if strcmp(termKey(fieldOf(b, 'relation')), member) && strcmp(edgeTarget(b, 'parent_id'), st.R(i).id) ...
+            && placedIn(st, edgeTarget(b, 'child_id'), st.R(i).scope)
+        ok = true;
+        return;
+    end
+end
+end
+
+% ======================================================================
+% Q1: an entity keyed by its session is placed, so a re-run finds it
 
 function st = placed(st)
 for i = 1:numel(st.R)
@@ -1476,8 +1724,11 @@ for i = 1:numel(st.R)
             || strcmp(st.opts.Mode, 'retract')
         continue;
     end
-    ok = false;
+    ok = ~isempty(st.R(i).placedBy);
     for j = 1:numel(st.R)
+        if ok
+            break;
+        end
         if isEntity(st, j) || st.R(j).refused || isempty(st.R(j).body)
             continue;
         end
@@ -1491,16 +1742,25 @@ for i = 1:numel(st.R)
                 && any(strcmp(edgeTargets(b, 'frame_id'), st.R(i).scope))
             ok = true;
         end
-        if ok
-            break;
-        end
     end
-    if ~ok
+    if ~ok && isGroup(st, i)
+        ok = placedByMembers(st, i);
+    end
+    if ok
+        continue;
+    end
+    if isGroup(st, i)
+        st = refuse(st, i, 'main', 'session', st.R(i).scope, 'not placed', ...
+            ['A new group keyed by its session is placed through its members: give, in the ' ...
+             'same call, a member of row from a member placed in that session (by its ' ...
+             'session column, a participates in row, or as stored), or a placing relation ' ...
+             'to the session. A group follows its members ([time places statements, ' ...
+             'participation places entities]).']);
+    else
         st = refuse(st, i, 'main', 'session', st.R(i).scope, 'not placed', ...
             ['A new entity keyed by its session must be placed in that session by a document ' ...
-             'of the same call (a placing relation to the session, such as participates in, ' ...
-             'or an interaction framed by it), or a re-run cannot find it. Interim rule: the ' ...
-             'spec''s Q1/Q5 are not decided.']);
+             'of the same call (its participates in relation, a placing relation to the ' ...
+             'session, or an interaction framed by it), or a re-run cannot find it.']);
     end
 end
 end
@@ -1529,6 +1789,7 @@ switch mode
             return;
         end
         st.R(i).outcome = 'create';
+        st = bodyOutcome(st, i);
     case 'update'
         if isempty(s)
             st.R(i).outcome = 'create';
@@ -1583,7 +1844,7 @@ for k = 1:numel(st.R(i).extra)
     st.R(i).extra{k} = x;
     if strcmp(st.R(i).outcome, 'unchanged') && ~strcmp(x.outcome, 'unchanged')
         st.R(i).outcome = 'new version';
-        st.R(i).changed(end+1) = struct('path', '@file', 'old', '', 'new', st.R(i).file);
+        st.R(i).changed(end+1) = struct('path', x.path, 'old', '', 'new', x.value);
     end
 end
 end
@@ -1762,8 +2023,8 @@ for i = 1:numel(st.R)
             docs{end+1} = r.id; %#ok<AGROW>
             docCounts = countDoc(docCounts, spec.className);
         case 'new version'
-            if ~isempty(r.body) && ~(isfield(r, 'changed') && numel(r.changed) == 1 && ...
-                    strcmp(r.changed(1).path, '@file'))
+            if ~isempty(r.body) && ~(isfield(r, 'changed') && ~isempty(r.changed) && ...
+                    all(ismember({r.changed.path}, {'@file', '@participation'})))
                 writes.updates(end+1) = struct('doc', r.body, 'BasedOn', r.basedOn, ...
                     'Reason', r.reason, 'By', by);
                 docs{end+1} = r.id; %#ok<AGROW>

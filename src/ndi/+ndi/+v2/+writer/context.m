@@ -29,6 +29,15 @@ function [ctx, db] = context(where)
 %   (ndi-ontology-matlab), the one external-ontology lookup NDI has: an
 %   exact label match in one named ontology, not a search across them.
 %
+%   PLACEMENT (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+%   2026-12-22 [time places statements, participation places entities]):
+%   CTX.participation is the `participates in` template a session-keyed
+%   entity row writes; CTX.sessionsOf(ID) the sessions the database's index
+%   lists ID in; CTX.groupTypes the entity types placed by their members
+%   (Group); CTX.membership the `member of` node; CTX.epochType the recording
+%   epoch node and CTX.epochPlacing the relations that put an epoch in a
+%   session (isPartOf).
+%
 %   See also ndi.v2.writer.plan, ndi.v2.writer.run.
 
 [db, scopeId] = openDb(where);
@@ -58,6 +67,16 @@ ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 ctx.unitFactor = @(t) unitFactor(factors, t);
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
 ctx.placing = placingNodes(c);
+% placement by participation ([time places statements, participation places
+% entities], Jess Haley, 2026-12-22; writer spec Q1/Q5): a session-keyed
+% entity row writes `participates in` to its session or epoch; a group is
+% placed through its members; an epoch is in a session by isPartOf
+ctx.sessionsOf = @(id) db.sessionsOf(id);
+ctx.participation = participationSpec();
+ctx.groupTypes = {'NCIT:C43359'};
+ctx.membership = 'RO:0002350';
+ctx.epochType = 'EMPTY:0000383';
+ctx.epochPlacing = {'schema:isPartOf'};
 ctx.datasetKeyed = datasetTypes;
 ctx.fileUid = @(f) fileUid(f);
 ctx.now = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z'''));
@@ -533,6 +552,17 @@ for k = 1:numel(terms)
         syn = cellstr(t.synonyms);
     end
     out(end+1) = struct('node', char(t.node), 'name', char(t.name), 'synonyms', {reshape(syn, 1, [])}); %#ok<AGROW>
+end
+end
+
+function spec = participationSpec()
+% the `participates in` (RO:0000056) relation template; [] on a schema
+% whose directed_relation binds no such relation (the writer then writes no
+% participation, and an unplaced row is refused as before)
+spec = [];
+try
+    spec = ndi.v2.writer.kindSpec('relation', struct('node', 'RO:0000056', 'name', 'participates in'));
+catch
 end
 end
 
