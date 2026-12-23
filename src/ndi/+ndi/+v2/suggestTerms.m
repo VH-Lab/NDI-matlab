@@ -1,4 +1,4 @@
-function sub = suggestTerms(where)
+function [sub, submitted] = suggestTerms(where, options)
 %SUGGESTTERMS The staged terms of a v2 dataset or session, as one submission.
 %
 %   SUB = ndi.v2.suggestTerms(WHERE) gathers the staged terms the v2
@@ -17,11 +17,58 @@ function sub = suggestTerms(where)
 %   registered, ndi.v2.resolveStagedTerms writes its documents again with
 %   its node. A release refuses while any current document holds one.
 %
+%   [SUB, SUBMITTED] = ndi.v2.suggestTerms(WHERE, 'Submit', true, ...
+%       'CloudDatasetId', ID, 'ConfirmNoPHI', true) also sends SUB to NDI
+%   Cloud's term-suggestion relay (ndi.cloud.api.datasets.submitTermSuggestion;
+%   [term suggestions go through NDI Cloud], Jess Haley, 2026-12-21). ID is
+%   the dataset's NDI Cloud id. SUBMITTED has the stored submission's `id`,
+%   `link` (the did-schema issue), `submissionUrl` and `issues`. The relay
+%   files public GitHub issues carrying each term's label and ontology ids,
+%   so nothing is sent unless 'ConfirmNoPHI' is logical true, the
+%   submitter's confirmation that the submission contains no protected
+%   health information ([a term suggestion from an unpublished dataset
+%   needs the submitter's no-PHI confirmation], Jess Haley, 2026-12-22);
+%   without it this refuses before reading anything. A refusal by the
+%   relay (403, 422) or any other failure raises an error naming the field
+%   and the reason; nothing is retried.
+%
 %   Example:
 %     sub = ndi.v2.suggestTerms(ds);
 %     struct2table(sub.terms)
+%     [~, s] = ndi.v2.suggestTerms(ds, 'Submit', true, ...
+%         'CloudDatasetId', cloudId, 'ConfirmNoPHI', true);
+%     web(s.link)
 %
-%   See also ndi.v2.writer.suggestTerms, ndi.v2.resolveStagedTerms.
+%   See also ndi.v2.writer.suggestTerms, ndi.v2.resolveStagedTerms,
+%   ndi.cloud.api.datasets.submitTermSuggestion.
 
+arguments
+    where
+    options.Submit (1,1) logical = false
+    options.CloudDatasetId (1,1) string = ""
+    options.ConfirmNoPHI = false
+end
+submitted = [];
+if options.Submit
+    ndi.cloud.api.implementation.datasets.requireNoPhiConfirmation(options.ConfirmNoPHI);
+    if strlength(options.CloudDatasetId) == 0
+        error('ndi:v2:suggestTerms:noCloudDatasetId', ...
+            'Not sent: ''Submit'', true needs ''CloudDatasetId'', the dataset''s NDI Cloud id.');
+    end
+end
 sub = ndi.v2.writer.suggestTerms(where);
+if options.Submit
+    [b, submitted] = ndi.cloud.api.datasets.submitTermSuggestion( ...
+        options.CloudDatasetId, sub, 'ConfirmNoPHI', options.ConfirmNoPHI);
+    if ~b
+        filed = '';
+        if ~isempty(submitted.id)
+            filed = sprintf(' NDI Cloud stored it as %s and filed %d issue(s) before failing: %s.', ...
+                submitted.id, numel(submitted.issues), strjoin({submitted.issues.url}, ', '));
+        end
+        error('ndi:v2:suggestTerms:submitFailed', ...
+            'NDI Cloud did not file the term suggestion (HTTP %d): %s.%s Not retried.', ...
+            submitted.status, submitted.error, filed);
+    end
+end
 end

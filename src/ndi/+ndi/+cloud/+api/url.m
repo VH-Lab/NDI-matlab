@@ -137,6 +137,10 @@ function url = url(endpointName, options)
         endpointMap("submit_feedback")                = "/feedback";
         endpointMap("delete_feedback")                = "/feedback/{feedbackId}";
 
+        % Term-suggestion relay (ndi-cloud-node#177, manuals/term-suggestion-relay.md):
+        % staged terms and bindings, filed as did-schema issues by NDI Cloud.
+        endpointMap("submit_term_suggestion")         = "/datasets/{datasetId}/term-suggestions";
+
         % Admin endpoints (ndi-cloud-node admin.router.ts). The server answers
         % 403 unless the caller's account has isAdmin set. The optional search
         % and paging query parameters (q, page, limit) of the list endpoints
