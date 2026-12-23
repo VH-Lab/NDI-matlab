@@ -176,14 +176,16 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifyEqual({b.per_row.id}, {a.per_row.id});
         end
 
-        function testAPlateOrACohortWaitsForThePlacementQuestion(testCase)
-            % The writer refuses a new entity keyed by its session unless the
-            % same call places it in that session (writer spec Q1/Q5, NOT
-            % decided: the session-index question). A plate (material entity)
-            % or a cohort (Group) cannot state "participates in" (its binding
-            % takes organisms, cell cultures and devices), so on its own
-            % neither can be written yet. The preview says so, row by row,
-            % and writes nothing.
+        function testAPlateIsPlacedByItsSessionAndACohortByItsMembers(testCase)
+            % Writer spec Q1/Q5, answered by [time places statements,
+            % participation places entities] (Jess Haley, 2026-12-22;
+            % VH-Lab/NDI-matlab#1470): a session-keyed entity row writes its
+            % `participates in` relation to its session, so the two plates
+            % and the patch of LB alone are placed by their rows; a cohort
+            % (Group) writes none, and is placed through the memberships the
+            % same call writes. These rows hold no `member of` yet (stage 6,
+            % a later slice of VH-Lab/NDI-matlab#1463), so the cohort alone
+            % is reported, row by row, and nothing is written.
             testCase.needDatabase();
             db = testCase.newDb('haley.sqlite');
             [sessions, S, strains] = fixtureTables();
@@ -194,9 +196,14 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifyFalse(r.committed);
             testCase.verifyEqual(db.count(), 0, 'a preview writes nothing');
             notPlaced = r.refusals(strcmp({r.refusals.code}, 'not placed'));
-            testCase.verifyNumElements(notPlaced, 4, ...
-                'two plates, the patch of LB alone and the cohort');
+            testCase.verifyNumElements(notPlaced, 1, 'the cohort, which has no member of rows yet');
             testCase.verifyEqual(unique({notPlaced.column}), {'session'});
+            testCase.verifySubstring(notPlaced(1).sentence, 'members');
+            plates = r.per_row(strcmp({r.per_row.label}, 'concentration_assayPlate0011') | ...
+                strcmp({r.per_row.label}, 'ecoli_plate0042') | strcmp({r.per_row.label}, 'ecoli_plate0042_patch0001'));
+            testCase.verifyNumElements(plates, 3);
+            testCase.verifyEqual(cellfun(@numel, {plates.documents}), [2 2 2], ...
+                'each plate and the LB patch: the entity and its participates in');
             testCase.verifyEqual(sum([out.groups.count]), numel(r.refusals));
             testCase.verifyTrue(isfile(f));
             testCase.verifySubstring(fileread(f), 'not placed');

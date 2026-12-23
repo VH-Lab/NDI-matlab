@@ -149,6 +149,52 @@ classdef did2sqlite < ndi.database
             ids = obj.db.sessionMembers(char(sessionId));
         end % sessionMembers()
 
+        function ids = unitsOf(obj, idOrDoc)
+            % UNITSOF - every study, session and epoch a document is in (sorted cellstr)
+            %
+            % IDS = UNITSOF(OBJ, ID_OR_DOC): its sessions, its direct
+            % epochs and studies and, upward, every study a session or an
+            % epoch among them is part of, computed by DID-matlab's
+            % did2.database.sqlitedb/unitsOf, never stored (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-22 [time
+            % places statements, participation places entities]; the cache
+            % is VH-Lab/DID-matlab#727). Errors with
+            % NDI:did2sqlite:noUnitIndex on a DID-matlab without it.
+            obj.requireUnitIndex('unitsOf');
+            ids = obj.db.unitsOf(obj.idOf(idOrDoc));
+        end % unitsOf()
+
+        function ids = unitMembers(obj, unitId)
+            % UNITMEMBERS - the ids of the documents in a study, a session or an epoch (sorted cellstr)
+            %
+            % IDS = UNITMEMBERS(OBJ, UNIT_ID): the filter a dataset-wide read
+            % applies for that unit ([NDI reads by dataset, with units as
+            % filters], Jess Haley, 2026-12-22), from DID-matlab's
+            % did2.database.sqlitedb/unitMembers: for a session its members
+            % (sessionMembers), for an epoch the documents placed in it (not
+            % every document of its session), for a study its direct members
+            % and every member of a session or an epoch that is part of it.
+            obj.requireUnitIndex('unitMembers');
+            ids = obj.db.unitMembers(char(unitId));
+        end % unitMembers()
+
+        function tf = hasUnitIndex(obj)
+            % HASUNITINDEX - does the open did2 database keep the epoch and study cache?
+            tf = ismethod(obj.db, 'unitMembers') && ismethod(obj.db, 'unitsOf');
+        end % hasUnitIndex()
+
+        function requireUnitIndex(obj, what)
+            % REQUIREUNITINDEX - error unless the open did2 database keeps the epoch and study cache
+            % (DID-matlab's sqlitedb with unitMembers and unitsOf,
+            % VH-Lab/DID-matlab#727); WHAT names what was asked for. Public:
+            % ndi.dataset/filteredSearch checks every database it reads
+            if ~obj.hasUnitIndex()
+                error('NDI:did2sqlite:noUnitIndex', ...
+                    ['%s needs the epoch and study membership cache of did2.database.sqlitedb ' ...
+                     '(DID-matlab V2, VH-Lab/DID-matlab#727); this DID-matlab has none.'], what);
+            end
+        end % requireUnitIndex
+
         function rows = sessionMembership(obj)
             % SESSIONMEMBERSHIP - every (session_id, document_id, via) row of the session index
             obj.requireSessionIndex('sessionMembership');

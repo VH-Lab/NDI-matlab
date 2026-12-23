@@ -560,6 +560,25 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % translation layer for both layouts with counts by layout").
             % Nothing is counted unless COUNTS is asked for.
             %
+            % THE SESSION VIEW OF ITS DATASET. NDI reads by dataset, and a
+            % session is a filter over it (did-schema
+            % did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+            % 2026-12-22 [NDI reads by dataset, with units as filters]:
+            % "`ndi.session.database_search` keeps its signature as the
+            % session-filtered view"). On a v2 database this search IS the
+            % dataset's search filtered to this session:
+            % ndi.dataset/database_search(Q, 'Session', <this id>) applies
+            % the same restriction (the session index, did2
+            % `member_of_session`, which holds what is placed in the
+            % session's epochs too: membership passes upward). A session
+            % opened from its dataset searches the dataset's database; a
+            % session opened from its own folder (local work) or a LINKED
+            % session searches the database in its folder. The documents of
+            % the dataset that are in no session of it (a person, a study,
+            % a strain nothing in the session uses) are reached through the
+            % dataset: DATABASE_SEARCH_WITH_DATASET, or
+            % ndi.dataset/database_search with no filter.
+            %
             arguments
                 ndi_session_obj (1,1) ndi.session
                 searchparameters {mustBeA(searchparameters,{'ndi.query','did.query'})}

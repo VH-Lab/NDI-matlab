@@ -8,10 +8,14 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   stages are tested without a database (and the same cases port to
 %   NDI-python). The term registry is a handful of terms; unit factors are
 %   gram 1, milligram 0.001 and kilogram 1000. Person (NCIT:C25190),
-%   Organism Strain (NCIT:C14419) and Product (schema:Product) are the dataset-level kinds
-%   (ctx.datasetKeyed, with organisms, sessions and epochs). A session's members are the entities a
-%   stored placing relation (participates in, or part of) names as child
-%   with the session as parent. STAGED (optional) is the database's
+%   Organism Strain (NCIT:C14419), Product (schema:Product) and Study
+%   (NCIT:C63536) are the dataset-level kinds (ctx.datasetKeyed, with
+%   organisms, sessions and epochs). A session's members are the entities a
+%   stored placing relation (participates in, part of, or isPartOf) names as
+%   child with the session as parent, and, upward, with an epoch of the
+%   session as parent; a group is in its members' sessions (ctx.sessionsOf). ctx.participation is the
+%   `participates in` relation template (ndi.v2.writer.kindSpec, read from
+%   the loaded class files) a session-keyed entity row writes. STAGED (optional) is the database's
 %   staged-term list ctx.stagedTerms returns (a struct array: label,
 %   definition); ctx.similar ranks the registry's terms with
 %   ndi.v2.writer.similarTerms, "body mass" being a synonym of Body Weight.
@@ -63,6 +67,12 @@ ctx.canonicalUnit = @(t) canonicalUnit(t);
 ctx.unitFactor = @(t) unitFactor(t);
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body);
 ctx.placing = {'RO:0000056', 'BFO:0000050'};
+ctx.sessionsOf = @(id) sessionsOf(store, id);
+ctx.participation = ndi.v2.writer.kindSpec('relation', 'participates in');
+ctx.groupTypes = {'NCIT:C43359'};
+ctx.membership = 'RO:0002350';
+ctx.epochType = 'EMPTY:0000383';
+ctx.epochPlacing = {'schema:isPartOf'};
 ctx.datasetKeyed = datasetKeyed();
 ctx.fileUid = @(f) ['f' repmat('0', 1, 15) '_' repmat('0', 1, 16)];
 ctx.now = '2026-12-21T10:00:00.000Z';
@@ -70,7 +80,8 @@ ctx.by = 'tester';
 end
 
 function n = datasetKeyed()
-n = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C25190', 'NCIT:C14419', 'schema:Product'};
+n = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C25190', 'NCIT:C14419', 'schema:Product', ...
+    'NCIT:C63536'};
 end
 
 function out = findLocal(store, local, sid)
@@ -97,17 +108,31 @@ for k = 1:numel(ks)
 end
 end
 
-function s = sessionsOf(store, id)
+function s = sessionsOf(store, id, depth)
+% the parents of ID's placing relations, and upward their parents (an entity
+% that participates in an epoch is in the epoch's session)
+if nargin < 3
+    depth = 0;
+end
 s = {};
+if depth > 3
+    return;
+end
 ks = keys(store);
 for k = 1:numel(ks)
     b = store(ks{k});
     if strcmp(b.document_class.class_name, 'directed_relation') && ...
-            any(strcmp(b.relation.node, {'RO:0000056', 'BFO:0000050'})) && ...
+            any(strcmp(b.relation.node, {'RO:0000056', 'BFO:0000050', 'schema:isPartOf'})) && ...
             strcmp(edge(b, 'child_id'), id)
-        s{end+1} = edge(b, 'parent_id'); %#ok<AGROW>
+        p = edge(b, 'parent_id');
+        s = [s, {p}, sessionsOf(store, p, depth + 1)]; %#ok<AGROW>
+    elseif strcmp(b.document_class.class_name, 'directed_relation') && ...
+            strcmp(b.relation.node, 'RO:0002350') && strcmp(edge(b, 'parent_id'), id)
+        % a group follows its members
+        s = [s, sessionsOf(store, edge(b, 'child_id'), depth + 1)]; %#ok<AGROW>
     end
 end
+s = unique(s, 'stable');
 end
 
 function id = edge(b, name)

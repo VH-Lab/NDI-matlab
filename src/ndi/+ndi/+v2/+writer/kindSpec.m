@@ -35,7 +35,10 @@ function spec = kindSpec(kind, varargin)
 %   (ndi.v2.writer.datasetKeyedTypes: session_less_kinds, strains and
 %   products;
 %   [dataset-level entities are keyed by dataset], Jess Haley, 2026-12-21);
-%   every other type has a `session` column.
+%   every other type has a `session` column, and (but a Group) an optional
+%   `epoch` column: the row writes `participates in` from the entity to its
+%   session, or to that epoch of it (writer spec Q5; [time places
+%   statements, participation places entities], Jess Haley, 2026-12-22).
 %
 %   Builder's choice: `data_type`, `source_data_type` and `external` are
 %   derived (left out).
@@ -74,8 +77,11 @@ switch spec.kind
             spec.fixed(end+1) = struct('path', 'entity_type', 'value', t);
             spec.datasetKeyed = any(strcmp(t.node, ndi.v2.writer.datasetKeyedTypes(c.schemaPath)));
             copts.session = ~spec.datasetKeyed;
+            % a group is placed by its members, never by an epoch column
+            copts.epoch = copts.session && ~strcmp(t.node, 'NCIT:C43359');
         else
             copts.session = true;
+            copts.epoch = true;
         end
     case 'statement'
         spec.className = char(a.direction);

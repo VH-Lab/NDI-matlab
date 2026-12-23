@@ -1149,21 +1149,63 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             end
         end % database_rm
 
-        function [ndi_document_obj, counts] = database_search(ndi_dataset_obj, searchparameters)
+        function [ndi_document_obj, counts] = database_search(ndi_dataset_obj, searchparameters, options)
             % DATABASE_SEARCH - Search for an ndi.document in a database of an ndi.dataset object
             %
-            % NDI_DOCUMENT_OBJ = DATABASE_SEARCH(NDI_DATASET_OBJ, SEARCHPARAMETERS)T
+            % NDI_DOCUMENT_OBJ = DATABASE_SEARCH(NDI_DATASET_OBJ, SEARCHPARAMETERS)
             %
-            % Given search parameters, which is an ndi.query object, the database associated
-            % with the ndi.dataset object NDI_DATASET_OBJ is searched.
+            % Given search parameters, which is an ndi.query object, the whole
+            % dataset is searched: the dataset's database and the database of
+            % every LINKED session. Matches are returned in a cell list
+            % NDI_DOCUMENT_OBJ.
             %
-            % Matches are returned in a cell list NDI_DOCUMENT_OBJ.
+            % NDI_DOCUMENT_OBJ = DATABASE_SEARCH(..., 'Study', ID, 'Session', ID, 'Epoch', ID)
+            % keeps only the documents in that study, session or epoch
+            % (did-schema did_v2_go_forward_class_audit.md, Decided by Jess
+            % Haley, 2026-12-22 [NDI reads by dataset, with units as
+            % filters]: "NDI searches the dataset, with study, session and
+            % epoch as filters served by a membership cache"). Each takes an
+            % id or a list of ids (a document passes when it is in any of
+            % them); the filters given are combined with AND. Membership is
+            % DID-matlab's cache (VH-Lab/DID-matlab#727): a session filter is
+            % the session index (did2 `member_of_session`, the restriction
+            % ndi.session/database_search applies); an epoch or a study
+            % filter is did2.database.sqlitedb/unitMembers, across a linked
+            % session's database too (ndi.v2.unitMemberIds). MEMBERSHIP
+            % PASSES UPWARD ONLY ([time places statements, participation
+            % places entities]): a document placed in an epoch is in the
+            % epoch's session and in every study the session is part of; a
+            % document of a session is in none of its epochs. The upward
+            % closure is computed when read, never stored.
+            %
+            % On a v1 (not did2) dataset, 'Session' is base.session_id, as a
+            % v1 session searches; 'Study' and 'Epoch' error with
+            % NDI:dataset:noUnitIndex, since a v1 database keeps no such
+            % membership. With no filter the search is exactly as before.
             %
             % [NDI_DOCUMENT_OBJ, COUNTS] = DATABASE_SEARCH(...) also returns
             % the matches counted by layout (ndi.v2.layoutCounts), as
             % ndi.session/database_search does.
             %
-            % See also: ndi.dataset/database_add(), ndi.dataset/database_rm()
+            % See also: ndi.dataset/database_add(), ndi.dataset/database_rm(),
+            % ndi.session/database_search(), ndi.v2.unitMemberIds
+            arguments
+                ndi_dataset_obj (1,1) ndi.dataset
+                searchparameters
+                options.Study = {}
+                options.Session = {}
+                options.Epoch = {}
+            end
+            f = struct('Study', {idList(options.Study, 'Study')}, ...
+                'Session', {idList(options.Session, 'Session')}, ...
+                'Epoch', {idList(options.Epoch, 'Epoch')});
+            if ~isempty(f.Study) || ~isempty(f.Session) || ~isempty(f.Epoch)
+                ndi_document_obj = ndi_dataset_obj.filteredSearch(searchparameters, f);
+                if nargout > 1
+                    counts = ndi.v2.layoutCounts(ndi_document_obj);
+                end
+                return;
+            end
             ndi_document_obj = ndi_dataset_obj.session.database.search(searchparameters);
             open_linked_sessions(ndi_dataset_obj);
             match = find([ndi_dataset_obj.session_info.is_linked]);
@@ -1334,6 +1376,35 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
         end % document_session()
 
     end % methods
+
+    methods (Static, Hidden)
+        function q = anyQuery(qs)
+            % ANYQUERY - the OR of a cell of queries, nested log2(N) deep
+            while numel(qs) > 1
+                n = floor(numel(qs) / 2);
+                nx = cell(1, ceil(numel(qs) / 2));
+                for i = 1:n
+                    nx{i} = qs{2*i - 1} | qs{2*i};
+                end
+                if mod(numel(qs), 2)
+                    nx{end} = qs{end};
+                end
+                qs = nx;
+            end
+            q = qs{1};
+        end % anyQuery()
+
+        function docs = onceEach(docs)
+            % ONCEEACH - each document once, by id, in the order first found
+            if isempty(docs)
+                docs = {};
+                return;
+            end
+            ids = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
+            [~, first] = unique(ids, 'stable');
+            docs = docs(sort(first));
+        end % onceEach()
+    end
 
     methods (Static)
         function [new_docs] = repairDatasetSessionInfo(ndi_dataset_obj, doc, options)
@@ -1745,6 +1816,87 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % V2DB - the dataset's did2.database.sqlitedb
             db = ndi_dataset_obj.session.database.db;
         end % v2Db()
+
+        function docs = filteredSearch(ndi_dataset_obj, searchparameters, f)
+            % FILTEREDSEARCH - DATABASE_SEARCH with study, session and epoch filters
+            %
+            % DOCS = FILTEREDSEARCH(NDI_DATASET_OBJ, SEARCHPARAMETERS, F): F
+            % holds the cellstrs Study, Session and Epoch (at least one not
+            % empty). Every database the dataset reads (its own, then each
+            % linked session's) is searched: once with a session filter
+            % alone, once per 200 ids an epoch or study filter lets through
+            % otherwise. A document found in two of them is returned once.
+            % See DATABASE_SEARCH.
+            open_linked_sessions(ndi_dataset_obj);
+            dbs = {ndi_dataset_obj.session.database};
+            sids = {''};
+            match = find([ndi_dataset_obj.session_info.is_linked]);
+            for i = 1:numel(match)
+                dbs{end+1} = ndi_dataset_obj.session_array(match(i)).session.database; %#ok<AGROW>
+                sids{end+1} = char(ndi_dataset_obj.session_array(match(i)).session_id); %#ok<AGROW>
+            end
+            v2 = all(cellfun(@(d) isa(d, 'ndi.database.implementations.database.did2sqlite'), dbs));
+            if ~v2
+                if ~isempty(f.Study) || ~isempty(f.Epoch)
+                    error('NDI:dataset:noUnitIndex', ['Dataset %s is not a v2 dataset: a v1 ' ...
+                        'database keeps no study or epoch membership, so Study and Epoch ' ...
+                        'cannot filter it.'], ndi_dataset_obj.id());
+                end
+                q = searchparameters & ndi.dataset.anyQuery(cellfun(@(s) ...
+                    ndi.query('base.session_id', 'exact_string', s), f.Session, 'UniformOutput', false));
+                docs = {};
+                for k = 1:numel(dbs)
+                    docs = [docs, reshape(dbs{k}.search(q), 1, [])]; %#ok<AGROW>
+                end
+                docs = ndi.dataset.onceEach(docs);
+                return;
+            end
+            % the epoch and study filters: the ids each database lets through
+            restricted = false(1, numel(dbs));
+            allowed = repmat({cell(1, 0)}, 1, numel(dbs));
+            for kind = {'Study', 'Epoch'}
+                if isempty(f.(kind{1}))
+                    continue;
+                end
+                for k = 1:numel(dbs)
+                    dbs{k}.requireUnitIndex(['ndi.dataset/database_search ' kind{1}]);
+                end
+                stores = struct('sessionId', sids, ...
+                    'unitMembers', cellfun(@(d) @(u) d.unitMembers(u), dbs, 'UniformOutput', false), ...
+                    'sessionMembers', cellfun(@(d) @(s) d.sessionMembers(s), dbs, 'UniformOutput', false));
+                these = ndi.v2.unitMemberIds(stores, f.(kind{1}));
+                for k = 1:numel(dbs)
+                    if restricted(k)
+                        allowed{k} = reshape(intersect(allowed{k}, these{k}), 1, []);
+                    else
+                        allowed{k} = these{k};
+                    end
+                end
+                restricted(:) = true;
+            end
+            % the session filter: the session index, as ndi.session/database_search reads it
+            if isempty(f.Session)
+                restrict = @(q) ndi.database.implementations.database.did2sqlite.toDid2Query(q);
+            else
+                restrict = @(q) ndi.database.implementations.database.did2sqlite.toDid2Query(q) ...
+                    & did2.query('', 'member_of_session', f.Session);
+            end
+            docs = {};
+            for k = 1:numel(dbs)
+                if ~restricted(k)
+                    docs = [docs, reshape(dbs{k}.search(restrict(searchparameters)), 1, [])]; %#ok<AGROW>
+                    continue;
+                end
+                ids = allowed{k};
+                for c = 1:200:numel(ids)
+                    part = ids(c:min(c + 199, numel(ids)));
+                    q = searchparameters & ndi.dataset.anyQuery(cellfun(@(i) ...
+                        ndi.v2.idQuery('exact_string', i, ''), part, 'UniformOutput', false));
+                    docs = [docs, reshape(dbs{k}.search(restrict(q)), 1, [])]; %#ok<AGROW>
+                end
+            end
+            docs = ndi.dataset.onceEach(docs);
+        end % filteredSearch()
 
         function sids = homeSessionIds(ndi_dataset_obj, docs, sids, stored)
             % HOMESESSIONIDS - the session each document is added through or removed through
@@ -2221,4 +2373,20 @@ arguments
     b
 end
 if tf, out = a; else, out = b; end
+end
+
+function ids = idList(x, name)
+% an id or a list of ids, as a 1xN cellstr ({} for none)
+if isempty(x)
+    ids = {};
+    return;
+end
+if ischar(x) || isstring(x)
+    ids = cellstr(x);
+elseif iscell(x) && all(cellfun(@(e) ischar(e) || isstring(e), x))
+    ids = cellfun(@char, x, 'UniformOutput', false);
+else
+    error('NDI:dataset:badFilter', '%s takes an id or a list of ids.', name);
+end
+ids = reshape(ids(~cellfun(@isempty, ids)), 1, []);
 end

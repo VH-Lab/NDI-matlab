@@ -14,9 +14,11 @@ classdef TestWriterPlan < matlab.unittest.TestCase
 %   links], [a retraction lists its dependents] (2026-12-20), [a row
 %   attaches a file with an @file column], [dataset-level entities are keyed
 %   by dataset], [order is never part of a relation key] (2026-12-21), all
-%   Jess Haley. The interim Q1
-%   rule (a new session-keyed entity must be placed by the same call) is the
-%   spec's recommendation, not a decision.
+%   Jess Haley. Placement (writer spec Q1/Q5) follows [time places
+%   statements, participation places entities] (Jess Haley, 2026-12-22): a
+%   session-keyed entity row writes `participates in` to its session, or to
+%   the epoch its `epoch` column names; a group is placed through its
+%   members; a new session-keyed entity nothing places is refused.
 %
 %   Staged terms (spec section 10): a term the registry does not hold
 %   passes only when the call stages it, is written as {node: "", name:
@@ -67,6 +69,11 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyTrue(any(strcmp({spec.lists.name}, 'global_identifiers')), 'a list is a second sheet');
             g = ndi.v2.writer.kindSpec('entity', 'Group');
             testCase.verifyTrue(any(strcmp({g.main.path}, 'session')), 'a group is keyed by its owning session');
+            testCase.verifyFalse(any(strcmp({g.main.path}, 'epoch')), 'a group is placed by its members');
+            m = ndi.v2.writer.kindSpec('entity', 'material entity');
+            testCase.verifyEqual({m.main(3:5).path}, {'local_identifier', 'session', 'epoch'}, ...
+                'a session-keyed entity: its key, its session, and the epoch it may take part in');
+            testCase.verifyFalse(m.main(5).required, 'the epoch is optional');
             [T, info] = ndi.entity.template('organism');
             testCase.verifyEqual(T.Properties.VariableNames, cols);
             testCase.verifyEqual(T.Properties.UserData.ndi_writer_spec.fixed(1).value.node, 'COB:0000022');
@@ -250,11 +257,20 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
             r = testCase.plan(part('products', prod, items));
             testCase.verifyEqual(r.outcomes.unchanged, 1, 'one product across the dataset');
-            % a study stays keyed by its owning session: whether a study is
-            % dataset-level is open (Waltham-Data-Science/did-schema#610)
+            % a study is dataset-level ([the four experimental units], Jess
+            % Haley, 2026-12-22): keyed by dataset, with no session column
+            testCase.verifyTrue(any(strcmp(ndi.v2.writer.datasetKeyedTypes(getenv('DID_SCHEMA_PATH')), ...
+                'NCIT:C63536')), 'Study is dataset-keyed');
             study = ndi.v2.writer.kindSpec('entity', 'Study');
-            testCase.verifyFalse(study.datasetKeyed);
-            testCase.verifyTrue(any(strcmp({study.main.path}, 'session')));
+            testCase.verifyTrue(study.datasetKeyed);
+            testCase.verifyFalse(any(strcmp({study.main.path}, 'session')), 'no session column');
+            study.fixed(1).value = struct('node', 'NCIT:C63536', 'name', 'Study');
+            st = sheet('main', {'local_identifier', 'name'}, {'study_1', 'Food search'});
+            [r, w] = testCase.plan(part('studies', study, st));
+            testCase.verifyEmpty(r.refusals, 'no session and no placing document are needed');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(part('studies', study, st));
+            testCase.verifyEqual(r.outcomes.unchanged, 1, 'one study across the dataset');
         end
 
         function testARetractionListsItsDependents(testCase)
@@ -803,6 +819,132 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEqual(r.per_row(1).documents, {bid, sid});
             fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
         end
+
+        function testASessionColumnWritesTheParticipationThatPlacesIt(testCase)
+            % writer spec Q5, [time places statements, participation places
+            % entities] (Jess Haley, 2026-12-22): "`participates in` a
+            % session or an epoch, for any entity". A plate (a material
+            % entity) is written with its participates in relation to its
+            % session, the row's second document, and found there again.
+            testCase.seedSessionsAndEpoch();
+            mat = ndi.v2.writer.kindSpec('entity', 'material entity');
+            p = sheet('main', {'local_identifier', 'session', 'name'}, {'plate_1', 'day_1', 'Plate 1'});
+            [r, w] = testCase.plan(part('plates', mat, p));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 1, 'one row');
+            testCase.verifyNumElements(w.adds, 2, 'the plate and its participation');
+            rel = w.adds{2};
+            testCase.verifyEqual(rel.relation.node, 'RO:0000056');
+            testCase.verifyEqual(edgeOf(rel, 'child_id'), w.adds{1}.id);
+            testCase.verifyEqual(edgeOf(rel, 'parent_id'), testCase.idOfLocal('day_1'));
+            testCase.verifyEqual(r.per_row(1).documents, {w.adds{1}.id, rel.id});
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            [r, w] = testCase.plan(part('plates', mat, p));
+            testCase.verifyEqual(r.outcomes.unchanged, 1, 'found in its session again');
+            testCase.verifyEmpty(w.adds);
+            % a participates in row of the call is not written twice
+            p2 = sheet('main', {'local_identifier', 'session', 'name'}, {'plate_2', 'day_1', 'Plate 2'});
+            pin = ndi.v2.writer.kindSpec('relation', 'participates in');
+            rr = sheet('main', {'child', 'child_session', 'parent'}, {'plate_2', 'day_1', 'day_1'});
+            [r, w] = testCase.plan([part('plates', mat, p2), part('relations', pin, rr)]);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 2, 'the plate and the one relation its row of the call states');
+        end
+
+        function testAnEpochColumnPlacesTheEntityInTheEpoch(testCase)
+            % an entity may participate directly in an epoch; it is then in
+            % the epoch's session too (membership passes upward)
+            testCase.seedSessionsAndEpoch();
+            mat = ndi.v2.writer.kindSpec('entity', 'material entity');
+            p = sheet('main', {'local_identifier', 'session', 'epoch', 'name'}, {'plate_3', 'day_1', 'ep_1', 'Plate 3'});
+            [r, w] = testCase.plan(part('plates', mat, p));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(edgeOf(w.adds{2}, 'parent_id'), testCase.idOfLocal('ep_1'), ...
+                'the participation goes to the epoch');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(part('plates', mat, p));
+            testCase.verifyEqual(r.outcomes.unchanged, 1, 'found in the session, through its epoch');
+            % an epoch of another session, or an entity that is no epoch, is refused
+            p.cells(1, :) = {'plate_4', 'day_2', 'ep_1', 'Plate 4'};
+            [r, w] = testCase.plan(part('plates', mat, p));
+            testCase.verifyEqual(r.refusals(1).code, 'epoch not in session');
+            testCase.verifyEqual(r.refusals(1).column, 'epoch');
+            testCase.verifyEmpty(w.adds);
+            p.cells(1, :) = {'plate_5', 'day_1', 'mouse_0001', 'Plate 5'};
+            r = testCase.plan(part('plates', mat, p));
+            testCase.verifyEqual(r.refusals(1).code, 'not an epoch');
+            % an epoch new in the call, made part of the session by isPartOf
+            epo = ndi.v2.writer.kindSpec('entity', 'recording epoch');
+            ipo = ndi.v2.writer.kindSpec('relation', 'isPartOf');
+            p.cells(1, :) = {'plate_6', 'day_1', 'ep_2', 'Plate 6'};
+            r = testCase.plan([part('epochs', epo, sheet('main', {'local_identifier'}, {'ep_2'})), ...
+                part('in', ipo, sheet('main', {'child', 'parent'}, {'ep_2', 'day_1'})), part('plates', mat, p)]);
+            testCase.verifyEmpty(r.refusals);
+        end
+
+        function testAGroupIsPlacedByItsMembers(testCase)
+            % writer spec Q1, [time places statements, participation places
+            % entities]: "a group follows its members". A cohort writes no
+            % participation of its own; it is placed by a `member of` row
+            % of the same call whose member is placed in the cohort's session.
+            testCase.seedSessionsAndEpoch();
+            grp = ndi.v2.writer.kindSpec('entity', 'Group');
+            mem = ndi.v2.writer.kindSpec('relation', 'member of');
+            pin = ndi.v2.writer.kindSpec('relation', 'participates in');
+            g = sheet('main', {'local_identifier', 'session', 'name'}, {'cohort_A', 'day_1', 'Cohort A'});
+            m = sheet('main', {'child', 'parent', 'parent_session'}, ...
+                {'mouse_0001', 'cohort_A', 'day_1'; 'mouse_0002', 'cohort_A', 'day_1'});
+            r = testCase.plan([part('groups', grp, g), part('members', mem, m)]);
+            testCase.verifyEqual(r.refusals(1).code, 'not placed', 'no member is in day_1');
+            testCase.verifySubstring(r.refusals(1).sentence, 'members');
+            pm = sheet('main', {'child', 'parent'}, {'mouse_0001', 'day_1'});
+            [r, w] = testCase.plan([part('groups', grp, g), part('members', mem, m), part('in', pin, pm)]);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 4, 'the cohort, two memberships, one participation');
+            gid = w.adds{1}.id;
+            own = cellfun(@(b) strcmp(b.document_class.class_name, 'directed_relation') && ...
+                strcmp(b.relation.node, 'RO:0000056') && strcmp(edgeOf(b, 'child_id'), gid), w.adds);
+            testCase.verifyFalse(any(own), 'a group writes no participation of its own');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan([part('groups', grp, g), part('members', mem, m), part('in', pin, pm)]);
+            testCase.verifyEqual(r.outcomes.unchanged, 4, 'the cohort is found in its members'' session');
+            % a stored member placed in the session places a new group
+            g.cells(1, :) = {'cohort_B', 'day_1', 'Cohort B'};
+            m2 = sheet('main', {'child', 'parent', 'parent_session'}, {'mouse_0001', 'cohort_B', 'day_1'});
+            r = testCase.plan([part('groups', grp, g), part('members', mem, m2)]);
+            testCase.verifyEmpty(r.refusals);
+        end
+
+        function testAnEntityStoredWithoutItsParticipationGetsIt(testCase)
+            % an entity written before its participation (placed then by a
+            % containment relation) gets the relation on a re-run, as a new
+            % version of the row that writes only the relation
+            testCase.seedSessionsAndEpoch();
+            mat = ndi.v2.writer.kindSpec('entity', 'material entity');
+            po = ndi.v2.writer.kindSpec('relation', 'part of');
+            p = sheet('main', {'local_identifier', 'session', 'name'}, {'plate_L', 'day_1', 'Plate L'});
+            [~, w] = testCase.plan(part('plates', mat, p));
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, struct('adds', {w.adds(1)}, ...
+                'updates', w.updates, 'retracts', w.retracts));
+            [~, w2] = testCase.plan(part('placing', po, sheet('main', {'child_id', 'parent'}, ...
+                {w.adds{1}.id, 'day_1'})));
+            testCase.assertNumElements(w2.adds, 1);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w2);
+            r = testCase.plan(part('plates', mat, p));
+            testCase.verifyEqual(r.refusals(1).code, 'no reason', 'a new version needs a reason');
+            [r, w] = testCase.plan(part('plates', mat, p), 'Reason', 'placed by participation');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.per_row(1).outcome, 'new version');
+            testCase.verifyEqual(r.per_row(1).changed(1).path, '@participation');
+            testCase.verifyEmpty(w.updates, 'the plate itself is not versioned');
+            testCase.verifyNumElements(w.adds, 1);
+            testCase.verifyEqual(w.adds{1}.relation.node, 'RO:0000056');
+            % Mode create writes the participation of a new row too
+            p.cells(1, :) = {'plate_7', 'day_1', 'Plate 7'};
+            [r, w] = testCase.plan(part('plates', mat, p), 'Mode', 'create');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 2);
+        end
     end
 
     methods
@@ -819,6 +961,31 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.assertEmpty(r.refusals);
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
         end
+
+        function seedSessionsAndEpoch(testCase)
+            % sessions day_1 and day_2, mice 0001 and 0002, epoch ep_1 part of day_1
+            ses = ndi.v2.writer.kindSpec('entity', 'Session');
+            org = ndi.v2.writer.kindSpec('entity', 'organism');
+            epo = ndi.v2.writer.kindSpec('entity', 'recording epoch');
+            ipo = ndi.v2.writer.kindSpec('relation', 'isPartOf');
+            [r, w] = testCase.plan([part('sessions', ses, sheet('main', {'local_identifier'}, {'day_1'; 'day_2'})), ...
+                part('mice', org, sheet('main', {'local_identifier'}, {'mouse_0001'; 'mouse_0002'})), ...
+                part('epochs', epo, sheet('main', {'local_identifier'}, {'ep_1'})), ...
+                part('in', ipo, sheet('main', {'child', 'parent'}, {'ep_1', 'day_1'}))]);
+            testCase.assertEmpty(r.refusals);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+        end
+
+        function id = idOfLocal(testCase, local)
+            id = '';
+            ks = keys(testCase.Store);
+            for k = 1:numel(ks)
+                b = testCase.Store(ks{k});
+                if isfield(b, 'local_identifier') && strcmp(b.local_identifier, local)
+                    id = ks{k};
+                end
+            end
+        end
     end
 end
 
@@ -828,4 +995,13 @@ end
 
 function p = part(label, spec, sheets)
 p = struct('label', label, 'spec', spec, 'sheets', sheets);
+end
+
+function id = edgeOf(b, name)
+id = '';
+for k = 1:numel(b.depends_on)
+    if strcmp(b.depends_on(k).name, name)
+        id = b.depends_on(k).document_id;
+    end
+end
 end
