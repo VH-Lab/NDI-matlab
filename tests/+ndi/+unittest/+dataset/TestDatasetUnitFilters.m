@@ -16,7 +16,13 @@ classdef TestDatasetUnitFilters < matlab.unittest.TestCase
 %   imported with its study, session, subjects, epochs and recordings, every
 %   session ingested. What the cache says is read from the dataset's own
 %   did2.database.sqlitedb (unitMembers), and the filtered searches are
-%   checked against it and against ndi.session/database_search.
+%   checked against it and against ndi.session/database_search. So that no
+%   case depends on what the Haley import happens to write, the fixture adds,
+%   through the v2 writer (ndi.v2.batch, one commit): a study the session is
+%   part of, a recording epoch part of the session, a worm that participates
+%   in the epoch, an observation of the worm framed by the epoch, and a
+%   person nothing links to (addUnits); the epoch and study filters are
+%   checked to return exactly what that places.
 %
 %   UNVERIFIED: written without MATLAB; CI is the first place these run.
 %   Filtered when did2.build, the unit cache or a v2 schema is missing.
@@ -27,6 +33,7 @@ classdef TestDatasetUnitFilters < matlab.unittest.TestCase
         Dataset
         Db          % the dataset's did2.database.sqlitedb, read for what the cache says
         SessionId
+        Added       % the documents the fixture adds through the v2 writer, by role (addUnits)
     end
 
     methods (TestClassSetup)
@@ -53,6 +60,7 @@ classdef TestDatasetUnitFilters < matlab.unittest.TestCase
             [~, ids] = testCase.Dataset.session_list();
             testCase.assertNumElements(ids, 1);
             testCase.SessionId = ids{1};
+            testCase.Added = testCase.addUnits();
             testCase.Db = did2.database.sqlitedb(fullfile(testCase.Path, '.ndi', ...
                 ndi.database.implementations.database.did2sqlite.DEFAULTFILENAME()));
             testCase.addTeardown(@() testCase.Db.close());
@@ -84,7 +92,8 @@ classdef TestDatasetUnitFilters < matlab.unittest.TestCase
             % session through its dataset
             ids = testCase.visible(testCase.Db.allIds());
             none = ids(cellfun(@(i) isempty(testCase.Db.sessionsOf(i)), ids));
-            testCase.assumeNotEmpty(none, 'every document of the fixture is in its session');
+            testCase.verifyTrue(any(strcmp(none, testCase.Added.person)), ...
+                'the person the fixture adds is in no session');
             S = testCase.Dataset.open_session(testCase.SessionId);
             testCase.verifyEmpty(intersect(none, idsOf(S.database_search(allQuery()))), ...
                 'the session view holds only what is in the session');
@@ -94,10 +103,13 @@ classdef TestDatasetUnitFilters < matlab.unittest.TestCase
         end
 
         function testAnEpochFilterIsWhatIsPlacedInIt(testCase)
-            epochs = testCase.entitiesOfType('EMPTY:0000383');
-            testCase.assumeNotEmpty(epochs, 'the fixture has no recording epoch');
-            E = epochs{1};
+            a = testCase.Added;
+            E = a.epoch;
             inE = idsOf(testCase.Dataset.database_search(allQuery(), 'Epoch', E));
+            testCase.verifyEqual(sort(inE), sort({a.epoch, a.worm, a.observation, ...
+                a.worm_in_epoch, a.epoch_in_session}), ...
+                ['exactly what is placed in the epoch: itself, the worm that participates in it, ' ...
+                 'the observation framed by it, and the two relations it is an end of']);
             testCase.verifyEqual(sort(inE), sort(testCase.visible(testCase.Db.unitMembers(E))));
             testCase.verifyTrue(any(strcmp(inE, E)), 'an epoch is in itself');
             inS = idsOf(testCase.Dataset.database_search(allQuery(), 'Session', testCase.SessionId));
@@ -111,9 +123,16 @@ classdef TestDatasetUnitFilters < matlab.unittest.TestCase
         end
 
         function testAStudyFilterHoldsItsSessions(testCase)
+            a = testCase.Added;
             studies = testCase.entitiesOfType('NCIT:C63536');
-            testCase.assumeNotEmpty(studies, 'the fixture has no study');
+            testCase.assertTrue(any(strcmp(studies, a.study)), 'the study the fixture adds');
             inS = idsOf(testCase.Dataset.database_search(allQuery(), 'Session', testCase.SessionId));
+            inT = idsOf(testCase.Dataset.database_search(allQuery(), 'Study', a.study));
+            testCase.verifyEqual(sort(inT), sort(unique([inS, {a.study, a.session_in_study}])), ...
+                ['exactly the study, its isPartOf from the session, and everything in the session ' ...
+                 '(the epoch''s documents among them): membership passes upward']);
+            testCase.verifyTrue(all(ismember({a.epoch, a.worm, a.observation}, inT)));
+            testCase.verifyFalse(ismember(a.person, inT), 'a person nothing links to is in no study');
             holds = false(1, numel(studies));
             for k = 1:numel(studies)
                 inT = idsOf(testCase.Dataset.database_search(allQuery(), 'Study', studies{k}));
@@ -147,6 +166,44 @@ classdef TestDatasetUnitFilters < matlab.unittest.TestCase
     end
 
     methods
+        function a = addUnits(testCase)
+            % a study, an epoch of the session, a worm in the epoch, an
+            % observation framed by it and a lone person, in one v2 write
+            sid = testCase.SessionId;
+            ent = @(type, cols, cells) struct('spec', ndi.v2.writer.kindSpec('entity', type), ...
+                'rows', mainSheet(cols, cells), 'sheets', []);
+            rel = @(name, cols, cells) struct('spec', ndi.v2.writer.kindSpec('relation', name), ...
+                'rows', mainSheet(cols, cells), 'sheets', []);
+            rows = struct();
+            rows.entities = { ...
+                ent('Study', {'@row', 'local_identifier', 'name'}, {'study', 'uf_study', 'Unit filter study'}), ...
+                ent('recording epoch', {'@row', 'local_identifier'}, {'epoch', 'uf_epoch'}), ...
+                ent('organism', {'@row', 'local_identifier'}, {'worm', 'uf_worm'}), ...
+                ent('Person', {'@row', 'local_identifier', 'name'}, {'person', 'uf_person', 'A. Person'})};
+            rows.relations = { ...
+                rel('isPartOf', {'@row', 'child', 'parent_id'}, {'epoch_in_session', 'uf_epoch', sid}), ...
+                rel('isPartOf', {'@row', 'child_id', 'parent'}, {'session_in_study', sid, 'uf_study'}), ...
+                rel('participates in', {'@row', 'child', 'parent'}, {'worm_in_epoch', 'uf_worm', 'uf_epoch'})};
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'term', 'Variable', ...
+                struct('node', 'NCIT:C43531', 'name', 'Developmental Stage'));
+            rows.statements = struct('spec', obs, 'rows', mainSheet( ...
+                {'@row', 'entity', 'term.node', 'term.name', 'frame', ...
+                 'time_reference.origin_relation.node', 'time_reference.origin_relation.name'}, ...
+                {'observation', 'uf_worm', 'WBls:0000038', 'L4 larva Ce', 'uf_epoch', ...
+                 'RO:0002092', 'happens during'}), 'sheets', []);
+            r = ndi.v2.batch(testCase.Dataset, rows, 'By', 'TestDatasetUnitFilters');
+            refusals = arrayfun(@(x) sprintf('%s:%d %s %s', x.part, x.row, x.code, x.sentence), ...
+                r.refusals, 'UniformOutput', false);
+            testCase.assertEmpty(r.refusals, strjoin(refusals, newline));
+            testCase.assertTrue(r.committed);
+            a = struct();
+            for k = 1:numel(r.per_row)
+                a.(r.per_row(k).label) = r.per_row(k).id;
+            end
+            testCase.assertEqual(sort(fieldnames(a)), sort({'study'; 'epoch'; 'worm'; 'person'; ...
+                'epoch_in_session'; 'session_in_study'; 'worm_in_epoch'; 'observation'}));
+        end
+
         function ids = entitiesOfType(testCase, node)
             docs = testCase.Db.search(did2.query('', 'isa', 'entity'));
             ids = {};
@@ -178,4 +235,8 @@ end
 function ids = idsOf(docs)
 ids = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
 ids = reshape(ids, 1, []);
+end
+
+function s = mainSheet(cols, cells)
+s = struct('name', 'main', 'columns', {cols}, 'cells', {cells});
 end
