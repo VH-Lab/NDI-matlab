@@ -183,6 +183,18 @@ classdef did2sqlite < ndi.database
             tf = ismethod(obj.db, 'unitMembers') && ismethod(obj.db, 'unitsOf');
         end % hasUnitIndex()
 
+        function requireUnitIndex(obj, what)
+            % REQUIREUNITINDEX - error unless the open did2 database keeps the epoch and study cache
+            % (DID-matlab's sqlitedb with unitMembers and unitsOf,
+            % VH-Lab/DID-matlab#727); WHAT names what was asked for. Public:
+            % ndi.dataset/filteredSearch checks every database it reads
+            if ~obj.hasUnitIndex()
+                error('NDI:did2sqlite:noUnitIndex', ...
+                    ['%s needs the epoch and study membership cache of did2.database.sqlitedb ' ...
+                     '(DID-matlab V2, VH-Lab/DID-matlab#727); this DID-matlab has none.'], what);
+            end
+        end % requireUnitIndex
+
         function rows = sessionMembership(obj)
             % SESSIONMEMBERSHIP - every (session_id, document_id, via) row of the session index
             obj.requireSessionIndex('sessionMembership');
@@ -447,17 +459,6 @@ classdef did2sqlite < ndi.database
                      '(DID-matlab V2, did-schema #414); this DID-matlab has none.'], what);
             end
         end % requireSessionIndex
-
-        function requireUnitIndex(obj, what)
-            % the open did2 database keeps the epoch and study cache
-            % (DID-matlab's sqlitedb with unitMembers and unitsOf,
-            % VH-Lab/DID-matlab#727), or an error naming what was asked for
-            if ~obj.hasUnitIndex()
-                error('NDI:did2sqlite:noUnitIndex', ...
-                    ['%s needs the epoch and study membership cache of did2.database.sqlitedb ' ...
-                     '(DID-matlab V2, VH-Lab/DID-matlab#727); this DID-matlab has none.'], what);
-            end
-        end % requireUnitIndex
 
         function [hCleanup, filename] = do_open_database(obj)
             % DO_OPEN_DATABASE - report the open connection
