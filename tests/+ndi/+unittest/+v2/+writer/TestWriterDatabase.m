@@ -224,6 +224,7 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyEqual({t.label, t.definition, t.ontology}, ...
                 {'my odd mouse', 'a mouse we cannot name yet', 'NCBITaxon'});
             testCase.verifyTrue(t.listed);
+            testCase.verifyFalse(t.unsupported, 'NCBITaxon is an ontology NDI can look up');
             testCase.verifyEqual(t.documents, 1);
             testCase.verifyEqual(t.fields, {'term'});
             testCase.verifyEqual(t.example.id, id);

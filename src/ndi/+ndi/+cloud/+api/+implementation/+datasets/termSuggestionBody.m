@@ -42,9 +42,10 @@ function sub = termSuggestionBody(cloudDatasetId, submission)
 %     bindings[i].variable.node, .units[k].node, .values[k].node
 %                        as terms[i].node
 %     bindings[i].ontologies[k]   as terms[i].ontology
-%   and four of the request's own checks (validation.ts, 400): a term needs
-%   a label, labels are unique ignoring case, a term marked unsupported
-%   names its ontology, a binding names a variable or a field; and the
+%   and five of the request's own checks (validation.ts, 400): a term needs
+%   a label, labels are unique ignoring case, a term's `unsupported` (when
+%   present) is true or false, a term marked unsupported names its
+%   ontology, a binding names a variable or a field; and the
 %   submission holds at least one term or binding. The policy's credential
 %   check (redactSecrets) is not repeated here: a label that passes the
 %   pattern above cannot hold the token forms it looks for, and the relay
@@ -105,6 +106,13 @@ function [out, lowerLabel] = termOf(t, i)
     checkLabel(lbl, [at '.label']);
     ont = checkIdent(getf(t, 'ontology', ''), [at '.ontology'], 'ontology');
     checkIdent(getf(t, 'node', ''), [at '.node'], 'node');
+    if isfield(t, 'unsupported') && ~(isscalar(t.unsupported) && (islogical(t.unsupported) ...
+            || (isnumeric(t.unsupported) && any(t.unsupported == [0 1]))))
+        % the relay's bool(): true or false (0 or 1). [] is ndi.v2.writer.suggestTerms's
+        % "not measured" (ndi-ontology-matlab's ontology list was not read).
+        refuse([at '.unsupported'], ['is not true or false: whether NDI can look up its ' ...
+            'ontology was not measured (see the submission''s ontology_lists)']);
+    end
     if isfield(t, 'unsupported') && isequal(t.unsupported, true) && isempty(ont)
         refuse([at '.unsupported'], 'is true but the term names no ontology');
     end
