@@ -23,7 +23,9 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   species takes a term, assertions, from NCBITaxon; fasting has none.
 %   STAGEDBINDINGS (optional) is the database's staged-binding list.
 %   ctx.ontologyLookup knows NCBITaxon's "house mouse" (NCBITaxon:10090) and
-%   finds several "zebra mouse"; everything else is not found. Equipment
+%   finds several "zebra mouse"; everything else is not found.
+%   ctx.ontologyPrefixes looks up NCBITaxon, CL and EMPTY, and did-schema
+%   also knows orcid. Equipment
 %   Type takes assertions of a term from a fixed list (microscope). Units'
 %   canonical units: gram, milligram and kilogram convert to om:gram,
 %   second to itself; frame has none.
@@ -63,6 +65,8 @@ ctx.binding = @(v) binding(v);
 ctx.boundVariables = @(kind) boundVariables(kind);
 ctx.stagedBindings = @() stagedBindings;
 ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
+ctx.ontologyPrefixes = @() struct('lookup', {{'NCBITaxon', 'CL', 'EMPTY'}}, 'lookupMessage', '', ...
+    'known', {{'ncbitaxon', 'cl', 'empty', 'orcid'}});
 ctx.canonicalUnit = @(t) canonicalUnit(t);
 ctx.unitFactor = @(t) unitFactor(t);
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body);

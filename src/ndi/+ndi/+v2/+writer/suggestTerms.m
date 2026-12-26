@@ -34,6 +34,12 @@ function sub = suggestTerms(where)
 %                   `documents` for a staged variable (how many current
 %                   documents use its label; NaN, not measured, for a
 %                   registered variable's binding)
+%     ontology_lists  what `unsupported` (below) was decided from:
+%                   `lookup`, how many prefixes ndi-ontology-matlab's
+%                   ontology list holds (NaN, not measured, when it could
+%                   not be read, with the reason in `lookup_message`), and
+%                   `known`, how many prefix names did-schema's
+%                   CURIE_lookups_meta.json gives (0 with no schema)
 %   Each entry of `terms`:
 %     label, definition, ontology, node   as staged ('' when not given)
 %     staged_by, staged_at                who staged it, and when
@@ -50,6 +56,13 @@ function sub = suggestTerms(where)
 %     example       one document that uses it: `id`, `class`, `path`
 %                   (empty when none does)
 %     similar       registered terms like it (ndi.v2.writer.similarTerms)
+%     unsupported   true when its ontology is one NDI cannot look up: not
+%                   in ndi-ontology-matlab's list and not a prefix
+%                   did-schema knows, so the relay files "add a lookup for
+%                   <ontology>" ([an unsupported ontology files a lookup
+%                   issue], Jess Haley, 2026-12-21); false otherwise (no
+%                   ontology, EMPTY, or a listed prefix); [] when not
+%                   measured (ndi.v2.writer.markUnsupported)
 %
 %   A term is submitted only when a current document uses it ([an unused
 %   staged term is not submitted]). Builder's choices: the example is a
@@ -69,10 +82,10 @@ list = db.stagedTerms();
 use = db.stagedTermsInUse();
 sub = struct('documents', use.documents, 'scanned', use.scanned, 'retracted', use.retracted, ...
     'v1_not_scanned', use.v1_not_scanned, 'listed', list.listed, 'terms', [], ...
-    'unused', {{}}, 'bindings', []);
+    'unused', {{}}, 'bindings', [], 'ontology_lists', []);
 terms = struct('label', {}, 'definition', {}, 'ontology', {}, 'node', {}, 'staged_by', {}, ...
     'staged_at', {}, 'listed', {}, 'registry', {}, 'fields', {}, 'documents', {}, ...
-    'example', {}, 'similar', {});
+    'example', {}, 'similar', {}, 'unsupported', {});
 listedLabels = reshape({list.terms.label}, 1, []);
 usedOnly = setdiff(reshape({use.terms.name}, 1, []), listedLabels, 'stable');
 labels = [listedLabels, reshape(usedOnly, 1, [])];
@@ -89,7 +102,7 @@ for k = 1:numel(labels)
     e = struct('label', label, 'definition', '', 'ontology', '', 'node', '', 'staged_by', '', ...
         'staged_at', '', 'listed', ~isempty(at), 'registry', 'not in use', 'fields', {{}}, ...
         'documents', 0, 'example', struct('id', {}, 'class', {}, 'path', {}), ...
-        'similar', ctx.similar(label));
+        'similar', ctx.similar(label), 'unsupported', false);
     if ~isempty(at)
         t = list.terms(at);
         e.definition = t.definition;
@@ -112,7 +125,14 @@ for k = 1:numel(labels)
     end
     terms(end+1) = e; %#ok<AGROW>
 end
-sub.terms = terms;
+prefixes = ctx.ontologyPrefixes();
+sub.terms = ndi.v2.writer.markUnsupported(terms, prefixes);
+nLookup = NaN;
+if iscell(prefixes.lookup)
+    nLookup = numel(prefixes.lookup);
+end
+sub.ontology_lists = struct('lookup', nLookup, 'lookup_message', prefixes.lookupMessage, ...
+    'known', numel(prefixes.known));
 sub.bindings = bindingsOf(ctx, db, use);
 end
 
