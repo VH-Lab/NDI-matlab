@@ -14,8 +14,9 @@ function sheets = structToSheets(S, listNames, edgeLists)
 %   in the main sheet and the rest on the edge's sheet.
 %
 %   Builder's choice: in the struct form a control column is a field named
-%   `at_<name>` (at_row, at_reason, at_file, at_format, at_index): a MATLAB
-%   field name cannot start with '@'. A Python dict uses '@row' itself.
+%   `at_<name>` (at_row, at_reason, at_file, at_format, at_data, at_index): a
+%   MATLAB field name cannot start with '@'. Its value is the cell as given
+%   (a struct in at_data is not expanded). A Python dict uses '@row' itself.
 %
 %   See also ndi.v2.writer.sheetsToStruct, ndi.v2.writer.readInput.
 
@@ -89,6 +90,10 @@ for k = 1:numel(names)
     end
     if any(strcmp(path, listNames))
         lists(end+1) = struct('name', path, 'value', {v}); %#ok<AGROW>
+    elseif col(1) == '@'
+        % a control column's cell is its value as given (@data holds a
+        % struct, ndi.v2.writer.sampledData), never expanded into columns
+        pairs(end+1, :) = {path, v}; %#ok<AGROW>
     elseif isstruct(v) && isscalar(v)
         [p2, l2] = flatten(v, path, listNames);
         pairs = [pairs; p2]; %#ok<AGROW>

@@ -17,7 +17,10 @@ function [report, writes] = plan(parts, ctx, opts)
 %   with an @file column], [dataset-level entities are keyed by dataset],
 %   [order is never part of a relation key]; and of 2026-12-22: [a product
 %   is dataset-level], [retracting a statement retracts the bodies it owns],
-%   [an @file column writes an opaque body], [time places statements,
+%   [an @file column writes an opaque body] (a statement row's `@data`
+%   array writes a sampled_body, with pyramid levels when its `pyramid`
+%   asks: [pyramids are a data-body option], 2026-12-21, and the pyramid
+%   decisions of 2026-12-22 and 2026-12-26), [time places statements,
 %   participation places entities] (placement, writer spec Q1/Q5: a
 %   session-keyed entity row writes `participates in` to its session or its
 %   `epoch`; a group is placed through the memberships the call writes);
@@ -92,6 +95,12 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             dataset]; ndi.v2.writer.datasetKeyedTypes);
 %                             findLocal(LOCAL, '') finds them
 %     fileUid(PATH)           the uid an attached file is stored under
+%     conditionProblems(CONDS, CHAIN, DOC)  [FORM, LIST]: a data body's
+%                             conditions against the registry's
+%                             condition_bindings (did2.schema.
+%                             conditionBindingProblems); optional, but a
+%                             body with conditions (a pyramid level) is
+%                             refused without it
 %     now                     the timestamp new documents get
 %     by                      the default author
 %
@@ -242,7 +251,8 @@ end
 function r = blankRow()
 % one row of the plan, every field present
 r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
-    'reason', '', 'file', '', 'format', '', 'formatTerm', [], 'givenId', '', 'refused', false, ...
+    'reason', '', 'file', '', 'format', '', 'formatTerm', [], 'data', [], 'levels', [], ...
+    'givenId', '', 'refused', false, ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
     'changed', struct('path', {}, 'old', {}, 'new', {}), ...
@@ -336,6 +346,8 @@ for r = 1:n
     st.R(i).file = '';
     st.R(i).format = '';
     st.R(i).formatTerm = [];
+    st.R(i).data = [];
+    st.R(i).levels = [];
     st.R(i).givenId = '';
     st.R(i).typeNode = '';
     st.R(i).changed = struct('path', {}, 'old', {}, 'new', {});
@@ -366,6 +378,8 @@ for r = 1:n
                 st.R(i).file = v;
             case '@format'
                 st.R(i).format = v;
+            case '@data'
+                st.R(i).data = v;
             case 'id'
                 st.R(i).givenId = v;
             otherwise
@@ -568,6 +582,16 @@ if ~isempty(st.R(i).file)
         return;
     end
 end
+if ~isempty(st.R(i).data)
+    % the row's value is the array it gives ([an @file column writes an
+    % opaque body]: "a sampled_body comes from a value given as an array"),
+    % with its pyramid levels when it asks for them ([pyramids are a
+    % data-body option])
+    [st, fields] = dataValue(st, i, spec, fields);
+    if st.R(i).refused
+        return;
+    end
+end
 st.R(i).fields = fields;
 if strcmp(spec.kind, 'statement')
     % the statement's variable against its binding, registered or staged
@@ -618,6 +642,7 @@ body.id = id;
 st.R(i).body = body;
 st.idIndex(id) = i;
 st = attachFileBody(st, i, spec, body);
+st = attachDataBodies(st, i, spec, body);
 end
 
 function tf = isEdgeList(l)
@@ -1509,17 +1534,417 @@ function plans = fileBodyPlans(st, i)
 % The bodies a row's @file writes: one struct per body (`role`, `class`,
 % `file`, `format`); the role is part of the body's minted id.
 %
-% Today one opaque_body, role 'body', holding the file as given.
-%
-% THE PYRAMID HOOK. [pyramids are a data-body option] (Jess Haley,
-% 2026-12-21) makes a pyramid a data body at several resolutions and gives
-% the writer an option to write one for big data; its shape is not decided
-% (VH-Lab/NDI-matlab#1007), so none is built. When it is, the option adds
-% its levels here, one plan per level with its own role (so each level's id
-% is stable on a re-run), and attachFileBody, the outcome and the commit
-% take them unchanged.
+% One opaque_body, role 'body', holding the file as given. A pyramid
+% ([pyramids are a data-body option], Jess Haley, 2026-12-21) is a set of
+% sampled bodies, and an @file is never sampled ([an @file column writes an
+% opaque body], Jess Haley, 2026-12-22), so the pyramid option is on the
+% sampled body an @data array writes (attachDataBodies, below).
 plans = struct('role', 'body', 'class', 'opaque_body', 'file', st.R(i).file, ...
     'format', st.R(i).formatTerm);
+end
+
+% ---- @data and its pyramid ---------------------------------------------
+% [an @file column writes an opaque body] (Jess Haley, 2026-12-22): "a
+% sampled_body comes from a value given as an array". A statement row's
+% `@data` control column (ndi.v2.writer.kindSpec 'Data', true) holds the
+% array and how it is laid out (ndi.v2.writer.sampledData): the statement
+% gets one `sampled_body` it owns, holding the array, with `external` true,
+% `data_type` the array's, and its value cell blank, as an @file row.
+%
+% THE PYRAMID OPTION. [pyramids are a data-body option] (Jess Haley,
+% 2026-12-21: "the full-resolution `sampled_body` plus downsampled levels,
+% each tied to the full one"), with [a pyramid level is a reduction of the
+% full data], [pyramid levels are coarser versions of the signal they sit
+% on], [anti-aliased decimation is a reduction], [the pyramid reduction
+% terms] (2026-12-22), [the statistics a pyramid level names], [a decimated
+% level names its filter] and [Claude builds the pyramid writer option]
+% (2026-12-26). The data's `pyramid` lists levels; each is computed from
+% the full array (ndi.v2.writer.pyramidLevels) and written as one more
+% `sampled_body` of the same statement: `redundant` true (data_body.json:
+% "That non-redundant body is its source -- no edge is needed"), its own
+% dimensions giving its size, its reduction in its `conditions`. That is
+% the shape the migrated lightsheet levels have (DID-matlab
+% lightsheet_zarr_level.m: one sampled_body per level of the pyramid's
+% observation, every level but the full one redundant, `statistic`
+% (STATO:0000039) in its conditions). Each level's conditions are checked
+% against the registry's condition_bindings (ctx.conditionProblems,
+% did2.schema.conditionBindingProblems) before anything is written, and a
+% body that breaks them refuses the row.
+
+function [st, fields] = dataValue(st, i, spec, fields)
+d = st.R(i).data;
+if ~strcmp(spec.kind, 'statement')
+    st = refuse(st, i, 'main', '@data', '', 'wrong kind', ...
+        'Only a statement row gives its value as an array (its data body).');
+    return;
+end
+if ~isempty(st.R(i).file)
+    st = refuse(st, i, 'main', '@data', '', 'file and data', ...
+        'This row gives both @file and @data; a statement''s value is one or the other.');
+    return;
+end
+if strcmp(st.opts.Mode, 'retract')
+    % a retraction names the statement only; its bodies are found from the
+    % database ([retracting a statement retracts the bodies it owns])
+    fields.external = true;
+    return;
+end
+[d, why] = readData(d);
+if ~isempty(why)
+    st = refuse(st, i, 'main', '@data', '', 'bad data', why);
+    return;
+end
+if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fields.(spec.valueCell))
+    st = refuse(st, i, 'main', spec.valueCell, fields.(spec.valueCell), 'value and data', sprintf( ...
+        ['This row gives its value inline (%s) and as an array (@data). A value in a data ' ...
+         'body writes no value cell (rules value_inline_or_body and one_kind_cell): ' ...
+         'leave the %s columns blank, or drop @data.'], spec.valueCell, spec.valueCell));
+    return;
+end
+st.R(i).data = d;
+st.R(i).levels = [];
+if ~isempty(d.pyramid)
+    [levels, problems] = ndi.v2.writer.pyramidLevels(d.values, d.pyramid, axesOf(d));
+    for k = 1:numel(problems)
+        col = '@data';
+        if problems(k).level > 0
+            col = sprintf('@data.pyramid(%d)', problems(k).level);
+            if ~isempty(problems(k).field)
+                col = [col '.' problems(k).field];
+            end
+        end
+        st = refuse(st, i, 'main', col, '', problems(k).code, problems(k).sentence);
+    end
+    if ~isempty(problems)
+        return;
+    end
+    if ~isempty(levels)
+        [levels.dimensions] = deal({});
+        [levels.covariates] = deal({});
+    end
+    for k = 1:numel(levels)
+        [levels(k), st] = levelTerms(st, i, levels(k));
+        if st.R(i).refused
+            return;
+        end
+        [dims, covs, why] = levelAxes(d, levels(k));
+        if ~isempty(why)
+            st = refuse(st, i, 'main', sprintf('@data.pyramid(%d)', levels(k).index), '', ...
+                'covariate not reduced', why);
+            return;
+        end
+        levels(k).dimensions = dims;
+        levels(k).covariates = covs;
+    end
+    st.R(i).levels = levels;
+end
+fields.external = true;
+fields.data_type = d.data_type;
+end
+
+function [d, why] = readData(d)
+% the @data cell, checked: values (a real numeric or logical array),
+% dimensions (one per array dimension, each with its `n`), covariates,
+% datum_order, pyramid
+why = '';
+if ~isstruct(d) || ~isscalar(d) || ~isfield(d, 'values') || ~isfield(d, 'dimensions')
+    why = ['@data is a struct with `values` (the array) and `dimensions` (one per ' ...
+           'array dimension, did2.build.dimension): ndi.v2.writer.sampledData makes it.'];
+    return;
+end
+for f = {'covariates', 'pyramid'}
+    if ~isfield(d, f{1})
+        d.(f{1}) = [];
+    end
+end
+v = d.values;
+if ~(isnumeric(v) || islogical(v)) || ~isreal(v) || isempty(v)
+    why = '@data''s values are a non-empty real numeric or logical array.';
+    return;
+end
+dims = asCells(d.dimensions);
+D = numel(dims);
+if D == 0
+    why = '@data names no dimension: a sampled body needs one per array dimension.';
+    return;
+end
+sz = size(v);
+if D == 1
+    if ~iscolumn(v)
+        why = 'One dimension is a column: give the values as a column vector.';
+        return;
+    end
+    sz = sz(1);
+elseif numel(sz) > D
+    why = sprintf('The values have %d dimensions; @data names %d.', numel(sz), D);
+    return;
+end
+sz(end+1:D) = 1;
+n = zeros(1, D);
+for k = 1:D
+    if ~isstruct(dims{k}) || ~isfield(dims{k}, 'n') || isempty(dims{k}.n)
+        why = sprintf('Dimension %d has no `n`.', k);
+        return;
+    end
+    n(k) = double(dims{k}.n);
+end
+if ~isequal(n, sz)
+    why = sprintf('The values are %s; the dimensions say %s.', mat2str(sz), mat2str(n));
+    return;
+end
+types = {'double', 'float64'; 'single', 'float32'; 'logical', 'bool'; 'int8', 'int8'; ...
+    'uint8', 'uint8'; 'int16', 'int16'; 'uint16', 'uint16'; 'int32', 'int32'; ...
+    'uint32', 'uint32'; 'int64', 'int64'; 'uint64', 'uint64'};
+at = find(strcmp(types(:, 1), class(v)), 1);
+d.data_type = types{at, 2};
+d.dimensions = dims;
+d.covariates = asCells(d.covariates);
+end
+
+function c = asCells(x)
+if isempty(x)
+    c = {};
+elseif iscell(x)
+    c = reshape(x, 1, []);
+elseif isstruct(x)
+    c = reshape(num2cell(x), 1, []);
+else
+    c = {x};
+end
+end
+
+function ax = axesOf(d)
+% per dimension: the spacing in seconds of a regular covariate along it
+ax = struct('spacing_s', repmat({[]}, 1, numel(d.dimensions)));
+for k = 1:numel(d.covariates)
+    c = d.covariates{k};
+    if ~isstruct(c) || ~isfield(c, 'along') || numel(c.along) ~= 1 || ...
+            ~isfield(c, 'origin') || ~isfield(c, 'spacing') || isempty(c.spacing)
+        continue;
+    end
+    u = '';
+    if isfield(c, 'unit')
+        u = c.unit;
+    end
+    if isSecond(u)
+        ax(double(c.along) + 1).spacing_s = double(c.spacing);
+    end
+end
+end
+
+function tf = isSecond(u)
+node = '';
+name = '';
+if isstruct(u) && isscalar(u)
+    if isfield(u, 'node'); node = char(u.node); end
+    if isfield(u, 'name'); name = char(u.name); end
+elseif ischar(u)
+    name = u;
+end
+tf = strcmp(node, 'om:second-Time') || (isempty(node) && strcmp(name, 'second'));
+end
+
+function [lv, st] = levelTerms(st, i, lv)
+% every term a level writes is registered or staged ([every term is
+% checked], Jess Haley, 2026-12-22), as the row's own terms are
+col = struct('term', sprintf('@data.pyramid(%d)', lv.index), 'allowed', []);
+for k = 1:numel(lv.conditions)
+    c = lv.conditions{k};
+    [t, st] = checkTerm(st, i, c.variable, col, 'main');
+    if isempty(t); return; end
+    c.variable = t;
+    if isfield(c, 'term')
+        [t, st] = checkTerm(st, i, c.term, col, 'main');
+        if isempty(t); return; end
+        c.term = t;
+    end
+    if isfield(c, 'unit')
+        [t, st] = checkTerm(st, i, c.unit, col, 'main');
+        if isempty(t); return; end
+        c.unit = t;
+    end
+    lv.conditions{k} = c;
+end
+if lv.envelope
+    for t0 = {envelopeVariable(), envelopeTerms()}
+        for m = 1:numel(t0{1})
+            [t, st] = checkTerm(st, i, t0{1}(m), col, 'main');
+            if isempty(t); return; end
+        end
+    end
+end
+end
+
+function t = envelopeVariable()
+% the envelope's added dimension, and the covariate naming its two
+% positions: statistic (STATO:0000039)
+t = struct('node', 'STATO:0000039', 'name', 'statistic');
+end
+
+function t = envelopeTerms()
+% [the pyramid reduction terms]: "the envelope keeps minimum from STATO and
+% maximum from NCIT"; position 0 is the minimum, 1 the maximum
+t = struct('node', {'STATO:0000150', 'NCIT:C25564'}, 'name', {'minimum observed value', 'Maximum'});
+end
+
+function [dims, covs, why] = levelAxes(d, lv)
+% a level's dimensions (the full body's, at the level's size; no chunk:
+% a level is one member) and covariates (the full body's: a regular one
+% along a reduced dimension starts at the level's first sample and steps
+% by the factor; any other along a reduced dimension cannot be reduced)
+why = '';
+D = numel(d.dimensions);
+dims = d.dimensions;
+for k = 1:D
+    dims{k}.n = lv.size(k);
+    if isfield(dims{k}, 'chunk')
+        dims{k} = rmfield(dims{k}, 'chunk');
+    end
+end
+covs = d.covariates;
+for k = 1:numel(covs)
+    c = covs{k};
+    along = double(c.along(:)') + 1;
+    reduced = along(lv.factor(along) > 1);
+    if isempty(reduced)
+        continue;
+    end
+    if numel(along) == 1 && isfield(c, 'origin') && isfield(c, 'spacing') && ~isempty(c.spacing)
+        f = lv.factor(along);
+        c.origin = double(c.origin) + lv.offset(along) * double(c.spacing);
+        c.spacing = double(c.spacing) * f;
+        for src = {'source_origin', 'source_spacing'}
+            if isfield(c, src{1})
+                c = rmfield(c, src{1});   % the source wrote the full body's, not the level's
+            end
+        end
+        covs{k} = c;
+        continue;
+    end
+    name = '';
+    if isfield(c, 'variable') && isstruct(c.variable) && isfield(c.variable, 'name')
+        name = char(c.variable.name);
+    end
+    why = sprintf(['Covariate %d ("%s") runs along array dimension %d, which level %d reduces, and ' ...
+        'is not origin + spacing: what it is at a reduced position is not defined. Reduce ' ...
+        'only dimensions whose covariates are regular.'], k, name, reduced(1), lv.index);
+    return;
+end
+end
+
+function st = attachDataBodies(st, i, spec, body)
+if isempty(st.R(i).data) || ~isstruct(st.R(i).data) || ~isfield(st.R(i).data, 'data_type') ...
+        || strcmp(st.opts.Mode, 'retract')
+    return;
+end
+d = st.R(i).data;
+plans = struct('role', 'body', 'values', {d.values}, 'dimensions', {d.dimensions}, ...
+    'covariates', {d.covariates}, 'conditions', {{}}, 'redundant', false, 'envelope', false, ...
+    'notes', '', 'label', '@data');
+levels = st.R(i).levels;
+for k = 1:numel(levels)
+    lv = levels(k);
+    plans(end+1) = struct('role', lv.role, 'values', {lv.values}, ...
+        'dimensions', {lv.dimensions}, 'covariates', {lv.covariates}, ...
+        'conditions', {lv.conditions}, 'redundant', true, 'envelope', lv.envelope, ...
+        'notes', ['A pyramid level: a coarser version of this value''s full-resolution ' ...
+                  'body, kept so a viewer can show it fast.'], ...
+        'label', sprintf('@data.pyramid(%d)', lv.index)); %#ok<AGROW>
+end
+for k = 1:numel(plans)
+    pl = plans(k);
+    bodyId = ndi.v2.writer.mintId('sampled_body', ndi.v2.writer.canonicalJson( ...
+        struct('owner', body.id, 'role', pl.role)));
+    file = writeBytes(pl.values);
+    nd = numel(pl.dimensions) + double(pl.envelope);
+    byteOrder = 'little';
+    if any(strcmp(d.data_type, {'bool', 'uint8', 'int8'}))
+        byteOrder = '';
+    end
+    datumOrder = '';
+    if nd > 1
+        datumOrder = 'F';   % MATLAB's column-major layout, as written
+    end
+    opt = struct('class', 'sampled_body', 'owner', body.id, 'file', file, ...
+        'uid', st.ctx.fileUid(file), 'format', binaryFormat(), ...
+        'dimensions', {pl.dimensions}, 'covariates', {pl.covariates}, ...
+        'conditions', {pl.conditions}, 'redundant', pl.redundant, 'notes', pl.notes, ...
+        'datumOrder', datumOrder, 'byteOrder', byteOrder, 'envelopeAxis', [], ...
+        'envelopeVariable', envelopeVariable(), 'envelopeTerms', envelopeTerms(), ...
+        'deleteOriginal', true);
+    if pl.envelope
+        opt.envelopeAxis = numel(pl.dimensions);   % 0-based: the added last dimension
+    end
+    [b, code, msg] = st.ctx.build(spec, struct(), cell(0, 3), bodyId, st.ctx.now, opt, ...
+        ndi.v2.writer.stagedBindings('scope', st));
+    if ~isempty(code)
+        st = refuse(st, i, 'main', pl.label, '', 'invalid', msg);
+        return;
+    end
+    [st, ok] = checkBodyConditions(st, i, b, pl.label);
+    if ~ok
+        return;
+    end
+    stored = [];
+    sb = st.ctx.get(bodyId);
+    if ~isempty(sb)
+        stored = struct('body', sb, 'version', st.ctx.currentVersion(bodyId), ...
+            'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
+    end
+    st.R(i).extra{end+1} = struct('id', bodyId, 'body', b, 'stored', stored, ...
+        'class', 'sampled_body', 'path', '@data', 'value', pl.role);
+end
+end
+
+function [st, ok] = checkBodyConditions(st, i, b, label)
+% a body's conditions against the registry's condition_bindings: the
+% closed list of statistics on a redundant body ([the statistics a pyramid
+% level names]) and a decimated level's filter ([a decimated level names
+% its filter]); DID-matlab did2.schema.conditionBindingProblems
+ok = true;
+conds = [];
+if isfield(b, 'conditions')
+    conds = b.conditions;
+end
+if isempty(conds)
+    return;
+end
+if ~isfield(st.ctx, 'conditionProblems') || isempty(st.ctx.conditionProblems)
+    ok = false;
+    st = refuse(st, i, 'main', label, '', 'conditions not checked', ...
+        ['This DID-matlab has no did2.schema.conditionBindingProblems, so a body''s ' ...
+         'conditions cannot be checked against the registry; nothing is written.']);
+    return;
+end
+[formProblems, listProblems] = st.ctx.conditionProblems(conds, bodyChain(b), b);
+problems = [reshape(cellstr(formProblems), 1, []), reshape(cellstr(listProblems), 1, [])];
+problems = problems(~cellfun(@isempty, problems));
+if ~isempty(problems)
+    ok = false;
+    st = refuse(st, i, 'main', label, '', 'condition binding', sprintf( ...
+        'The body''s conditions break the registry''s condition bindings: %s.', ...
+        strjoin(problems, '; ')));
+end
+end
+
+function t = binaryFormat()
+t = struct('node', 'EDAM:format_2333', 'name', 'Binary format');
+end
+
+function f = writeBytes(v)
+% the array's bytes, little-endian, MATLAB's column-major order, in a
+% temporary file the commit copies into the database (and then deletes)
+f = [tempname '.bin'];
+fid = fopen(f, 'w', 'ieee-le');
+if fid < 0
+    error('ndi:v2:writer:noTempFile', 'Cannot write the temporary file %s.', f);
+end
+closer = onCleanup(@() fclose(fid));
+if islogical(v)
+    fwrite(fid, uint8(v), 'uint8');
+else
+    fwrite(fid, v, class(v));
+end
 end
 
 % ======================================================================
@@ -2084,7 +2509,7 @@ for i = 1:numel(st.R)
             docCounts = countDoc(docCounts, spec.className);
         case 'new version'
             if ~isempty(r.body) && ~(isfield(r, 'changed') && ~isempty(r.changed) && ...
-                    all(ismember({r.changed.path}, {'@file', '@participation'})))
+                    all(ismember({r.changed.path}, {'@file', '@data', '@participation'})))
                 writes.updates(end+1) = struct('doc', r.body, 'BasedOn', r.basedOn, ...
                     'Reason', r.reason, 'By', by);
                 docs{end+1} = r.id; %#ok<AGROW>

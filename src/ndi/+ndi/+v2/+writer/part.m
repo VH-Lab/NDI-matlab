@@ -7,16 +7,17 @@ function [p, rest] = part(kind, label, rows, varargin)
 %   spec is, in order: 'Spec' given; ROWS's UserData.ndi_writer_spec (a
 %   table made by a template); or made by ndi.v2.writer.kindSpec from
 %     entity     'Type'
-%     statement  'Direction', 'ValueKind', 'Variable'
+%     statement  'Direction', 'ValueKind', 'Variable', 'Data' (the @data
+%                column; default: true when the rows give @data, at_data)
 %     relation   'Relation'
 %   'Sheets' gives the list sheets (an N x 2 cell {name, table}, or the
 %   template INFO.sheets).
 %
 %   See also ndi.v2.writer.run, ndi.v2.batch.
 
-names = {'Spec', 'Sheets', 'Type', 'Direction', 'ValueKind', 'Variable', 'Relation'};
+names = {'Spec', 'Sheets', 'Type', 'Direction', 'ValueKind', 'Variable', 'Relation', 'Data'};
 o = struct('Spec', [], 'Sheets', [], 'Type', '', 'Direction', '', 'ValueKind', '', ...
-    'Variable', '', 'Relation', '');
+    'Variable', '', 'Relation', '', 'Data', []);
 rest = {};
 for k = 1:2:numel(varargin)
     n = char(varargin{k});
@@ -41,7 +42,14 @@ if isempty(spec)
                 error('ndi:v2:writer:noSpec', ['Statement rows need their template: a table made by ' ...
                     'ndi.statement.template, or ''Direction'' and ''ValueKind''.']);
             end
-            spec = ndi.v2.writer.kindSpec('statement', o.Direction, o.ValueKind, 'Variable', o.Variable);
+            data = o.Data;
+            if isempty(data)
+                % rows that give @data (at_data) get the @data column
+                data = (isstruct(rows) && isfield(rows, 'at_data')) || ...
+                    (isa(rows, 'table') && any(strcmp(rows.Properties.VariableNames, '@data')));
+            end
+            spec = ndi.v2.writer.kindSpec('statement', o.Direction, o.ValueKind, 'Variable', o.Variable, ...
+                'Data', logical(data));
         case 'relation'
             spec = ndi.v2.writer.kindSpec('relation', o.Relation);
     end

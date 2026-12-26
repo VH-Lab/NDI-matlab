@@ -56,7 +56,11 @@ ctx.get = @(id) getBody(store, id);
 ctx.currentVersion = @(id) versionOf(store(id));
 ctx.candidates = @(kind, id) candidates(store, kind, id);
 ctx.dependents = @(id) dependents(store, id);
-ctx.terms = @(t) terms(reg, t);
+% the pyramid terms (did-schema [the pyramid reduction terms], [the
+% statistics a pyramid level names]) and what an @data body writes are
+% registered too, but kept out of ctx.similar's list, so the similar-term
+% cases are unchanged
+ctx.terms = @(t) terms([reg; pyramidTerms()], t);
 ctx.stagedTerms = @() staged;
 regTerms = struct('node', reg(:, 1)', 'name', reg(:, 2)', 'synonyms', {{}});
 regTerms(strcmp({regTerms.name}, 'Body Weight')).synonyms = {'body mass'};
@@ -78,7 +82,12 @@ ctx.membership = 'RO:0002350';
 ctx.epochType = 'EMPTY:0000383';
 ctx.epochPlacing = {'schema:isPartOf'};
 ctx.datasetKeyed = datasetKeyed();
-ctx.fileUid = @(f) ['f' repmat('0', 1, 15) '_' repmat('0', 1, 16)];
+ctx.fileUid = @(f) fileUid(f);
+if ~isempty(which('did2.schema.conditionBindingProblems'))
+    % the registry's condition_bindings rows, as did-schema main holds them
+    ctx.conditionProblems = @(conds, chain, doc) ...
+        did2.schema.conditionBindingProblems(conds, chain, conditionRegistry(), doc);
+end
 ctx.now = '2026-12-21T10:00:00.000Z';
 ctx.by = 'tester';
 end
@@ -236,6 +245,26 @@ end
 function [doc, code, msg] = build(spec, fields, edges, id, ts, body)
 code = '';
 msg = '';
+if ~isempty(body) && isfield(body, 'class') && strcmp(body.class, 'sampled_body')
+    dims = body.dimensions;
+    covs = body.covariates;
+    if ~isempty(body.envelopeAxis)
+        dims{end+1} = struct('term', body.envelopeVariable, 'n', 2);
+        covs{end+1} = struct('variable', body.envelopeVariable, 'along', body.envelopeAxis, ...
+            'term', body.envelopeTerms);
+    end
+    doc = struct('document_class', struct('class_name', 'sampled_body', ...
+        'superclasses', struct('class_name', {'data_body', 'data', 'document'})), ...
+        'depends_on', struct('name', 'owner_id', 'document_id', body.owner), ...
+        'id', id, 'document_creation_timestamp', ts, 'format', body.format, ...
+        'dimensions', {dims}, 'covariates', {covs}, 'conditions', {body.conditions}, ...
+        'redundant', logical(body.redundant), 'notes', body.notes, ...
+        'datum_order', body.datumOrder, 'byte_order', body.byteOrder, ...
+        'files', struct('file_list', {{'body_data_0'}}, 'file_info', struct('name', 'body_data_0', ...
+        'locations', struct('uid', body.uid, 'location', body.file, 'ingest', 1, ...
+        'delete_original', double(body.deleteOriginal), 'location_type', 'file', 'parameters', ''))));
+    return;
+end
 if ~isempty(body)
     doc = struct('document_class', struct('class_name', 'opaque_body', ...
         'superclasses', struct('class_name', {'data_body', 'data', 'document'})), ...
@@ -314,4 +343,58 @@ if strcmp(ont, 'NCBITaxon') && strcmp(label, 'house mouse')
 elseif strcmp(ont, 'NCBITaxon') && strcmp(label, 'zebra mouse')
     r.state = 'several found';
 end
+end
+
+function uid = fileUid(f)
+% a uid from the file's bytes (as ndi.v2.writer.context's sha256), so
+% the same bytes give the same uid and changed bytes another
+fid = fopen(f, 'r');
+if fid < 0
+    uid = ['f' repmat('0', 1, 15) '_' repmat('0', 1, 16)];
+    return;
+end
+b = double(fread(fid, Inf, 'uint8'));
+fclose(fid);
+w = mod((1:numel(b))', 65521) + 1;
+h1 = mod(sum(b .* w), 2^40);
+h2 = mod(sum(b .* w .^ 2), 2^40) + numel(b);
+uid = [sprintf('%016x', h1) '_' sprintf('%016x', mod(h2, 2^52))];
+end
+
+function r = pyramidTerms()
+r = {'STATO:0000039', 'statistic'; 'NCIT:C53319', 'Arithmetic Mean'; 'NCIT:C25564', 'Maximum'; ...
+    'STATO:0000150', 'minimum observed value'; 'NCIT:C25697', 'Sum'; 'NCIT:C53320', 'Mode'; ...
+    'wikidata:Q4202129', 'nearest-neighbor interpolation'; 'NCIT:C28007', 'Median'; ...
+    'EMPTY:0000595', 'anti-aliased decimation'; 'EMPTY:0000596', 'filter type'; ...
+    'EMPTY:0000394', 'filter order'; 'NCIT:C94895', 'Filter Cutoff Frequency'; ...
+    'om:hertz', 'hertz'; 'wikidata:Q1018162', 'Butterworth filter'; ...
+    'wikidata:Q117785', 'Finite Impulse Response filter'; 'om:Time', 'time'; ...
+    'EDAM:format_2333', 'Binary format'; 'NCIT:C53322', 'Standard Deviation'};
+end
+
+function reg = conditionRegistry()
+% did-schema main schemas/registry/binding_registry_meta.json
+% condition_bindings ([the statistics a pyramid level names], [a decimated
+% level names its filter], Jess Haley, 2026-12-26), as jsondecode reads it
+t = @(n, m) struct('node', n, 'name', m);
+statistic = t('STATO:0000039', 'statistic');
+decimation = t('EMPTY:0000595', 'anti-aliased decimation');
+needs = struct('variable', statistic, 'values', decimation);
+stats = [t('NCIT:C53319', 'Arithmetic Mean'), t('NCIT:C25564', 'Maximum'), ...
+    t('STATO:0000150', 'minimum observed value'), t('NCIT:C25697', 'Sum'), ...
+    t('NCIT:C53320', 'Mode'), t('wikidata:Q4202129', 'nearest-neighbor interpolation'), ...
+    decimation, t('NCIT:C28007', 'Median')];
+types = [t('wikidata:Q1018162', 'Butterworth filter'), t('EMPTY:0000387', 'Chebyshev type I filter'), ...
+    t('EMPTY:0000388', 'Chebyshev type II filter'), t('wikidata:Q1051541', 'elliptic filter'), ...
+    t('wikidata:Q830123', 'Bessel filter'), t('wikidata:Q117785', 'Finite Impulse Response filter')];
+rows = { ...
+    struct('variable', statistic, 'class', 'data_body', 'value_form', 'term', 'values', stats, ...
+        'values_when', struct('field', 'redundant', 'equals', true)), ...
+    struct('variable', t('EMPTY:0000596', 'filter type'), 'class', 'data_body', 'value_form', 'term', ...
+        'values', types, 'requires_condition', needs, 'required', true), ...
+    struct('variable', t('EMPTY:0000394', 'filter order'), 'class', 'data_body', 'value_form', 'count', ...
+        'requires_condition', needs, 'required', true), ...
+    struct('variable', t('NCIT:C94895', 'Filter Cutoff Frequency'), 'class', 'data_body', ...
+        'value_form', 'numeric', 'requires_condition', needs, 'required', true)};
+reg = struct('condition_bindings', {rows});
 end
