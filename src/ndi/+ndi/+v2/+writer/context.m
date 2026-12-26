@@ -23,8 +23,10 @@ function [ctx, db] = context(where)
 %   STAGED BINDINGS ([a staged variable stages its binding], [bindings can
 %   be staged], Jess Haley, 2026-12-21): CTX.binding(V) is variable V's
 %   registered binding (binding_registry_meta.json subject_statement_bindings
-%   and unit_bindings), CTX.boundVariables(KIND) the variables bound to value
-%   kind KIND, CTX.stagedBindings() the database's staged-binding list.
+%   and unit_bindings; a row's class/value-kind pairings, top-level or in
+%   `shapes`, are its `shapes`: ndi.v2.writer.bindingShapes),
+%   CTX.boundVariables(KIND) the variables bound to value kind KIND (in any
+%   shape), CTX.stagedBindings() the database's staged-binding list.
 %   CTX.ontologyLookup(ONT, LABEL) is ndi.ontology.lookup('<ONT>:<LABEL>')
 %   (ndi-ontology-matlab), the one external-ontology lookup NDI has: an
 %   exact label match in one named ontology, not a search across them.
@@ -520,17 +522,26 @@ end
 function R = registeredBinding(reg, v)
 % the registered binding of variable V: its subject_statement_bindings row
 % (value kind, directions, ontologies) and its unit_bindings row (source
-% units), as plain data for ndi.v2.writer.stagedBindings
+% units), as plain data for ndi.v2.writer.stagedBindings. `shapes` is the
+% row's class/value-kind pairings (ndi.v2.writer.bindingShapes): one for a
+% row with a top-level `class` and `value_kind`, several for a row that
+% lists them in `shapes` (did-schema [shared variables are split by
+% measurement], Jess Haley, 2026-12-26). `value_kind` and `class` are the
+% first shape's; ndi.v2.writer.bindingShape narrows them to the pairing a
+% use takes.
 R = struct('found', false, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}}, ...
-    'values', {{}});
+    'values', {{}}, 'shapes', struct('class', {}, 'value_kind', {}));
 for r = bindingRows(reg, 'subject_statement_bindings')
     row = r{1};
-    if ~isfield(row, 'variable') || ~sameVariable(row.variable, v)
+    if ~isstruct(row) || ~isfield(row, 'variable') || ~sameVariable(row.variable, v)
         continue;
     end
     R.found = true;
-    R.value_kind = char(row.value_kind);
-    R.class = reshape(cellstr(row.class), 1, []);
+    R.shapes = ndi.v2.writer.bindingShapes(row);
+    if ~isempty(R.shapes)
+        R.value_kind = R.shapes(1).value_kind;
+        R.class = R.shapes(1).class;
+    end
     if isfield(row, 'ontology') && ~isempty(row.ontology)
         R.ontologies{end+1} = char(row.ontology);
     end
@@ -572,11 +583,16 @@ end
 end
 
 function out = boundVariables(reg, kind)
-% the registered variables whose binding takes value kind KIND
+% the registered variables whose binding takes value kind KIND (in any of
+% its shapes, ndi.v2.writer.bindingShapes)
 out = struct('node', {}, 'name', {}, 'synonyms', {});
 for r = bindingRows(reg, 'subject_statement_bindings')
     row = r{1};
-    if isfield(row, 'value_kind') && strcmp(char(row.value_kind), kind)
+    if ~isstruct(row) || ~isfield(row, 'variable')
+        continue;
+    end
+    shapes = ndi.v2.writer.bindingShapes(row);
+    if any(strcmp({shapes.value_kind}, kind))
         out(end+1) = struct('node', char(row.variable.node), 'name', char(row.variable.name), ...
             'synonyms', {{}}); %#ok<AGROW>
     end

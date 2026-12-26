@@ -177,6 +177,9 @@ if isempty(x.variable.node) || ~isfield(ctx, 'binding') || (isfield(x, 'field') 
     return;
 end
 R = ctx.binding(x.variable);
+% a row with several class/value-kind pairings (`shapes`): the one the
+% staged binding's classes and value kind take
+R = ndi.v2.writer.bindingShape(R, x.class, @(k) strcmp(k, char(x.value_kind)));
 if ~R.found || ~strcmp(char(R.value_kind), char(x.value_kind))
     return;
 end
