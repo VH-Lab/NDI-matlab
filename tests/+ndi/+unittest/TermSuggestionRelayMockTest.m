@@ -165,6 +165,28 @@ classdef TermSuggestionRelayMockTest < matlab.unittest.TestCase
             end
         end
 
+        function testUnsupportedIsSentAndMustBeTrueOrFalse(testCase)
+            % [an unsupported ontology files a lookup issue]: the flag is
+            % sent; a flag not measured ([]) or not logical is refused
+            % before anything is sent (the relay's bool(), 400)
+            sub = ndi.unittest.TermSuggestionRelayMockTest.submission();
+            sub.terms(1).ontology = 'FBbt';
+            sub.terms(1).unsupported = true;
+            call = ndi.unittest.TermSuggestionRelayMockTest.relay(201, ndi.unittest.TermSuggestionRelayMockTest.createdAnswer(), ...
+                'submission', sub, 'noPhiAttestation', true);
+            call.execute();
+            testCase.verifyEqual(call.callCount, 1);
+            testCase.verifySubstring(jsonencode(call.sentBodies{1}), '"unsupported":true');
+            for v = {[], 2, 'true'}
+                sub.terms(1).unsupported = v{1};
+                call = ndi.unittest.TermSuggestionRelayMockTest.relay(201, struct(), ...
+                    'submission', sub, 'noPhiAttestation', true);
+                msg = testCase.errorMessage(@() call.execute(), 'NDI:cloud:termSuggestion:invalidField');
+                testCase.verifySubstring(msg, 'terms[0].unsupported');
+                testCase.verifyEqual(call.callCount, 0);
+            end
+        end
+
         function testMalformedIdsAreRefusedLocally(testCase)
             sub = ndi.unittest.TermSuggestionRelayMockTest.submission();
             sub.bindings(1).units = {struct('node', 'percent', 'name', 'percent')};
