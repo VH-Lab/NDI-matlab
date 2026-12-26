@@ -26,7 +26,12 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   finds several "zebra mouse"; everything else is not found.
 %   ctx.ontologyPrefixes looks up NCBITaxon, CL and EMPTY, and did-schema
 %   also knows orcid. Equipment
-%   Type takes assertions of a term from a fixed list (microscope). Units'
+%   Type takes assertions of a term from a fixed list (microscope).
+%   "shaped test variable" (EMPTY:9999001, a test-only term) is bound with
+%   two class/value-kind pairings in `shapes` (did-schema [shared variables
+%   are split by measurement]): assertions of a term, and observations of
+%   a mass, read from a registry row by ndi.v2.writer.bindingShapes as
+%   ndi.v2.writer.context reads it. Units'
 %   canonical units: gram, milligram and kilogram convert to om:gram,
 %   second to itself; frame has none.
 %
@@ -60,7 +65,7 @@ ctx.dependents = @(id) dependents(store, id);
 % statistics a pyramid level names]) and what an @data body writes are
 % registered too, but kept out of ctx.similar's list, so the similar-term
 % cases are unchanged
-ctx.terms = @(t) terms([reg; pyramidTerms()], t);
+ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms()], t);
 ctx.stagedTerms = @() staged;
 regTerms = struct('node', reg(:, 1)', 'name', reg(:, 2)', 'synonyms', {{}});
 regTerms(strcmp({regTerms.name}, 'Body Weight')).synonyms = {'body mass'};
@@ -309,6 +314,16 @@ switch strtrim(char(v.node))
     case 'NCIT:C178920'
         R = struct('found', true, 'value_kind', 'term', 'class', {{'assertion'}}, 'units', {{}}, ...
             'ontologies', {{}}, 'values', {{struct('node', 'OBI:0400169', 'name', 'microscope')}});
+    case 'EMPTY:9999001'
+        % a row that lists its pairings in `shapes`, as did-schema#648's
+        % neural response row does; one `class` a name, one a list
+        row = jsondecode(['{"variable": {"node": "EMPTY:9999001", "name": "shaped test variable"}, ' ...
+            '"shapes": [{"class": "assertion", "value_kind": "term"}, ' ...
+            '{"class": ["observation"], "value_kind": "mass"}], ' ...
+            '"subject_defining": false, "term_valued": false}']);
+        shapes = ndi.v2.writer.bindingShapes(row);
+        R = struct('found', true, 'value_kind', shapes(1).value_kind, 'class', {shapes(1).class}, ...
+            'units', {{}}, 'ontologies', {{}}, 'shapes', shapes);
 end
 if ~isfield(R, 'values')
     R.values = {};
@@ -359,6 +374,11 @@ w = mod((1:numel(b))', 65521) + 1;
 h1 = mod(sum(b .* w), 2^40);
 h2 = mod(sum(b .* w .^ 2), 2^40) + numel(b);
 uid = [sprintf('%016x', h1) '_' sprintf('%016x', mod(h2, 2^52))];
+end
+
+function r = shapedTerms()
+% the test-only variable bound with `shapes` (kept out of ctx.similar's list)
+r = {'EMPTY:9999001', 'shaped test variable'};
 end
 
 function r = pyramidTerms()
