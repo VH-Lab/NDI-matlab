@@ -373,8 +373,12 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
                 'daqreader_epochdata_ingested', struct('epochtable', et), ...
                 'epochid', struct('epochid', lid), 'base.session_id', sid);
             d = d.set_dependency_value('daqreader_id', readerId);
-            d = d.add_file('channel_list.bin', clFile);
-            d = d.add_file('evmktx_group1_seg.nbf_1', evFile);
+            % 'delete_original', 0: did.document/add_file deletes a local
+            % original once database_add ingests it (its default for a file
+            % location), and the fixture's other reads (epoch_s1's channel
+            % list, the v1 expansion of this event file) need these files
+            d = d.add_file('channel_list.bin', clFile, 'delete_original', 0);
+            d = d.add_file('evmktx_group1_seg.nbf_1', evFile, 'delete_original', 0);
         end
 
         function [ct, cn, Tv, Dv] = expandFile(file)
