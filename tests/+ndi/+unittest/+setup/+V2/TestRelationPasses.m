@@ -79,36 +79,48 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             % T-1 (V_eta_relation_inheritance_plan.md): a study filed under a
             % dataset does not take the dataset's short name; a slice that is
             % part_of an animal still takes the animal's species
+            %
+            % A study is dataset-level (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-22 [a study
+            % is on the dataset-level list]; did-schema #640 adds Study to
+            % `session_less_kinds`): it has no session membership, and a
+            % session filed under it does not place it in the session. So the
+            % dataset, the study, the study's `included_in` the dataset and
+            % their short names are stored with a dataset and the study is
+            % read through it, as dataset-level documents are read ([NDI reads
+            % by dataset, with units as filters], 2026-12-22;
+            % [dataset-level documents have no session membership],
+            % 2026-12-10). The animal and the slice stay in a session.
+            dsid = ndi.ido.unique_id();
             sid = ndi.ido.unique_id();
+            d = {'SessionId', dsid};
             c = {'SessionId', sid};
-            id = struct();
-            for n = {'ds', 'st', 'org', 'slice'}
+            id = struct('ds', dsid);
+            for n = {'st', 'org', 'slice'}
                 id.(n{1}) = ndi.ido.unique_id();
             end
+            % the dataset entity's id IS the dataset's session id
+            % (V_eta_relation_inheritance_plan.md)
+            dsDocs = [ ...
+                ndi.setup.V2.entityDocuments('dataset', struct('name', 'a dataset'), struct(), d{:}, 'Id', id.ds), ...
+                ndi.setup.V2.entityDocuments('study', struct('name', 'a study'), struct(), d{:}, 'Id', id.st), ...
+                {did2.build.directedRelation(id.st, id.ds, ndi.v2.vocabTerm('relation', 'included_in'), d{:}), ...
+                 termAssertion(id.ds, 'short name', 'DS', dsid), ...
+                 termAssertion(id.st, 'short name', 'ST', dsid)}];
+            ndi.setup.V2.createDataset(fullfile(testCase.Dir, 'ds'), 'passes dataset', dsid, ...
+                dsDocs, {}, 'Progress', false);
+            ds = ndi.dataset.dir(fullfile(testCase.Dir, 'ds'));
             docs = [ ...
-                ndi.setup.V2.entityDocuments('dataset', struct('name', 'a dataset'), struct(), c{:}, 'Id', id.ds), ...
-                ndi.setup.V2.entityDocuments('study', struct('name', 'a study'), struct(), c{:}, 'Id', id.st), ...
                 ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'animal', ...
                     'type', did2.build.term('', 'organism')), struct(), c{:}, 'Id', id.org), ...
                 ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'slice', ...
                     'type', did2.build.term('', 'tissue')), struct(), c{:}, 'Id', id.slice), ...
-                {did2.build.directedRelation(id.st, id.ds, ndi.v2.vocabTerm('relation', 'included_in'), c{:}), ...
-                 did2.build.directedRelation(id.slice, id.org, ndi.v2.vocabTerm('relation', 'part_of'), c{:}), ...
-                 termAssertion(id.ds, 'short name', 'DS', sid), ...
-                 termAssertion(id.st, 'short name', 'ST', sid), ...
+                {did2.build.directedRelation(id.slice, id.org, ndi.v2.vocabTerm('relation', 'part_of'), c{:}), ...
                  did2.build.statement('assertion', id.org, did2.build.term('NCIT:C45293', 'Species'), ...
                     did2.build.term('NCBITaxon:6239', 'Caenorhabditis elegans'), c{:}, 'ValueKind', 'term')}];
-            % the session is filed under the study ('StudyIds': the session
-            % `included_in` the study), so the study is in the session's
-            % sessions by that link: did-schema did_v2_go_forward_class_audit.md,
-            % Jess Haley, 2026-12-11 [relations place by link and by
-            % containment] (1) ("studies (`isPartOf`) ... take sessions this
-            % way") and (3) ("strains, products and studies stay off it, so
-            % one that nothing uses is reported as an orphan"); a study filed
-            % only under the dataset is in no session ([dataset-level
-            % documents have no session membership], 2026-12-10)
-            S = ndi.setup.V2.createSession(testCase.Dir, 'passes', 'SessionId', sid, 'Documents', docs, ...
-                'StudyIds', {id.st});
+            folder = fullfile(testCase.Dir, 'session');
+            mkdir(folder);
+            S = ndi.setup.V2.createSession(folder, 'passes', 'SessionId', sid, 'Documents', docs);
 
             % physical part_of passes assertions
             slice = ndi.entity.fromDocument(S, id.slice);
@@ -116,7 +128,9 @@ classdef TestRelationPasses < matlab.unittest.TestCase
             testCase.verifyNumElements(sp, 1);
             testCase.verifyEqual(sp{1}.via(), 'part_of');
 
-            st = ndi.entity.fromDocument(S, id.st);
+            % included_in passes nothing: read through the dataset, where it
+            % is stored, the study has its own short name and not the dataset's
+            st = ndi.entity.fromDocument(ds, id.st);
             names = st.assertions({'variable', 'short name'}, 'synonyms', false);
             values = sort(cellfun(@(x) termText(x), names, 'UniformOutput', false));
             testCase.verifyEqual(values, {'ST'}, ...
