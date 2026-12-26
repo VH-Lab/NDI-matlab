@@ -6,12 +6,15 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
 %   epoch's stimulus-system archive files, the event file
 %   `evmktx_group1_seg.nbf_1` and `channel_list.bin` (read by
 %   ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2), become a data body
-%   of that epoch's stimulus-presentation manipulation; where the epoch has
-%   no presentation, a manipulation of the epoch's subject owns them, the
-%   stimulator its instrument and NCIT:C41210 "Stimulus" its variable
-%   (amended 2026-11-25 [stimulus log fallback is a manipulation]; before,
-%   an observation of the stimulus rig's device).
-%   The archive document then goes. NDI reads them first ("siblings first").
+%   of that epoch's stimulus-presentation manipulation. The archive document
+%   then goes. NDI reads them first ("siblings first"). Where the epoch has
+%   no presentation, the archive is carried as v1, a needs_mapping carry
+%   (carry-222): Decided by Jess Haley, 2026-12-26 [an unmatched stimulus
+%   log is carried as v1] (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md), which replaces [stimulus
+%   log fallback is a manipulation] (2026-11-25: a manipulation of the
+%   epoch's subject owned the log, the stimulator its instrument and
+%   NCIT:C41210 "Stimulus" its variable).
 %
 %   THE FIXTURE is one v2 session (ndi.setup.V2.createSession), two epochs
 %   recorded by two systems: an Intan-like system (its own reader) with a
@@ -22,10 +25,15 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
 %     epoch_s1   the log's two files are opaque bodies of a presentation
 %                manipulation (no acquisition system named), their notes
 %                opening with ndi.vintage.ingestedStimulusLogKey
-%     epoch_s10  the log is owned by the fallback manipulation of the
-%                epoch's subject, as DID-matlab writes it ([stimulus log
-%                fallback is a manipulation]): it names the stimulus system
-%                and its clock reference
+%     epoch_s10  the epoch has no presentation, so its log is the v1
+%                `daqreader_mfdaq_epochdata_ingested` archive, carried as v1
+%                ([an unmatched stimulus log is carried as v1]; DID-matlab
+%                resolveEpochProbemap, carry-222) and written through
+%                ndi.session/database_add, as a kept v1 document is stored
+%                (stamped did_v1); the reader reads it the v1 way
+%                (ndi.daq.reader/getingestedarchive, vintage 'v1'). Until
+%                that decision this epoch's log was owned by a fallback
+%                manipulation of the subject (NCIT:C41210)
 %   The epoch ids are chosen so one is a prefix of the other.
 %
 %   WHAT "THE SAME EVENTS AS THE V1 ARCHIVE" MEANS HERE. With the v1
@@ -147,26 +155,22 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
                     owner = did2.build.statement('manipulation', 'subject_test', ...
                         T('PATO:0000008'), [], 'DataBody', true, ...
                         'TimeReferenceIds', {ndi.document.idOf(during)}, S{:}, 'ValueKind', 'velocity');
-                    ev = testCase.Files.ev1;
-                else
-                    % the fallback manipulation of the epoch's subject, the
-                    % stimulator its instrument ([stimulus log fallback is a
-                    % manipulation], Jess Haley, 2026-11-25)
-                    owner = did2.build.statement('manipulation', 'subject_test', ...
-                        T('NCIT:C41210'), [], 'DataBody', true, ...
-                        'AcquisitionSystemId', ndi.document.idOf(stimSys), 'InstrumentId', 'stimulator_test', ...
-                        'TimeReferenceIds', named(stimClock), S{:}, ...
-                        'ValueKind', 'time');
-                    ev = testCase.Files.ev10;
+                    docs = [docs, {owner, ...
+                        P.logBody(owner, lid, readerId, 'evmktx_group1_seg.nbf_#', testCase.Files.ev1, T, S), ...
+                        P.logBody(owner, lid, readerId, 'channel_list.bin', testCase.Files.cl, T, S)}]; %#ok<AGROW>
                 end
-                docs = [docs, {owner, ...
-                    P.logBody(owner, lid, readerId, 'evmktx_group1_seg.nbf_#', ev, T, S), ...
-                    P.logBody(owner, lid, readerId, 'channel_list.bin', testCase.Files.cl, T, S)}]; %#ok<AGROW>
+                % epoch_s10 has no presentation: no v2 document owns its log
+                % ([an unmatched stimulus log is carried as v1]); its v1
+                % archive is added below
             end
             sessionDir = fullfile(testCase.Dir, 'session');
             mkdir(sessionDir);
             testCase.Session = ndi.setup.V2.createSession(sessionDir, 'stimulus log owner', ...
                 'SessionId', sid, 'Documents', docs, 'Validate', false);
+            % the carried v1 archive of epoch_s10, as the migration keeps it
+            % (carry-222)
+            testCase.Session.database_add(P.v1Archive(readerId, 'epoch_s10', sid, ...
+                testCase.Files.ev10, testCase.Files.cl, P.StimT));
         end
     end
 
@@ -207,14 +211,19 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
 
         function testTheClockIsTheStimulusSystems(testCase)
             % no recording names the stimulus system's clock on epoch_s1; the
-            % Intan system's reference, written first, is not read
+            % Intan system's reference, written first, is not read.
+            % UPDATED 2026-12-26 ([an unmatched stimulus log is carried as
+            % v1]): epoch_s10 has no v2 log, so only epoch_s1 is read from
+            % v2 bodies; epoch_s10's clock is its v1 archive's epoch table
             P = ndi.unittest.vintage.TestStimulusLogOwner;
-            for lid = {'epoch_s1', 'epoch_s10'}
-                A = ndi.vintage.ingestedArchive(testCase.Session, testCase.readerId(), lid{1}, ...
-                    'Channels', false);
-                testCase.verifyEqual(A.epochclock, {'dev_local_time'}, [lid{1} ': ' A.clock_problem]);
-                testCase.verifyEqual(A.t0_t1, {P.StimT}, [lid{1} ': the extent is not the stimulus system''s']);
-            end
+            A = ndi.vintage.ingestedArchive(testCase.Session, testCase.readerId(), 'epoch_s1', ...
+                'Channels', false);
+            testCase.verifyEqual(A.epochclock, {'dev_local_time'}, ['epoch_s1: ' A.clock_problem]);
+            testCase.verifyEqual(A.t0_t1, {P.StimT}, 'epoch_s1: the extent is not the stimulus system''s');
+            V1 = testCase.stimulusReader().getingestedarchive({'epochid://epoch_s10'}, testCase.Session);
+            testCase.assertEqual(V1.vintage, 'v1', 'epoch_s10 is not read from its v1 archive');
+            et = V1.doc.document_properties.daqreader_epochdata_ingested.epochtable;
+            testCase.verifyEqual(cellstr(et.epochclock), {'dev_local_time'});
             % and the Intan system still reads its own
             A = ndi.vintage.ingestedArchive(testCase.Session, P.IntanReaderId, 'epoch_s1', ...
                 'Channels', false);
@@ -228,34 +237,40 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
             A = ndi.vintage.ingestedArchive(testCase.Session, testCase.readerId(), 'epoch_s1');
             got = testCase.bytesOf(A, 'evmktx_group1_seg.nbf_1');
             testCase.verifyEqual(got, testCase.bytesOfFile(testCase.Files.ev1));
-            B = ndi.vintage.ingestedArchive(testCase.Session, testCase.readerId(), 'epoch_s10');
-            got = testCase.bytesOf(B, 'evmktx_group1_seg.nbf_1');
+            % epoch_s10's log is its carried v1 archive's attached file
+            B = testCase.stimulusReader().getingestedarchive({'epochid://epoch_s10'}, testCase.Session);
+            testCase.assertEqual(B.vintage, 'v1');
+            [tname, ~] = ndi.database.fun.copydocfile2temp(B.doc, testCase.Session, ...
+                'evmktx_group1_seg.nbf_1', '.nbf.tgz');
+            got = testCase.bytesOfFile(tname);
+            delete(tname);
             testCase.verifyEqual(got, testCase.bytesOfFile(testCase.Files.ev10));
         end
 
-        function testTheFallbackOwnerIsAManipulationOfTheSubject(testCase)
-            % [stimulus log fallback is a manipulation] (Jess Haley,
-            % 2026-11-25): epoch_s10's log is owned by a manipulation of the
-            % subject, the stimulator its instrument and NCIT:C41210 its
-            % variable, and is found by its key all the same
+        function testAnUnmatchedLogIsTheCarriedV1Archive(testCase)
+            % INVERTED 2026-12-26: [an unmatched stimulus log is carried as
+            % v1] (Decided by Jess Haley, 2026-12-26, did-schema
+            % did_v2_go_forward_class_audit.md), replacing [stimulus log
+            % fallback is a manipulation] (2026-11-25). This test asserted
+            % that epoch_s10's log was owned by a manipulation of the subject,
+            % the stimulator its instrument and NCIT:C41210 its variable. Now
+            % no v2 body holds it, no such manipulation is written, and the
+            % reader finds the v1 archive carried whole (carry-222)
             M = ndi.vintage.ingestedStimulusLogBodies(testCase.Session, ...
                 testCase.readerId(), {'epoch_s10'});
-            testCase.assertTrue(isKey(M, 'epoch_s10'), 'the log was not found');
-            bodies = M('epoch_s10');
-            testCase.verifyNumElements(bodies, 2, 'the event file and the channel list');
-            owners = {};
-            for k = 1:numel(bodies)
-                owners = [owners, ndi.v2.edgeIds(ndi.v2.props(bodies{k}), 'owner_id')]; %#ok<AGROW>
+            testCase.verifyFalse(isKey(M, 'epoch_s10'), ...
+                'a v2 body holds the log of an epoch with no presentation');
+            A = testCase.stimulusReader().getingestedarchive({'epochid://epoch_s10'}, testCase.Session);
+            testCase.assertEqual(A.vintage, 'v1');
+            p = A.doc.document_properties;
+            testCase.verifyEqual(char(p.document_class.class_name), 'daqreader_mfdaq_epochdata_ingested');
+            testCase.verifyEqual(char(p.epochid.epochid), 'epoch_s10');
+            hits = testCase.Session.database_search(ndi.v2.isaQuery('manipulation'));
+            for k = 1:numel(hits)
+                v = ndi.v2.blockOf(ndi.v2.props(hits{k}), 'statement', 'variable');
+                testCase.verifyFalse(isstruct(v) && isfield(v, 'node') && strcmp(char(v.node), 'NCIT:C41210'), ...
+                    'a fallback manipulation of the subject was written');
             end
-            owners = unique(owners);
-            testCase.assertNumElements(owners, 1, 'one owner for the log');
-            hit = testCase.Session.database_search(ndi.v2.idQuery('exact_string', owners{1}, ''));
-            testCase.assertNumElements(hit, 1);
-            p = ndi.v2.props(hit{1});
-            testCase.verifyEqual(char(p.document_class.class_name), 'manipulation');
-            testCase.verifyEqual(char(ndi.v2.blockOf(p, 'statement', 'variable').node), 'NCIT:C41210');
-            testCase.verifyEqual(ndi.v2.edgeIds(p, 'entity_id'), {'subject_test'});
-            testCase.verifyEqual(ndi.v2.edgeIds(p, 'instrument_id'), {'stimulator_test'});
         end
 
         function testAnotherReaderReadsNoLog(testCase)
@@ -266,7 +281,10 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
         function testBatchedReadsTheSame(testCase)
             % ndi.vintage.ingestedArchives, as the epoch table reads it:
             % documents, then clocks only without and with the derived index
-            ids = {'epoch_s1', 'epoch_s10'};
+            % UPDATED 2026-12-26: epoch_s10's log is a carried v1 archive
+            % ([an unmatched stimulus log is carried as v1]), which the
+            % batched v2 read does not cover; epoch_s1 is read
+            ids = {'epoch_s1'};
             for mode = {{false, false}, {true, false}, {true, true}, {true, true}}
                 clocksOnly = mode{1}{1};
                 useIndex = mode{1}{2};
@@ -291,6 +309,11 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
     methods (Access = private)
         function id = readerId(testCase)
             id = char(testCase.ReaderDoc.id());
+        end
+
+        function reader = stimulusReader(testCase)
+            reader = ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2(testCase.Session, ...
+                testCase.ReaderDoc);
         end
 
         function b = bytesOf(testCase, A, filename)
@@ -334,6 +357,24 @@ classdef TestStimulusLogOwner < matlab.unittest.TestCase
             body = did2.build.opaqueBody(ndi.document.idOf(owner), T('EDAM:format_2333'), ...
                 'Fields', struct(ndi.v2.fieldName('filename'), series), 'Notes', notes, S{:});
             body = ndi.setup.V2.attachFile(body, 'body_data_0', file);
+        end
+
+        function d = v1Archive(readerId, lid, sid, evFile, clFile, t0t1)
+            % the v1 archive NDI's mfdaq ingest writes for a stimulus epoch
+            % (ndi.daq.reader.mfdaq/ingest_epochfiles_plan and
+            % ingest_attach_segments): its event file and channel list
+            % attached, its epoch table, its reader; the migration keeps it
+            % whole when the epoch has no presentation (carry-222)
+            params = struct('sample_analog_segment', 1e6, 'sample_digital_segment', 1e7);
+            et = struct('epochclock', {{'dev_local_time'}}, ...
+                't0_t1', ndi.fun.doc.t0_t1cell2array({t0t1}));
+            d = ndi.document('daqreader_mfdaq_epochdata_ingested', ...
+                'daqreader_mfdaq_epochdata_ingested', struct('parameters', params), ...
+                'daqreader_epochdata_ingested', struct('epochtable', et), ...
+                'epochid', struct('epochid', lid), 'base.session_id', sid);
+            d = d.set_dependency_value('daqreader_id', readerId);
+            d = d.add_file('channel_list.bin', clFile);
+            d = d.add_file('evmktx_group1_seg.nbf_1', evFile);
         end
 
         function [ct, cn, Tv, Dv] = expandFile(file)
