@@ -19,6 +19,9 @@ classdef TestWriterPlan < matlab.unittest.TestCase
 %   session-keyed entity row writes `participates in` to its session, or to
 %   the epoch its `epoch` column names; a group is placed through its
 %   members; a new session-keyed entity nothing places is refused.
+%   [Retracting an entity retracts the relations that place it] (Jess
+%   Haley, 2026-12-26): its participation and its membership go with it,
+%   listed first; a relation others hold to it still refuses.
 %
 %   Staged terms (spec section 10): a term the registry does not hold
 %   passes only when the call stages it, is written as {node: "", name:
@@ -820,6 +823,107 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
         end
 
+        function testRetractingAnEntityRetractsTheRelationsThatPlaceIt(testCase)
+            % [retracting an entity retracts the relations that place it]
+            % (Jess Haley, 2026-12-26, VH-Lab/NDI-matlab#1451): its
+            % participation in a session or epoch and its membership in a
+            % group go with it, without KeepDependents, listed first
+            testCase.seedSessionsAndEpoch();
+            [pin, mem] = testCase.seedPlateInCohort();
+            mat = ndi.v2.writer.kindSpec('entity', 'material entity');
+            ret = sheet('main', {'local_identifier', 'session'}, {'plate_1', 'day_1'});
+            [r, w] = testCase.plan(part('plates', mat, ret), 'Mode', 'retract', 'Reason', 'wrong plate');
+            testCase.verifyEmpty(r.refusals, 'a placing relation is not a dependent that blocks');
+            testCase.verifyEqual(r.outcomes.retract, 1);
+            pid = r.per_row(1).id;
+            testCase.verifyEqual(sort(r.per_row(1).dependents), sort({pin, mem}), 'both are listed');
+            testCase.verifyEqual(sort(r.per_row(1).documents(1:2)), sort({pin, mem}), ...
+                'the relations first');
+            testCase.verifyEqual(r.per_row(1).documents{3}, pid, 'then the entity');
+            testCase.verifyEqual(w.retracts(3).id, pid);
+            testCase.verifyEqual(sort({w.retracts(1:2).id}), sort({pin, mem}));
+            testCase.verifyEqual([w.retracts.BasedOn], [1 1 1]);
+            testCase.verifyEqual({w.retracts.Reason}, repmat({'wrong plate'}, 1, 3), ...
+                'the relations carry the entity''s reason');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            for id = {pin, mem, pid}
+                b = testCase.Store(id{1});
+                testCase.verifyTrue(b.retracted);
+            end
+        end
+
+        function testAPlacingRelationRetractedByItsOwnRowIsRetractedOnce(testCase)
+            testCase.seedSessionsAndEpoch();
+            [pin, ~] = testCase.seedPlateInCohort();
+            mat = ndi.v2.writer.kindSpec('entity', 'material entity');
+            pins = ndi.v2.writer.kindSpec('relation', 'participates in');
+            ret = sheet('main', {'local_identifier', 'session'}, {'plate_1', 'day_1'});
+            rr = sheet('main', {'child', 'child_session', 'parent'}, {'plate_1', 'day_1', 'day_1'});
+            [r, w] = testCase.plan([part('plates', mat, ret), part('in', pins, rr)], ...
+                'Mode', 'retract', 'Reason', 'wrong plate');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.retract, 2);
+            ids = {w.retracts.id};
+            testCase.verifyNumElements(ids, numel(unique(ids)), 'no document is retracted twice');
+            testCase.verifyEqual(sum(strcmp(ids, pin)), 1);
+        end
+
+        function testRelationsOthersHoldToAnEntityStillRefuseItsRetraction(testCase)
+            % Builder's choice: a relation whose PARENT is the entity (a
+            % member of this group) is not its placing relation; it stays a
+            % dependent that refuses unless retracted too, or KeepDependents
+            testCase.seedSessionsAndEpoch();
+            [~, mem] = testCase.seedPlateInCohort();
+            grp = ndi.v2.writer.kindSpec('entity', 'Group');
+            ret = sheet('main', {'local_identifier', 'session'}, {'cohort_A', 'day_1'});
+            [r, w] = testCase.plan(part('groups', grp, ret), 'Mode', 'retract', 'Reason', 'no cohort');
+            testCase.verifyEqual(r.refusals(1).code, 'has dependents');
+            testCase.verifySubstring(r.refusals(1).sentence, mem);
+            testCase.verifyEqual(r.per_row(1).dependents, {mem});
+            testCase.verifyEmpty(w.retracts);
+            [r, w] = testCase.plan(part('groups', grp, ret), 'Mode', 'retract', 'Reason', 'no cohort', ...
+                'KeepDependents', true);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual({w.retracts.id}, {r.per_row(1).id}, 'the membership stays');
+            % retracting the member in the same call takes its membership
+            % with it, so the group's retraction is not refused
+            mat = ndi.v2.writer.kindSpec('entity', 'material entity');
+            plate = sheet('main', {'local_identifier', 'session'}, {'plate_1', 'day_1'});
+            [r, w] = testCase.plan([part('plates', mat, plate), part('groups', grp, ret)], ...
+                'Mode', 'retract', 'Reason', 'no cohort');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.retract, 2);
+            testCase.verifyEqual(sum(strcmp({w.retracts.id}, mem)), 1);
+        end
+
+        function testAStatementAboutAnEntityStillRefusesItsRetraction(testCase)
+            % an organism with a stored participation and an `alternative
+            % for` link: the participation goes with it and is listed
+            % first; the link still refuses
+            testCase.seedMiceAndSession();
+            pins = ndi.v2.writer.kindSpec('relation', 'participates in');
+            alt = ndi.v2.writer.kindSpec('relation', 'alternative for');
+            [r, w] = testCase.plan([part('in', pins, sheet('main', {'child', 'parent'}, ...
+                    {'mouse_0002', 'session_2026_12_01'})), ...
+                part('alt', alt, sheet('main', {'child', 'parent'}, {'mouse_0001', 'mouse_0002'}))]);
+            testCase.assertEmpty(r.refusals);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            pin = r.per_row(1).id;
+            aid = r.per_row(2).id;
+            org = ndi.v2.writer.kindSpec('entity', 'organism');
+            ret = sheet('main', {'local_identifier'}, {'mouse_0002'});
+            r = testCase.plan(part('entities', org, ret), 'Mode', 'retract', 'Reason', 'wrong animal');
+            testCase.verifyEqual(r.refusals(1).code, 'has dependents');
+            testCase.verifyEqual(r.per_row(1).dependents, {pin, aid}, 'the participation first');
+            testCase.verifySubstring(r.refusals(1).sentence, '1 current document(s)');
+            testCase.verifyTrue(isempty(strfind(r.refusals(1).sentence, pin)), ...
+                'the participation does not refuse'); %#ok<STREMP>
+            [r, w] = testCase.plan(part('entities', org, ret), 'Mode', 'retract', 'Reason', 'wrong animal', ...
+                'KeepDependents', true);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual({w.retracts.id}, {pin, r.per_row(1).id});
+        end
+
         function testASessionColumnWritesTheParticipationThatPlacesIt(testCase)
             % writer spec Q5, [time places statements, participation places
             % entities] (Jess Haley, 2026-12-22): "`participates in` a
@@ -974,6 +1078,27 @@ classdef TestWriterPlan < matlab.unittest.TestCase
                 part('in', ipo, sheet('main', {'child', 'parent'}, {'ep_1', 'day_1'}))]);
             testCase.assertEmpty(r.refusals);
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+        end
+
+        function [pin, mem] = seedPlateInCohort(testCase)
+            % plate_1 in day_1 (its participates in, written by its session
+            % column) and a member of cohort_A, which it places
+            mat = ndi.v2.writer.kindSpec('entity', 'material entity');
+            grp = ndi.v2.writer.kindSpec('entity', 'Group');
+            memSpec = ndi.v2.writer.kindSpec('relation', 'member of');
+            p = sheet('main', {'local_identifier', 'session', 'name'}, {'plate_1', 'day_1', 'Plate 1'});
+            g = sheet('main', {'local_identifier', 'session', 'name'}, {'cohort_A', 'day_1', 'Cohort A'});
+            m = sheet('main', {'child', 'child_session', 'parent', 'parent_session'}, ...
+                {'plate_1', 'day_1', 'cohort_A', 'day_1'});
+            [r, w] = testCase.plan([part('plates', mat, p), part('groups', grp, g), part('members', memSpec, m)]);
+            testCase.assertEmpty(r.refusals);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            pin = r.per_row(1).documents{2};
+            mem = r.per_row(3).id;
+            b = testCase.Store(pin);
+            testCase.assertEqual(b.relation.node, 'RO:0000056');
+            b = testCase.Store(mem);
+            testCase.assertEqual(b.relation.node, 'RO:0002350');
         end
 
         function id = idOfLocal(testCase, local)
