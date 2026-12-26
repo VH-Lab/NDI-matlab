@@ -21,6 +21,10 @@ function spec = kindSpec(kind, varargin)
 %   list when the binding has one. RELATION is a relation term or the exact
 %   name of a bound relation, or '' for a template with relation columns.
 %
+%   'Data', true (statements; default false) adds the `@data` control
+%   column: the row gives its value as an array, written as a sampled_body
+%   with its pyramid levels (ndi.v2.writer.sampledData).
+%
 %   SPEC (plain data, the same in any language):
 %     kind, className, valueKind, chain  what one row writes
 %     main, lists          the columns (ndi.v2.writer.columns)
@@ -63,6 +67,7 @@ switch char(kind)
         p.addOptional('relation', '', textOrTerm);
 end
 p.addParameter('File', true);
+p.addParameter('Data', false);
 p.parse(kind, varargin{:});
 a = p.Results;
 spec = struct('kind', char(kind), 'className', '', 'valueKind', '', 'chain', {{}}, ...
@@ -89,6 +94,7 @@ switch spec.kind
         spec.valueCell = char(c.valueCellField(spec.className, spec.valueKind));
         copts.valueCell = spec.valueCell;
         copts.file = logical(a.File);
+        copts.data = logical(a.Data);
         copts.keyFirst = {'entity_id', 'entity', 'entity_session'};
         derived = {'data_type', 'source_data_type', 'external'};
         for k = 1:numel(derived)

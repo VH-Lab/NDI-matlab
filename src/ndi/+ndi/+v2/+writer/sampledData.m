@@ -1,0 +1,53 @@
+function d = sampledData(values, dimensions, varargin)
+%SAMPLEDDATA A statement row's value given as an array: the cell of its @data column.
+%
+%   D = ndi.v2.writer.sampledData(VALUES, DIMENSIONS, 'Covariates', C, ...
+%       'Pyramid', LEVELS) is what a statement row's `@data` control column
+%   holds (ndi.v2.writer.kindSpec(..., 'Data', true)). The row's statement
+%   gets one `sampled_body` holding VALUES ([an @file column writes an
+%   opaque body], Jess Haley, 2026-12-22: "a sampled_body comes from a
+%   value given as an array"), and, with 'Pyramid', one more redundant
+%   `sampled_body` per level ([pyramids are a data-body option], Jess
+%   Haley, 2026-12-21: "the full-resolution `sampled_body` plus downsampled
+%   levels, each tied to the full one").
+%
+%   VALUES      a real numeric or logical array; its class is the
+%               statement's data_type (double float64, single float32,
+%               logical bool, intN/uintN as named). One dimension is a
+%               column vector.
+%   DIMENSIONS  one per array dimension, in array order, as
+%               did2.build.dimension makes them (a struct array, or a cell
+%               of structs); each `n` is the array's extent there.
+%   'Covariates'  what is known along them, as did2.build.covariate makes
+%               them (e.g. the sample times, origin + spacing in seconds).
+%               A level carries them at its own resolution: an origin +
+%               spacing covariate along a reduced dimension starts at the
+%               level's first sample and steps by the factor; any other
+%               covariate along a reduced dimension refuses the level.
+%   'Pyramid'   the levels (ndi.v2.writer.pyramidLevels lists the fields):
+%               a struct array, a cell of structs, or JSON text, each with
+%               `factor` (per dimension), `statistic` (mean, maximum,
+%               minimum, sum, mode, nearest, median, decimation, envelope,
+%               or the registered term) and, for decimation, `filter`
+%               (type, order, cutoff in hertz).
+%
+%   Example (a 1 kHz trace with a mean level, an envelope level and an
+%   anti-aliased decimation level, each reducing time by 10):
+%     d = ndi.v2.writer.sampledData(v, ...
+%         did2.build.dimension(struct('node', 'om:Time', 'name', 'time'), numel(v)), ...
+%         'Covariates', did2.build.covariate(struct('node', 'om:Time', 'name', 'time'), 0, ...
+%             'Origin', 0, 'Spacing', 0.001, 'Unit', struct('node', 'om:second-Time', 'name', 'second')), ...
+%         'Pyramid', struct('factor', {10, 10, 10}, ...
+%             'statistic', {'mean', 'envelope', 'decimation'}, ...
+%             'filter', {[], [], struct('type', 'Butterworth filter', 'order', 4, 'cutoff', 40)}));
+%     rows = struct('entity', 'mouse_0001', 'at_data', d);
+%
+%   See also ndi.v2.writer.pyramidLevels, ndi.v2.writer.plan.
+
+p = inputParser;
+p.addParameter('Covariates', []);
+p.addParameter('Pyramid', []);
+p.parse(varargin{:});
+d = struct('values', {values}, 'dimensions', {dimensions}, ...
+    'covariates', {p.Results.Covariates}, 'pyramid', {p.Results.Pyramid});
+end

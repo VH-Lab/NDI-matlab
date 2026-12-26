@@ -45,6 +45,12 @@ function [ctx, db] = context(where)
 %   epoch node and CTX.epochPlacing the relations that put an epoch in a
 %   session (isPartOf).
 %
+%   DATA BODIES: CTX.build builds an @file's opaque_body and an @data
+%   array's sampled_body, and each pyramid level's (ndi.v2.writer.plan);
+%   CTX.conditionProblems checks a body's conditions against the
+%   registry's condition_bindings (did2.schema.conditionBindingProblems,
+%   DID-matlab #736), and is absent when DID-matlab predates it.
+%
 %   See also ndi.v2.writer.plan, ndi.v2.writer.run.
 
 [db, scopeId] = openDb(where);
@@ -87,6 +93,14 @@ ctx.epochType = 'EMPTY:0000383';
 ctx.epochPlacing = {'schema:isPartOf'};
 ctx.datasetKeyed = datasetTypes;
 ctx.fileUid = @(f) fileUid(f);
+% a data body's conditions against the registry's condition_bindings: the
+% statistics a redundant body (a pyramid level) may name and a decimated
+% level's filter ([the statistics a pyramid level names], [a decimated
+% level names its filter], Jess Haley, 2026-12-26); absent with a DID-matlab
+% that predates the check, and then the writer writes no conditions
+if ~isempty(which('did2.schema.conditionBindingProblems'))
+    ctx.conditionProblems = @(conds, chain, doc) conditionProblems(conds, chain, doc);
+end
 ctx.now = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z'''));
 ctx.by = '';
 end
@@ -338,10 +352,17 @@ try
         % file store) under the uid derived from its bytes
         if ~isfield(body, 'class') || strcmp(body.class, 'opaque_body')
             doc = did2.build.opaqueBody(body.owner, body.format, 'Id', id, 'CreationTimestamp', ts);
+            doc = ndi.setup.V2.attachFile(doc, 'body_data_0', body.file);
+        elseif strcmp(body.class, 'sampled_body')
+            % an @data array's body, or one of its pyramid levels
+            % (ndi.v2.writer.plan attachDataBodies): the bytes are a
+            % temporary file the commit copies in and then deletes
+            doc = sampledBody(body, id, ts);
+            doc = ndi.setup.V2.attachFile(doc, 'body_data_0', body.file, ...
+                'DeleteOriginal', logical(body.deleteOriginal));
         else
-            error('ndi:v2:writer:bodyClass', 'An attached file''s body class "%s" is not built.', body.class);
+            error('ndi:v2:writer:bodyClass', 'A body of class "%s" is not built.', body.class);
         end
-        doc = ndi.setup.V2.attachFile(doc, 'body_data_0', body.file);
         doc.files.file_info(1).locations(1).uid = body.uid;
         return;
     end
@@ -362,6 +383,53 @@ catch err
     code = 'invalid';
     msg = sprintf('%s (%s)', err.message, err.identifier);
 end
+end
+
+function doc = sampledBody(body, id, ts)
+% did2.build.sampledBody from the plan's plain body options: the
+% dimensions and covariates as given (did2.build forms), the envelope's
+% added dimension and its covariate, the conditions entry by entry
+dims = did2.build.list(body.dimensions{:});
+covs = body.covariates;
+if ~isempty(body.envelopeAxis)
+    dims = did2.build.list(dims, did2.build.dimension(body.envelopeVariable, 2));
+    covs = [covs, {did2.build.covariate(body.envelopeVariable, body.envelopeAxis, ...
+        'Term', body.envelopeTerms)}];
+end
+args = {'Id', id, 'CreationTimestamp', ts, 'Format', body.format, 'Notes', body.notes};
+if ~isempty(covs)
+    args = [args, {'Covariates', did2.build.list(covs{:})}];
+end
+if ~isempty(body.datumOrder)
+    args = [args, {'DatumOrder', body.datumOrder}];
+end
+if ~isempty(body.byteOrder)
+    args = [args, {'ByteOrder', body.byteOrder}];
+end
+if ~isempty(body.conditions)
+    conds = cell(1, numel(body.conditions));
+    for k = 1:numel(body.conditions)
+        c = body.conditions{k};
+        if isfield(c, 'term')
+            conds{k} = did2.build.condition(c.variable, 'Term', c.term);
+        elseif isfield(c, 'count')
+            conds{k} = did2.build.condition(c.variable, 'Count', c.count);
+        else
+            conds{k} = did2.build.condition(c.variable, 'Value', c.numeric, 'Unit', c.unit);
+        end
+    end
+    args = [args, {'Conditions', did2.build.list(conds{:})}];
+end
+if body.redundant
+    args = [args, {'Fields', struct('redundant', true)}];
+end
+doc = did2.build.sampledBody(body.owner, dims, args{:});
+end
+
+function [formProblems, listProblems] = conditionProblems(conds, chain, doc)
+% a body's conditions against the registry's condition_bindings
+% (did-schema binding_registry_meta.json; DID-matlab #736)
+[formProblems, listProblems] = did2.schema.conditionBindingProblems(conds, chain, [], doc);
 end
 
 function out = storedStaged(db)
