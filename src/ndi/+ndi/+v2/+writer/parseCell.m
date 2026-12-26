@@ -18,6 +18,7 @@ function [value, present, code, msg] = parseCell(x, col)
 %                    written, with no zone (the zone is its own column)
 %     matrix         a JSON array of numbers, or a single number
 %     did_uid        an id in did.ido form (16 hex, '_', 16 hex)
+%     any            the cell as given (the @data control column)
 %
 %   A number given as text is read as a number ('24.1'); a number given
 %   where text is declared is written as text with up to 15 significant
@@ -37,6 +38,9 @@ if isstring(x)
 end
 typ = char(col.type);
 switch typ
+    case 'any'
+        value = x;   % a control column that takes its cell as given (@data)
+        return;
     case {'char', 'string', 'ontology_term node', 'ontology_term name'}
         if ischar(x)
             value = strtrim(x);

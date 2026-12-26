@@ -332,6 +332,68 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyError(@() db.createRelease('v1'), 'did2:database:stagedTerms');
         end
 
+        function testAnArrayValueAndItsPyramidLevelsAreOneCommit(testCase)
+            % [pyramids are a data-body option] (Jess Haley, 2026-12-21) and
+            % the pyramid decisions of 2026-12-22 and 2026-12-26: a row's
+            % @data array is the full-resolution sampled_body, and each level
+            % is a redundant sampled_body of the same statement, its
+            % reduction in its conditions, checked against the registry's
+            % condition_bindings (did2.schema.conditionBindingProblems)
+            testCase.assumeTrue(~isempty(which('did2.schema.conditionBindingProblems')), ...
+                'did2.schema.conditionBindingProblems (DID-matlab #736) is not on the path');
+            db = testCase.Db;
+            ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            t = (0:9999)' / 1000;
+            v = sin(2 * pi * 5 * t);
+            time = struct('node', 'om:Time', 'name', 'time');
+            dims = did2.build.dimension(time, numel(v));
+            covs = did2.build.covariate(time, 0, 'Origin', 0, 'Spacing', 0.001, ...
+                'Unit', struct('node', 'om:second-Time', 'name', 'second'));
+            levels = struct('factor', {10, 10, 10}, 'statistic', {'mean', 'envelope', 'decimation'}, ...
+                'filter', {[], [], struct('type', 'Butterworth filter', 'order', 4, 'cutoff', 40)});
+            opts = {'Direction', 'assertion', 'ValueKind', 'term'};
+            row = struct('entity', 'mouse_0001', 'variable', struct('name', 'Species'), ...
+                'at_data', ndi.v2.writer.sampledData(v, dims, 'Covariates', covs, 'Pyramid', levels));
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(db.count(), 6, 'the mouse, the statement, its full body and 3 levels');
+            sid = r.per_row(1).id;
+            bodies = r.per_row(1).documents(~strcmp(r.per_row(1).documents, sid));
+            testCase.verifyNumElements(bodies, 4);
+            testCase.verifyTrue(logical(db.get(sid).get('external')));
+            testCase.verifyEqual(char(db.get(sid).get('data_type')), 'float64');
+            nRedundant = 0;
+            for k = 1:numel(bodies)
+                b = db.get(bodies{k}).toStruct();
+                testCase.verifyEqual(b.document_class.class_name, 'sampled_body');
+                dep = b.depends_on;
+                if iscell(dep), dep = [dep{:}]; end
+                own = dep(strcmp({dep.name}, 'owner_id'));
+                testCase.verifyEqual(char(own(1).document_id), sid, 'every body is the statement''s');
+                if isfield(b, 'redundant') && logical(b.redundant)
+                    nRedundant = nRedundant + 1;
+                else
+                    fid = fopen(db.filePath(bodies{k}, 'body_data_0'), 'r', 'ieee-le');
+                    x = fread(fid, Inf, 'double');
+                    fclose(fid);
+                    testCase.verifyEqual(x, v, 'the full body holds the array, ingested');
+                end
+            end
+            testCase.verifyEqual(nRedundant, 3, 'each level is redundant');
+            % a re-run with the same data: unchanged, no commit
+            n = numel(db.commits());
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyNumElements(db.commits(), n);
+            % a decimated level without its filter commits nothing
+            row.at_data.pyramid = struct('factor', 10, 'statistic', 'decimation');
+            r = ndi.statement.create(db, row, opts{:}, 'Reason', 'no filter');
+            testCase.verifyEqual(r.refusals(1).code, 'missing filter');
+            testCase.verifyFalse(r.committed);
+            testCase.verifyNumElements(db.commits(), n);
+        end
+
         function testABatchWritesSeveralKindsInOneCommit(testCase)
             db = testCase.Db;
             rows = struct();

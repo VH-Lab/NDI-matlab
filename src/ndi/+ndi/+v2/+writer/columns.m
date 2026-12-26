@@ -38,6 +38,11 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %     file         true: add the `@file` and `@format` control columns
 %                  (a statement template; [a row attaches a file with an
 %                  @file column], Jess Haley, 2026-12-21)
+%     data         true: add the `@data` control column (a statement
+%                  template whose value is an array, written as a
+%                  sampled_body, with pyramid levels when asked:
+%                  [pyramids are a data-body option], Jess Haley,
+%                  2026-12-21); its type is `any`, the cell taken as given
 %
 %   MAIN is a struct array, one record per column of the main sheet, in
 %   order: control columns, then the key columns, then the other fields in
@@ -92,6 +97,9 @@ main = control({'@row', '@reason'});
 if opts.file
     main = [main, control({'@file', '@format'})];
 end
+if opts.data
+    main = [main, control({'@data'})];
+end
 lists = emptyLists();
 keyCols = emptyRecords();
 if opts.session
@@ -136,7 +144,7 @@ end
 
 function opts = defaults(opts)
 d = struct('fixed', {{}}, 'valueCell', '', 'valueFields', [], 'session', false, 'epoch', false, ...
-    'file', false, ...
+    'file', false, 'data', false, ...
     'keyFirst', {{}});
 names = fieldnames(d);
 for k = 1:numel(names)
@@ -350,9 +358,17 @@ docs = struct('row', 'A label for the row (default: its row number); list sheets
     'file', ['A file to attach: the row''s statement gets an opaque_body it owns, and its value is that ' ...
              'body, so the value columns stay blank ([a row attaches a file with an @file column]). ' ...
              'The file must exist; it is copied into the database.'], ...
-    'format', 'The attached file''s format: a registered term, its node or name (EDAM:format_3591 or TIFF); opaque_body requires one.');
+    'format', 'The attached file''s format: a registered term, its node or name (EDAM:format_3591 or TIFF); opaque_body requires one.', ...
+    'data', ['The value as an array (ndi.v2.writer.sampledData: values, dimensions, covariates, ' ...
+             'pyramid): the row''s statement gets a sampled_body it owns holding it, and one ' ...
+             'redundant sampled_body per pyramid level, so the value columns stay blank ' ...
+             '([an @file column writes an opaque body], [pyramids are a data-body option]).']);
 for k = 1:numel(names)
-    c(end+1) = record(names{k}, 'control', 'char', false, docs.(names{k}(2:end))); %#ok<AGROW>
+    typ = 'char';
+    if strcmp(names{k}, '@data')
+        typ = 'any';   % a struct (ndi.v2.writer.sampledData), taken as given
+    end
+    c(end+1) = record(names{k}, 'control', typ, false, docs.(names{k}(2:end))); %#ok<AGROW>
 end
 end
 

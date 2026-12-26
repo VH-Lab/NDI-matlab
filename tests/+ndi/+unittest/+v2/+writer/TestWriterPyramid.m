@@ -1,0 +1,309 @@
+classdef TestWriterPyramid < matlab.unittest.TestCase
+%TESTWRITERPYRAMID The v2 writer's pyramid option, on the class files and an in-memory store.
+%
+%   A statement row gives its value as an array (`@data`,
+%   ndi.v2.writer.sampledData): its statement gets the full-resolution
+%   `sampled_body`, and its `pyramid` adds one `redundant` `sampled_body`
+%   per level, owned by the same statement, its reduction in its
+%   `conditions`. Builds the writer option of did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md [pyramids are a data-body
+%   option] (Jess Haley, 2026-12-21), with [a pyramid level is a reduction
+%   of the full data], [pyramid levels are coarser versions of the signal
+%   they sit on], [anti-aliased decimation is a reduction], [the pyramid
+%   reduction terms] (2026-12-22), [the statistics a pyramid level names]
+%   and [a decimated level names its filter] (2026-12-26), as
+%   ndi.unittest.v2.writer.TestWriterPlan tests the rest of the plan
+%   (VH-Lab/NDI-matlab#1007).
+%
+%   The registry's condition_bindings are checked by DID-matlab's
+%   did2.schema.conditionBindingProblems (DID-matlab #736) on the rows
+%   ndi.unittest.v2.writer.fakeContext copies from did-schema main.
+%
+%   Filtered when did2.build, did2.schema.conditionBindingProblems or a v2
+%   schema with `entity` is missing.
+
+    properties
+        Store
+        Ctx
+    end
+
+    methods (TestClassSetup)
+        function needV2(testCase)
+            testCase.assumeTrue(~isempty(which('did2.build.document')), ...
+                'did2.build (DID-matlab V2) is not on the path');
+            testCase.assumeTrue(~isempty(which('did2.schema.conditionBindingProblems')), ...
+                'did2.schema.conditionBindingProblems (DID-matlab #736) is not on the path');
+            schemaPath = getenv('DID_SCHEMA_PATH');
+            testCase.assumeTrue(~isempty(schemaPath) && ...
+                isfile(ndi.v2.schemaFile(schemaPath, 'entity.json')), ...
+                'DID_SCHEMA_PATH does not hold a v2 schema with `entity`');
+        end
+    end
+
+    methods (TestMethodSetup)
+        function freshStore(testCase)
+            [testCase.Ctx, testCase.Store] = ndi.unittest.v2.writer.fakeContext();
+            ses = ndi.v2.writer.kindSpec('entity', 'Session');
+            org = ndi.v2.writer.kindSpec('entity', 'organism');
+            [r, w] = ndi.v2.writer.plan([part('sessions', ses, sheet('main', {'local_identifier'}, ...
+                {'session_2026_12_01'})), part('mice', org, sheet('main', {'local_identifier'}, ...
+                {'mouse_0001'}))], testCase.Ctx, struct());
+            testCase.assertEmpty(r.refusals);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+        end
+    end
+
+    methods (Test)
+        function testAMeanLevelIsARedundantBodyOfTheSameStatement(testCase)
+            v = (1:100)';
+            [r, w] = testCase.planData(v, struct('factor', 10, 'statistic', 'mean'));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 3, 'the statement, its full body and one level, in one commit');
+            [st, full, levels] = split(w.adds);
+            testCase.verifyTrue(st.external, 'the statement''s value is in its bodies');
+            testCase.verifyEqual(st.data_type, 'float64', 'the one place the element type lives');
+            testCase.verifyFalse(isfield(st, 'term'), 'and it writes no value cell');
+            testCase.verifyFalse(full.redundant, 'the full-resolution body is the measurement');
+            testCase.verifyEmpty(full.conditions);
+            testCase.verifyEqual(full.dimensions{1}.n, 100);
+            testCase.verifyEqual(readBack(full, 'double'), v);
+            testCase.verifyNumElements(levels, 1);
+            lv = levels{1};
+            testCase.verifyEqual(owner(lv), st.id, 'the level is a body of the same statement');
+            testCase.verifyEqual(owner(full), st.id);
+            testCase.verifyTrue(lv.redundant, 'a level adds nothing beyond the full body');
+            testCase.verifyEqual(lv.dimensions{1}.n, 10, 'its own dimensions give its size');
+            testCase.verifyEqual(lv.dimensions{1}.term.node, 'om:Time');
+            testCase.verifyNumElements(lv.conditions, 1);
+            testCase.verifyEqual(lv.conditions{1}.variable.node, 'STATO:0000039');
+            testCase.verifyEqual(lv.conditions{1}.term.node, 'NCIT:C53319');
+            testCase.verifyEqual(readBack(lv, 'double'), (5.5:10:95.5)', 'AbsTol', 1e-12, ...
+                'the mean of each block of 10 samples');
+            c = lv.covariates{1};
+            testCase.verifyEqual(c.spacing, 0.01, 'AbsTol', 1e-15, 'one sample per 10 ms');
+            testCase.verifyEqual(c.origin, 0.0045, 'AbsTol', 1e-15, 'at the centre of its first block');
+            testCase.verifyNotEqual(lv.id, full.id);
+            testCase.verifyEqual(sort(r.per_row(1).documents), sort({st.id, full.id, lv.id}));
+            % a re-run with the same data writes nothing: every id is stable
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            [r, w2] = testCase.planData(v, struct('factor', 10, 'statistic', 'mean'));
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyEmpty(w2.adds);
+            testCase.verifyEmpty(w2.updates);
+            % changed data: new versions of the bodies, not of the statement
+            [r, w2] = testCase.planData(v * 2, struct('factor', 10, 'statistic', 'mean'), ...
+                'Reason', 'recalibrated');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEmpty(w2.adds);
+            ids = arrayfun(@(u) u.doc.id, w2.updates, 'UniformOutput', false);
+            testCase.verifyEqual(sort(ids), sort({full.id, lv.id}), ...
+                'the full body and its level are new versions; the statement is unchanged');
+        end
+
+        function testAnEnvelopeLevelHasALengthTwoDimensionAndNoStatistic(testCase)
+            v = [3 1 4 1 5 9 2 6 5 3 5 8]';
+            [r, w] = testCase.planData(v, struct('factor', 4, 'statistic', 'envelope'));
+            testCase.verifyEmpty(r.refusals);
+            [~, ~, levels] = split(w.adds);
+            lv = levels{1};
+            testCase.verifyTrue(lv.redundant);
+            testCase.verifyEmpty(lv.conditions, ...
+                '[the statistics a pyramid level names]: an envelope carries no statistic term');
+            testCase.verifyNumElements(lv.dimensions, 2);
+            testCase.verifyEqual(lv.dimensions{1}.n, 3);
+            testCase.verifyEqual(lv.dimensions{2}.n, 2, 'the min/max dimension of length 2');
+            testCase.verifyEqual(lv.dimensions{2}.term.node, 'STATO:0000039');
+            testCase.verifyEqual(lv.datum_order, 'F');
+            env = lv.covariates{end};
+            testCase.verifyEqual(env.along, 1, 'the covariate along the added dimension (0-based)');
+            testCase.verifyEqual({env.term.node}, {'STATO:0000150', 'NCIT:C25564'}, ...
+                'minimum from STATO, maximum from NCIT ([the pyramid reduction terms])');
+            testCase.verifyEqual(readBack(lv, 'double'), [1; 2; 3; 4; 9; 8], ...
+                'the minima, then the maxima, of each block of 4 (column-major)');
+        end
+
+        function testADecimationLevelNamesItsFilter(testCase)
+            t = (0:9999)' / 1000;
+            v = sin(2 * pi * 5 * t);
+            lev = struct('factor', 10, 'statistic', 'decimation', 'filter', ...
+                struct('type', 'Finite Impulse Response filter', 'order', 64, 'cutoff', 40));
+            [r, w] = testCase.planData(v, lev);
+            testCase.verifyEmpty(r.refusals);
+            [~, ~, levels] = split(w.adds);
+            lv = levels{1};
+            c = lv.conditions;
+            vars = cellfun(@(x) x.variable.node, c, 'UniformOutput', false);
+            testCase.verifyEqual(vars, {'STATO:0000039', 'EMPTY:0000596', 'EMPTY:0000394', 'NCIT:C94895'}, ...
+                '[a decimated level names its filter]: type, order and cutoff beside the statistic');
+            testCase.verifyEqual(c{1}.term.node, 'EMPTY:0000595');
+            testCase.verifyEqual(c{2}.term.node, 'wikidata:Q117785', 'the registered filter type');
+            testCase.verifyEqual(c{3}.count, 64);
+            testCase.verifyEqual(c{4}.numeric, 40);
+            testCase.verifyEqual(c{4}.unit.node, 'om:hertz');
+            x = readBack(lv, 'double');
+            testCase.verifyNumElements(x, 1000);
+            kept = v(1:10:end);
+            testCase.verifyEqual(x(100:900), kept(100:900), 'AbsTol', 5e-3, ...
+                'a 5 Hz sine passes a 40 Hz low-pass, every 10th sample kept, unshifted');
+            cov = lv.covariates{1};
+            testCase.verifyEqual(cov.origin, 0, 'the kept sample is the block''s first');
+            testCase.verifyEqual(cov.spacing, 0.01, 'AbsTol', 1e-15);
+        end
+
+        function testADecimationLevelMissingItsFilterIsRefused(testCase)
+            v = (1:100)';
+            [r, w] = testCase.planData(v, struct('factor', 10, 'statistic', 'decimation'));
+            testCase.verifyEqual(r.outcomes.refused, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'missing filter');
+            testCase.verifyEqual(r.refusals(1).column, '@data.pyramid(1).filter');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'filter order'));
+            testCase.verifyEmpty(w.adds, 'nothing is written for the row');
+            % a filter with no order is refused too
+            lev = struct('factor', 10, 'statistic', 'decimation', 'filter', ...
+                struct('type', 'Butterworth filter', 'cutoff', 40));
+            r = testCase.planData(v, lev);
+            testCase.verifyEqual(r.refusals(1).code, 'missing filter');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'filter order'));
+            testCase.verifyFalse(contains(r.refusals(1).sentence, 'filter type'));
+            % a cutoff above the level's Nyquist frequency would alias
+            lev.filter.order = 4;
+            lev.filter.cutoff = 80;
+            r = testCase.planData(v, lev);
+            testCase.verifyEqual(r.refusals(1).code, 'cutoff above Nyquist');
+        end
+
+        function testAStatisticOffTheListIsRefusedOnARedundantBody(testCase)
+            v = (1:100)';
+            % the writer's own list: Standard Deviation is registered, and
+            % not a statistic a level may name
+            [r, w] = testCase.planData(v, struct('factor', 10, 'statistic', 'NCIT:C53322'));
+            testCase.verifyEqual(r.refusals(1).code, 'statistic not on the list');
+            testCase.verifyEqual(r.refusals(1).column, '@data.pyramid(1).statistic');
+            testCase.verifyEmpty(w.adds);
+            % and the registry's: with a condition_bindings list that has
+            % no Median, a median level is refused by
+            % did2.schema.conditionBindingProblems on its redundant body
+            testCase.Ctx.conditionProblems = @(c, chain, doc) ...
+                did2.schema.conditionBindingProblems(c, chain, registryWithoutMedian(), doc);
+            [r, w] = testCase.planData(v, struct('factor', 10, 'statistic', 'median'));
+            testCase.verifyEqual(r.refusals(1).code, 'condition binding');
+            testCase.verifyEqual(r.refusals(1).column, '@data.pyramid(1)');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'statistic'));
+            testCase.verifyEmpty(w.adds);
+            % the closed list governs only a redundant body: the full body
+            % carries no conditions, and a mean level still passes
+            [r, w] = testCase.planData(v, struct('factor', 10, 'statistic', 'mean'));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 3);
+        end
+
+        function testEveryStatisticOnTheListIsComputedFromTheFullData(testCase)
+            % [a pyramid level is a reduction of the full data]; a block
+            % past the end is reduced over the samples it has
+            v = [4 8 1 1 2 9 3]';
+            words = {'mean', 'maximum', 'minimum', 'sum', 'mode', 'nearest', 'median'};
+            want = {[13/3; 4; 3], [8; 9; 3], [1; 1; 3], [13; 12; 3], [1; 1; 3], [4; 1; 3], [4; 2; 3]};
+            lev = struct('factor', repmat({3}, 1, 7), 'statistic', words);
+            [r, w] = testCase.planData(v, lev);
+            testCase.verifyEmpty(r.refusals);
+            [~, ~, levels] = split(w.adds);
+            testCase.verifyNumElements(levels, 7, 'one body per level');
+            for k = 1:numel(levels)
+                testCase.verifyEqual(readBack(levels{k}, 'double'), want{k}, 'AbsTol', 1e-12, words{k});
+            end
+            ids = cellfun(@(b) b.id, levels, 'UniformOutput', false);
+            testCase.verifyNumElements(unique(ids), 7, 'each level has its own id');
+            % reordering the list keeps each level's id (its role is its factor
+            % and statistic, not its place)
+            [~, w2] = testCase.planData(v, lev(end:-1:1));
+            [~, ~, levels2] = split(w2.adds);
+            testCase.verifyEqual(sort(cellfun(@(b) b.id, levels2, 'UniformOutput', false)), sort(ids));
+        end
+
+        function testARowGivesDataInTheStructForm(testCase)
+            % at_data holds the sampledData struct, never expanded into columns
+            d = ndi.v2.writer.sampledData((1:4)', {timeDimension(4)}, 'Covariates', {timeCovariate()}, ...
+                'Pyramid', struct('factor', 2, 'statistic', 'max'));
+            sp = dataSpec();
+            sh = ndi.v2.writer.readInput(struct('entity', 'mouse_0001', ...
+                'variable', struct('name', 'species'), 'at_data', d), [], sp);
+            testCase.verifyTrue(any(strcmp(sh(1).columns, '@data')));
+            testCase.verifyTrue(isstruct(sh(1).cells{1, strcmp(sh(1).columns, '@data')}));
+            [r, w] = ndi.v2.writer.plan(part('statements', sp, sh), testCase.Ctx, struct());
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 3);
+        end
+    end
+
+    methods
+        function [r, w] = planData(testCase, v, pyramid, varargin)
+            d = ndi.v2.writer.sampledData(v, {timeDimension(numel(v))}, ...
+                'Covariates', {timeCovariate()}, 'Pyramid', pyramid);
+            rows = sheet('main', {'entity', 'variable.name', '@data'}, {'mouse_0001', 'species', d});
+            o = struct(varargin{:});
+            [r, w] = ndi.v2.writer.plan(part('statements', dataSpec(), rows), testCase.Ctx, o);
+        end
+    end
+end
+
+function sp = dataSpec()
+% the @file case's statement (TestWriterPlan testARowAttachesAFile), with
+% its value given as an array
+sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term', 'Data', true);
+end
+
+function d = timeDimension(n)
+d = struct('term', struct('node', 'om:Time', 'name', 'time'), 'n', n);
+end
+
+function c = timeCovariate()
+% sampled at 1 kHz from 0 s
+c = struct('variable', struct('node', 'om:Time', 'name', 'time'), 'along', 0, ...
+    'origin', 0, 'spacing', 0.001, 'unit', struct('node', 'om:second-Time', 'name', 'second'));
+end
+
+function [st, full, levels] = split(adds)
+st = [];
+full = [];
+levels = {};
+for k = 1:numel(adds)
+    b = adds{k};
+    if ~strcmp(b.document_class.class_name, 'sampled_body')
+        st = b;
+    elseif b.redundant
+        levels{end+1} = b; %#ok<AGROW>
+    else
+        full = b;
+    end
+end
+end
+
+function id = owner(b)
+id = b.depends_on(strcmp({b.depends_on.name}, 'owner_id')).document_id;
+end
+
+function x = readBack(b, precision)
+f = b.files.file_info(1).locations(1).location;
+fid = fopen(f, 'r', 'ieee-le');
+x = fread(fid, Inf, precision);
+fclose(fid);
+end
+
+function reg = registryWithoutMedian()
+t = @(n, m) struct('node', n, 'name', m);
+stats = [t('NCIT:C53319', 'Arithmetic Mean'), t('NCIT:C25564', 'Maximum'), ...
+    t('STATO:0000150', 'minimum observed value'), t('NCIT:C25697', 'Sum'), ...
+    t('NCIT:C53320', 'Mode'), t('wikidata:Q4202129', 'nearest-neighbor interpolation'), ...
+    t('EMPTY:0000595', 'anti-aliased decimation')];
+reg = struct('condition_bindings', {{struct('variable', t('STATO:0000039', 'statistic'), ...
+    'class', 'data_body', 'value_form', 'term', 'values', stats, ...
+    'values_when', struct('field', 'redundant', 'equals', true))}});
+end
+
+function s = sheet(name, cols, cells)
+s = struct('name', name, 'columns', {cols}, 'cells', {cells});
+end
+
+function p = part(label, spec, sheets)
+p = struct('label', label, 'spec', spec, 'sheets', sheets);
+end
