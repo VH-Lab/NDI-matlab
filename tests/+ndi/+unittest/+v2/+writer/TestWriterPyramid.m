@@ -19,6 +19,12 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
 %   did2.schema.conditionBindingProblems (DID-matlab #736) on the rows
 %   ndi.unittest.v2.writer.fakeContext copies from did-schema main.
 %
+%   The suggestion of [the makers suggest pyramid levels for big data]
+%   (Jess Haley, 2026-12-22): a big @data body given without a pyramid
+%   writes no level and is listed in the report's pyramid_suggestions; the
+%   person passes the levels back ('suggested' takes them as they are), gives
+%   their own, or says 'none'.
+%
 %   Filtered when did2.build, did2.schema.conditionBindingProblems or a v2
 %   schema with `entity` is missing.
 
@@ -218,6 +224,109 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
             [~, w2] = testCase.planData(v, lev(end:-1:1));
             [~, ~, levels2] = split(w2.adds);
             testCase.verifyEqual(sort(cellfun(@(b) b.id, levels2, 'UniformOutput', false)), sort(ids));
+        end
+
+        function testABigTimeSeriesIsSuggestedLevelsAndGetsNone(testCase)
+            % [the makers suggest pyramid levels for big data] (Jess Haley,
+            % 2026-12-22): a million samples per channel or more is
+            % suggested levels, at a fixed factor (10), until the coarsest
+            % fits a screen width (at most 2,000); "nothing is added
+            % without them"
+            v = zeros(1e6, 1);
+            [r, w] = testCase.planData(v, []);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 2, 'the statement and its full body; no level');
+            testCase.verifyNumElements(r.pyramid_suggestions, 1);
+            sg = r.pyramid_suggestions(1);
+            testCase.verifyEqual(sg.row, 1);
+            testCase.verifyEqual(sg.size, 1e6);
+            testCase.verifyFalse(sg.accepted);
+            testCase.verifyNotEmpty(sg.reason);
+            testCase.verifyEqual([sg.levels.factor], [10 100 1000], 'the coarsest: 1,000 samples');
+            testCase.verifyEqual(unique({sg.levels.statistic}), {'envelope'});
+            % a body just under the threshold is not suggested levels
+            r = testCase.planData(zeros(999999, 1), []);
+            testCase.verifyEmpty(r.pyramid_suggestions);
+        end
+
+        function testThePersonAcceptsOrOverridesTheSuggestion(testCase)
+            v = zeros(1e6, 1);
+            r = testCase.planData(v, []);
+            sugg = r.pyramid_suggestions(1).levels;
+            % passing the suggestion back writes its levels
+            [r, w] = testCase.planData(v, sugg);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 5, 'the statement, its full body and 3 levels');
+            testCase.verifyEmpty(r.pyramid_suggestions, 'the person''s own list is not suggested again');
+            [~, ~, levels] = split(w.adds);
+            n = sort(cellfun(@(b) b.dimensions{1}.n, levels));
+            testCase.verifyEqual(n, [1000 10000 100000]);
+            % 'suggested' takes the suggestion as it is, and says so
+            [r, w2] = testCase.planData(v, 'suggested');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w2.adds, 5);
+            testCase.verifyTrue(r.pyramid_suggestions(1).accepted);
+            testCase.verifyEqual(sort(cellfun(@(b) b.id, w2.adds, 'UniformOutput', false)), ...
+                sort(cellfun(@(b) b.id, w.adds, 'UniformOutput', false)), 'the same documents');
+            % an override: the person's own list
+            [r, w] = testCase.planData(v, struct('factor', 1000, 'statistic', 'mean'));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 3);
+            testCase.verifyEmpty(r.pyramid_suggestions);
+            % 'none': no level, and no suggestion
+            [r, w] = testCase.planData(v, 'none');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 2);
+            testCase.verifyEmpty(r.pyramid_suggestions);
+        end
+
+        function testAFrameIndexedTrackIsNotSuggestedLevels(testCase)
+            % Haley's position and distance tracks (ndi.setup.conv.haley.
+            % trackDocuments) are keyed by video frame, a covariate counted
+            % in frames, not seconds: a long track is not a time series by
+            % the rule, so it is never suggested levels
+            n = 2e6;
+            frame = struct('node', 'EMPTY:0000309', 'name', 'video frame');
+            d = ndi.v2.writer.sampledData(zeros(n, 1, 2), ...
+                {struct('term', frame, 'n', n), struct('term', 'body part', 'n', 1), ...
+                 struct('term', 'coordinate', 'n', 2)}, ...
+                'Covariates', {struct('variable', frame, 'along', 0, 'origin', 0, 'spacing', 1, ...
+                    'unit', struct('node', 'EMPTY:0000260', 'name', 'frame'))});
+            rows = sheet('main', {'entity', 'variable.name', '@data'}, {'mouse_0001', 'species', d});
+            [r, w] = ndi.v2.writer.plan(part('statements', dataSpec(), rows), testCase.Ctx, struct());
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 2);
+            testCase.verifyEmpty(r.pyramid_suggestions);
+        end
+
+        function testABigImageIsSuggestedLevelsPerSide(testCase)
+            % more than 4,096 on a side: halved per level until at most
+            % 1,024 on a side; a side that already fits is not reduced
+            um = struct('node', 'om:micrometre', 'name', 'micrometre');
+            x = struct('node', '', 'name', 'x position');
+            y = struct('node', '', 'name', 'y position');
+            d = ndi.v2.writer.sampledData(zeros(4100, 2, 'uint8'), ...
+                {struct('term', x, 'n', 4100), struct('term', y, 'n', 2)}, ...
+                'Covariates', {struct('variable', x, 'along', 0, 'origin', 0, 'spacing', 1, 'unit', um), ...
+                               struct('variable', y, 'along', 1, 'origin', 0, 'spacing', 1, 'unit', um)});
+            rows = sheet('main', {'entity', 'variable.name', '@data'}, {'mouse_0001', 'species', d});
+            r = ndi.v2.writer.plan(part('statements', dataSpec(), rows), testCase.Ctx, struct());
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(r.pyramid_suggestions, 1);
+            lv = r.pyramid_suggestions(1).levels;
+            testCase.verifyEqual(vertcat(lv.factor), [2 1; 4 1; 8 1]);
+            testCase.verifyEqual(unique({lv.statistic}), {'Arithmetic Mean'});
+            % the rule itself: a deep stack, a mask, and a stack that fits
+            [lv, why] = ndi.v2.writer.suggestPyramid([2048 2048 8], {'space', 'space', 'space'}, 'uint16');
+            testCase.verifyEqual(vertcat(lv.factor), [2 2 1], 'more than 4096 x 4096 in all');
+            testCase.verifyTrue(contains(why, 'deep stack'));
+            lv = ndi.v2.writer.suggestPyramid([8192 6000], {'space', 'space'}, 'logical');
+            testCase.verifyEqual(vertcat(lv.factor), [2 2; 4 4; 8 8]);
+            testCase.verifyEqual(unique({lv.statistic}), {'Mode'}, 'a mask takes the mode');
+            testCase.verifyEmpty(ndi.v2.writer.suggestPyramid([1024 1024 100], ...
+                {'space', 'space', 'space'}, 'uint16'), 'every side already fits a screen');
+            testCase.verifyEmpty(ndi.v2.writer.suggestPyramid([5e6 4], {'other', 'other'}, 'double'), ...
+                'a dimension that is neither time nor space never makes a body big');
         end
 
         function testARowGivesDataInTheStructForm(testCase)
