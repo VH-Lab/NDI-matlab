@@ -3,11 +3,19 @@ classdef GetFile < ndi.cloud.api.call
 %   This class handles the low-level HTTP GET request required to download
 %   a file's contents from a URL. It supports using both MATLAB's native
 %   `websave` function and the system's `curl` command-line tool.
+%
+%   Downloads made with curl are attempted up to `maxAttempts` times when the
+%   connection fails (reset, timeout, truncated transfer; see
+%   isRetryableCurlStatus). HTTP errors such as 403 or 404 are not retried:
+%   callers act on them, for example to discard an expired signed URL.
 
     properties
         downloadURL (1,1) string
         downloadedFile (1,1) string
         useCurl (1,1) logical
+        maxAttempts (1,1) double {mustBeInteger, mustBePositive} = 3 % curl attempts, including the first
+        retryPause (1,1) double {mustBeNonnegative} = 2 % seconds before the first retry; doubles each time
+        commandRunner (1,1) function_handle = @system % runs the curl command; replaced in tests
     end
 
     methods
@@ -80,16 +88,65 @@ classdef GetFile < ndi.cloud.api.call
             % sprintf so a '%' in the library path cannot corrupt the format
             % string.
             envPrefix = ndi.common.systemCurlEnvPrefix();
-            command = [envPrefix sprintf('curl -fsSL -H "Accept-Encoding: identity" -o "%s" "%s"', ...
+            % Give up on a connection that takes over 30 s to open, or a
+            % transfer that stays under 1 KB/s for 120 s, rather than hang.
+            % There is no limit on total time, so large files are unaffected.
+            % curl's own --retry is not used because it does not retry
+            % connection resets, and --retry-all-errors would retry HTTP
+            % errors and needs curl 7.71 or later.
+            command = [envPrefix sprintf(['curl -fsSL --connect-timeout 30 ' ...
+                '--speed-limit 1024 --speed-time 120 ' ...
+                '-H "Accept-Encoding: identity" -o "%s" "%s"'], ...
                 this.downloadedFile, this.downloadURL)];
 
-            [status, result] = system(command);
+            fileExistedBefore = isfile(this.downloadedFile);
+
+            for attempt = 1:this.maxAttempts
+                [status, result] = this.commandRunner(command);
+                if ~this.isRetryableCurlStatus(status)
+                    break; % success, or an error that a retry will not fix
+                end
+                if attempt < this.maxAttempts
+                    pause(this.retryPause * 2^(attempt-1));
+                end
+            end
 
             b = (status == 0);
+
+            % A transfer that dies part way leaves a truncated file behind,
+            % which callers that skip existing files would take for a
+            % finished download. Leave a file that was there before alone:
+            % curl may have failed without touching it.
+            if ~b && ~fileExistedBefore && isfile(this.downloadedFile)
+                delete(this.downloadedFile);
+            end
+
             answer = result;
 
             % Create a simple struct for the response
             apiResponse = struct('StatusCode', 'N/A (cURL)', 'StatusLine', "Exit Status: " + status);
+        end
+    end
+
+    methods (Static)
+        function tf = isRetryableCurlStatus(status)
+            %ISRETRYABLECURLSTATUS True if a curl exit status is a connection failure.
+            %   TF = isRetryableCurlStatus(STATUS)
+            %
+            %   HTTP errors (22) and local errors such as a failed write (23)
+            %   return false.
+            retryable = [ ...
+                 6, ... % could not resolve host
+                 7, ... % could not connect
+                16, ... % HTTP/2 framing error
+                18, ... % transfer ended early
+                28, ... % timed out or stalled
+                35, ... % TLS handshake failed (includes connection reset)
+                52, ... % server sent nothing
+                55, ... % send failure
+                56, ... % receive failure (includes connection reset)
+                92];    % HTTP/2 stream error
+            tf = ismember(status, retryable);
         end
     end
 end

@@ -6,6 +6,10 @@ function [b, answer, apiResponse, apiURL] = getFile(downloadURL, downloadedFile,
 %   Performs an HTTP GET request to download the file from the DOWNLOADURL
 %   and saves it to the local path specified by DOWNLOADEDFILE.
 %
+%   With curl (the default), a download that fails because of the connection
+%   (reset, timeout, truncated transfer) is attempted up to 3 times before B is
+%   returned false. HTTP errors such as 403 or 404 are returned at once.
+%
 %   Inputs:
 %       downloadURL     - The pre-signed URL for the download, obtained from the API.
 %       downloadedFile  - The path to save the downloaded file. If a file
