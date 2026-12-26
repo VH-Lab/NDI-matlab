@@ -12,8 +12,14 @@ function M = ingestedStimulusLogBodies(S, readerId, epochIds)
 %   (Decided by Jess Haley, 2026-11-19 [stimulus log owned by its
 %   presentation], amended 2026-11-25 [stimulus log fallback is a
 %   manipulation], did-schema docs/plans/did_v2_standing_wiring_plan.md;
-%   before the amendment, an observation of the stimulus rig's device). An
-%   epoch with none is not a
+%   before the amendment, an observation of the stimulus rig's device). Since
+%   [an unmatched stimulus log is carried as v1] (Jess Haley, 2026-12-26,
+%   did-schema docs/plans/did_v2_go_forward_class_audit.md), which replaces
+%   that amendment, DID-matlab writes no fallback manipulation: an epoch
+%   with no presentation keeps its v1 archive (carry-222), read the v1 way
+%   (ndi.daq.reader/getingestedarchive); a session migrated before still
+%   holds the fallback's bodies, and they are found here. An epoch with none
+%   is not a
 %   key. The bodies of an epoch are in the database's order.
 %
 %   THE LOOKUP. A data body of this session (`isa data_body`: an
