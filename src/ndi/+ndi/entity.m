@@ -935,10 +935,16 @@ classdef entity
             % RETRACT - withdraw entities, with a reason; they are not deleted
             %
             % REPORT = ndi.entity.retract(WHERE, T, 'Reason', TEXT) retracts
-            % the entity each row's key (or `id`) finds. Refused while
-            % current documents point at it, unless they are retracted in
-            % the same call or 'KeepDependents' is true ([a retraction
-            % lists its dependents], Jess Haley, 2026-12-20).
+            % the entity each row's key (or `id`) finds. The relations
+            % that place it (its `participates in` a session or epoch, its
+            % `member of` a group, with it as child) are retracted with it
+            % in the same commit and listed first ([retracting an entity
+            % retracts the relations that place it], Jess Haley,
+            % 2026-12-26). Refused while other current documents point at
+            % it (a statement about it, a member of it as a group), unless
+            % they are retracted in the same call or 'KeepDependents' is
+            % true ([a retraction lists its dependents], Jess Haley,
+            % 2026-12-20).
             report = ndi.v2.writer.call('entity', 'retract', where, rows, varargin{:});
         end
 

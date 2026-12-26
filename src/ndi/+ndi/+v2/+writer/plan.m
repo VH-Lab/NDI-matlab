@@ -23,7 +23,10 @@ function [report, writes] = plan(parts, ctx, opts)
 %   decisions of 2026-12-22 and 2026-12-26), [time places statements,
 %   participation places entities] (placement, writer spec Q1/Q5: a
 %   session-keyed entity row writes `participates in` to its session or its
-%   `epoch`; a group is placed through the memberships the call writes).
+%   `epoch`; a group is placed through the memberships the call writes);
+%   and of 2026-12-26: [retracting an entity retracts the relations that
+%   place it] (its `participates in` a session or epoch and its `member of`
+%   a group are retracted with it, listed first, VH-Lab/NDI-matlab#1451).
 %
 %   It is plain code: no database, schema cache, table or MATLAB object is
 %   touched here. Everything outside comes through CTX, so the same stages
@@ -2382,31 +2385,88 @@ for k = 1:numel(deps)
 end
 end
 
+function ids = placingRelations(st, i, deps)
+% the relations among DEPS that place row I's entity: its `participates in`
+% a session or an epoch, and its `member of` a group, each with the entity
+% as child ([retracting an entity retracts the relations that place it],
+% Jess Haley, 2026-12-26). Builder's choice: only these two relations, and
+% only with the entity as child_id. A relation another entity holds to this
+% one (a member of this group, a participant in this session or epoch), a
+% `part of`, `located in` or `isPartOf` with it as child, and a statement
+% about it are not its placing relations, and stay dependents.
+ids = {};
+if ~isEntity(st, i)
+    return;
+end
+id = st.R(i).id;
+member = 'RO:0002350';
+if isfield(st.ctx, 'membership') && ~isempty(st.ctx.membership)
+    member = char(st.ctx.membership);
+end
+nodes = {participationNode(st), member};
+for k = 1:numel(deps)
+    b = st.ctx.get(deps{k});
+    if isempty(b) || ~isfield(b, 'relation')
+        continue;
+    end
+    if any(strcmp(termKey(fieldOf(b, 'relation')), nodes)) && strcmp(edgeTarget(b, 'child_id'), id) ...
+            && ~strcmp(edgeTarget(b, 'parent_id'), id)
+        ids{end+1} = deps{k}; %#ok<AGROW>
+    end
+end
+end
+
 function st = checkDependents(st)
+% a retraction lists its dependents; those it retracts with it (a
+% statement's owned bodies, an entity's placing relations) are listed first
+% and need no KeepDependents; any other current document that points at it
+% and is not retracted in the same call refuses the row
 retracting = {};
 for i = 1:numel(st.R)
     if strcmp(st.R(i).outcome, 'retract')
         retracting{end+1} = st.R(i).id; %#ok<AGROW>
     end
 end
+% pass 1: what each row retracts with it
+withIt = {};
+blockers = cell(1, numel(st.R));
 for i = 1:numel(st.R)
     if ~strcmp(st.R(i).outcome, 'retract')
         continue;
     end
-    deps = st.ctx.dependents(st.R(i).id);
+    d = reshape(st.ctx.dependents(st.R(i).id), 1, []);
     % the data bodies the statement owns are retracted with it, without
     % KeepDependents, and listed first ([retracting a statement retracts
-    % the bodies it owns], Jess Haley, 2026-12-22)
-    owned = ownedBodies(st, i, deps);
+    % the bodies it owns], Jess Haley, 2026-12-22); likewise the relations
+    % that place the entity ([retracting an entity retracts the relations
+    % that place it], Jess Haley, 2026-12-26)
+    owned = [reshape(ownedBodies(st, i, d), 1, []), reshape(placingRelations(st, i, d), 1, [])];
+    % Builder's choice: a placing relation retracted by its own row of the
+    % call is not retracted twice
+    owned = owned(~ismember(owned, [retracting, withIt]));
+    extraDeps = {};
     for k = 1:numel(owned)
         b = st.ctx.get(owned{k});
         st.R(i).extra{end+1} = struct('id', owned{k}, 'body', b, ...
             'stored', struct('body', b, 'version', st.ctx.currentVersion(owned{k}), 'retracted', false), ...
             'class', char(b.document_class.class_name), 'outcome', 'retract');
+        if isfield(b, 'relation')
+            % Builder's choice: what points at a placing relation retracted
+            % with the entity is a dependent of the retraction too
+            extraDeps = [extraDeps, reshape(st.ctx.dependents(owned{k}), 1, [])]; %#ok<AGROW>
+        end
     end
-    deps = [owned, reshape(setdiff(deps, owned, 'stable'), 1, [])];
-    st.R(i).dependents = deps;
-    staying = setdiff(deps, [retracting, owned]);
+    withIt = [withIt, owned]; %#ok<AGROW>
+    rest = setdiff([d, extraDeps], owned, 'stable');
+    st.R(i).dependents = [owned, reshape(rest, 1, [])];
+    blockers{i} = rest;
+end
+% pass 2: what stays refuses the row, unless KeepDependents
+for i = 1:numel(st.R)
+    if ~strcmp(st.R(i).outcome, 'retract')
+        continue;
+    end
+    staying = setdiff(blockers{i}, [retracting, withIt], 'stable');
     if ~isempty(staying) && ~logical(st.opts.KeepDependents)
         st = refuse(st, i, 'main', '', st.R(i).id, 'has dependents', sprintf( ...
             ['%d current document(s) point at %s and are not retracted in this call: %s. ' ...
@@ -2456,7 +2516,8 @@ for i = 1:numel(st.R)
                 docCounts = countDoc(docCounts, spec.className);
             end
         case 'retract'
-            % the bodies the statement owns first, then the statement
+            % the bodies the statement owns, or the relations that place
+            % the entity, first; then the row's own document
             for k = 1:numel(r.extra)
                 x = r.extra{k};
                 if strcmp(x.outcome, 'retract')

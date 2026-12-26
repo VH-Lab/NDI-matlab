@@ -113,6 +113,39 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyTrue(db.get(r.per_row(1).id).get('retracted'));
         end
 
+        function testRetractingAnEntityRetractsItsParticipation(testCase)
+            % [retracting an entity retracts the relations that place it]
+            % (Jess Haley, 2026-12-26, VH-Lab/NDI-matlab#1451): one commit
+            % retracts the participation and the organism, with no
+            % KeepDependents
+            db = testCase.Db;
+            rows = struct();
+            rows.entities = {struct('rows', struct('local_identifier', 'session_2026_12_01'), ...
+                                    'spec', ndi.v2.writer.kindSpec('entity', 'Session')), ...
+                             struct('rows', struct('local_identifier', 'mouse_0001'), ...
+                                    'spec', ndi.v2.writer.kindSpec('entity', 'organism'))};
+            rows.relations = struct('rows', struct('child', 'mouse_0001', 'parent', 'session_2026_12_01'), ...
+                'spec', ndi.v2.writer.kindSpec('relation', 'participates in'));
+            r = ndi.v2.batch(db, rows);
+            testCase.assertTrue(r.committed);
+            pin = r.per_row(strcmp({r.per_row.class}, 'directed_relation')).id;
+            r = ndi.entity.preview(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism', ...
+                'Mode', 'retract', 'Reason', 'wrong animal');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.per_row(1).dependents, {pin});
+            testCase.verifyEqual(r.per_row(1).documents{1}, pin, 'the participation first');
+            r = ndi.entity.retract(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism', ...
+                'Reason', 'wrong animal');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            testCase.verifyTrue(logical(db.get(pin).get('retracted')));
+            testCase.verifyTrue(logical(db.get(r.per_row(1).id).get('retracted')));
+            log = db.commits();
+            testCase.verifyNumElements(log, 2, 'the batch, then one commit for the retraction');
+            testCase.verifyEqual(log(strcmp({log.commit_id}, r.commit_id)).versions, 2, ...
+                'one commit retracts both');
+        end
+
         function testARowAttachesAFileAsABodyItOwnsAndRetractsWithIt(testCase)
             % [a row attaches a file with an @file column] (Jess Haley,
             % 2026-12-21): the row's statement gets an opaque_body it owns,
