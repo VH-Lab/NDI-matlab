@@ -17,8 +17,9 @@ function key = ingestedStimulusLogKey(epochId, readerId)
 %   of that epoch's stimulus-presentation manipulation; where the epoch has
 %   no presentation, a manipulation of the epoch's subject owns them, the
 %   stimulator its instrument (amended 2026-11-25 [stimulus log fallback is
-%   a manipulation]; before, an observation of the stimulus rig's device).
-%   The archive document then goes.
+%   a manipulation]; before, an observation of the stimulus rig's device;
+%   replaced 2026-12-26 by [an unmatched stimulus log is carried as v1]: the
+%   v1 archive is kept, carry-222). The archive document then goes.
 %
 %   WHY A KEY. A presentation names no acquisition system, so the readers'
 %   usual route to an epoch's bodies (a statement timed onto the epoch that

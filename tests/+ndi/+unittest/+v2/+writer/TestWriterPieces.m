@@ -6,8 +6,12 @@ classdef TestWriterPieces < matlab.unittest.TestCase
 %   struct form and its sheets (section 9.4), and the template converters
 %   toTable / toStruct, similarTerms (section 10: the registered terms
 %   shown with an unregistered or staged term), and markUnsupported ([an
-%   unsupported ontology files a lookup issue]). None of these needs a
-%   database or a schema.
+%   unsupported ontology files a lookup issue]), and bindingShapes /
+%   bindingShape (a binding row's class/value-kind pairings, top-level or in
+%   `shapes`: did-schema [shared variables are split by measurement]).
+%   testTheRegistrysRowsHaveShapes reads the did-schema registry when
+%   DID_SCHEMA_PATH holds one (filtered otherwise); no other test here
+%   needs a database or a schema.
 %   Builds part of Jess Haley's [v2 writer design] (2026-12-18).
 
     methods (Test)
@@ -150,5 +154,105 @@ classdef TestWriterPieces < matlab.unittest.TestCase
             testCase.verifyFalse(t(4).unsupported);
             testCase.verifyFalse(t(6).unsupported, 'did-schema knows it, whatever the lookup list says');
         end
+
+        function testABindingRowsShapesAreReadInBothForms(testCase)
+            % did-schema [shared variables are split by measurement] (Jess
+            % Haley, 2026-12-26; did-schema#644, #648): a row has a
+            % top-level class and value_kind, or `shapes`, never both
+            legacy = jsondecode(['{"variable": {"node": "NCIT:C43531", "name": "Developmental Stage"}, ' ...
+                '"class": ["observation", "calculation"], "value_kind": "term"}']);
+            s = ndi.v2.writer.bindingShapes(legacy);
+            testCase.verifyNumElements(s, 1);
+            testCase.verifyEqual(s.class, {'observation', 'calculation'});
+            testCase.verifyEqual(s.value_kind, 'term');
+            s = ndi.v2.writer.bindingShapes(jsondecode(['{"variable": {"node": "x", "name": "y"}, ' ...
+                '"class": "assertion", "value_kind": "term"}']));
+            testCase.verifyEqual(s.class, {'assertion'}, 'one class name');
+            s = ndi.v2.writer.bindingShapes(neuralResponseRow());
+            testCase.verifyNumElements(s, 2);
+            testCase.verifyEqual(s(1).class, {'calculation'});
+            testCase.verifyEqual(s(1).value_kind, 'harmonic_component');
+            testCase.verifyNumElements(s(2).class, 6);
+            testCase.verifyEqual(s(2).class{1}, 'tuning_curve_calculation');
+            testCase.verifyEqual(s(2).value_kind, 'tuning_curve');
+            testCase.verifyEmpty(ndi.v2.writer.bindingShapes(struct('variable', struct('node', 'x', 'name', 'y'))), ...
+                'a row with neither form has no shapes');
+        end
+
+        function testABindingIsNarrowedToThePairingAUseTakes(testCase)
+            s = ndi.v2.writer.bindingShapes(neuralResponseRow());
+            R = struct('found', true, 'value_kind', s(1).value_kind, 'class', {s(1).class}, 'shapes', s);
+            tuning = {'orientation_direction_tuning_calculation', 'tuning_curve_calculation', ...
+                'calculation', 'interaction', 'statement'};
+            is = @(k) @(x) strcmp(x, k);
+            N = ndi.v2.writer.bindingShape(R, tuning, is('tuning_curve'));
+            testCase.verifyEqual(N.value_kind, 'tuning_curve', 'a tuning calculator''s tuning curve');
+            testCase.verifyTrue(any(strcmp(N.class, 'orientation_direction_tuning_calculation')));
+            N = ndi.v2.writer.bindingShape(R, {'calculation', 'interaction', 'statement'}, is('harmonic_component'));
+            testCase.verifyEqual(N.value_kind, 'harmonic_component');
+            testCase.verifyEqual(N.class, {'calculation'});
+            N = ndi.v2.writer.bindingShape(R, {'calculation', 'interaction', 'statement'}, is('mass'));
+            testCase.verifyEqual(N.value_kind, 'harmonic_component', ...
+                'a bound class with another value kind keeps that class''s pairing (a new value kind)');
+            N = ndi.v2.writer.bindingShape(R, {'observation', 'interaction', 'statement'}, is('tuning_curve'));
+            testCase.verifyEqual(N.value_kind, 'tuning_curve');
+            testCase.verifyNumElements(N.class, 7, 'no pairing covers the class: every bound class is listed');
+            N = ndi.v2.writer.bindingShape(R, {}, is('tuning_curve'));
+            testCase.verifyEqual(N.value_kind, 'tuning_curve', 'an entry has no class: its value kind picks');
+            one = R;
+            one.shapes = s(1);
+            testCase.verifyEqual(ndi.v2.writer.bindingShape(one, tuning, is('tuning_curve')), one, ...
+                'one pairing: unchanged');
+            plain = rmfield(R, 'shapes');
+            testCase.verifyEqual(ndi.v2.writer.bindingShape(plain, tuning, is('tuning_curve')), plain, ...
+                'no shapes: unchanged');
+        end
+
+        function testTheRegistrysRowsHaveShapes(testCase)
+            % every subject_statement_bindings row of the loaded did-schema
+            % registry reads as one or more pairings; once did-schema#648
+            % lands, neural response (EMPTY:0000398) reads as its two. Passes
+            % before #648 (no such row) and after.
+            p = getenv('DID_SCHEMA_PATH');
+            testCase.assumeTrue(~isempty(p) && isfile(ndi.v2.schemaFile(p, 'binding_registry_meta.json')), ...
+                'DID_SCHEMA_PATH has no binding_registry_meta.json');
+            reg = jsondecode(fileread(ndi.v2.schemaFile(p, 'binding_registry_meta.json')));
+            rows = reg.subject_statement_bindings;
+            if isstruct(rows)
+                rows = num2cell(rows);
+            end
+            testCase.assertNotEmpty(rows);
+            nr = [];
+            for k = 1:numel(rows)
+                s = ndi.v2.writer.bindingShapes(rows{k});
+                testCase.verifyNotEmpty(s, sprintf('row %d reads as no pairing', k));
+                for j = 1:numel(s)
+                    testCase.verifyNotEmpty(s(j).class, sprintf('row %d, pairing %d: no class', k, j));
+                    testCase.verifyNotEmpty(s(j).value_kind, sprintf('row %d, pairing %d: no value kind', k, j));
+                end
+                if strcmp(char(rows{k}.variable.node), 'EMPTY:0000398')
+                    nr = s;
+                end
+            end
+            if isempty(nr)
+                testCase.log(1, 'no neural response row in this registry (did-schema#648 not merged)');
+                return;
+            end
+            testCase.verifyEqual({nr.value_kind}, {'harmonic_component', 'tuning_curve'});
+            R = struct('found', true, 'value_kind', nr(1).value_kind, 'class', {nr(1).class}, 'shapes', nr);
+            N = ndi.v2.writer.bindingShape(R, {'contrast_tuning_calculation', 'tuning_curve_calculation', ...
+                'calculation', 'interaction', 'statement'}, @(x) strcmp(x, 'tuning_curve'));
+            testCase.verifyEqual(N.value_kind, 'tuning_curve');
+        end
     end
+end
+
+function row = neuralResponseRow()
+% did-schema#648's neural response row, as jsondecode reads it
+row = jsondecode(['{"variable": {"node": "EMPTY:0000398", "name": "neural response"}, ' ...
+    '"shapes": [{"class": "calculation", "value_kind": "harmonic_component"}, ' ...
+    '{"class": ["tuning_curve_calculation", "orientation_direction_tuning_calculation", ' ...
+    '"contrast_tuning_calculation", "spatial_frequency_tuning_calculation", ' ...
+    '"temporal_frequency_tuning_calculation", "speed_tuning_calculation"], ' ...
+    '"value_kind": "tuning_curve"}], "subject_defining": false, "term_valued": false}']);
 end

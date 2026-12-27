@@ -710,6 +710,50 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyTrue(any(strcmp({r.refusals.code}, 'new value kind')));
         end
 
+        function testAShapedBindingPairsEachClassWithItsValueKind(testCase)
+            % did-schema [shared variables are split by measurement] (Jess
+            % Haley, 2026-12-26; Waltham-Data-Science/did-schema#644, #648):
+            % a binding row may list class/value-kind pairings in `shapes`;
+            % a row is checked against the pairing its class and value kind
+            % take. The fake's "shaped test variable" takes assertions of a
+            % term and observations of a mass (fakeContext).
+            testCase.seedMiceAndSession();
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'mass');
+            obsRows = sheet('main', {'entity', 'variable.name', 'mass.source_numeric', 'mass.source_unit.name', 'frame'}, ...
+                {'mouse_0001', 'shaped test variable', 0.024, 'gram', 'session_2026_12_01'});
+            r = testCase.plan(part('statements', obs, obsRows));
+            testCase.verifyEmpty(r.refusals, 'an observation of a mass: the second pairing');
+            ts = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name'}, ...
+                {'mouse_0001', 'shaped test variable', 'Mus musculus'});
+            r = testCase.plan(part('statements', ts, rows));
+            testCase.verifyEmpty(r.refusals, 'an assertion of a term: the first pairing');
+            % a bound class with another value kind is a new value kind
+            ot = ndi.v2.writer.kindSpec('statement', 'observation', 'term');
+            rows = sheet('main', {'entity', 'variable.name', 'term.name', 'frame'}, ...
+                {'mouse_0001', 'shaped test variable', 'Mus musculus', 'session_2026_12_01'});
+            r = testCase.plan(part('statements', ot, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'new value kind');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'mass'), ...
+                'the observation pairing''s value kind is named');
+            as = ndi.v2.writer.kindSpec('statement', 'assertion', 'mass');
+            rows = sheet('main', {'entity', 'variable.name', 'mass.source_numeric', 'mass.source_unit.name'}, ...
+                {'mouse_0001', 'shaped test variable', 24, 'gram'});
+            r = testCase.plan(part('statements', as, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'new value kind');
+            % a staged binding is compared with the pairing of its value kind,
+            % not the row's first one
+            r = testCase.plan(part('statements', obs, obsRows), 'StagedBindings', ...
+                struct('variable', 'shaped test variable', 'value_kind', 'mass', 'class', 'observation'));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.staged_bindings(1).kind, 'covered');
+            testCase.verifyFalse(r.staged_bindings(1).commit);
+            r = testCase.plan(part('statements', obs, obsRows), 'StagedBindings', ...
+                struct('variable', 'shaped test variable', 'value_kind', 'count'));
+            testCase.verifyTrue(any(strcmp({r.refusals.code}, 'new value kind')), ...
+                'a value kind no pairing has is refused');
+        end
+
         function testAStagedTermIsWrittenWithNoNode(testCase)
             testCase.seedMiceAndSession();
             sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');

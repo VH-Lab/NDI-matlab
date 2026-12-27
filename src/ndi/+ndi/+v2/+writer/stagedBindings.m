@@ -61,7 +61,10 @@ function varargout = stagedBindings(mode, st, varargin)
 %   Lists are a cellstr / cell of terms, or text separated by ',' or ';'.
 %
 %   CTX handles read (all optional except terms): terms(T); binding(V)
-%   (`found`, `value_kind`, `class`, `units`, `ontologies`, `values`);
+%   (`found`, `value_kind`, `class`, `units`, `ontologies`, `values`, and
+%   optionally `shapes`: a variable bound with several class/value-kind
+%   pairings is checked against the one the row's class and value kind
+%   take, ndi.v2.writer.bindingShape);
 %   boundVariables(KIND); stagedBindings(); similar(LABEL);
 %   canonicalUnit(T), the registry's canonical unit of the unit T ('' when
 %   it has none); ontologyLookup(ONT, LABEL).
@@ -248,7 +251,11 @@ ont = textList(fieldOr(g, 'ontologies'));
 if bad
     return;
 end
-R = registered(st, v, stagedVar);
+fitsVk = [];
+if ~isempty(vk)
+    fitsVk = @(k) strcmp(k, vk);
+end
+R = registered(st, v, stagedVar, cls, fitsVk);
 if stagedVar || ~R.found
     kind = 'new';
     if stagedVar
@@ -322,9 +329,13 @@ for m = 1:numel(given)
 end
 end
 
-function R = registered(st, v, stagedVar)
+function R = registered(st, v, stagedVar, classes, fitsKind)
+% the registered binding of V, narrowed to the class/value-kind pairing a
+% use of CLASSES with a value kind FITSKIND accepts takes, when the row
+% lists several in `shapes` (ndi.v2.writer.bindingShape; did-schema
+% [shared variables are split by measurement], Jess Haley, 2026-12-26)
 R = struct('found', false, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}}, ...
-    'values', {{}});
+    'values', {{}}, 'shapes', struct('class', {}, 'value_kind', {}));
 if stagedVar || ~isfield(st.ctx, 'binding') || isempty(strtrim(char(v.node)))
     return;
 end
@@ -335,6 +346,10 @@ R.class = listOf(r.class);
 R.units = termList(r.units);
 R.ontologies = listOf(r.ontologies);
 R.values = termList(fieldOr(r, 'values'));
+if isfield(r, 'shapes') && ~isempty(r.shapes)
+    R.shapes = r.shapes;
+    R = ndi.v2.writer.bindingShape(R, classes, fitsKind);
+end
 end
 
 % ---- check ---------------------------------------------------------------
@@ -446,7 +461,7 @@ if isempty(node)
     st = fit(st, i, sheet, at, use);
     return;
 end
-R = registered(st, v, false);
+R = registered(st, v, false, use.chain, @(k) kindFits(k, use));
 if R.found && ~isempty(R.value_kind) && ~kindFits(R.value_kind, use)
     [h, why, fx] = newKindHint(st, v, R.value_kind, use.kind);
     st = refuse(st, i, sheet, 'variable', shownTerm(v), 'new value kind', ...

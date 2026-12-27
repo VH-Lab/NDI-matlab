@@ -179,8 +179,10 @@ end
 % [stimulus log owned by its presentation] (Jess Haley, 2026-11-19): a
 % stimulus system's archive files are bodies of the epoch's presentation,
 % which names no acquisition system, or of the fallback manipulation of the
-% epoch's subject ([stimulus log fallback is a manipulation], 2026-11-25),
-% which does; each body names its epoch and reader
+% epoch's subject ([stimulus log fallback is a manipulation], 2026-11-25,
+% in a session migrated before [an unmatched stimulus log is carried as v1],
+% 2026-12-26, which carries such a log's v1 archive instead), which does;
+% each body names its epoch and reader
 % (ndi.vintage.ingestedStimulusLogKey)
 logs = ndi.vintage.ingestedStimulusLogBodies(S, readerId, {epochId});
 logBodies = {};

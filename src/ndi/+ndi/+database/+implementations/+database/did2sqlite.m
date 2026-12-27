@@ -113,6 +113,21 @@ classdef did2sqlite < ndi.database
             docids = obj.db.allIds();
         end % alldocids()
 
+        function tf = has(obj, idOrDoc)
+            % HAS - is a document with this id stored in this database?
+            %
+            % TF = HAS(OBJ, ID_OR_DOC). ID_OR_DOC is an id or an
+            % ndi.document. Read by the documents table's key
+            % (did2.database.sqlitedb/has), whatever the document's session:
+            % what ndi.session/homeDatabase asks to find the one database
+            % that holds a document (did-schema
+            % did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+            % 2026-12-26 [linked-session search follows home-database
+            % writes]; VH-Lab/NDI-matlab#1477).
+            id = obj.idOf(idOrDoc);
+            tf = ~isempty(id) && obj.db.has(id);
+        end % has()
+
         % ---- the session index ------------------------------------------
         %
         % did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by
