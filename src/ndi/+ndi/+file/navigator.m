@@ -746,7 +746,8 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             if nargin < 2
                 excludeEpochIds = {};
             end
-            H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, 'probemap', {});
+            H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, ...
+                'probemap', {}, 'staging', {});
             deviceId = ndi_filenavigator_obj.acquisitionSystemId();
             S = ndi_filenavigator_obj.session;
             if isempty(deviceId) || ~isa(S, 'ndi.session') || ~ndi.daq.reader.isv2database(S)

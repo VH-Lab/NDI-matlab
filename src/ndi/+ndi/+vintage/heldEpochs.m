@@ -43,6 +43,18 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %                   file name), so the epoch is still listed and a reader
 %                   reports the missing file (Proposed, not decided:
 %                   ndi.file.navigator.bodies leaves such a recording out).
+%                   ONE FOLDER PER EPOCH: when a file found here is not
+%                   under its own file_name (a file copied into the
+%                   database is stored as <fileDir>/<uid>), or the files
+%                   found here are in more than one folder, every file found
+%                   here is presented in one folder for the epoch,
+%                   <StageRoot>/<session id>/<epoch id>, under its
+%                   file_name (a symbolic link where the platform makes
+%                   one, else a copy; an entry already there is reused when
+%                   it is the same file), so readers that pick a file by
+%                   name or extension, or open a companion by fixed name
+%                   next to the first file, find it. Files already together
+%                   under their own names are returned as they are.
 %     ingested      true when the epoch's bodies hold a v1 ingested archive
 %                   (a series ndi.vintage.ingestedArchiveSeries knows:
 %                   `ai_group1_seg.nbf_#`, `channel_list.bin`, ...). FILES
@@ -60,6 +72,10 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %                   migrated epoch (rows of this rig only, 'PatternId'
 %                   DEVICEID), an object of PROBEMAPCLASS or []
 %
+%     staging       what presenting the files took: `made` (entries
+%                   linked or copied), `reused` (entries already there) and
+%                   `folder` ('' when the files are returned as they are)
+%
 %   An epoch none of whose statements owns a body is not held (the database
 %   has no file of it); its files, if any, are found by the folder scan.
 %
@@ -68,6 +84,10 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %   the navigator passes the epochs an `ingestion_manifest` already lists,
 %   which are read from the manifest as before (both shapes are read until
 %   VH-Lab/DID-matlab#741 stops writing the manifest).
+%
+%   H = ndi.vintage.heldEpochs(..., 'StageRoot', ROOT) puts the per-epoch
+%   folders under ROOT (default: ndi.common.PathConstants.TempFolder,
+%   'epoch_files').
 %
 %   On a session that is not on a v2 database, or with DEVICEID '', H is
 %   empty.
@@ -80,9 +100,11 @@ arguments
     deviceId char
     probemapClass (1,:) char
     options.ExcludeEpochIds = {}
+    options.StageRoot (1,:) char = defaultStageRoot()
 end
 
-H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, 'probemap', {});
+H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, 'probemap', {}, ...
+    'staging', {});
 if isempty(deviceId) || isempty(S) || ~ndi.daq.reader.isv2database(S)
     return;
 end
@@ -209,18 +231,32 @@ for k = 1:numel(ids)
     isIngested = series.Count > 0;
     names = {};
     files = {};
+    shown = {};   % the name each file is presented under
+    found = false(0, 1);
+    hashes = {};
     for b = 1:numel(mine)
         bp = mine{b}.document_properties;
         if isIngested && ~isByLocation(bp)
             continue;   % the ingested archive: read through the epoch id
         end
-        [here, name] = bodyFiles(S, mine{b});
+        [here, name, asName, isHere, hash] = bodyFiles(S, mine{b});
         files = [files; here(:)]; %#ok<AGROW>
         names = [names; repmat({name}, numel(here), 1)]; %#ok<AGROW>
+        shown = [shown; asName(:)]; %#ok<AGROW>
+        found = [found; isHere(:)]; %#ok<AGROW>
+        hashes = [hashes; hash(:)]; %#ok<AGROW>
     end
     % sorted by file name; a body's own files keep their order (stable)
     [~, order] = sort(names);
     files = files(order);
+    shown = shown(order);
+    found = found(order);
+    hashes = hashes(order);
+    staging = struct('made', 0, 'reused', 0, 'folder', '');
+    if ~isempty(files) && needsStaging(files, shown, found)
+        [files, staging] = stageEpochFiles(files, shown, found, hashes, ...
+            fullfile(options.StageRoot, safeName(char(S.id())), safeName(lid)));
+    end
     if isIngested
         files = [{['epochid://' lid]}; files]; %#ok<AGROW>
     end
@@ -228,7 +264,7 @@ for k = 1:numel(ids)
         continue;
     end
     H(end+1) = struct('epoch_id', lid, 'epoch_doc_id', ids{k}, 'files', {files}, ...
-        'ingested', isIngested, 'probemap', {[]}); %#ok<AGROW>
+        'ingested', isIngested, 'probemap', {[]}, 'staging', staging); %#ok<AGROW>
     epochDocs{end+1} = epochDoc(ids{k}); %#ok<AGROW>
 end
 if isempty(H)
@@ -249,26 +285,210 @@ for k = 1:numel(H)
 end
 end
 
-function [files, name] = bodyFiles(S, body)
+function [files, name, asName, isHere, hash] = bodyFiles(S, body)
 % the local paths of a body's files, resolved by the database; a file found
-% nowhere here is listed at its recorded location, else by its file name
+% nowhere here is listed at its recorded location, else by its file name.
+% ASNAME is the name each file is presented under (the body's file_name; a
+% body of several members, each member's name after it), ISHERE whether it
+% was found on this computer, HASH the body's content_hash ('' if none)
 p = body.document_properties;
 name = char(ndi.v2.blockOf(p, 'data_body', 'filename', ''));   % either layout
+hash = char(ndi.v2.blockOf(p, 'data_body', 'content_hash', ''));
 list = {};
 if isfield(p, 'files') && isstruct(p.files) && isfield(p.files, 'file_list')
     list = cellstr(p.files.file_list);
 end
 files = cell(numel(list), 1);
+asName = cell(numel(list), 1);
+isHere = false(numel(list), 1);
+hash = repmat({hash}, numel(list), 1);
 for f = 1:numel(list)
+    asName{f} = name;
+    if numel(list) > 1 || isempty(name)
+        asName{f} = [name '_' list{f}];   % (Proposed, not decided)
+        hash{f} = '';
+    end
     [tf, where] = S.database_existbinarydoc(body, list{f});
     if tf
         files{f} = char(where);
+        isHere(f) = true;
         continue;
     end
     files{f} = recordedLocation(p, list{f});
     if isempty(files{f})
         files{f} = name;
     end
+end
+end
+
+function tf = needsStaging(files, shown, found)
+% A FOLDER PER EPOCH. Readers pick an epoch's file by its name or extension
+% (a metadata reader's regular expression, Intan's .rhd) and open companion
+% files by fixed name next to epochfiles{1} (vhlabvisspike2's stimtimes.txt,
+% Intan directory mode's *time.dat, VHAudreyBPod's run directory). A file
+% copied into the database is stored as <fileDir>/<uid> (did2
+% sqlitedb.hasFile), with no name or extension, and bodies recorded by
+% location may sit in different folders. So the epoch's files are presented
+% in one folder under their file names when any file found here is not
+% already under its own name, or the files found here are in more than one
+% folder. Files already together under their own names are returned as
+% they are. (VH-Lab/NDI-matlab#1498 build, after [an epoch's files are read
+% from the database]; the mechanics are the builder's.)
+tf = false;
+idx = find(found);
+if isempty(idx)
+    return;
+end
+folders = cell(numel(idx), 1);
+for i = 1:numel(idx)
+    [d, n, x] = fileparts(files{idx(i)});
+    folders{i} = d;
+    if ~strcmp([n x], shown{idx(i)})
+        tf = true;
+        return;
+    end
+end
+tf = numel(unique(folders)) > 1;
+end
+
+function [out, staging] = stageEpochFiles(files, shown, found, hashes, folder)
+% Each file found here appears in FOLDER under its presented name: a
+% symbolic link where the platform makes one, else a copy. An entry already
+% there is reused when it is a link to the same file, or a file of the same
+% size and content (its content_hash when the body records one, else its
+% bytes). A file found nowhere is left at its recorded location.
+staging = struct('made', 0, 'reused', 0, 'folder', folder);
+out = files;
+if ~isfolder(folder)
+    mkdir(folder);
+end
+for i = 1:numel(files)
+    if ~found(i) || isempty(shown{i})
+        continue;
+    end
+    src = files{i};
+    dst = fullfile(folder, shown{i});
+    if strcmp(src, dst)
+        continue;
+    end
+    if sameEntry(src, dst, hashes{i})
+        staging.reused = staging.reused + 1;
+        out{i} = dst;
+        continue;
+    end
+    if isfile(dst) || isLink(dst)
+        delete(dst);
+    end
+    if ~makeLink(src, dst)
+        copyfile(src, dst);
+    end
+    staging.made = staging.made + 1;
+    out{i} = dst;
+end
+end
+
+function tf = sameEntry(src, dst, hash)
+tf = false;
+if isLink(dst)
+    tf = strcmp(linkTarget(dst), src);
+    return;
+end
+if ~isfile(dst)
+    return;
+end
+a = dir(src);
+b = dir(dst);
+if isempty(a) || isempty(b) || a(1).bytes ~= b(1).bytes
+    return;
+end
+if ~isempty(hash)
+    try
+        tf = strcmpi(contentHash(dst, hash), hash);
+        return;
+    catch
+        % an algorithm this computer cannot compute: compare the bytes
+    end
+end
+tf = sameBytes(src, dst);
+end
+
+function h = contentHash(file, hash)
+% the hash of FILE in the algorithm a hex digest of HASH's length implies
+switch numel(hash)
+    case 32,  algo = 'MD5';
+    case 40,  algo = 'SHA-1';
+    case 64,  algo = 'SHA-256';
+    case 128, algo = 'SHA-512';
+    otherwise, error('ndi:vintage:heldEpochs:hashLength', 'Unknown hash length.');
+end
+h = DataHash(file, 'file', algo, 'hex');
+end
+
+function tf = sameBytes(a, b)
+tf = false;
+fa = fopen(a, 'r');
+fb = fopen(b, 'r');
+cleanup = onCleanup(@() closeBoth(fa, fb));
+if fa < 0 || fb < 0
+    return;
+end
+while true
+    x = fread(fa, 2^20, '*uint8');
+    y = fread(fb, 2^20, '*uint8');
+    if ~isequal(x, y)
+        return;
+    end
+    if isempty(x)
+        tf = true;
+        return;
+    end
+end
+end
+
+function closeBoth(fa, fb)
+if fa >= 0; fclose(fa); end
+if fb >= 0; fclose(fb); end
+end
+
+function tf = makeLink(src, dst)
+tf = false;
+if ispc
+    return;   % a copy (a Windows link needs rights a user may not have)
+end
+[st, ~] = system(sprintf('ln -s %s %s', shellQuote(src), shellQuote(dst)));
+tf = st == 0 && isLink(dst);
+end
+
+function tf = isLink(p)
+tf = false;
+if ispc
+    return;
+end
+[st, ~] = system(sprintf('test -L %s', shellQuote(p)));
+tf = st == 0;
+end
+
+function t = linkTarget(p)
+[st, out] = system(sprintf('readlink %s', shellQuote(p)));
+t = '';
+if st == 0
+    t = strtrim(out);
+end
+end
+
+function q = shellQuote(s)
+q = ['''' strrep(char(s), '''', '''\''''') ''''];
+end
+
+function s = safeName(s)
+s = regexprep(char(s), '[^A-Za-z0-9._-]', '_');
+end
+
+function r = defaultStageRoot()
+try
+    r = fullfile(ndi.common.PathConstants.TempFolder, 'epoch_files');
+catch
+    r = fullfile(tempdir, 'nditemp', 'epoch_files');
 end
 end
 

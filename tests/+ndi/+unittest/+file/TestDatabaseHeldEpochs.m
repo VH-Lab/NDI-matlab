@@ -58,6 +58,11 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             mkdir(testCase.DataDir);
             mkdir(testCase.SessionDir);
             testCase.Sid = char(ndi.ido.unique_id());
+            % the per-epoch folders ndi.vintage.heldEpochs makes for this
+            % session (its default StageRoot), removed after the test
+            staged = fullfile(ndi.common.PathConstants.TempFolder, 'epoch_files', ...
+                regexprep(testCase.Sid, '[^A-Za-z0-9._-]', '_'));
+            testCase.addTeardown(@() ndi.unittest.file.TestDatabaseHeldEpochs.removeIf(staged));
         end
     end
 
@@ -179,6 +184,53 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             testCase.verifyEqual([p{1}.contrast, p{2}.contrast], [0.5 1]);
         end
 
+        function testAFileCopiedIntoTheDatabaseKeepsItsNameAndExtension(testCase)
+            % a raw file copied into the database is stored as
+            % <fileDir>/<uid>; the reader is given it under its file_name,
+            % with its extension, in one folder with the epoch's other files
+            spec = testCase.heldEpoch('e1', {'a_e1.txt'});
+            spec.ingestedFiles = {'rec_e1.rhd'};
+            S = testCase.write({spec});
+            files = testCase.navigator(S).getepochfiles('e1');
+            [d, n, x] = cellfun(@fileparts, files, 'UniformOutput', false);
+            fprintf('  e1 files: %s\n', strjoin(files, ', '));
+            testCase.verifyEqual(strcat(n, x), {'a_e1.txt'; 'rec_e1.rhd'}, ...
+                'the copied file is not presented under its file_name');
+            testCase.verifyEqual(numel(unique(d)), 1, 'the epoch''s files are not in one folder');
+            testCase.verifyTrue(all(cellfun(@isfile, files)), 'a presented file cannot be read');
+            testCase.verifyEqual(fileread(files{2}), 'rec_e1.rhd', ...
+                'the presented .rhd does not hold the bytes that were copied into the database');
+        end
+
+        function testBodiesFromTwoLocationsAreGivenInOneFolder(testCase)
+            spec = testCase.heldEpoch('e1', {'a_e1.txt'});
+            far = fullfile(testCase.Dir, 'second_place', 'e1', 'b_e1.dat');
+            testCase.touch(far);
+            spec.files = [spec.files; {far}];
+            S = testCase.write({spec});
+            files = testCase.navigator(S).getepochfiles('e1');
+            [d, n, x] = cellfun(@fileparts, files, 'UniformOutput', false);
+            fprintf('  e1 files: %s\n', strjoin(files, ', '));
+            testCase.verifyEqual(strcat(n, x), {'a_e1.txt'; 'b_e1.dat'});
+            testCase.verifyEqual(numel(unique(d)), 1, 'the two locations were not brought into one folder');
+            testCase.verifyEqual(fileread(files{1}), 'a_e1.txt');
+            testCase.verifyEqual(fileread(files{2}), 'b_e1.dat');
+        end
+
+        function testASecondReadReusesTheEpochFolder(testCase)
+            spec = testCase.heldEpoch('e1', {'a_e1.txt'});
+            spec.ingestedFiles = {'rec_e1.rhd'};
+            S = testCase.write({spec});
+            first = testCase.navigator(S).getepochfiles('e1');
+            H = ndi.vintage.heldEpochs(S, testCase.DeviceId, 'ndi.epoch.epochprobemap_daqsystem');
+            testCase.assertNumElements(H, 1);
+            fprintf('  second read of %s: %d made, %d reused\n', H.staging.folder, ...
+                H.staging.made, H.staging.reused);
+            testCase.verifyEqual(H.files, first, 'the second read gave other paths');
+            testCase.verifyEqual(H.staging.made, 0, 'the second read linked or copied again');
+            testCase.verifyEqual(H.staging.reused, 2, 'the second read did not reuse both entries');
+        end
+
         function testAnIngestedEpochWithNoManifestReadsFromItsBodies(testCase)
             % an ingested epoch once ingestion_manifest retires: its bodies
             % hold the v1 archive (`channel_list.bin`, taken into the
@@ -282,6 +334,15 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
         end
     end
 
+    methods (Static)
+        function removeIf(d)
+            % teardown: remove folder D if it is there
+            if isfolder(d)
+                rmdir(d, 's');
+            end
+        end
+    end
+
     methods (Static, Access = private)
         function b = body(ownerId, file, ingest, fileField, O)
             [~, n, x] = fileparts(file);
@@ -305,7 +366,8 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                 % a tab-separated stimulus table (ndi.daq.metadatareader)
                 fprintf(fid, 'stimid\tcontrast\n1\t0.5\n2\t1\n');
             else
-                fwrite(fid, uint8('x'));
+                [~, n, x] = fileparts(f);
+                fwrite(fid, uint8([n x]));   % its own name, to tell the files apart
             end
             fclose(fid);
         end
