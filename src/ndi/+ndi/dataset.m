@@ -1478,6 +1478,14 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % the matches counted by layout (ndi.v2.layoutCounts), as
             % ndi.session/database_search does.
             %
+            % NDI_DOCUMENT_OBJ = DATABASE_SEARCH(..., 'IncludeRetracted', true)
+            % also returns the matching documents that are retracted (a v2
+            % database's search leaves them out): the read a link follows
+            % (ndi.v2.getDocument), which shows a retracted target with its
+            % `retracted` true and its reason in `version_reason` ([v2 writer
+            % design], Jess Haley, 2026-12-18). It is not taken with a Study,
+            % Session or Epoch filter (NDI:dataset:includeRetractedFiltered).
+            %
             % See also: ndi.dataset/database_add(), ndi.dataset/database_rm(),
             % ndi.session/database_search(), ndi.v2.unitMemberIds
             arguments
@@ -1486,18 +1494,25 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 options.Study = {}
                 options.Session = {}
                 options.Epoch = {}
+                options.IncludeRetracted (1,1) logical = false
             end
             f = struct('Study', {idList(options.Study, 'Study')}, ...
                 'Session', {idList(options.Session, 'Session')}, ...
                 'Epoch', {idList(options.Epoch, 'Epoch')});
             if ~isempty(f.Study) || ~isempty(f.Session) || ~isempty(f.Epoch)
+                if options.IncludeRetracted
+                    error('NDI:dataset:includeRetractedFiltered', ...
+                        ['IncludeRetracted is the read a link follows, by id; it is not ' ...
+                         'taken with a Study, Session or Epoch filter.']);
+                end
                 ndi_document_obj = ndi_dataset_obj.filteredSearch(searchparameters, f);
                 if nargout > 1
                     counts = ndi.v2.layoutCounts(ndi_document_obj);
                 end
                 return;
             end
-            ndi_document_obj = ndi_dataset_obj.session.database.search(searchparameters);
+            ndi_document_obj = ndi.session.searchIn(ndi_dataset_obj.session.database, ...
+                searchparameters, options.IncludeRetracted);
             open_linked_sessions(ndi_dataset_obj);
             match = find([ndi_dataset_obj.session_info.is_linked]);
             for i=1:numel(match)
@@ -1508,7 +1523,8 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 % Haley, 2026-12-26), which the search above found already
                 Si = ndi_dataset_obj.session_array(match(i)).session;
                 ndi_document_obj = cat(2,ndi_document_obj,...
-                    reshape(Si.database.search(Si.inSessionQuery(searchparameters)), 1, []));
+                    reshape(ndi.session.searchIn(Si.database, Si.inSessionQuery(searchparameters), ...
+                    options.IncludeRetracted), 1, []));
                 mksqlite('close'); % TODO: update ndi.session with a close database files method
             end
             % each document once

@@ -277,6 +277,26 @@ classdef did2sqlite < ndi.database
                 obj.db.retract(obj.idOf(idOrDoc), varargin{:}));
         end % retract()
 
+        function docs = searchIncludingRetracted(obj, searchparams)
+            % SEARCHINCLUDINGRETRACTED - SEARCH, retracted documents included
+            %
+            % DOCS = SEARCHINCLUDINGRETRACTED(OBJ, SEARCHPARAMS) is what
+            % SEARCH returns, plus the matching documents that are
+            % retracted, each with its `retracted` true and its reason in
+            % `version_reason`. A plain search leaves them out ([v2 writer
+            % design], Jess Haley, 2026-12-18: "retracted documents are
+            % hidden from searches by default, shown with their reason when
+            % a link reaches one"); this is the read a link follows
+            % (ndi.v2.getDocument, ndi.v2.getDocuments). On a DID-matlab
+            % whose database keeps no versions nothing is retracted, and
+            % the answer is SEARCH's.
+            if ~ismethod(obj.db, 'update')
+                docs = obj.search(searchparams);
+                return;
+            end
+            docs = obj.normalizedSearch(searchparams, {'IncludeRetracted', true});
+        end % searchIncludingRetracted()
+
         function rows = history(obj, idOrDoc)
             % HISTORY - every kept version of a document (struct array, oldest first)
             obj.requireVersions('history');
@@ -599,6 +619,14 @@ classdef did2sqlite < ndi.database
         end % do_remove_batch
 
         function [ndi_document_objs] = do_search(obj, searchoptions, searchparams) %#ok<INUSL>
+            % retracted documents are left out (did2.database.sqlitedb/search);
+            % SEARCHINCLUDINGRETRACTED is the read that keeps them
+            ndi_document_objs = obj.normalizedSearch(searchparams, {});
+        end % do_search()
+
+        function ndi_document_objs = normalizedSearch(obj, searchparams, did2Options)
+            % the did2 search with DID2OPTIONS (name/value pairs for
+            % did2.database.sqlitedb/search), each match normalised
             q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
                 searchparams);
             % The search already decodes every matching document; each is
@@ -606,13 +634,13 @@ classdef did2sqlite < ndi.database
             % time by id (do_read), which cost a query and a decode per
             % document (8 s of 51 s profiled over the 10,536 Haley v2
             % subjects).
-            docs = obj.db.search(q2);
+            docs = obj.db.search(q2, did2Options{:});
             ndi_document_objs = {};
             for i = 1:numel(docs)
                 ndi_document_objs{i} = ...
                     ndi.database.internal.applyReadNormalization(docs{i}); %#ok<AGROW>
             end
-        end % do_search()
+        end % normalizedSearch()
 
         function [ndi_binarydoc_obj] = do_openbinarydoc(obj, ndi_document_id, filename)
             % An ingested file (the database's file store) or one the
