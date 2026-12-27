@@ -6,8 +6,14 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   (a handle) from id to body; ndi.unittest.v2.writer.fakeApply writes a
 %   plan's WRITES into it as a commit would. It is plain code, so the plan's
 %   stages are tested without a database (and the same cases port to
-%   NDI-python). The term registry is a handful of terms; unit factors are
-%   gram 1, milligram 0.001 and kilogram 1000. Person (NCIT:C25190),
+%   NDI-python). The term registry is a handful of terms. Units convert
+%   through did2.convert.toCanonical itself (ctx.toCanonical, with
+%   'OnRefusal', 'empty', as ndi.v2.writer.context passes it), reading the
+%   loaded did-schema registry ([units convert through the registry]);
+%   without DID-matlab's toCanonical on the path a stand-in converts gram
+%   (1), milligram (0.001) and kilogram (1000) to a mass's grams and refuses
+%   everything else. The unit terms millimetre, percent, molar and gram per
+%   litre are registered too, kept out of ctx.similar's list. Person (NCIT:C25190),
 %   Organism Strain (NCIT:C14419), Product (schema:Product) and Study
 %   (NCIT:C63536) are the dataset-level kinds (ctx.datasetKeyed, with
 %   organisms, sessions and epochs). A session's members are the entities a
@@ -66,7 +72,7 @@ ctx.dependents = @(id) dependents(store, id);
 % statistics a pyramid level names]), what an @data body writes and the
 % dimension terms the tests name are registered too, but kept out of ctx.similar's list, so the similar-term
 % cases are unchanged
-ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms(); dataBodyTerms()], t);
+ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms(); dataBodyTerms(); unitTerms()], t);
 ctx.stagedTerms = @() staged;
 regTerms = struct('node', reg(:, 1)', 'name', reg(:, 2)', 'synonyms', {{}});
 regTerms(strcmp({regTerms.name}, 'Body Weight')).synonyms = {'body mass'};
@@ -77,7 +83,11 @@ ctx.stagedBindings = @() stagedBindings;
 ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
 ctx.ontologyPrefixes = @() struct('lookup', {{'NCBITaxon', 'CL', 'EMPTY'}}, 'lookupMessage', '');
 ctx.canonicalUnit = @(t) canonicalUnit(t);
-ctx.unitFactor = @(t) unitFactor(t);
+if ~isempty(which('did2.convert.toCanonical'))
+    ctx.toCanonical = @(v, u, kind) did2.convert.toCanonical(v, u, kind, 'OnRefusal', 'empty');
+else
+    ctx.toCanonical = @(v, u, kind) massOnly(v, u, kind);
+end
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body);
 ctx.placing = {'RO:0000056', 'BFO:0000050'};
 ctx.sessionsOf = @(id) sessionsOf(store, id);
@@ -232,19 +242,33 @@ t = struct('node', reg{at, 1}, 'name', reg{at, 2});
 ok = true;
 end
 
-function [f, ok] = unitFactor(t)
-f = NaN;
-ok = true;
-switch t.node
-    case 'om:gram'
-        f = 1;
-    case 'om:milligram'
-        f = 0.001;
-    case 'om:kilogram'
-        f = 1000;
-    otherwise
-        ok = false;
+function [v, u, c] = massOnly(v, unit, kind)
+% the stand-in for did2.convert.toCanonical when DID-matlab's is not on the
+% path: gram, milligram and kilogram into a mass's grams; all else refused
+u = [];
+c = struct('field', '', 'factor', [], 'source_value', v, 'source_unit', unit, ...
+    'reason', '', 'identifier', '');
+f = [];
+if isstruct(unit) && isfield(unit, 'node')
+    switch strtrim(char(unit.node))
+        case 'om:gram'
+            f = 1;
+        case 'om:milligram'
+            f = 0.001;
+        case 'om:kilogram'
+            f = 1000;
+    end
 end
+if isempty(f) || ~strcmp(kind, 'mass')
+    v = [];
+    c.reason = 'the stand-in converts only gram, milligram and kilogram into a mass';
+    c.identifier = 'did2:convert:toCanonical:unknownUnit';
+    return;
+end
+v = double(v) * f;
+u = struct('node', 'om:gram', 'name', 'gram');
+c.field = 'grams';
+c.factor = f;
 end
 
 function [doc, code, msg] = build(spec, fields, edges, id, ts, body)
@@ -383,6 +407,13 @@ end
 function r = shapedTerms()
 % the test-only variable bound with `shapes` (kept out of ctx.similar's list)
 r = {'EMPTY:9999001', 'shaped test variable'};
+end
+
+function r = unitTerms()
+% units the unit-conversion cases name (did-schema main
+% schemas/registry/did_v2_term_registry.json), kept out of ctx.similar's list
+r = {'om:millimetre', 'millimetre'; 'om:percent', 'percent'; 'om:molar', 'molar'; ...
+    'om:gramPerLitre', 'gram per litre'};
 end
 
 function r = dataBodyTerms()

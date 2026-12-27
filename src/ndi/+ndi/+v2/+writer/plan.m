@@ -69,8 +69,12 @@ function [report, writes] = plan(parts, ctx, opts)
 %     binding(V), boundVariables(KIND), stagedBindings()  registered and
 %                             staged bindings (ndi.v2.writer.stagedBindings;
 %                             optional)
-%     unitFactor(T)           [FACTOR, OK]: the factor of the unit T to
-%                             its canonical unit (the registry's `factor`)
+%     toCanonical(V, U, KIND) [VALUE, UNIT, CONVERSION]: V in the unit U
+%                             converted to the canonical column of value
+%                             kind KIND, as did2.convert.toCanonical with
+%                             'OnRefusal', 'empty' (CONVERSION.field,
+%                             .factor, .reason, .identifier); the writer
+%                             refuses what it refuses
 %     build(SPEC, FIELDS, EDGES, ID, TS, BODY, STAGED)  [DOC, CODE, MSG]:
 %                             the built, validated document (BODY: the @file
 %                             body's options, [] for a row's own document;
@@ -953,38 +957,42 @@ end
 
 function [fields, st] = deriveCanonical(st, i, spec, fields)
 % a value cell's canonical number from source_numeric and source_unit
-% (spec section 9.1), with the registry's factor
+% (spec section 9.1), through did2.convert.toCanonical (CTX.toCanonical):
+% the registry's canonical_unit and factor, into the canonical column the
+% unit converts to ([units convert through the registry], Jess Haley,
+% 2026-12-21); a unit that converts to another quantity is refused
 if isempty(spec.valueCell) || ~isfield(fields, spec.valueCell)
     return;
 end
 cellv = fields.(spec.valueCell);
 canon = spec.main(~cellfun(@isempty, {spec.main.derived_from}));
+leaves = cell(1, numel(canon));
 given = false;
 for k = 1:numel(canon)
-    leaf = canon(k).path(numel(spec.valueCell)+2:end);
-    given = given || isfield(cellv, leaf);
+    leaves{k} = canon(k).path(numel(spec.valueCell)+2:end);
+    given = given || isfield(cellv, leaves{k});
 end
 if given || ~isfield(cellv, 'source_numeric')
     return;
 end
-if numel(canon) ~= 1
+if isempty(canon)
     st = refuse(st, i, 'main', [spec.valueCell '.source_numeric'], cellv.source_numeric, 'canonical needed', ...
-        sprintf('%s has %d canonical columns; give the one this number is in.', spec.valueCell, numel(canon)));
+        sprintf('%s has no canonical column to derive from source_numeric.', spec.valueCell));
     return;
 end
 if ~isfield(cellv, 'source_unit') || ~isnumeric(cellv.source_numeric)
     st = refuse(st, i, 'main', [spec.valueCell '.source_unit'], '', 'canonical needed', ...
-        sprintf('%s: give %s, or a numeric source_numeric with its source_unit.', spec.valueCell, canon(1).path));
+        sprintf('%s: give %s, or a numeric source_numeric with its source_unit.', spec.valueCell, ...
+        strjoin({canon.path}, ' or ')));
     return;
 end
-[factor, ok] = st.ctx.unitFactor(cellv.source_unit);
-if ~ok
-    st = refuse(st, i, 'main', [spec.valueCell '.source_unit'], cellv.source_unit, 'no conversion', ...
-        sprintf('The registry gives no factor for %s; give %s.', shown(cellv.source_unit), canon(1).path));
+[leaf, value, code, sentence] = ndi.v2.writer.canonicalValue(cellv.source_numeric, ...
+    cellv.source_unit, spec.valueKind, spec.valueCell, leaves, st.ctx.toCanonical);
+if ~isempty(code)
+    st = refuse(st, i, 'main', [spec.valueCell '.source_unit'], cellv.source_unit, code, sentence);
     return;
 end
-leaf = canon(1).path(numel(spec.valueCell)+2:end);
-cellv.(leaf) = cellv.source_numeric * factor;
+cellv.(leaf) = value;
 fields.(spec.valueCell) = cellv;
 end
 
