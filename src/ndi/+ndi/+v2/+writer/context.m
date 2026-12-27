@@ -53,9 +53,24 @@ function [ctx, db] = context(where)
 %   registry's condition_bindings (did2.schema.conditionBindingProblems,
 %   DID-matlab #736), and is absent when DID-matlab predates it.
 %
+%   LINKED SESSIONS (did-schema did_v2_go_forward_class_audit.md, Decided
+%   by Jess Haley, 2026-12-27 [a linked session's documents are written to
+%   its folder]; VH-Lab/NDI-matlab#1477): CTX.stores is the struct array of
+%   the databases a call reads and writes, `sessionId` ('' for the
+%   dataset's own database, first) and `db` (a did2.database.sqlitedb).
+%   For an ndi.dataset it is the dataset's database and the folder database
+%   of every LINKED session (ndi.dataset/v2WriterStores); otherwise the one
+%   database. With more than one, CTX.findLocal, CTX.get,
+%   CTX.currentVersion, CTX.candidates, CTX.dependents and CTX.sessionsOf
+%   read all of them (a document is read from the database that holds it;
+%   a list is each document once), so a re-run finds what an earlier call
+%   wrote to a folder; ndi.v2.writer.run writes each document to its home
+%   (ndi.v2.linkedHomes). DB (the second output) is the dataset's own
+%   database; the staged-term and staged-binding lists are read from it.
+%
 %   See also ndi.v2.writer.plan, ndi.v2.writer.run.
 
-[db, scopeId] = openDb(where);
+[db, scopeId, stores] = openDb(where);
 c = did2.schema.cache.shared();
 ix = did2.schema.termIndex();
 factors = unitFactors(c);
@@ -64,11 +79,22 @@ factors = unitFactors(c);
 datasetTypes = ndi.v2.writer.datasetKeyedTypes(c.schemaPath);
 ctx = struct();
 ctx.scopeId = scopeId;
-ctx.findLocal = @(local, sid) findLocal(db, local, sid, datasetTypes);
-ctx.get = @(id) getBody(db, id);
-ctx.currentVersion = @(id) db.currentVersion(id);
-ctx.candidates = @(kind, id) candidates(db, kind, id);
-ctx.dependents = @(id) db.searchIds(did2.query('', 'depends_on', '*', id));
+ctx.stores = stores;
+if isscalar(stores)
+    ctx.findLocal = @(local, sid) findLocal(db, local, sid, datasetTypes);
+    ctx.get = @(id) getBody(db, id);
+    ctx.currentVersion = @(id) db.currentVersion(id);
+    ctx.candidates = @(kind, id) candidates(db, kind, id);
+    ctx.dependents = @(id) db.searchIds(did2.query('', 'depends_on', '*', id));
+else
+    % a dataset with linked sessions: every database it holds is read
+    dbs = {stores.db};
+    ctx.findLocal = @(local, sid) findLocalAll(dbs, local, sid, datasetTypes);
+    ctx.get = @(id) getBody(holderOf(dbs, id), id);
+    ctx.currentVersion = @(id) holderOf(dbs, id).currentVersion(id);
+    ctx.candidates = @(kind, id) candidatesAll(dbs, kind, id);
+    ctx.dependents = @(id) dependentsAll(dbs, id);
+end
 ctx.terms = @(t) termCheck(ix, t);
 ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
@@ -82,12 +108,16 @@ regTerms = registryTerms(c);
 ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 ctx.unitFactor = @(t) unitFactor(factors, t);
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
-ctx.placing = placingNodes(c);
+ctx.placing = ndi.v2.placingNodes(c);
 % placement by participation ([time places statements, participation places
 % entities], Jess Haley, 2026-12-22; writer spec Q1/Q5): a session-keyed
 % entity row writes `participates in` to its session or epoch; a group is
 % placed through its members; an epoch is in a session by isPartOf
-ctx.sessionsOf = @(id) db.sessionsOf(id);
+if isscalar(stores)
+    ctx.sessionsOf = @(id) db.sessionsOf(id);
+else
+    ctx.sessionsOf = @(id) sessionsOfAll({stores.db}, id);
+end
 ctx.participation = participationSpec();
 ctx.groupTypes = {'NCIT:C43359'};
 ctx.membership = 'RO:0002350';
@@ -109,17 +139,82 @@ end
 
 % ---------------------------------------------------------------------------
 
-function [db, scopeId] = openDb(where)
+function [db, scopeId, stores] = openDb(where)
 if isa(where, 'did2.database.sqlitedb')
     db = where;
     [~, scopeId] = fileparts(db.filename);
-elseif isa(where, 'ndi.dataset') || isa(where, 'ndi.session')
+    stores = struct('sessionId', '', 'db', db);
+elseif isa(where, 'ndi.dataset')
+    stores = where.v2WriterStores();
+    db = stores(1).db;
+    scopeId = char(where.id());
+elseif isa(where, 'ndi.session')
     db = where.v2WriterDb();
     scopeId = char(where.id());
+    stores = struct('sessionId', '', 'db', db);
 else
     error('ndi:v2:writer:badWhere', ...
         'WHERE must be an ndi.dataset, an ndi.session or a did2.database.sqlitedb; it is a %s.', class(where));
 end
+end
+
+% ---- several databases (a dataset with linked sessions) --------------------
+
+function db = holderOf(dbs, id)
+% the database that holds ID; the first (the dataset's) when none does
+db = dbs{1};
+for k = 1:numel(dbs)
+    if dbs{k}.has(id)
+        db = dbs{k};
+        return;
+    end
+end
+end
+
+function out = findLocalAll(dbs, local, sid, datasetTypes)
+out = struct('id', {});
+for k = 1:numel(dbs)
+    f = findLocal(dbs{k}, local, sid, datasetTypes);
+    for m = 1:numel(f)
+        if ~any(strcmp({out.id}, f(m).id))
+            out(end+1).id = f(m).id; %#ok<AGROW>
+        end
+    end
+end
+end
+
+function c = candidatesAll(dbs, kind, id)
+c = {};
+seen = {};
+for k = 1:numel(dbs)
+    more = candidates(dbs{k}, kind, id);
+    for m = 1:numel(more)
+        i = char(did2.document.idOf(more{m}));
+        if ~any(strcmp(seen, i))
+            seen{end+1} = i; %#ok<AGROW>
+            c{end+1} = more{m}; %#ok<AGROW>
+        end
+    end
+end
+end
+
+function ids = dependentsAll(dbs, id)
+ids = {};
+for k = 1:numel(dbs)
+    more = dbs{k}.searchIds(did2.query('', 'depends_on', '*', id));
+    ids = [reshape(ids, 1, []), reshape(cellstr(more), 1, [])]; %#ok<AGROW>
+end
+ids = unique(ids, 'stable');
+end
+
+function sids = sessionsOfAll(dbs, id)
+sids = {};
+for k = 1:numel(dbs)
+    if dbs{k}.has(id)
+        sids = [reshape(sids, 1, []), reshape(cellstr(dbs{k}.sessionsOf(id)), 1, [])]; %#ok<AGROW>
+    end
+end
+sids = unique(sids, 'stable');
 end
 
 function out = findLocal(db, local, sid, datasetTypes)
@@ -671,28 +766,6 @@ try
     spec = ndi.v2.writer.kindSpec('relation', struct('node', 'RO:0000056', 'name', 'participates in'));
 catch
 end
-end
-
-function nodes = placingNodes(c)
-% participates in places a subject or rig; a row whose
-% places_child_in_parent_sessions says yes places its child
-nodes = {'RO:0000056'};
-reg = c.bindingRegistry;
-if ~isstruct(reg) || ~isfield(reg, 'relation_bindings')
-    return;
-end
-rows = reg.relation_bindings;
-if ~iscell(rows)
-    rows = num2cell(rows);
-end
-for k = 1:numel(rows)
-    r = rows{k};
-    if isfield(r, 'places_child_in_parent_sessions') && ~isempty(r.places_child_in_parent_sessions) ...
-            && logical(r.places_child_in_parent_sessions)
-        nodes{end+1} = char(r.relation.node); %#ok<AGROW>
-    end
-end
-nodes = unique(nodes, 'stable');
 end
 
 function uid = fileUid(f)

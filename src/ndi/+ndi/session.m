@@ -405,9 +405,18 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % subject is added to a session"; ndi.setup.V2.sessionParticipation).
             % A dataset's own session (its id is the Data Set entity's) is
             % not a Session, and gets none.
+            % The check for an existing one reads both databases a LINKED
+            % session opened through its dataset reaches, its folder's and
+            % the dataset's (did-schema did_v2_go_forward_class_audit.md,
+            % Decided by Jess Haley, 2026-12-27 [the participation check
+            % reads both databases]: "so the linked view never shows one
+            % subject twice"; VH-Lab/NDI-matlab#1477): by the relation's
+            % derived id, and by any stored `participates in` from the
+            % entity to this session, whatever its id.
             if any(S) && ~ndi_session_obj.isDatasetSession()
                 rels = ndi.setup.V2.sessionParticipation(document(S), current_session_id, ...
-                    'Exists', @(id) ~isempty(ndi_session_obj.database_read_id(id, 'AnySession', true)));
+                    'Exists', @(id) ndi_session_obj.participationIdStored(id), ...
+                    'Stored', @(entityId) ndi_session_obj.storedRelationsOf(entityId));
                 for k = 1:numel(rels)
                     document{end+1} = ndi.document(rels{k}); %#ok<AGROW>
                 end
@@ -615,8 +624,16 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % `member_of_session`, which holds what is placed in the
             % session's epochs too: membership passes upward). A session
             % opened from its dataset searches the dataset's database; a
-            % session opened from its own folder (local work) or a LINKED
-            % session searches the database in its folder. The documents of
+            % session opened from its own folder (local work) searches the
+            % database in its folder; a LINKED session opened through its
+            % dataset searches its folder's database AND the dataset's, each
+            % restricted to this session, each document once (option (b) of
+            % did-schema [linked-session search follows home-database
+            % writes], Jess Haley, 2026-12-26: a linked session's
+            % `database_search` "includes the dataset database's members of
+            % that session"; VH-Lab/NDI-matlab#1477), so it equals
+            % ndi.dataset/database_search(Q, 'Session', <this id>). The
+            % documents of
             % the dataset that are in no session of it (a person, a study,
             % a strain nothing in the session uses) are reached through the
             % dataset: DATABASE_SEARCH_WITH_DATASET, or
@@ -635,8 +652,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % supporting document belongs to every session that uses it. A
             % carried v1 document still matches through its own
             % base.session_id. A v1 database keeps the base.session_id query.
-            ndi_document_obj = ndi_session_obj.database.search( ...
-                ndi_session_obj.inSessionQuery(searchparameters));
+            q = ndi_session_obj.inSessionQuery(searchparameters);
+            ndi_document_obj = ndi_session_obj.database.search(q);
+            if ndi_session_obj.linkedView()
+                ndi_document_obj = ndi.session.withOnce(ndi_document_obj, ...
+                    ndi_session_obj.datasetDatabase.search(q));
+            end
             if nargout > 1
                 counts = ndi.v2.layoutCounts(ndi_document_obj);
             end
@@ -672,6 +693,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % (ndi.vintage.elementDoc; Jess Haley, 2026-11-06: "Speed can't
             % be slower than v1").
             %
+            % A LINKED session opened through its dataset also reads, when
+            % its folder has no such document of this session, the dataset's
+            % database by key, keeping a document that database's session
+            % index lists in this session (option (b) of [linked-session
+            % search follows home-database writes], as DATABASE_SEARCH).
+            %
             % DOC = DATABASE_READ_ID(..., 'AnySession', true) is the document
             % with that id in this session's database whatever its session:
             % the answer the session database's own search
@@ -690,24 +717,10 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 return;
             end
             if isa(db, 'ndi.database.implementations.database.did2sqlite')
-                try
-                    d = db.db.get(id);
-                catch
-                    return;   % no document with that id
-                end
                 sid = char(ndi_session_obj.id());
-                inSession = options.AnySession || ...
-                    strcmp(char(did2.schema.cache.sessionIdOf(d.toStruct())), sid);
-                if ~inSession && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionsOf')
-                    % by stated membership, as database_search finds it (a
-                    % flat v2 document stores no session id; a supporting
-                    % document belongs to every session that uses it); only
-                    % where membership is stated, so a schema that stores
-                    % the session reads exactly as before
-                    inSession = any(strcmp(db.db.sessionsOf(id), sid));
-                end
-                if inSession
-                    doc = ndi.database.internal.applyReadNormalization(d);
+                doc = ndi.session.readIdIn(db, id, sid, options.AnySession);
+                if isempty(doc) && ~options.AnySession && ndi_session_obj.linkedView()
+                    doc = ndi.session.readIdIn(ndi_session_obj.datasetDatabase, id, sid, false);
                 end
                 return;
             end
@@ -737,13 +750,11 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     && ismethod(db.db, 'sessionOfId')
                 % by key: the document's existence and the session
                 % database_read_id would check (did2.schema.cache.sessionIdOf)
-                [found, sid] = db.db.sessionOfId(char(id));
-                tf = found && strcmp(char(sid), char(ndi_session_obj.id()));
-                if found && ~tf && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionsOf')
-                    % by stated membership, as database_read_id checks it:
-                    % a flat v2 document stores no session id, so the
-                    % stored column alone answered false for every one
-                    tf = any(strcmp(db.db.sessionsOf(char(id)), char(ndi_session_obj.id())));
+                tf = ndi.session.hasIdIn(db, char(id), char(ndi_session_obj.id()));
+                if ~tf && ndi_session_obj.linkedView() && ismethod(ndi_session_obj.datasetDatabase.db, 'sessionOfId')
+                    % option (b): the dataset database's members of this session
+                    tf = ndi.session.hasIdIn(ndi_session_obj.datasetDatabase, ...
+                        char(id), char(ndi_session_obj.id()));
                 end
                 return;
             end
@@ -785,6 +796,18 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
             q2 = ndi_session_obj.inSessionQuery(searchparameters);
             edges = db.db.searchEdges(q2, names);
+            if ndi_session_obj.linkedView()
+                % option (b): the dataset database's members of this session
+                % too (a document's edges are read from one database: the
+                % first that returned it)
+                other = ndi_session_obj.datasetDatabase;
+                if ~ismethod(other.db, 'searchEdges')
+                    edges = [];
+                    return;
+                end
+                more = other.db.searchEdges(q2, names);
+                edges = ndi.session.rowsOnce(edges, more);
+            end
         end % database_search_edges()
 
         function q = inSessionQuery(ndi_session_obj, searchparameters)
@@ -927,6 +950,15 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 ndi_session_obj.valuesScopeQuery(searchparameters));
             % VARARGIN: searchValues' name/value options ('AllElements')
             rows = db.db.searchValues(q2, paths, varargin{:});
+            if ndi_session_obj.linkedView()
+                % option (b): the dataset database's members of this session too
+                other = ndi_session_obj.datasetDatabase;
+                if ~ismethod(other.db, 'searchValues')
+                    rows = [];
+                    return;
+                end
+                rows = ndi.session.rowsOnce(rows, other.db.searchValues(q2, paths, varargin{:}));
+            end
         end % database_search_values()
 
         function varargout = database_derived(ndi_session_obj, action, varargin)
@@ -1068,6 +1100,15 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             q2 = ndi.database.implementations.database.did2sqlite.toDid2Query( ...
                 ndi_session_obj.valuesScopeQuery(searchparameters));
             rows = db.db.searchJson(q2, paths);
+            if ndi_session_obj.linkedView()
+                % option (b): the dataset database's members of this session too
+                other = ndi_session_obj.datasetDatabase;
+                if ~ismethod(other.db, 'searchJson')
+                    rows = [];
+                    return;
+                end
+                rows = ndi.session.rowsOnce(rows, other.db.searchJson(q2, paths));
+            end
         end % database_search_json()
 
         function rows = database_read_json_ids(ndi_session_obj, ids, paths)
@@ -1100,14 +1141,32 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     || ~ismethod(db.db, 'jsonById')
                 return;
             end
-            rows = db.db.jsonById(ids, paths);
-            if ~isempty(rows)
-                sid = char(ndi_session_obj.id());
-                keep = strcmp({rows.session_id}, sid);
-                if ~all(keep) && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionMembers')
-                    keep = keep | ismember({rows.doc_id}, db.sessionMembers(sid));
+            sid = char(ndi_session_obj.id());
+            rows = ndi.session.jsonIdsIn(db, ids, paths, sid);
+            if ndi_session_obj.linkedView()
+                % option (b): the ids the folder has no row of this session
+                % for, read from the dataset's database, members of this
+                % session only; in the order of IDS
+                other = ndi_session_obj.datasetDatabase;
+                if ~ismethod(other.db, 'jsonById')
+                    rows = [];
+                    return;
                 end
-                rows = rows(keep);
+                ids = cellstr(ids);
+                have = {};
+                if ~isempty(rows)
+                    have = {rows.doc_id};
+                end
+                rest = ids(~ismember(ids, have));
+                if ~isempty(rest)
+                    more = ndi.session.jsonIdsIn(other, rest, paths, sid);
+                    rows = ndi.session.rowsOnce(rows, more);
+                    if ~isempty(rows)
+                        [~, order] = ismember(ids, {rows.doc_id});
+                        order = unique(order(order > 0), 'stable');
+                        rows = rows(order);
+                    end
+                end
             end
         end % database_read_json_ids()
 
@@ -1220,7 +1279,11 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     options.autoClose (1,1) logical = false
                 end
 
-                ndi_binarydoc_obj = ndi_session_obj.database.openbinarydoc(ndi_document_or_id, filename);
+                % from the database that holds the document (HOMEDATABASE):
+                % the dataset's, for a document of a LINKED session only it
+                % holds, which the session's view now returns (option (b))
+                ndi_binarydoc_obj = ndi_session_obj.homeDatabase(ndi_document_or_id).openbinarydoc( ...
+                    ndi_document_or_id, filename);
                 if options.autoClose
                     if ~isa(ndi_session_obj.autoclose_listeners, 'containers.Map')
                         ndi_session_obj.autoclose_listeners = ...
@@ -1240,7 +1303,8 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             %  exists for an ndi.document and, if it exists, the full file
             %  path (FILE_PATH) to the file where the binary data is stored.
 
-            [tf, file_path] = ndi_session_obj.database.existbinarydoc(ndi_document_or_id, filename);
+            [tf, file_path] = ndi_session_obj.homeDatabase(ndi_document_or_id).existbinarydoc( ...
+                ndi_document_or_id, filename);
         end % database_existbinarydoc
 
         function [ndi_binarydoc_obj] = database_closebinarydoc(ndi_session_obj, ndi_binarydoc_obj)
@@ -1809,11 +1873,86 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
         % writes]: "Writes route by home database first; then a linked
         % session's `database_search` includes the dataset database's members
         % of that session (option (b)). Option (a), the current view, stays
-        % until then." VH-Lab/NDI-matlab#1477. This is the first part: every
-        % document has ONE home, the database that holds it, and a write goes
-        % there. A session has one database, except a LINKED session opened
-        % through its dataset, which also reaches the dataset's database
-        % (DATASETDATABASE). The session's search is unchanged (option (a)).
+        % until then." VH-Lab/NDI-matlab#1477. Every document has ONE home,
+        % the database that holds it, and a write goes there. A session has
+        % one database, except a LINKED session opened through its dataset,
+        % which also reaches the dataset's database (DATASETDATABASE). Its
+        % view is option (b) (LINKEDVIEW): DATABASE_SEARCH and the readers
+        % that share its scope read both databases, restricted to this
+        % session. A new document is written to the session's folder
+        % ([a linked session's documents are written to its folder], Jess
+        % Haley, 2026-12-27), and the check for an existing participation
+        % reads both ([the participation check reads both databases]).
+
+        function tf = linkedView(ndi_session_obj)
+            % LINKEDVIEW - does this session's view read the dataset's database too?
+            %
+            % TF = LINKEDVIEW(NDI_SESSION_OBJ) is true for a LINKED session
+            % opened through its dataset (DATASETDATABASE set) when both its
+            % own database and the dataset's are v2 (did2sqlite) ones: its
+            % DATABASE_SEARCH, DATABASE_READ_ID, DATABASE_HAS_ID and the
+            % DATABASE_SEARCH_VALUES / _JSON / _EDGES and
+            % DATABASE_READ_JSON_IDS readers then include the dataset
+            % database's members of this session (option (b), did-schema
+            % [linked-session search follows home-database writes], Jess
+            % Haley, 2026-12-26; VH-Lab/NDI-matlab#1477). False otherwise:
+            % every other session reads its one database, as before.
+            v2 = 'ndi.database.implementations.database.did2sqlite';
+            other = ndi_session_obj.datasetDatabase;
+            tf = ~isempty(other) && isa(other, v2) && isa(ndi_session_obj.database, v2);
+        end % linkedView()
+
+        function tf = participationIdStored(ndi_session_obj, id)
+            % PARTICIPATIONIDSTORED - is a document with this id stored in either database?
+            %
+            % TF = PARTICIPATIONIDSTORED(NDI_SESSION_OBJ, ID): the session's
+            % own database holds a document with id ID (whatever its
+            % session), or, for a LINKED session opened through its dataset,
+            % the dataset's does. The Exists check of
+            % ndi.setup.V2.sessionParticipation in DATABASE_ADD ([the
+            % participation check reads both databases], Jess Haley,
+            % 2026-12-27).
+            tf = ~isempty(ndi_session_obj.database_read_id(id, 'AnySession', true));
+            if ~tf && ndi_session_obj.linkedView()
+                tf = ndi_session_obj.datasetDatabase.has(char(id));
+            end
+        end % participationIdStored()
+
+        function docs = storedRelationsOf(ndi_session_obj, entityId)
+            % STOREDRELATIONSOF - the stored documents whose child_id edge names an entity, in either database
+            %
+            % DOCS = STOREDRELATIONSOF(NDI_SESSION_OBJ, ENTITYID) is a cell of
+            % document-property structs: every document of the session's own
+            % database, and for a LINKED session opened through its dataset
+            % of the dataset's, with a child_id edge to ENTITYID, each once
+            % (its folder's copy first). The Stored check of
+            % ndi.setup.V2.sessionParticipation in DATABASE_ADD, which keeps
+            % the `participates in` ones to this session: a participation
+            % stored under another id (one the v2 writer wrote) is found too
+            % ([the participation check reads both databases], Jess Haley,
+            % 2026-12-27). {} where the database is not a v2 one.
+            docs = {};
+            v2 = 'ndi.database.implementations.database.did2sqlite';
+            dbs = {ndi_session_obj.database};
+            if ndi_session_obj.linkedView()
+                dbs{end+1} = ndi_session_obj.datasetDatabase;
+            end
+            seen = {};
+            for k = 1:numel(dbs)
+                if ~isa(dbs{k}, v2)
+                    continue;
+                end
+                found = dbs{k}.db.search(did2.query('', 'depends_on', 'child_id', char(entityId)));
+                for m = 1:numel(found)
+                    p = found{m}.toStruct();
+                    i = char(did2.document.idOf(p));
+                    if ~any(strcmp(seen, i))
+                        seen{end+1} = i; %#ok<AGROW>
+                        docs{end+1} = p; %#ok<AGROW>
+                    end
+                end
+            end
+        end % storedRelationsOf()
 
         function db = homeDatabase(ndi_session_obj, idOrDoc)
             % HOMEDATABASE - the database that holds a document: where a write of it goes
@@ -2056,6 +2195,87 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 id = '';
             end
         end % idOfInput()
+
+        function docs = withOnce(docs, more)
+            % WITHONCE - DOCS then the documents of MORE whose id DOCS does not hold
+            docs = reshape(docs, 1, []);
+            if isempty(more)
+                return;
+            end
+            have = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
+            add = cellfun(@(d) char(d.id()), more, 'UniformOutput', false);
+            docs = [docs, reshape(more(~ismember(add, have)), 1, [])];
+        end % withOnce()
+
+        function rows = rowsOnce(rows, more)
+            % ROWSONCE - the struct rows ROWS then those of MORE whose doc_id ROWS does not hold
+            %
+            % ROWS and MORE are struct arrays with a doc_id field (the rows of
+            % searchValues, searchJson, searchEdges or jsonById). Edge rows
+            % (several per document) are kept for each document of MORE that
+            % ROWS has no row of.
+            if isempty(more)
+                return;
+            end
+            if isempty(rows)
+                rows = more;
+                return;
+            end
+            keep = ~ismember({more.doc_id}, {rows.doc_id});
+            rows = [reshape(rows, 1, []), reshape(more(keep), 1, [])];
+        end % rowsOnce()
+
+        function doc = readIdIn(db, id, sid, anySession)
+            % READIDIN - DATABASE_READ_ID's read in one v2 database (did2sqlite)
+            %
+            % DOC = ndi.session.readIdIn(DB, ID, SID, ANYSESSION): the
+            % document of id ID in DB when it is in session SID (its stored
+            % session, or where membership is stated the session index) or
+            % ANYSESSION is true; [] otherwise.
+            doc = [];
+            try
+                d = db.db.get(id);
+            catch
+                return;   % no document with that id
+            end
+            inSession = anySession || ...
+                strcmp(char(did2.schema.cache.sessionIdOf(d.toStruct())), sid);
+            if ~inSession && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionsOf')
+                % by stated membership, as database_search finds it (a
+                % flat v2 document stores no session id; a supporting
+                % document belongs to every session that uses it); only
+                % where membership is stated, so a schema that stores
+                % the session reads exactly as before
+                inSession = any(strcmp(db.db.sessionsOf(id), sid));
+            end
+            if inSession
+                doc = ndi.database.internal.applyReadNormalization(d);
+            end
+        end % readIdIn()
+
+        function tf = hasIdIn(db, id, sid)
+            % HASIDIN - DATABASE_HAS_ID's read by key in one v2 database (did2sqlite)
+            [found, stored] = db.db.sessionOfId(id);
+            tf = found && strcmp(char(stored), sid);
+            if found && ~tf && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionsOf')
+                % by stated membership, as database_read_id checks it:
+                % a flat v2 document stores no session id, so the
+                % stored column alone answered false for every one
+                tf = any(strcmp(db.db.sessionsOf(id), sid));
+            end
+        end % hasIdIn()
+
+        function rows = jsonIdsIn(db, ids, paths, sid)
+            % JSONIDSIN - DATABASE_READ_JSON_IDS's read in one v2 database (did2sqlite)
+            rows = db.db.jsonById(ids, paths);
+            if ~isempty(rows)
+                keep = strcmp({rows.session_id}, sid);
+                if ~all(keep) && ndi.v2.sessionIsStated() && ismethod(db.db, 'sessionMembers')
+                    keep = keep | ismember({rows.doc_id}, db.sessionMembers(sid));
+                end
+                rows = rows(keep);
+            end
+        end % jsonIdsIn()
 
         function ids = edgeTargets(doc)
             % EDGETARGETS - the document ids every depends_on edge of DOC names
