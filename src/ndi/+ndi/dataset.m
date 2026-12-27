@@ -1107,6 +1107,19 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % in the DATASET, the document will be removed from the linked session. If the linked
             % session is opened individually, the document will have been removed.
             %
+            % Each document is removed from its HOME database, the one that
+            % holds it (did-schema did_v2_go_forward_class_audit.md, Decided
+            % by Jess Haley, 2026-12-26 [linked-session search follows
+            % home-database writes]: "Writes route by home database first";
+            % VH-Lab/NDI-matlab#1477). A stated v2 document (no session id)
+            % that the dataset's database does not hold is removed through
+            % the LINKED session whose folder's database holds it (before,
+            % it was looked for in the dataset's database only, and with
+            % ErrIfNotFound false left in place without a word); one the
+            % dataset's database holds is removed there, through the
+            % session its session index lists, whose own DATABASE_RM routes
+            % it home (ndi.session/homeDatabase).
+            %
             % This function also takes parameters as name/value pairs that modify its behavior:
             % Parameter (default)        | Description
             % --------------------------------------------------------------------------------
@@ -1126,8 +1139,10 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 ndi_session_ids_here{i} = doc_input{i}.session_id();
             end
             % a stated v2 document (no session id) is removed through a
-            % session it is a member of, else through the dataset's own
-            ndi_session_ids_here = ndi_dataset_obj.homeSessionIds(doc_input, ndi_session_ids_here, true);
+            % session it is a member of, else through the dataset's own;
+            % one only a linked session's folder holds, through that session
+            % (its home database)
+            ndi_session_ids_here = ndi_dataset_obj.storedHomeSessionIds(doc_input, ndi_session_ids_here);
 
             usession_ids = setdiff(unique(ndi_session_ids_here),ndi.session.empty_id());
 
@@ -1936,6 +1951,51 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 end
             end
         end % homeSessionIds()
+
+        function sids = storedHomeSessionIds(ndi_dataset_obj, docs, sids)
+            % STOREDHOMESESSIONIDS - the session each stored document is written through, by its home database
+            %
+            % SIDS = STOREDHOMESESSIONIDS(NDI_DATASET_OBJ, DOCS, SIDS):
+            % HOMESESSIONIDS(DOCS, SIDS, true), and then, for each stated v2
+            % document it gave the dataset's own id that the dataset's
+            % database does not hold, the listed LINKED session whose own
+            % folder's database holds it (a linked session's documents are
+            % in its folder, and the dataset's session index does not list
+            % them). A document no database holds keeps the dataset's id.
+            % Did-schema [linked-session search follows home-database
+            % writes] (Jess Haley, 2026-12-26; VH-Lab/NDI-matlab#1477): one
+            % home per document for writes. One read by key in the
+            % dataset's database per such document, then one per linked
+            % session until one holds it; none for any other document.
+            stated = ndi.session.statedDocuments(docs, sids);
+            sids = ndi_dataset_obj.homeSessionIds(docs, sids, true);
+            if ~any(stated) || ~ndi_dataset_obj.isV2()
+                return;
+            end
+            ask = find(stated & strcmp(sids, ndi_dataset_obj.id()));
+            if isempty(ask)
+                return;
+            end
+            db = ndi_dataset_obj.session.database;
+            ask = ask(~arrayfun(@(k) db.has(docs{k}.id()), ask));
+            if isempty(ask)
+                return;
+            end
+            if isempty(ndi_dataset_obj.session_info)
+                ndi_dataset_obj.build_session_info();
+            end
+            linked = {ndi_dataset_obj.session_info(logical([ndi_dataset_obj.session_info.is_linked])).session_id};
+            for k = reshape(ask, 1, [])
+                for j = 1:numel(linked)
+                    S = ndi_dataset_obj.open_session(linked{j});
+                    if isa(S.database, 'ndi.database.implementations.database.did2sqlite') ...
+                            && S.database.has(docs{k}.id())
+                        sids{k} = linked{j};
+                        break;
+                    end
+                end
+            end
+        end % storedHomeSessionIds()
 
         function sid = binaryDocSessionId(ndi_dataset_obj, doc, sid)
             % BINARYDOCSESSIONID - the session whose folder holds a document's files
