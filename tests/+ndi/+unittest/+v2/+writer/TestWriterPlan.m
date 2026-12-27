@@ -34,6 +34,12 @@ classdef TestWriterPlan < matlab.unittest.TestCase
 %   to a fixed list is a widening], [every staged variable stages its
 %   binding], [a refusal hints at its kind].
 %
+%   Units convert through did2.convert.toCanonical ([units convert through
+%   the registry], Jess Haley, 2026-12-21): the registry's canonical_unit
+%   and factor, into the canonical column the unit converts to; a unit of
+%   another quantity is refused (those cases are filtered when DID-matlab's
+%   toCanonical is not on the path).
+%
 %   Filtered when did2.build or a v2 schema with `entity` is missing.
 
     properties
@@ -1165,6 +1171,179 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             [r, w] = testCase.plan(part('plates', mat, p), 'Mode', 'create');
             testCase.verifyEmpty(r.refusals);
             testCase.verifyNumElements(w.adds, 2);
+        end
+
+        function testSourceUnitsConvertThroughToCanonical(testCase)
+            % [units convert through the registry] (Jess Haley, 2026-12-21):
+            % the writer converts a source number through
+            % did2.convert.toCanonical, the registry's canonical_unit and
+            % factor, into the canonical column the unit converts to; a unit
+            % of another quantity, or one the registry does not hold, is
+            % refused, never written with a factor alone
+            testCase.assumeTrue(~isempty(which('did2.convert.toCanonical')), ...
+                'did2.convert.toCanonical (DID-matlab V2) is not on the path');
+            conv = testCase.Ctx.toCanonical;
+            unit = @(n, m) struct('node', n, 'name', m);
+            % the registry's factor: milligram converts to gram, x0.001
+            [leaf, v, code] = ndi.v2.writer.canonicalValue(22700, unit('om:milligram', 'milligram'), ...
+                'mass', 'mass', {'grams'}, conv);
+            testCase.verifyEmpty(code);
+            testCase.verifyEqual(leaf, 'grams');
+            testCase.verifyEqual(v, 22.7, 'AbsTol', 1e-12);
+            % a time in millimetre: millimetre converts to metre, not to second
+            [leaf, v, code, sentence] = ndi.v2.writer.canonicalValue(5, unit('om:millimetre', 'millimetre'), ...
+                'time', 'time', {'seconds'}, conv);
+            testCase.verifyEqual(code, 'wrong unit');
+            testCase.verifyEmpty(leaf);
+            testCase.verifyEmpty(v);
+            testCase.verifySubstring(sentence, 'om:metre', 'the sentence says what the unit converts to');
+            testCase.verifySubstring(sentence, 'time.seconds', 'and which column to give instead');
+            % a unit the registry does not hold
+            [~, ~, code, sentence] = ndi.v2.writer.canonicalValue(3, unit('', 'furlong'), ...
+                'mass', 'mass', {'grams'}, conv);
+            testCase.verifyEqual(code, 'no conversion');
+            testCase.verifySubstring(sentence, 'not in the term registry');
+            % percent is a fraction x0.01, except where the kind's canonical
+            % unit is percent itself (humidity)
+            [leaf, v, code] = ndi.v2.writer.canonicalValue(30, unit('om:percent', 'percent'), ...
+                'fraction', 'fraction', {'fraction'}, conv);
+            testCase.verifyEmpty(code);
+            testCase.verifyEqual(leaf, 'fraction');
+            testCase.verifyEqual(v, 0.3, 'AbsTol', 1e-12, 'a percent into a fraction cell is x0.01, not 30');
+            [leaf, v, code] = ndi.v2.writer.canonicalValue(40, unit('om:percent', 'percent'), ...
+                'humidity', 'humidity', {'percent_relative_humidity'}, conv);
+            testCase.verifyEmpty(code);
+            testCase.verifyEqual(leaf, 'percent_relative_humidity');
+            testCase.verifyEqual(v, 40, 'humidity''s canonical unit is percent: factor 1');
+            [~, ~, code] = ndi.v2.writer.canonicalValue(30, unit('om:percent', 'percent'), ...
+                'time', 'time', {'seconds'}, conv);
+            testCase.verifyEqual(code, 'wrong unit', 'a percent into a time cell');
+        end
+
+        function testAKindWithSeveralCanonicalColumnsTakesTheOneItsUnitConvertsTo(testCase)
+            % concentration has several canonical columns; toCanonical names
+            % the one whose unit the source unit converts to, so the writer
+            % no longer refuses "give the one this number is in"
+            testCase.assumeTrue(~isempty(which('did2.convert.toCanonical')), ...
+                'did2.convert.toCanonical (DID-matlab V2) is not on the path');
+            sp = ndi.v2.writer.kindSpec('statement', 'observation', 'concentration');
+            canon = sp.main(~cellfun(@isempty, {sp.main.derived_from}));
+            leaves = erase({canon.path}, [sp.valueCell '.']);
+            testCase.assertGreaterThan(numel(leaves), 1, 'concentration has one canonical column here');
+            unit = @(n, m) struct('node', n, 'name', m);
+            [leaf, v, code] = ndi.v2.writer.canonicalValue(2, unit('om:gramPerLitre', 'gram per litre'), ...
+                'concentration', sp.valueCell, leaves, testCase.Ctx.toCanonical);
+            testCase.verifyEmpty(code);
+            testCase.verifyEqual(leaf, 'grams_per_liter');
+            testCase.verifyEqual(v, 2);
+            [~, ~, code] = ndi.v2.writer.canonicalValue(2, unit('om:kilogram', 'kilogram'), ...
+                'concentration', sp.valueCell, leaves, testCase.Ctx.toCanonical);
+            testCase.verifyEqual(code, 'wrong unit', 'a mass is not a concentration');
+            % through the plan: a staged variable bound to concentration in molar
+            testCase.seedMiceAndSession();
+            rows = sheet('main', {'entity', 'variable.name', 'concentration.source_numeric', ...
+                'concentration.source_unit.name', 'frame'}, ...
+                {'mouse_0001', 'tail glucose', 0.005, 'molar', 'session_2026_12_01'});
+            t = struct('label', 'tail glucose', 'definition', 'glucose in the tail blood');
+            b = struct('variable', 'tail glucose', 'value_kind', 'concentration', 'units', 'molar');
+            [r, w] = testCase.plan(part('statements', sp, rows), 'StagedTerms', t, 'StagedBindings', b);
+            testCase.verifyEmpty(r.refusals);
+            testCase.assertNumElements(w.adds, 1);
+            testCase.verifyEqual(w.adds{1}.concentration.molar, 0.005, 'AbsTol', 1e-15);
+            testCase.verifyEqual(w.adds{1}.concentration.source_numeric, 0.005, 'the source value is kept');
+            testCase.verifyFalse(isfield(w.adds{1}.concentration, 'grams_per_liter'), 'one column, not all');
+        end
+
+        function testTheWriterRefusesAUnitOfAnotherQuantity(testCase)
+            % a mass in millimetre, through the plan: the staged binding takes
+            % the unit, but millimetre converts to metre, not gram
+            testCase.assumeTrue(~isempty(which('did2.convert.toCanonical')), ...
+                'did2.convert.toCanonical (DID-matlab V2) is not on the path');
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'observation', 'mass');
+            rows = sheet('main', {'entity', 'variable.name', 'mass.source_numeric', 'mass.source_unit.name', 'frame'}, ...
+                {'mouse_0001', 'tail length', 3, 'millimetre', 'session_2026_12_01'});
+            t = struct('label', 'tail length', 'definition', 'how long the tail is');
+            b = struct('variable', 'tail length', 'value_kind', 'mass', 'units', 'millimetre');
+            [r, w] = testCase.plan(part('statements', sp, rows), 'StagedTerms', t, 'StagedBindings', b);
+            codes = {r.refusals.code};
+            testCase.verifyTrue(any(strcmp(codes, 'wrong unit')), ...
+                sprintf('refusal codes: %s', strjoin(codes, ', ')));
+            at = find(strcmp(codes, 'wrong unit'), 1);
+            if ~isempty(at)
+                testCase.verifyEqual(r.refusals(at).column, 'mass.source_unit');
+            end
+            testCase.verifyEqual(r.outcomes.refused, 1);
+            testCase.verifyEmpty(w.adds, 'nothing is written');
+            % a percent into a fraction cell is x0.01 (not 30)
+            fr = ndi.v2.writer.kindSpec('statement', 'observation', 'fraction');
+            rows = sheet('main', {'entity', 'variable.name', 'fraction.source_numeric', ...
+                'fraction.source_unit.name', 'frame'}, ...
+                {'mouse_0001', 'tail fraction', 30, 'percent', 'session_2026_12_01'});
+            t = struct('label', 'tail fraction', 'definition', 'how much of the tail remains');
+            b = struct('variable', 'tail fraction', 'value_kind', 'fraction', 'units', 'percent');
+            [r, w] = testCase.plan(part('statements', fr, rows), 'StagedTerms', t, 'StagedBindings', b);
+            testCase.verifyEmpty(r.refusals);
+            testCase.assertNumElements(w.adds, 1);
+            testCase.verifyEqual(w.adds{1}.fraction.fraction, 0.3, 'AbsTol', 1e-12);
+            testCase.verifyEqual(w.adds{1}.fraction.source_numeric, 30);
+            testCase.verifyEqual(w.adds{1}.fraction.source_unit.node, 'om:percent');
+        end
+
+        function testACanonicalColumnGivenWithItsSourceMustAgree(testCase)
+            % a row that gives the canonical column and source_numeric /
+            % source_unit is checked through toCanonical: it agrees within a
+            % relative 1e-9 (a rounded factor is not a disagreement), and is
+            % refused 'disagree' otherwise
+            testCase.assumeTrue(~isempty(which('did2.convert.toCanonical')), ...
+                'did2.convert.toCanonical (DID-matlab V2) is not on the path');
+            testCase.seedMiceAndSession();
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'mass', 'Variable', ...
+                struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
+            cols = {'entity', 'mass.grams', 'mass.source_numeric', 'mass.source_unit.name', 'frame'};
+            rows = sheet('main', cols, {'mouse_0001', 22.7, 22700, 'milligram', 'session_2026_12_01'});
+            [r, w] = testCase.plan(part('statements', obs, rows));
+            testCase.verifyEmpty(r.refusals, '22.7 g is 22700 mg');
+            testCase.assertNumElements(w.adds, 1);
+            testCase.verifyEqual(w.adds{1}.mass.grams, 22.7, 'the given number is written');
+            rows.cells{1, 2} = 22.7 * (1 + 1e-12);
+            r = testCase.plan(part('statements', obs, rows));
+            testCase.verifyEmpty(r.refusals, 'a rounding difference is not a disagreement');
+            rows.cells{1, 2} = 23;
+            [r, w] = testCase.plan(part('statements', obs, rows));
+            testCase.assertNumElements(r.refusals, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'disagree');
+            testCase.verifyEqual(r.refusals(1).column, 'mass.source_unit');
+            testCase.verifySubstring(r.refusals(1).sentence, 'mass.grams');
+            testCase.verifyEmpty(w.adds, 'nothing is written');
+        end
+
+        function testANamedCalculatorsCellConvertsAgainstTheKindThatDeclaresIt(testCase)
+            % kindSpec records the value kind that declares the value cell
+            % (did2.schema.cache.valueCellField's third output); the plan
+            % converts against it when the row's value kind is '' (a named
+            % calculator). No calculator on did-schema main has a cell with
+            % source_numeric, so the conversion is shown on a mass cell and
+            % the field on a named calculator's spec
+            testCase.assumeTrue(~isempty(which('did2.convert.toCanonical')), ...
+                'did2.convert.toCanonical (DID-matlab V2) is not on the path');
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'mass');
+            testCase.verifyEqual(obs.valueCellKind, 'mass');
+            canon = obs.main(~cellfun(@isempty, {obs.main.derived_from}));
+            leaves = erase({canon.path}, [obs.valueCell '.']);
+            [leaf, v, code] = ndi.v2.writer.canonicalValue(22700, ...
+                struct('node', 'om:milligram', 'name', 'milligram'), obs.valueCellKind, ...
+                obs.valueCell, leaves, testCase.Ctx.toCanonical);
+            testCase.verifyEmpty(code);
+            testCase.verifyEqual(leaf, 'grams');
+            testCase.verifyEqual(v, 22.7, 'AbsTol', 1e-12);
+            c = did2.schema.cache.shared();
+            if c.hasClass('contrast_sensitivity_calculation')
+                calc = ndi.v2.writer.kindSpec('statement', 'contrast_sensitivity_calculation');
+                testCase.verifyEmpty(calc.valueKind);
+                testCase.verifyEqual(calc.valueCell, 'contrast_sensitivity');
+                testCase.verifyNotEmpty(calc.valueCellKind, 'the kind that declares a named calculator''s cell');
+            end
         end
     end
 

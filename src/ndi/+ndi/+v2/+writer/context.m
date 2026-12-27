@@ -89,7 +89,6 @@ function [ctx, db] = context(where)
 [db, scopeId, stores] = openDb(where);
 c = did2.schema.cache.shared();
 ix = did2.schema.termIndex();
-factors = unitFactors(c);
 % dataset-keyed: organisms, sessions, epochs, and the dataset-level kinds
 % ([dataset-level entities are keyed by dataset], Jess Haley, 2026-12-21)
 datasetTypes = ndi.v2.writer.datasetKeyedTypes(c.schemaPath);
@@ -126,7 +125,10 @@ ctx.canonicalUnit = @(t) canonicalUnit(canon, t);
 ctx.stagedTerms = @() storedStaged(db);
 regTerms = registryTerms(c);
 ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
-ctx.unitFactor = @(t) unitFactor(factors, t);
+% the one unit conversion of v2 ([units convert through the registry], Jess
+% Haley, 2026-12-21): the registry's canonical_unit and factor, into the
+% value kind's canonical column; a refusal is returned, not thrown
+ctx.toCanonical = @(v, u, kind) did2.convert.toCanonical(v, u, kind, 'OnRefusal', 'empty');
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
 ctx.placing = ndi.v2.placingNodes(c);
 % placement by participation ([time places statements, participation places
@@ -305,39 +307,6 @@ elseif ~isempty(node) && isempty(name)
     end
 end
 [ok, why] = did2.schema.termRegistered(t, ix);
-end
-
-function m = unitFactors(c)
-m = containers.Map('KeyType', 'char', 'ValueType', 'double');
-reg = c.termRegistry;
-if ~isstruct(reg) || ~isfield(reg, 'terms')
-    return;
-end
-terms = reg.terms;
-if iscell(terms)
-    terms = terms(cellfun(@isstruct, terms));
-else
-    terms = num2cell(terms);
-end
-for k = 1:numel(terms)
-    t = terms{k};
-    if isfield(t, 'factor') && isnumeric(t.factor) && isscalar(t.factor) && ~isempty(t.node)
-        m(char(t.node)) = double(t.factor);
-        m(['name:' char(t.name)]) = double(t.factor);
-    end
-end
-end
-
-function [f, ok] = unitFactor(m, t)
-f = NaN;
-ok = false;
-if isstruct(t) && isfield(t, 'node') && isKey(m, char(t.node))
-    f = m(char(t.node));
-    ok = true;
-elseif isstruct(t) && isfield(t, 'name') && isKey(m, ['name:' char(t.name)])
-    f = m(['name:' char(t.name)]);
-    ok = true;
-end
 end
 
 function [doc, code, msg] = build(spec, fields, edges, id, ts, body, scope)
