@@ -16,9 +16,70 @@ classdef TestWriterPieces < matlab.unittest.TestCase
 %   path); testASynonymIsCheckedUnderItsSpelling writes a registry cut to
 %   a temporary folder; no other test here needs a database, a schema or a
 %   sibling.
+%   canonicalValue (a value cell's canonical number: how a conversion's
+%   refusal becomes the writer's refusal) runs on a stand-in conversion
+%   here; TestWriterPlan runs it on did2.convert.toCanonical itself;
+%   canonicalAgreement (a given canonical number against its source).
 %   Builds part of Jess Haley's [v2 writer design] (2026-12-18).
 
     methods (Test)
+        function testAGivenCanonicalNumberMustAgreeWithItsSource(testCase)
+            % ndi.v2.writer.canonicalAgreement: relative 1e-9, two NaNs
+            % agree, another column or another size disagrees
+            cellv = struct('grams', 22.7, 'source_numeric', 22700, ...
+                'source_unit', struct('node', 'om:milligram', 'name', 'milligram'));
+            code = ndi.v2.writer.canonicalAgreement(cellv, 'mass', 'grams', 22700 * 0.001);
+            testCase.verifyEmpty(code);
+            code = ndi.v2.writer.canonicalAgreement(cellv, 'mass', 'grams', 22.7 * (1 + 1e-12));
+            testCase.verifyEmpty(code, 'a rounding difference');
+            [code, sentence] = ndi.v2.writer.canonicalAgreement(cellv, 'mass', 'grams', 22.7 * (1 + 1e-6));
+            testCase.verifyEqual(code, 'disagree');
+            testCase.verifySubstring(sentence, 'mass.grams');
+            testCase.verifySubstring(sentence, 'milligram');
+            [code, sentence] = ndi.v2.writer.canonicalAgreement(cellv, 'mass', 'kilograms', 0.0227);
+            testCase.verifyEqual(code, 'disagree', 'the row gives another column than its unit converts to');
+            testCase.verifySubstring(sentence, 'mass.kilograms');
+            cellv.grams = [1 NaN];
+            testCase.verifyEmpty(ndi.v2.writer.canonicalAgreement(cellv, 'mass', 'grams', [1 NaN]));
+            testCase.verifyEqual(ndi.v2.writer.canonicalAgreement(cellv, 'mass', 'grams', [1 2]), 'disagree');
+            testCase.verifyEqual(ndi.v2.writer.canonicalAgreement(cellv, 'mass', 'grams', 1), 'disagree', ...
+                'another size');
+            cellv.grams = 0;
+            testCase.verifyEmpty(ndi.v2.writer.canonicalAgreement(cellv, 'mass', 'grams', 0));
+        end
+
+        function testACanonicalValueRefusalSaysWhyAndWhatToGive(testCase)
+            % ndi.v2.writer.canonicalValue reads did2.convert.toCanonical's
+            % CONVERSION ([units convert through the registry]); a stand-in
+            % CONVERT gives each outcome here
+            u = struct('node', 'om:x', 'name', 'x');
+            ok = @(field) @(v, ~, ~) deal(v * 2, struct('node', 'om:y', 'name', 'y'), ...
+                struct('field', field, 'factor', 2, 'reason', '', 'identifier', ''));
+            no = @(id, why) @(~, ~, ~) deal([], [], ...
+                struct('field', '', 'factor', [], 'reason', why, 'identifier', ['did2:convert:toCanonical:' id]));
+            [leaf, v, code, sentence] = ndi.v2.writer.canonicalValue(3, u, 'k', 'c', {'a', 'b'}, ok('b'));
+            testCase.verifyEqual({leaf, v, code, sentence}, {'b', 6, '', ''}, ...
+                'the column the conversion names, the converted number');
+            [leaf, v, code, sentence] = ndi.v2.writer.canonicalValue(3, u, 'k', 'c', {'a', 'b'}, ok('z'));
+            testCase.verifyEqual({leaf, v, code}, {'', [], 'wrong unit'}, 'a column the cell does not have');
+            testCase.verifySubstring(sentence, 'c.a or c.b');
+            [~, ~, code, sentence] = ndi.v2.writer.canonicalValue(3, u, 'k', 'c', {'a'}, ...
+                no('wrongKind', 'unit om:x (x) converts to om:z (z), which is not a canonical unit of value kind k'));
+            testCase.verifyEqual(code, 'wrong unit');
+            testCase.verifySubstring(sentence, 'converts to om:z (z)', 'the conversion''s reason');
+            testCase.verifySubstring(sentence, 'c.a', 'and the column to give instead');
+            ids = {'unknownUnit', 'unconvertible', 'noCanonical', 'noRegistry'};
+            for k = 1:numel(ids)
+                [~, ~, code, sentence] = ndi.v2.writer.canonicalValue(3, u, 'k', 'c', {'a'}, no(ids{k}, 'because'));
+                testCase.verifyEqual(code, 'no conversion', ids{k});
+                testCase.verifySubstring(sentence, 'because', ids{k});
+            end
+            % no value kind: nothing shows the unit is the cell's quantity
+            never = @(~, ~, ~) error('test:called', 'the conversion is not asked');
+            [leaf, ~, code] = ndi.v2.writer.canonicalValue(3, u, '', 'c', {'a'}, never);
+            testCase.verifyEqual({leaf, code}, {'', 'no conversion'});
+        end
+
         function testCellsParseByDeclaredType(testCase)
             c = @(t) struct('path', 'x', 'type', t, 'minimum', []);
             [v, p, code] = ndi.v2.writer.parseCell(' 24.1 ', c('double'));

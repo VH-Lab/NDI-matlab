@@ -30,6 +30,11 @@ function spec = kindSpec(kind, varargin)
 %     main, lists          the columns (ndi.v2.writer.columns)
 %     fixed                struct array path, value: fields the template fixes
 %     valueCell            the statement's own value cell ('' when none)
+%     valueCellKind        the value kind that declares the value cell
+%                          (did2.schema.cache.valueCellField's OWNER; ''
+%                          when none): for a named calculator, whose
+%                          valueKind is '', the kind its cell's units
+%                          convert against (did2.convert.toCanonical)
 %     identifyingEdges     the value kind's own edges ([a statement key
 %                          includes its conditions and value links])
 %     datasetKeyed         an entity template whose type is keyed by dataset
@@ -83,7 +88,7 @@ p.addParameter('Data', false);
 p.parse(kind, varargin{:});
 a = p.Results;
 spec = struct('kind', char(kind), 'className', '', 'valueKind', '', 'chain', {{}}, ...
-    'main', [], 'lists', [], 'fixed', struct('path', {}, 'value', {}), 'valueCell', '', ...
+    'main', [], 'lists', [], 'fixed', struct('path', {}, 'value', {}), 'valueCell', '', 'valueCellKind', '', ...
     'identifyingEdges', {{}}, 'datasetKeyed', false, 'inputsOrdered', false);
 copts = struct('valueFields', @(t) valueFields(c, t));
 switch spec.kind
@@ -110,7 +115,9 @@ switch spec.kind
     case 'statement'
         spec.className = char(a.direction);
         spec.valueKind = char(a.valueKind);
-        spec.valueCell = char(c.valueCellField(spec.className, spec.valueKind));
+        [cellName, ~, cellKind] = c.valueCellField(spec.className, spec.valueKind);
+        spec.valueCell = char(cellName);
+        spec.valueCellKind = char(cellKind);
         copts.valueCell = spec.valueCell;
         copts.file = logical(a.File);
         copts.data = logical(a.Data);
