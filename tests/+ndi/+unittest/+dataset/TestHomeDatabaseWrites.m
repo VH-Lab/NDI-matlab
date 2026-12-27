@@ -120,7 +120,10 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
         function testTheLinkedViewIsTheDatasetFilteredToTheSession(testCase)
             d = testCase.writeIntoDatasetDatabase();
             S = testCase.Dataset.open_session(testCase.SessionId);
-            q = allQuery();
+            % a v1-template document's stored class chain is its own class
+            % only (its superclasses carry a definition and no class_name),
+            % so `isa base` does not match it: its class is asked for too
+            q = allQuery() | ndi.query('', 'isa', 'sorting_parameters', '');
             viaSession = idsOf(S.database_search(q));
             viaDataset = idsOf(testCase.Dataset.database_search(q, 'Session', testCase.SessionId));
             testCase.verifyTrue(any(strcmp(viaSession, d.id())), 'the dataset database''s member');
@@ -208,9 +211,18 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
                 rels = folder.database_search_with_dataset(ndi.query('', 'depends_on', 'child_id', wormId));
                 testCase.verifyEmpty(rels, sprintf(['no second participation is written to the ' ...
                     'folder (the stored one''s id %s derived)'], ifelse(derived, 'is', 'is not')));
+                % across both databases the session reaches, the fact is
+                % stored once. (Not read through the linked view: the
+                % dataset's session index places a relation by its ends'
+                % sessions, and this fixture's dataset database holds
+                % neither end, the worm nor the session entity, so it lists
+                % the hand-written relation in no session. CI run
+                % 52050543878 showed the view returning 0 for it.)
                 S = testCase.Dataset.open_session(testCase.SessionId);
-                seen = S.database_search(ndi.query('', 'depends_on', 'child_id', wormId));
-                testCase.verifyNumElements(seen, 1, 'the linked view shows the subject''s participation once');
+                seen = S.database_search_with_dataset(ndi.query('', 'depends_on', 'child_id', wormId));
+                testCase.verifyNumElements(seen, 1, ...
+                    'the folder''s and the dataset''s databases hold the subject''s participation once');
+                testCase.verifyEqual(char(seen{1}.id()), relId, 'and it is the one already stored');
             end
         end
 
