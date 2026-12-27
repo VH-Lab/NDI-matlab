@@ -508,15 +508,22 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
 
         function [obsId, bodyId, bytes] = bodyInDatasetDatabase(testCase)
             % a worm in the linked session's folder, and in the dataset's
-            % database an observation of it with a data body whose one file
+            % database its time, an observation of it with a data body whose one file
             % is ingested there (as the v2 writer wrote them before #1486)
             [wormDocs, wormId] = testCase.newWorm('worm@body');
             S = testCase.Dataset.open_session(testCase.SessionId);
             S.database_add(wormDocs);
             obsId = char(ndi.ido.unique_id());
             bodyId = char(ndi.ido.unique_id());
+            % an interaction has a time (did2.build rule interaction_has_time):
+            % seconds 0 to 2 within the session, framed by it, as
+            % TestGenericDatasetEndToEnd builds it
+            ref = did2.build.timeReference('Frame', testCase.SessionId, 'StartSeconds', 0, ...
+                'EndSeconds', 2, 'OriginRelation', did2.convert.originRelation('within'), ...
+                'SessionId', testCase.SessionId);
             obs = did2.build.statement('observation', wormId, did2.build.term('PATO:0000008', 'speed'), [], ...
-                'DataBody', true, 'ValueKind', 'velocity', 'Id', obsId, 'SessionId', testCase.SessionId);
+                'DataBody', true, 'ValueKind', 'velocity', ...
+                'TimeReferenceIds', {did2.document.idOf(ref)}, 'Id', obsId, 'SessionId', testCase.SessionId);
             body = did2.build.opaqueBody(obsId, did2.build.term('EDAM:format_2333', 'Binary format'), ...
                 'Fields', struct(ndi.v2.fieldName('filename'), 'speed.bin'), ...
                 'Id', bodyId, 'SessionId', testCase.SessionId);
@@ -529,8 +536,8 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
             body = ndi.setup.V2.attachFile(body, 'body_data_0', f);
             files = ndi.setup.V2.datasetDatabaseFiles(testCase.DatasetPath);
             db = did2.database.sqlitedb(files{1});
-            db.add({did2.document(obs), did2.document(body)}, 'Validate', false);
-            testCase.assertTrue(db.has(obsId) && db.has(bodyId));
+            db.add({did2.document(ref), did2.document(obs), did2.document(body)}, 'Validate', false);
+            testCase.assertTrue(db.has(obsId) && db.has(bodyId) && db.has(did2.document.idOf(ref)));
             db.close();
             testCase.Dataset = ndi.dataset.dir(testCase.DatasetPath);
         end
