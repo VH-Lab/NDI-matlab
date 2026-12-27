@@ -560,6 +560,7 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEqual({sb.field, sb.kind}, {'relation', 'widening'});
             testCase.verifyEqual(sb.adds.values{1}.name, 'grafted onto', 'the staged value stages its widening');
             testCase.verifyTrue(sb.commit);
+            testCase.verifyEqual(sb.documents, {r.per_row(1).id}, 'the relation is the widening''s user');
             testCase.verifyEqual(r.staged_terms(1).label, 'grafted onto', 'and is a staged term: a release waits');
             % a registered term outside the list needs a staged widening
             rows.cells{1, 3} = 'microscope';
@@ -569,6 +570,8 @@ classdef TestWriterPlan < matlab.unittest.TestCase
                 struct('field', 'relation', 'values', 'microscope'));
             testCase.verifyEmpty(r.refusals);
             testCase.verifyEqual(r.staged_bindings(1).values{1}.node, 'OBI:0400169');
+            testCase.verifyEqual(r.staged_bindings(1).documents, {r.per_row(1).id}, ...
+                'a registered value the list does not hold: its row is the widening''s user');
             % a value like a listed one: a likely error
             rows.cells{1, 3} = 'member';
             r = testCase.plan(part('relations', rel, rows));
@@ -705,6 +708,8 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEmpty(r.refusals, 'the stored widening admits assertions');
             testCase.verifyTrue(r.staged_bindings(1).listed);
             testCase.verifyFalse(r.staged_bindings(1).commit, 'already listed, not staged again');
+            testCase.verifyEqual(r.staged_bindings(1).documents, {r.per_row(1).id}, ...
+                'its user is named, so the database records it ([adding a value to a fixed list is a widening])');
             r = testCase.plan(part('statements', sp, rows), 'StagedBindings', ...
                 struct('variable', 'Body Weight', 'value_kind', 'count'));
             testCase.verifyTrue(any(strcmp({r.refusals.code}, 'new value kind')));

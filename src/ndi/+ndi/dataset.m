@@ -1342,6 +1342,104 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             end
         end % database_rm
 
+        function report = database_release(ndi_dataset_obj, name, options)
+            % DATABASE_RELEASE - freeze every database of a v2 dataset as release NAME
+            %
+            % REPORT = DATABASE_RELEASE(NDI_DATASET_OBJ, NAME, 'Note', TEXT)
+            % makes release NAME in every database the dataset holds its
+            % documents in (V2WRITERSTORES): its own database first, then the
+            % folder database of each LINKED session ([a linked session's
+            % documents are written to its folder], Jess Haley, 2026-12-27).
+            % Each database's release is its own did2.database.sqlitedb
+            % createRelease; together they are the dataset's release.
+            %
+            % A release waits for staged terms and staged bindings in use
+            % ([v2 writer design], 2026-12-18: "a release refuses staged
+            % terms"; [adding a value to a fixed list is a widening], Jess
+            % Haley, 2026-12-21: "a release waits for it like any staged
+            % term"). Every database is checked BEFORE any release is made:
+            % a staged term held by a current document
+            % (stagedTermsInUse), or an open staged binding with a current,
+            % not retracted user (stagedBindingsInUse), in ANY of them
+            % refuses the whole release, with one combined list
+            % (ndi:dataset:stagedTerms, ndi:dataset:stagedBindings), and a
+            % NAME already used in any of them is refused
+            % (ndi:dataset:releaseExists). Nothing is recorded then.
+            %
+            % REPORT, denominators first: `databases` (how many were
+            % checked and released), and `releases`, one per database:
+            % `sessionId` ('' for the dataset's own), `release`,
+            % `documents`, `created_at`.
+            %
+            % Builder's choices: a release made in an earlier database stays
+            % if a later createRelease fails after the checks (a race with
+            % another writer); the error says which databases hold it.
+            arguments
+                ndi_dataset_obj
+                name {mustBeTextScalar, mustBeNonzeroLengthText}
+                options.Note {mustBeTextScalar} = ''
+            end
+            name = char(name);
+            stores = ndi_dataset_obj.v2WriterStores();
+            termParts = {};
+            bindingParts = {};
+            nDocs = 0;
+            for k = 1:numel(stores)
+                db = stores(k).db;
+                where = ndi.dataset.storeLabel(stores(k).sessionId);
+                rels = db.releases();
+                if any(strcmp({rels.name}, name))
+                    error('ndi:dataset:releaseExists', ...
+                        'A release named "%s" already exists in %s.', name, where);
+                end
+                st = db.stagedTermsInUse();
+                for m = 1:numel(st.terms)
+                    termParts{end+1} = sprintf('%s: "%s" in %d document(s)', where, ...
+                        st.terms(m).name, st.terms(m).documents); %#ok<AGROW>
+                end
+                if ismember('stagedBindingsInUse', methods(db))
+                    sb = db.stagedBindingsInUse();
+                    for m = 1:numel(sb.bindings)
+                        x = sb.bindings(m);
+                        bindingParts{end+1} = sprintf('%s: %s (%s) in %d document(s)', where, ...
+                            x.key, x.kind, x.documents); %#ok<AGROW>
+                        nDocs = nDocs + x.documents;
+                    end
+                end
+            end
+            if ~isempty(termParts)
+                error('ndi:dataset:stagedTerms', ...
+                    ['Release "%s" is refused: %d staged term use(s) across the dataset''s ' ...
+                     'databases. Register each term and write the documents again. %s'], ...
+                    name, numel(termParts), strjoin(termParts, '; '));
+            end
+            if ~isempty(bindingParts)
+                error('ndi:dataset:stagedBindings', ...
+                    ['Release "%s" is refused: %d open staged binding(s) are used by %d ' ...
+                     'document(s) across the dataset''s databases. Register each binding and ' ...
+                     'resolve it (ndi.v2.resolveStagedBindings). %s'], ...
+                    name, numel(bindingParts), nDocs, strjoin(bindingParts, '; '));
+            end
+            rel = struct('sessionId', {}, 'release', {}, 'documents', {}, 'created_at', {});
+            for k = 1:numel(stores)
+                try
+                    r = stores(k).db.createRelease(name, 'Note', char(options.Note));
+                catch err
+                    made = strjoin(cellfun(@ndi.dataset.storeLabel, {rel.sessionId}, ...
+                        'UniformOutput', false), ', ');
+                    if isempty(made)
+                        made = 'none';
+                    end
+                    error('ndi:dataset:releasePartial', ...
+                        'Release "%s" failed in %s (%s); it was made in: %s.', name, ...
+                        ndi.dataset.storeLabel(stores(k).sessionId), err.message, made);
+                end
+                rel(end+1) = struct('sessionId', char(stores(k).sessionId), 'release', r.release, ...
+                    'documents', r.documents, 'created_at', r.created_at); %#ok<AGROW>
+            end
+            report = struct('databases', numel(stores), 'releases', rel);
+        end % database_release()
+
         function [ndi_document_obj, counts] = database_search(ndi_dataset_obj, searchparameters, options)
             % DATABASE_SEARCH - Search for an ndi.document in a database of an ndi.dataset object
             %
@@ -1579,6 +1677,15 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
     end % methods
 
     methods (Static, Hidden)
+        function t = storeLabel(sessionId)
+            % STORELABEL - how DATABASE_RELEASE names one of a dataset's databases
+            if isempty(sessionId)
+                t = 'the dataset''s database';
+            else
+                t = sprintf('the folder of linked session %s', char(sessionId));
+            end
+        end % storeLabel()
+
         function q = anyQuery(qs)
             % ANYQUERY - the OR of a cell of queries, nested log2(N) deep
             while numel(qs) > 1

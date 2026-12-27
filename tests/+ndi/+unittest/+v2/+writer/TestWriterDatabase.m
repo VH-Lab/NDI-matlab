@@ -11,7 +11,10 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
 %   A staged term (spec section 10) goes on the database's staged-term list
 %   in the commit that writes it, is submitted by ndi.v2.suggestTerms, keeps
 %   a release refused, and ndi.v2.resolveStagedTerms writes its documents
-%   again with the registered node.
+%   again with the registered node. A staged binding a row uses records
+%   that row's document as its user, holds a release while open, and
+%   ndi.v2.resolveStagedBindings resolves it once the binding registry
+%   admits it ([adding a value to a fixed list is a widening]).
 %
 %   Filtered when mksqlite, did2.build, the commit log (DID-matlab
 %   claude/v2-writer) or a v2 schema with `entity` is missing; the staged-term
@@ -392,6 +395,64 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyEqual(sub.bindings(1).field, 'relation');
             testCase.verifyEqual(sub.bindings(1).documents, 1);
             testCase.verifyError(@() db.createRelease('v1'), 'did2:database:stagedTerms');
+            % the relation is recorded as the widening's user, and the
+            % registry does not admit a value still staged
+            testCase.assumeTrue(ismember('stagedBindingsInUse', methods(db)), ...
+                'the database records no staged-binding users (DID-matlab before staged-bindings-hold-a-release)');
+            u = db.stagedBindingsInUse();
+            testCase.verifyEqual([u.open u.users], [1 1], 'denominators first');
+            testCase.verifyEqual(u.bindings(1).key, 'field:relation');
+            testCase.verifyEqual(u.bindings(1).ids, {r.per_row(1).id});
+            p = ndi.v2.resolveStagedBindings(db, 'Preview', true);
+            testCase.verifyEqual([p.listed p.open p.admitted], [1 1 0]);
+            testCase.verifyTrue(contains(p.per_binding(1).why, 'still a staged term'), p.per_binding(1).why);
+        end
+
+        function testAStagedBindingTheRegistryAdmitsIsResolved(testCase)
+            % [adding a value to a fixed list is a widening] (Jess Haley,
+            % 2026-12-21: "a release waits for it like any staged term"): a
+            % staged binding in use holds a release until it is resolved;
+            % ndi.v2.resolveStagedBindings resolves those the loaded binding
+            % registry admits. Staged here through commitBatch, with values
+            % the did-schema registry holds (`part of` is a relation_bindings
+            % row; Species is bound for assertions; Developmental Stage for
+            % observations and calculations, not assertions).
+            db = testCase.Db;
+            testCase.assumeTrue(ismember('stagedBindingsInUse', methods(db)), ...
+                'the database records no staged-binding users (DID-matlab before staged-bindings-hold-a-release)');
+            r = ndi.entity.create(db, struct('local_identifier', {'mouse_0001', 'mouse_0002', 'mouse_0003'}), ...
+                'Type', 'organism');
+            testCase.verifyTrue(r.committed);
+            ids = {r.per_row.id};
+            none = struct('node', '', 'name', '');
+            b = struct('variable', {none, struct('node', 'NCIT:C45293', 'name', 'Species'), ...
+                    struct('node', 'NCIT:C43531', 'name', 'Developmental Stage')}, ...
+                'field', {'relation', '', ''}, 'kind', 'widening', 'value_kind', {'', 'term', 'term'}, ...
+                'class', {{}, {'assertion'}, {'assertion'}}, 'units', {{}}, 'ontologies', {{}}, ...
+                'values', {{struct('node', 'BFO:0000050', 'name', 'part of')}, {}, {}}, ...
+                'documents', {ids(1), ids(2), ids(3)});
+            c = db.commitBatch({}, [], [], 'StagedBindings', b);
+            testCase.verifyTrue(c.committed);
+            testCase.verifyEqual(numel(db.stagedBindingsInUse().bindings), 3);
+            testCase.verifyError(@() db.createRelease('v1'), 'did2:database:stagedBindings');
+            p = ndi.v2.resolveStagedBindings(db, 'Preview', true);
+            testCase.verifyEqual([p.listed p.open p.admitted], [3 3 2], 'denominators first');
+            testCase.verifyEqual([p.per_binding.admitted], [true true false]);
+            testCase.verifyTrue(contains(p.per_binding(3).why, 'assertion'), p.per_binding(3).why);
+            testCase.verifyFalse(p.committed);
+            testCase.verifyEqual(db.stagedBindings().open, 3, 'a preview writes nothing');
+            p = ndi.v2.resolveStagedBindings(db, 'By', 'tester');
+            testCase.verifyEmpty(p.refusals);
+            testCase.verifyTrue(p.committed);
+            l = db.stagedBindings();
+            testCase.verifyEqual([l.listed l.open l.resolved], [3 1 2]);
+            u = db.stagedBindingsInUse();
+            testCase.verifyEqual({u.bindings.key}, {'NCIT:C43531'}, 'the one the registry does not admit');
+            testCase.verifyError(@() db.createRelease('v1'), 'did2:database:stagedBindings');
+            % its only user retracted: it no longer holds the release
+            db.retract(ids{3}, 'BasedOn', db.currentVersion(ids{3}), 'Reason', 'withdrawn', 'Validate', false);
+            rel = db.createRelease('v1');
+            testCase.verifyEqual(rel.documents, db.count());
         end
 
         function testAnArrayValueAndItsPyramidLevelsAreOneCommit(testCase)

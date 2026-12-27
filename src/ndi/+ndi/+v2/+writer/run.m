@@ -44,7 +44,14 @@ function report = run(where, parts, varargin)
 %   staged-term list gains them, with who staged them and when, in the same
 %   transaction; ndi.v2.suggestTerms reads the list. The staged bindings
 %   the rows use (REPORT.staged_bindings with `commit` true) go to
-%   commitBatch's 'StagedBindings' the same way.
+%   commitBatch's 'StagedBindings' the same way, each with `documents`: the
+%   documents the writer accepted only because of it, which the database
+%   records as the binding's users, so a release waits for it ([adding a
+%   value to a fixed list is a widening], Jess Haley, 2026-12-21: "a release
+%   waits for it like any staged term"). A binding already on the list that
+%   the rows use is sent too, with its users, and nothing new to stage.
+%   With linked sessions, each database is sent the users it holds or is
+%   written (a user in another folder would be refused there).
 %
 %   REPORT is ndi.v2.writer.plan's, with `committed` true only when the
 %   transaction committed, `commit_id`, and `database` (commitBatch's own
@@ -125,7 +132,9 @@ if ~isempty(report.staged_terms)
 end
 sb = report.staged_bindings;
 if ~isempty(sb)
-    sb = sb([sb.commit]);
+    % the bindings this call stages, and the listed ones its rows use (their
+    % users are recorded, [adding a value to a fixed list is a widening])
+    sb = sb([sb.commit] | ([sb.listed] & ~cellfun(@isempty, {sb.documents})));
 end
 if ~isempty(sb)
     % the staged bindings rows use go on the database's staged-binding list
@@ -158,7 +167,8 @@ report.partial = false;
 report.committed = false;
 for q = 1:numel(dbParts)
     P = dbParts(q);
-    r = P.db.commitBatch(P.adds, P.updates, P.retracts, batchArgs{:});
+    pArgs = partArgs(batchArgs, P);
+    r = P.db.commitBatch(P.adds, P.updates, P.retracts, pArgs{:});
     report.parts(end+1) = struct('sessionId', P.sessionId, 'adds', numel(P.adds), ...
         'updates', numel(P.updates), 'retracts', numel(P.retracts), ...
         'committed', logical(r.committed), 'commit_id', r.commit_id, 'database', r);
@@ -234,6 +244,39 @@ if isempty(parts)
     parts = struct('sessionId', '', 'db', stores(1).db, 'adds', {{}}, 'updates', ups, ...
         'retracts', retracts);
 end
+end
+
+function args = partArgs(args, P)
+% BATCHARGS for one home database: each staged binding's users narrowed to
+% the documents this part writes or its database already holds
+at = find(strcmp(args(1:2:end), 'StagedBindings'), 1);
+if isempty(at)
+    return;
+end
+sb = args{2 * at};
+if ~isfield(sb, 'documents')
+    return;
+end
+ids = {};
+for k = 1:numel(P.adds)
+    ids{end+1} = char(did2.document.idOf(P.adds{k}.toStruct())); %#ok<AGROW>
+end
+for k = 1:numel(P.updates)
+    ids{end+1} = char(did2.document.idOf(P.updates(k).doc.toStruct())); %#ok<AGROW>
+end
+for k = 1:numel(P.retracts)
+    rid = P.retracts(k).id;
+    if isa(rid, 'did2.document')
+        rid = did2.document.idOf(rid.toStruct());
+    end
+    ids{end+1} = char(rid); %#ok<AGROW>
+end
+for k = 1:numel(sb)
+    d = sb(k).documents;
+    keep = cellfun(@(x) any(strcmp(ids, x)) || P.db.has(x), d);
+    sb(k).documents = d(keep);
+end
+args{2 * at} = sb;
 end
 
 function k = holder(stores, id)
