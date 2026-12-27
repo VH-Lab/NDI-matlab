@@ -379,6 +379,22 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             for j=1:numel(Ji)
                 document{Ji(j)}=document{Ji(j)}.set_session_id(current_session_id);
             end
+            % One home per document (did-schema
+            % did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+            % 2026-12-26 [linked-session search follows home-database
+            % writes]; VH-Lab/NDI-matlab#1477): a LINKED session opened
+            % through its dataset does not add a second copy of a document
+            % the dataset's database already holds. Refused before anything
+            % is written, as one database refuses an id it already stores.
+            atHome = ndi_session_obj.inDatasetDatabase(document);
+            if any(atHome)
+                k = find(atHome, 1);
+                error('NDI:session:storedInDatasetDatabase', ...
+                    ['%d of the documents to add, including id %s, are already stored in the ' ...
+                     'database of this session''s dataset: a document has one home. Write a ' ...
+                     'new version there (database_update) instead of adding it again here.'], ...
+                    sum(atHome), char(document{k}.id()));
+            end
             % A subject (organism or culture) or a rig (the device an
             % acquisition configuration names) added where membership is
             % stated gets its "participates in" (RO:0000056) relation to
@@ -422,6 +438,21 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % deleted is treated as success. Pass ErrIfNotFound=true when the
             % caller needs to know it asked for something that was not there.
             %
+            % EACH DOCUMENT IS REMOVED FROM ITS HOME DATABASE, the one that
+            % holds it (HOMEDATABASE; did-schema
+            % did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+            % 2026-12-26 [linked-session search follows home-database
+            % writes]: "Writes route by home database first";
+            % VH-Lab/NDI-matlab#1477). For a LINKED session opened through its
+            % dataset, a document of this session that only the dataset's
+            % database holds is removed there, not looked for in the
+            % session's folder (where it would be reported missing, or with
+            % the default ErrIfNotFound=false, silently left). Given by id,
+            % such a document is found when the dataset's session index lists
+            % it as a member of this session. Its membership is read from its
+            % home database's index (STATEDMEMBER, OWNEDDEPENDENTS). Any other
+            % session has one database and nothing changes.
+            %
             % [NDI_SESSION_OBJ, REPORT] = DATABASE_RM(...) also returns what
             % was done with the dependents, denominator first:
             %   dependents_found     dependents found (findalldependencies)
@@ -463,6 +494,10 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end % nothing to do
 
             doc_list = ndi.session.docinput2docs(ndi_session_obj, doc_unique_id);
+            % an id this session's search does not find may name a member of
+            % this session that the dataset's database holds (HOMEDATABASE)
+            doc_list = [reshape(doc_list, 1, []), ...
+                ndi_session_obj.datasetMembersById(doc_unique_id, doc_list)];
             [b,errmsg] = ndi_session_obj.validate_documents(doc_list);
             if ~b
                 error(errmsg);
@@ -533,7 +568,15 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                         'edge(s) now name a removed document.'], ...
                         report.dependents_kept, report.dangling_edges);
                 end
-                ndi_session_obj.database.remove(removed_ids, 'OnMissing', onMissing);
+                % each id from its home database (HOMEDATABASE): this
+                % session's own first, so an id neither holds is reported
+                % (ErrIfNotFound) before anything is removed from the
+                % dataset's
+                atHome = ndi_session_obj.inDatasetDatabase(removed_ids);
+                ndi_session_obj.database.remove(removed_ids(~atHome), 'OnMissing', onMissing);
+                if any(atHome)
+                    ndi_session_obj.datasetDatabase.remove(removed_ids(atHome), 'OnMissing', onMissing);
+                end
             else
                 error(['Did not think we could get here..notify steve.']);
             end
@@ -793,9 +836,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % an id) is a member of this session in the database's session
             % index, or of no session at all (as an empty session id matches
             % any session in VALIDATE_DOCUMENTS). False when the database
-            % keeps no session index.
+            % keeps no session index. The index asked is that of the
+            % document's home database (HOMEDATABASE): for a LINKED session
+            % opened through its dataset, the dataset's, for a document only
+            % the dataset's database holds.
             tf = false;
-            db = ndi_session_obj.database;
+            db = ndi_session_obj.homeDatabase(doc);
             if ~isa(db, 'ndi.database.implementations.database.did2sqlite') ...
                     || ~ismethod(db.db, 'sessionsOf')
                 return;
@@ -835,8 +881,16 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
             me = ndi_session_obj.id();
             keep = true(1, numel(docs));
+            % each document's memberships are read from its home database
+            % (HOMEDATABASE): the dataset's, for a document of a LINKED
+            % session that only the dataset's database holds
+            atHome = ndi_session_obj.inDatasetDatabase(docs);
             for i = 1:numel(docs)
-                sids = cellstr(db.sessionsOf(docs{i}));
+                if atHome(i)
+                    sids = cellstr(ndi_session_obj.datasetDatabase.sessionsOf(docs{i}));
+                else
+                    sids = cellstr(db.sessionsOf(docs{i}));
+                end
                 keep(i) = all(strcmp(sids, me));
             end
             docs = docs(keep);
@@ -924,10 +978,19 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
         % (ndi.database.implementations.database.did2sqlite, which forwards
         % to DID-matlab's did2.database.sqlitedb); each errors with
         % NDI:session:notVersioned on a session whose database is not v2.
+        %
+        % A write (and a read) of ONE document's versions goes to its home
+        % database (HOMEDATABASE: for a LINKED session opened through its
+        % dataset, the dataset's, for a document only the dataset's database
+        % holds; did-schema [linked-session search follows home-database
+        % writes], Jess Haley, 2026-12-26; VH-Lab/NDI-matlab#1477). Releases
+        % are a database's own list (DATABASE_RELEASE, DATABASE_RELEASES,
+        % DATABASE_READ_AS_OF, DATABASE_CHANGES_SINCE) and stay on the
+        % session's own database.
 
         function v = database_version(ndi_session_obj, id)
             % DATABASE_VERSION - the version number of a stored document
-            v = ndi_session_obj.versionedDatabase().currentVersion(id);
+            v = ndi_session_obj.versionedDatabase(id).currentVersion(id);
         end % database_version()
 
         function doc = database_update(ndi_session_obj, document, varargin)
@@ -937,24 +1000,24 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % stores DOCUMENT (an ndi.document with the id of a stored v2
             % document) as version N+1; refused unless N is the current
             % version, with a reason. DOC is the stored version.
-            doc = ndi_session_obj.versionedDatabase().update(document, varargin{:});
+            doc = ndi_session_obj.versionedDatabase(document).update(document, varargin{:});
         end % database_update()
 
         function doc = database_retract(ndi_session_obj, id, varargin)
             % DATABASE_RETRACT - withdraw a document with a reason; it is not deleted
             %
             % DOC = DATABASE_RETRACT(S, ID, 'BasedOn', N, 'Reason', TEXT, 'By', WHO)
-            doc = ndi_session_obj.versionedDatabase().retract(id, varargin{:});
+            doc = ndi_session_obj.versionedDatabase(id).retract(id, varargin{:});
         end % database_retract()
 
         function rows = database_history(ndi_session_obj, id)
             % DATABASE_HISTORY - every kept version of a document, oldest first
-            rows = ndi_session_obj.versionedDatabase().history(id);
+            rows = ndi_session_obj.versionedDatabase(id).history(id);
         end % database_history()
 
         function doc = database_read_version(ndi_session_obj, id, version)
             % DATABASE_READ_VERSION - a document as it was at VERSION
-            doc = ndi_session_obj.versionedDatabase().readVersion(id, version);
+            doc = ndi_session_obj.versionedDatabase(id).readVersion(id, version);
         end % database_read_version()
 
         function report = database_release(ndi_session_obj, name, varargin)
@@ -1738,12 +1801,118 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % NDI:session:notVersioned for a session without a v2 database
             db = ndi_session_obj.versionedDatabase().db;
         end
+
+        % ---- home databases ------------------------------------------------
+        %
+        % did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by
+        % Jess Haley, 2026-12-26 [linked-session search follows home-database
+        % writes]: "Writes route by home database first; then a linked
+        % session's `database_search` includes the dataset database's members
+        % of that session (option (b)). Option (a), the current view, stays
+        % until then." VH-Lab/NDI-matlab#1477. This is the first part: every
+        % document has ONE home, the database that holds it, and a write goes
+        % there. A session has one database, except a LINKED session opened
+        % through its dataset, which also reaches the dataset's database
+        % (DATASETDATABASE). The session's search is unchanged (option (a)).
+
+        function db = homeDatabase(ndi_session_obj, idOrDoc)
+            % HOMEDATABASE - the database that holds a document: where a write of it goes
+            %
+            % DB = HOMEDATABASE(NDI_SESSION_OBJ, ID_OR_DOC). ID_OR_DOC is an
+            % id or an ndi.document. DB is this session's own database,
+            % except for a LINKED session opened through its dataset
+            % (DATASETDATABASE set) and a document that only the dataset's
+            % database holds (the relation that links the session, a
+            % relation the v2 writer wrote there): then the dataset's
+            % database. A document neither holds (a new one) is at home in
+            % the session's own database, as before.
+            db = ndi_session_obj.database;
+            if ndi_session_obj.inDatasetDatabase(idOrDoc)
+                db = ndi_session_obj.datasetDatabase;
+            end
+        end % homeDatabase()
+
+        function tf = inDatasetDatabase(ndi_session_obj, docs)
+            % INDATASETDATABASE - which documents are at home in the dataset's database
+            %
+            % TF = INDATASETDATABASE(NDI_SESSION_OBJ, DOCS). DOCS is an id,
+            % an ndi.document, or a cell of either. TF (a logical row, one
+            % per entry) is true where the dataset's database
+            % (DATASETDATABASE) holds the document and this session's own
+            % database does not. All false for a session with no
+            % DATASETDATABASE (any session but a LINKED one opened through
+            % its dataset), or when either database is not a v2 one. Each
+            % entry is two reads by key (did2sqlite/has).
+            if ~iscell(docs)
+                docs = {docs};
+            end
+            tf = false(1, numel(docs));
+            own = ndi_session_obj.database;
+            other = ndi_session_obj.datasetDatabase;
+            v2 = 'ndi.database.implementations.database.did2sqlite';
+            if isempty(other) || ~isa(other, v2) || ~isa(own, v2)
+                return;
+            end
+            for k = 1:numel(docs)
+                id = ndi.session.idOfInput(docs{k});
+                tf(k) = ~isempty(id) && ~own.has(id) && other.has(id);
+            end
+        end % inDatasetDatabase()
+
+        function docs = datasetMembersById(ndi_session_obj, docInput, found)
+            % DATASETMEMBERSBYID - the documents named by id that are this session's members in the dataset's database
+            %
+            % DOCS = DATASETMEMBERSBYID(NDI_SESSION_OBJ, DOC_INPUT, FOUND):
+            % of the ids in DOC_INPUT (DATABASE_RM's input: an id, an
+            % ndi.document, or a cell of either) that no document in FOUND
+            % (what DOCINPUT2DOCS found in this session's search) has, those
+            % at home in the dataset's database (INDATASETDATABASE) whose
+            % session index lists them as a member of this session, read from
+            % there. {} for any session but a LINKED one opened through its
+            % dataset. A document of the dataset's database that is not a
+            % member of this session is not returned: a session removes only
+            % its own.
+            docs = {};
+            if ~iscell(docInput)
+                docInput = {docInput};
+            end
+            other = ndi_session_obj.datasetDatabase;
+            if isempty(other) || ~isa(other, 'ndi.database.implementations.database.did2sqlite') ...
+                    || ~ismethod(other.db, 'sessionsOf')
+                return;
+            end
+            ids = {};
+            for k = 1:numel(docInput)
+                if ~isa(docInput{k}, 'ndi.document')
+                    ids{end+1} = ndi.session.idOfInput(docInput{k}); %#ok<AGROW>
+                end
+            end
+            have = cellfun(@(d) char(d.id()), found, 'UniformOutput', false);
+            ids = setdiff(ids(~cellfun(@isempty, ids)), have, 'stable');
+            if isempty(ids)
+                return;
+            end
+            atHome = ndi_session_obj.inDatasetDatabase(ids);
+            me = char(ndi_session_obj.id());
+            for k = find(atHome)
+                if any(strcmp(other.sessionsOf(ids{k}), me))
+                    docs{end+1} = other.read(ids{k}); %#ok<AGROW>
+                end
+            end
+        end % datasetMembersById()
     end
 
     methods (Access=protected)
-        function db = versionedDatabase(ndi_session_obj)
+        function db = versionedDatabase(ndi_session_obj, idOrDoc)
             % VERSIONEDDATABASE - the session's v2 database, which keeps versions
+            %
+            % DB = VERSIONEDDATABASE(NDI_SESSION_OBJ) is the session's own.
+            % DB = VERSIONEDDATABASE(NDI_SESSION_OBJ, ID_OR_DOC) is the home
+            % database of that document (HOMEDATABASE).
             db = ndi_session_obj.database;
+            if nargin > 1
+                db = ndi_session_obj.homeDatabase(idOrDoc);
+            end
             if ~isa(db, 'ndi.database.implementations.database.did2sqlite')
                 error('NDI:session:notVersioned', ...
                     ['Document versions are kept by a v2 session''s database ' ...
@@ -1877,6 +2046,17 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
     end % methods (Protected)
 
     methods (Static) % regular static methods
+        function id = idOfInput(x)
+            % IDOFINPUT - the document id of an ndi.document or an id ('' for anything else)
+            if isa(x, 'ndi.document')
+                id = char(x.id());
+            elseif ischar(x) || (isstring(x) && isscalar(x))
+                id = char(x);
+            else
+                id = '';
+            end
+        end % idOfInput()
+
         function ids = edgeTargets(doc)
             % EDGETARGETS - the document ids every depends_on edge of DOC names
             %
