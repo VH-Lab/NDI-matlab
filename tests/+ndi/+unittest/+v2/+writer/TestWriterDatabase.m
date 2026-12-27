@@ -107,22 +107,36 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             r = ndi.entity.create(db, struct('local_identifier', 'mouse_0011'), 'Type', 'organism');
             testCase.verifyTrue(r.committed);
             testCase.verifyEmpty(commitOf(db, r).by);
-            % set: every write records it, in the commit and the version
+            % set: every write records it, in the commit log, and in a new
+            % version's `by` (did2.database.sqlitedb stamps version_by on an
+            % update or retraction only; a version 1 has the commit's)
             orcid = '0000-0002-1825-0097';
             ndi.preferences.set('Writer.By', string(orcid));
             ctx = ndi.v2.writer.context(db);
             testCase.verifyEqual(ctx.by, orcid);
-            r = ndi.entity.create(db, struct('local_identifier', 'mouse_0012'), 'Type', 'organism');
+            mouse = struct('local_identifier', 'mouse_0012', 'notes', '');
+            r = ndi.entity.create(db, mouse, 'Type', 'organism');
             testCase.verifyTrue(r.committed);
             testCase.verifyEqual(commitOf(db, r).by, orcid);
-            h = db.history(r.per_row(1).id);
+            id = r.per_row(1).id;
+            mouse.notes = 'ear tag lost';
+            r = ndi.entity.create(db, mouse, 'Type', 'organism', 'Reason', 'note');
+            testCase.verifyEqual(r.outcomes.new_version, 1);
+            testCase.verifyEqual(commitOf(db, r).by, orcid);
+            h = db.history(id);
+            testCase.verifyEqual(h(end).version, 2);
             testCase.verifyEqual(h(end).by, orcid);
-            % a call's By wins over the setting
+            % a call's By wins over the setting, in the commit and the version
             r = ndi.entity.create(db, struct('local_identifier', 'mouse_0013'), 'Type', 'organism', ...
                 'By', 'tester');
             testCase.verifyTrue(r.committed);
             testCase.verifyEqual(commitOf(db, r).by, 'tester');
-            h = db.history(r.per_row(1).id);
+            mouse.notes = 'ear tag replaced';
+            r = ndi.entity.create(db, mouse, 'Type', 'organism', 'Reason', 'note', 'By', 'tester');
+            testCase.verifyEqual(r.outcomes.new_version, 1);
+            testCase.verifyEqual(commitOf(db, r).by, 'tester');
+            h = db.history(id);
+            testCase.verifyEqual(h(end).version, 3);
             testCase.verifyEqual(h(end).by, 'tester');
         end
 
