@@ -26,7 +26,12 @@ function [report, writes] = plan(parts, ctx, opts)
 %   `epoch`; a group is placed through the memberships the call writes);
 %   and of 2026-12-26: [retracting an entity retracts the relations that
 %   place it] (its `participates in` a session or epoch and its `member of`
-%   a group are retracted with it, listed first, VH-Lab/NDI-matlab#1451).
+%   a group are retracted with it, listed first, VH-Lab/NDI-matlab#1451);
+%   and of 2026-12-27: [recording epochs are keyed by session] (an epoch is
+%   keyed by its session + local_identifier, and its `session` column
+%   writes its isPartOf that session) and [a calculation key includes its
+%   inputs and parameters] (a calculation's key adds its `input_id` set and
+%   its method's parameters; keyOf).
 %
 %   It is plain code: no database, schema cache, table or MATLAB object is
 %   touched here. Everything outside comes through CTX, so the same stages
@@ -92,9 +97,17 @@ function [report, writes] = plan(parts, ctx, opts)
 %     groupTypes, membership  Group's node(s) and `member of`'s node
 %     epochType, epochPlacing the recording epoch node, and the relations
 %                             (isPartOf) that put an epoch in a session
+%     epochPlacement          the isPartOf relation spec
+%                             (ndi.v2.writer.kindSpec) an epoch row's
+%                             `session` column writes ([recording epochs
+%                             are keyed by session]); absent or [] writes
+%                             none, and a new epoch is then placed only by
+%                             an isPartOf row of the call
 %     datasetKeyed            cellstr: the entity type nodes keyed by
 %                             dataset + local_identifier: organisms,
-%                             sessions, epochs and the dataset-level kinds
+%                             sessions and the dataset-level kinds (not
+%                             epochs: [recording epochs are keyed by
+%                             session])
 %                             ([dataset-level entities are keyed by
 %                             dataset]; ndi.v2.writer.datasetKeyedTypes);
 %                             findLocal(LOCAL, '') finds them
@@ -158,16 +171,20 @@ st = ndi.v2.writer.stagedBindings('prepare', st);
 for p = 1:numel(parts)
     st = parsePart(st, p);
 end
-% 3-7, entities first (dataset-keyed, then session-keyed), then the rest
+% 3-7, entities first (dataset-keyed, then recording epochs, keyed by their
+% session, so another entity's `epoch` column finds an epoch of the same
+% call, then the other session-keyed ones), then the rest
 order = [rowsWhere(st, @(r) isEntity(st, r) && ~needsSession(st, r)), ...
-         rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r)), ...
+         rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && isEpochRow(st, r)), ...
+         rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && ~isEpochRow(st, r)), ...
          rowsWhere(st, @(r) ~isEntity(st, r))];
 for i = order
     st = planRow(st, i);
 end
 % the `session` (or `epoch`) column writes the participation that places a
 % session-keyed entity (writer spec Q5, [time places statements,
-% participation places entities])
+% participation places entities]), and an epoch's isPartOf its session
+% ([recording epochs are keyed by session])
 st = participation(st);
 % duplicates inside the call (spec 4.3)
 st = duplicates(st);
@@ -290,9 +307,29 @@ tf = isEntity(st, i) && ~isempty(st.R(i).typeNode) && ...
     ~any(strcmp(st.R(i).typeNode, datasetTypes(st.ctx)));
 end
 
+function tf = isEpochRow(st, i)
+% a recording epoch row ([recording epochs are keyed by session])
+tf = isEntity(st, i) && strcmp(st.R(i).typeNode, epochTypeOf(st.ctx));
+end
+
+function t = epochTypeOf(ctx)
+t = 'EMPTY:0000383';
+if isfield(ctx, 'epochType') && ~isempty(ctx.epochType)
+    t = char(ctx.epochType);
+end
+end
+
+function n = epochPlacingNodes(ctx)
+n = {'schema:isPartOf'};
+if isfield(ctx, 'epochPlacing') && ~isempty(ctx.epochPlacing)
+    n = reshape(cellstr(ctx.epochPlacing), 1, []);
+end
+end
+
 function n = datasetTypes(ctx)
-% organisms, sessions and recording epochs are keyed by dataset +
-% local_identifier ([v2 writer design]), and so are the dataset-level kinds
+% organisms and sessions are keyed by dataset + local_identifier ([v2
+% writer design]; a recording epoch by its session: [recording epochs are
+% keyed by session], Jess Haley, 2026-12-27), and so are the dataset-level kinds
 % (people, organizations, strains, ...; [dataset-level entities are keyed
 % by dataset], Jess Haley, 2026-12-21): CTX.datasetKeyed
 % (ndi.v2.writer.datasetKeyedTypes); every other entity by its owning
@@ -1110,17 +1147,15 @@ st.R(i).body = body;
 end
 
 function st = rowEpoch(st, i)
-% the epoch an entity row's `epoch` column names: a recording epoch, given by
-% its local_identifier (epochs are keyed by dataset)
+% the epoch an entity row's `epoch` column names: a recording epoch of the
+% row's session, given by its local_identifier (epochs are keyed by their
+% session: [recording epochs are keyed by session], Jess Haley, 2026-12-27)
 local = st.R(i).vals('epoch');
-[eid, st] = resolveLocal(st, i, 'main', 'epoch', local, '', {'entity'});
+[eid, st] = resolveLocal(st, i, 'main', 'epoch', local, st.R(i).scope, {'entity'});
 if isempty(eid)
     return;
 end
-epochType = 'EMPTY:0000383';
-if isfield(st.ctx, 'epochType')
-    epochType = st.ctx.epochType;
-end
+epochType = epochTypeOf(st.ctx);
 node = '';
 if isKey(st.idIndex, eid)
     node = st.R(st.idIndex(eid)).typeNode;
@@ -1279,7 +1314,7 @@ for k = 1:numel(found)
         hits{end+1} = char(found(k).id); %#ok<AGROW>
     end
 end
-where = 'the dataset (organisms, sessions, epochs)';
+where = 'the dataset (organisms, sessions and the dataset-level kinds)';
 if ~isempty(sessionId)
     where = sprintf('session %s', sessionId);
 end
@@ -1369,7 +1404,8 @@ end
 function key = keyOf(body, spec)
 % the natural key of a statement or relation, read from a built or stored
 % body (spec section 4; [a statement key includes its conditions and value
-% links]; [order is never part of a relation key])
+% links]; [order is never part of a relation key]; [a calculation key
+% includes its inputs and parameters])
 key = struct('classes', {sort(bodyChain(body))});
 switch spec.kind
     case 'statement'
@@ -1405,6 +1441,21 @@ switch spec.kind
             links.(spec.identifyingEdges{k}) = edgeTargets(body, spec.identifyingEdges{k});
         end
         key.links = links;
+        if any(strcmp(bodyChain(body), 'calculation'))
+            % [a calculation key includes its inputs and parameters] (Jess
+            % Haley, 2026-12-27): two calculations of one variable about
+            % one entity that differ in what they were computed from, or in
+            % a setting of the method, are two documents. The inputs are a
+            % set (sorted, each once) unless the class declares its
+            % `input_id` ordered; the parameters are the inline method's
+            % `parameters` entries, each in canonical JSON, order-insensitive.
+            inputs = edgeTargets(body, 'input_id');
+            if ~(isfield(spec, 'inputsOrdered') && ~isempty(spec.inputsOrdered) && spec.inputsOrdered)
+                inputs = reshape(unique(inputs), 1, []);
+            end
+            key.inputs = inputs;
+            key.parameters = methodParameters(body);
+        end
     case 'relation'
         key.child = edgeTarget(body, 'child_id');
         rel = termKey(fieldOf(body, 'relation'));
@@ -1415,6 +1466,25 @@ switch spec.kind
         % of the same relation ([order is never part of a relation key],
         % Jess Haley, 2026-12-21)
 end
+end
+
+function p = methodParameters(body)
+% the inline method's parameter entries, each as canonical JSON, sorted, so
+% the order the entries are given in is not part of the key
+p = {};
+m = fieldOf(body, 'method');
+if ~isstruct(m) || ~isscalar(m) || ~isfield(m, 'parameters') || isempty(m.parameters)
+    return;
+end
+e = m.parameters;
+for k = 1:numel(e)
+    if iscell(e)
+        p{end+1} = ndi.v2.writer.canonicalJson(normal(e{k})); %#ok<AGROW>
+    else
+        p{end+1} = ndi.v2.writer.canonicalJson(normal(e(k))); %#ok<AGROW>
+    end
+end
+p = sort(p);
 end
 
 function k = termKey(t)
@@ -2194,17 +2264,42 @@ end
 % too), as a second document of the row, unless the call or the store
 % already holds that relation. A group writes none: it is placed through the
 % memberships the same call writes (placed, below).
+%
+% A recording epoch is keyed by its session (Decided by Jess Haley,
+% 2026-12-27 [recording epochs are keyed by session]): its `session` column
+% writes the epoch's isPartOf (schema:isPartOf, CTX.epochPlacement) that
+% session instead, the relation NDI and DID-matlab's migration write for an
+% epoch where membership is stated (ndi.setup.V2.epochSessionLink), and
+% never a participation; it has no `epoch` column.
 
 function st = participation(st)
-if strcmp(st.opts.Mode, 'retract') || ~isfield(st.ctx, 'participation') ...
-        || isempty(st.ctx.participation)
+if strcmp(st.opts.Mode, 'retract')
     return;
 end
-spec = st.ctx.participation;
+pSpec = [];
+if isfield(st.ctx, 'participation')
+    pSpec = st.ctx.participation;
+end
+eSpec = [];
+if isfield(st.ctx, 'epochPlacement')
+    eSpec = st.ctx.epochPlacement;
+end
 for i = 1:numel(st.R)
     if ~isEntity(st, i) || ~needsSession(st, i) || st.R(i).refused || isempty(st.R(i).id) ...
             || isGroup(st, i)
         continue;
+    end
+    if isEpochRow(st, i)
+        spec = eSpec;
+        nodes = epochPlacingNodes(st.ctx);
+        path = '@placement';
+    else
+        spec = pSpec;
+        nodes = {participationNode(st)};
+        path = '@participation';
+    end
+    if isempty(spec)
+        continue;   % no template: the row must be placed by a row of the call (placed)
     end
     target = st.R(i).scope;
     if ~isempty(st.R(i).unit)
@@ -2217,7 +2312,7 @@ for i = 1:numel(st.R)
         end
         target = st.R(i).unit;
     end
-    if ~isempty(callRelation(st, st.R(i).id, target, participationNode(st)))
+    if ~isempty(callRelation(st, st.R(i).id, target, nodes))
         st.R(i).placedBy = 'row';
         continue;   % a relation row of the call states it
     end
@@ -2231,7 +2326,8 @@ for i = 1:numel(st.R)
         ndi.v2.writer.stagedBindings('scope', st));
     if ~isempty(code)
         st = refuse(st, i, 'main', 'session', target, 'invalid', ...
-            sprintf('The row''s participates in relation cannot be built: %s', msg));
+            sprintf('The row''s %s relation cannot be built: %s', ...
+            ternary(isEpochRow(st, i), 'isPartOf', 'participates in'), msg));
         continue;
     end
     keyText = ndi.v2.writer.canonicalJson(keyOf(b, spec));
@@ -2254,7 +2350,7 @@ for i = 1:numel(st.R)
             'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
     end
     st.R(i).extra{end+1} = struct('id', id, 'body', b, 'stored', stored, ...
-        'class', spec.className, 'path', '@participation', 'value', target);
+        'class', spec.className, 'path', path, 'value', target);
     st.R(i).placedBy = 'participation';
 end
 end
@@ -2299,17 +2395,18 @@ end
 end
 
 function tf = epochInSession(st, epochId, sessionId)
-% the epoch is stored in the session, or an isPartOf row of the call puts it there
+% the epoch is stored in the session, an epoch row of the call is keyed by
+% (and so placed in) that session, or an isPartOf row of the call puts it there
 tf = false;
 if isfield(st.ctx, 'sessionsOf') && ~isempty(st.ctx.get(epochId))
     tf = any(strcmp(st.ctx.sessionsOf(epochId), sessionId));
 end
+if ~tf && isKey(st.idIndex, epochId)
+    j = st.idIndex(epochId);
+    tf = isEpochRow(st, j) && ~st.R(j).refused && strcmp(st.R(j).scope, sessionId);
+end
 if ~tf
-    nodes = {'schema:isPartOf'};
-    if isfield(st.ctx, 'epochPlacing')
-        nodes = st.ctx.epochPlacing;
-    end
-    tf = ~isempty(callRelation(st, epochId, sessionId, nodes));
+    tf = ~isempty(callRelation(st, epochId, sessionId, epochPlacingNodes(st.ctx)));
 end
 end
 
@@ -2392,9 +2489,13 @@ for i = 1:numel(st.R)
         end
         b = st.R(j).body;
         spec = st.parts(st.R(j).part).spec;
+        placing = reshape(st.ctx.placing, 1, []);
+        if isEpochRow(st, i)
+            placing = epochPlacingNodes(st.ctx);   % an epoch is part of its session
+        end
         if strcmp(spec.kind, 'relation') && strcmp(edgeTarget(b, 'child_id'), st.R(i).id) ...
                 && strcmp(edgeTarget(b, 'parent_id'), st.R(i).scope) ...
-                && any(strcmp(termKey(fieldOf(b, 'relation')), st.ctx.placing))
+                && any(strcmp(termKey(fieldOf(b, 'relation')), placing))
             ok = true;
         elseif any(strcmp(spec.chain, 'interaction')) && strcmp(edgeTarget(b, 'entity_id'), st.R(i).id) ...
                 && any(strcmp(edgeTargets(b, 'frame_id'), st.R(i).scope))
@@ -2414,6 +2515,11 @@ for i = 1:numel(st.R)
              'session column, a participates in row, or as stored), or a placing relation ' ...
              'to the session. A group follows its members ([time places statements, ' ...
              'participation places entities]).']);
+    elseif isEpochRow(st, i)
+        st = refuse(st, i, 'main', 'session', st.R(i).scope, 'not placed', ...
+            ['A new recording epoch is placed in its session by its isPartOf relation to it ' ...
+             '(its session column writes it, or an isPartOf row of the same call states it); ' ...
+             'without one a re-run cannot find it ([recording epochs are keyed by session]).']);
     else
         st = refuse(st, i, 'main', 'session', st.R(i).scope, 'not placed', ...
             ['A new entity keyed by its session must be placed in that session by a document ' ...
@@ -2623,7 +2729,10 @@ function ids = placingRelations(st, i, deps)
 % only with the entity as child_id. A relation another entity holds to this
 % one (a member of this group, a participant in this session or epoch), a
 % `part of`, `located in` or `isPartOf` with it as child, and a statement
-% about it are not its placing relations, and stay dependents.
+% about it are not its placing relations, and stay dependents. A recording
+% epoch's isPartOf its session is its placing relation (the one its
+% `session` column writes: [recording epochs are keyed by session]), and
+% goes with it (Builder's choice).
 ids = {};
 if ~isEntity(st, i)
     return;
@@ -2634,6 +2743,9 @@ if isfield(st.ctx, 'membership') && ~isempty(st.ctx.membership)
     member = char(st.ctx.membership);
 end
 nodes = {participationNode(st), member};
+if isEpochRow(st, i)
+    nodes = [nodes, epochPlacingNodes(st.ctx)];
+end
 for k = 1:numel(deps)
     b = st.ctx.get(deps{k});
     if isempty(b) || ~isfield(b, 'relation')
@@ -2739,7 +2851,7 @@ for i = 1:numel(st.R)
             docCounts = countDoc(docCounts, spec.className);
         case 'new version'
             if ~isempty(r.body) && ~(isfield(r, 'changed') && ~isempty(r.changed) && ...
-                    all(ismember({r.changed.path}, {'@file', '@data', '@participation'})))
+                    all(ismember({r.changed.path}, {'@file', '@data', '@participation', '@placement'})))
                 writes.updates(end+1) = struct('doc', r.body, 'BasedOn', r.basedOn, ...
                     'Reason', r.reason, 'By', by);
                 docs{end+1} = r.id; %#ok<AGROW>

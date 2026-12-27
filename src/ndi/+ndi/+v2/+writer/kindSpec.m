@@ -38,16 +38,28 @@ function spec = kindSpec(kind, varargin)
 %     identifyingEdges     the value kind's own edges ([a statement key
 %                          includes its conditions and value links])
 %     datasetKeyed         an entity template whose type is keyed by dataset
+%     inputsOrdered        a statement whose `input_id` edge declares
+%                          `ordered` true (its order is part of the key)
 %
 %   An entity type is keyed by dataset + local_identifier when it is an
-%   organism, a session, a recording epoch, or a dataset-level kind
+%   organism, a session, or a dataset-level kind
 %   (ndi.v2.writer.datasetKeyedTypes: session_less_kinds, strains and
 %   products;
 %   [dataset-level entities are keyed by dataset], Jess Haley, 2026-12-21);
-%   every other type has a `session` column, and (but a Group) an optional
-%   `epoch` column: the row writes `participates in` from the entity to its
-%   session, or to that epoch of it (writer spec Q5; [time places
-%   statements, participation places entities], Jess Haley, 2026-12-22).
+%   every other type has a `session` column, and (but a Group or a recording
+%   epoch) an optional `epoch` column: the row writes `participates in` from
+%   the entity to its session, or to that epoch of it (writer spec Q5; [time
+%   places statements, participation places entities], Jess Haley,
+%   2026-12-22). A recording epoch (EMPTY:0000383) is keyed by its session +
+%   local_identifier ([recording epochs are keyed by session], Jess Haley,
+%   2026-12-27): its required `session` column writes the epoch's isPartOf
+%   (schema:isPartOf) that session, not a participation.
+%
+%   A calculation statement (its chain includes `calculation`) is keyed by
+%   its inputs and its method's parameters too ([a calculation key includes
+%   its inputs and parameters], Jess Haley, 2026-12-27): SPEC.inputsOrdered
+%   is the `ordered` of the chain's `input_id` edge (false: the inputs are
+%   a set in the key; true: a sequence).
 %
 %   Builder's choice: `data_type`, `source_data_type` and `external` are
 %   derived (left out).
@@ -77,7 +89,7 @@ p.parse(kind, varargin{:});
 a = p.Results;
 spec = struct('kind', char(kind), 'className', '', 'valueKind', '', 'chain', {{}}, ...
     'main', [], 'lists', [], 'fixed', struct('path', {}, 'value', {}), 'valueCell', '', 'valueCellKind', '', ...
-    'identifyingEdges', {{}}, 'datasetKeyed', false);
+    'identifyingEdges', {{}}, 'datasetKeyed', false, 'inputsOrdered', false);
 copts = struct('valueFields', @(t) valueFields(c, t));
 switch spec.kind
     case 'entity'
@@ -87,8 +99,15 @@ switch spec.kind
             spec.fixed(end+1) = struct('path', 'entity_type', 'value', t);
             spec.datasetKeyed = any(strcmp(t.node, ndi.v2.writer.datasetKeyedTypes(c.schemaPath)));
             copts.session = ~spec.datasetKeyed;
-            % a group is placed by its members, never by an epoch column
-            copts.epoch = copts.session && ~strcmp(t.node, 'NCIT:C43359');
+            % a group is placed by its members, and an epoch is part of its
+            % session: neither has an epoch column
+            isEpoch = strcmp(t.node, 'EMPTY:0000383');
+            copts.epoch = copts.session && ~strcmp(t.node, 'NCIT:C43359') && ~isEpoch;
+            if isEpoch
+                % [recording epochs are keyed by session]: the session
+                % column writes the epoch's isPartOf its session
+                copts.sessionPlacement = 'isPartOf';
+            end
         else
             copts.session = true;
             copts.epoch = true;
@@ -126,6 +145,14 @@ for k = 1:numel(spec.chain)
     fields = [fields, asCell(fieldOr(s, 'fields'))]; %#ok<AGROW>
     own = asCell(fieldOr(s, 'depends_on'));
     edges = [edges, own]; %#ok<AGROW>
+    for e = 1:numel(own)
+        % the input edge's `ordered`; the chain is root-first, so a
+        % subclass's own declaration, read later, wins
+        if strcmp(char(own{e}.name), 'input_id')
+            spec.inputsOrdered = isfield(own{e}, 'ordered') && ~isempty(own{e}.ordered) ...
+                && logical(own{e}.ordered);
+        end
+    end
     if ~isempty(spec.valueKind) && any(strcmp(spec.chain{k}, c.documentChain(spec.valueKind)))
         spec.identifyingEdges = [spec.identifyingEdges, cellfun(@(e) char(e.name), own, 'UniformOutput', false)];
     end

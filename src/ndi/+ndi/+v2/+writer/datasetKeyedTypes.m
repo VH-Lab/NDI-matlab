@@ -6,8 +6,8 @@ function nodes = datasetKeyedTypes(schemaPath)
 %   local_identifier; every other entity type is keyed by its owning
 %   session + local_identifier (did-schema docs/plans/did_v2_writer_spec.md
 %   section 4.1). They are:
-%     - organisms, sessions and recording epochs ([v2 writer design], Jess
-%       Haley, 2026-12-18);
+%     - organisms and sessions ([v2 writer design], Jess Haley,
+%       2026-12-18);
 %     - the dataset-level kinds ([dataset-level entities are keyed by
 %       dataset], Jess Haley, 2026-12-21: "people, organizations, strains
 %       and the other session-less kinds"): the entity types of the binding
@@ -31,8 +31,18 @@ function nodes = datasetKeyedTypes(schemaPath)
 %   it to `session_less_kinds` after this build, and it is then read from
 %   there as well.
 %
-%   With no registry the list is the organism, session, epoch, strain,
-%   product and study nodes alone.
+%   A recording epoch (EMPTY:0000383) is NOT among them: it is keyed by its
+%   session + local_identifier (did-schema did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley,
+%   2026-12-27 [recording epochs are keyed by session]; it replaces the
+%   epoch half of [v2 writer design]). Epoch names
+%   repeat across sessions (`t00001` in every session of a lab), so one
+%   dataset-wide key would merge different epochs. An epoch row has a
+%   required `session` column and writes its isPartOf that session
+%   (ndi.v2.writer.kindSpec, ndi.v2.writer.plan).
+%
+%   With no registry the list is the organism, session, strain, product and
+%   study nodes alone.
 %
 %   See also did2.database.sessionLessKinds, ndi.v2.writer.kindSpec,
 %   ndi.v2.writer.context.
@@ -41,7 +51,7 @@ if nargin < 1
     schemaPath = '';
 end
 k = did2.database.sessionLessKinds(schemaPath);
-nodes = unique([{'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C14419', 'schema:Product', ...
+nodes = unique([{'COB:0000022', 'NCIT:C67447', 'NCIT:C14419', 'schema:Product', ...
     'NCIT:C63536'}, ...
     reshape(k.type_nodes, 1, [])], 'stable');
 end

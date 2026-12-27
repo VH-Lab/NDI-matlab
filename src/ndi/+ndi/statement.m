@@ -366,7 +366,11 @@ classdef statement
             % statement per row, keyed by entity + variable + method + time
             % + conditions + the value's identifying edges ([a statement
             % key includes its conditions and value links], Jess Haley,
-            % 2026-12-20). Options as ndi.entity.create, with 'Direction',
+            % 2026-12-20); a calculation's key adds its inputs (input_id, a
+            % set unless the class orders them) and its method's
+            % parameters ([a calculation key includes its inputs and
+            % parameters], Jess Haley, 2026-12-27). Options as
+            % ndi.entity.create, with 'Direction',
             % 'ValueKind', 'Variable' for rows not made by a template.
             report = ndi.v2.writer.call('statement', 'create', where, rows, varargin{:});
         end

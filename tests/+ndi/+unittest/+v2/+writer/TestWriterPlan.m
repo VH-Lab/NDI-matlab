@@ -21,7 +21,12 @@ classdef TestWriterPlan < matlab.unittest.TestCase
 %   members; a new session-keyed entity nothing places is refused.
 %   [Retracting an entity retracts the relations that place it] (Jess
 %   Haley, 2026-12-26): its participation and its membership go with it,
-%   listed first; a relation others hold to it still refuses.
+%   listed first; a relation others hold to it still refuses. [Recording
+%   epochs are keyed by session] and [a calculation key includes its inputs
+%   and parameters] (Jess Haley, 2026-12-27): an epoch is keyed by its
+%   session + local_identifier and its session column writes its isPartOf
+%   that session; a calculation's key adds its input set and its method's
+%   parameters.
 %
 %   Staged terms (spec section 10): a term the registry does not hold
 %   passes only when the call stages it, is written as {node: "", name:
@@ -1092,21 +1097,164 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             r = testCase.plan(part('plates', mat, p));
             testCase.verifyEqual(r.outcomes.unchanged, 1, 'found in the session, through its epoch');
             % an epoch of another session, or an entity that is no epoch, is refused
+            % an epoch of another session is refused. CHANGED for [recording
+            % epochs are keyed by session] (Jess Haley, 2026-12-27): the
+            % `epoch` column is looked up in the row's session, so day_2 has
+            % no epoch ep_1 ('unresolved'); with epochs keyed by dataset it
+            % was found and then refused as 'epoch not in session'
             p.cells(1, :) = {'plate_4', 'day_2', 'ep_1', 'Plate 4'};
             [r, w] = testCase.plan(part('plates', mat, p));
-            testCase.verifyEqual(r.refusals(1).code, 'epoch not in session');
+            testCase.verifyEqual(r.refusals(1).code, 'unresolved');
             testCase.verifyEqual(r.refusals(1).column, 'epoch');
             testCase.verifyEmpty(w.adds);
-            p.cells(1, :) = {'plate_5', 'day_1', 'mouse_0001', 'Plate 5'};
+            % an entity of the session that is no epoch is refused
+            p.cells(1, :) = {'plate_5', 'day_1', 'plate_3', 'Plate 5'};
             r = testCase.plan(part('plates', mat, p));
             testCase.verifyEqual(r.refusals(1).code, 'not an epoch');
-            % an epoch new in the call, made part of the session by isPartOf
+            % an epoch new in the call, placed in the session by its own
+            % session column (it writes the isPartOf), and found by the
+            % plate's epoch column though the plate's part comes first
             epo = ndi.v2.writer.kindSpec('entity', 'recording epoch');
-            ipo = ndi.v2.writer.kindSpec('relation', 'isPartOf');
             p.cells(1, :) = {'plate_6', 'day_1', 'ep_2', 'Plate 6'};
-            r = testCase.plan([part('epochs', epo, sheet('main', {'local_identifier'}, {'ep_2'})), ...
-                part('in', ipo, sheet('main', {'child', 'parent'}, {'ep_2', 'day_1'})), part('plates', mat, p)]);
+            r = testCase.plan([part('plates', mat, p), ...
+                part('epochs', epo, sheet('main', {'local_identifier', 'session'}, {'ep_2', 'day_1'}))]);
             testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 2);
+            % or by an isPartOf row of the call, which is then not written twice
+            ipo = ndi.v2.writer.kindSpec('relation', 'isPartOf');
+            [r, w] = testCase.plan([part('epochs', epo, sheet('main', {'local_identifier', 'session'}, {'ep_2', 'day_1'})), ...
+                part('in', ipo, sheet('main', {'child', 'child_session', 'parent'}, {'ep_2', 'day_1', 'day_1'})), ...
+                part('plates', mat, p)]);
+            testCase.verifyEmpty(r.refusals);
+            isPart = cellfun(@(b) strcmp(b.document_class.class_name, 'directed_relation') && ...
+                strcmp(b.relation.node, 'schema:isPartOf'), w.adds);
+            testCase.verifyEqual(nnz(isPart), 1, 'one isPartOf: the row of the call states it');
+        end
+
+        function testRecordingEpochsAreKeyedBySession(testCase)
+            % [recording epochs are keyed by session] (Jess Haley,
+            % 2026-12-27): an epoch's key is its session + local_identifier,
+            % so `t00001` in two sessions is two epochs (epoch names repeat
+            % across sessions: DID-matlab did2.convert.epochMint counts 142
+            % of corpus B's 149 epoch names in more than one session). The
+            % row's required `session` column writes the epoch's isPartOf
+            % (schema:isPartOf) that session; an epoch has no `epoch` column.
+            epo = ndi.v2.writer.kindSpec('entity', 'recording epoch');
+            testCase.verifyFalse(epo.datasetKeyed, 'an epoch is not keyed by dataset');
+            testCase.verifyFalse(any(strcmp(ndi.v2.writer.datasetKeyedTypes(getenv('DID_SCHEMA_PATH')), ...
+                'EMPTY:0000383')), 'the recording epoch is not a dataset-keyed type');
+            cols = {epo.main.path};
+            at = find(strcmp(cols, 'session'), 1);
+            testCase.assertNotEmpty(at, 'an epoch has a session column');
+            testCase.verifyTrue(epo.main(at).required, 'and it is required');
+            testCase.verifySubstring(epo.main(at).documentation, 'isPartOf');
+            testCase.verifyFalse(any(strcmp(cols, 'epoch')), 'an epoch has no epoch column');
+            testCase.seedSessionsAndEpoch();
+            rows = sheet('main', {'@row', 'local_identifier', 'session'}, ...
+                {'e1', 't00001', 'day_1'; 'e2', 't00001', 'day_2'});
+            [r, w] = testCase.plan(part('epochs', epo, rows));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 2, 'two epochs, not one');
+            testCase.assertNumElements(r.per_row, 2);
+            testCase.verifyNotEqual(r.per_row(1).id, r.per_row(2).id);
+            eids = {r.per_row.id};
+            testCase.verifyNumElements(w.adds, 4, 'each epoch and its isPartOf');
+            for k = 1:2
+                testCase.assertNumElements(r.per_row(k).documents, 2);
+                rel = w.adds{cellfun(@(b) strcmp(b.id, r.per_row(k).documents{2}), w.adds)};
+                testCase.verifyEqual(rel.relation.node, 'schema:isPartOf', 'placed by isPartOf');
+                testCase.verifyEqual(edgeOf(rel, 'child_id'), r.per_row(k).id);
+                testCase.verifyEqual(edgeOf(rel, 'parent_id'), testCase.idOfSession(sprintf('day_%d', k)), ...
+                    'in its own session');
+            end
+            participates = cellfun(@(b) strcmp(b.document_class.class_name, 'directed_relation') && ...
+                strcmp(b.relation.node, 'RO:0000056'), w.adds);
+            testCase.verifyFalse(any(participates), 'an epoch writes no participation');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            % re-writing session 1's t00001 is unchanged
+            [r, w] = testCase.plan(part('epochs', epo, sheet('main', {'local_identifier', 'session'}, ...
+                {'t00001', 'day_1'})));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyEmpty(w.adds);
+            testCase.verifyEmpty(w.updates);
+            % an epoch row without a session is refused
+            r = testCase.plan(part('epochs', epo, sheet('main', {'local_identifier'}, {'t00002'})));
+            testCase.verifyEqual(r.outcomes.refused, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'missing key');
+            testCase.verifyEqual(r.refusals(1).column, 'session');
+            % an entity's epoch column finds the epoch of its own session
+            mat = ndi.v2.writer.kindSpec('entity', 'material entity');
+            [r, w] = testCase.plan(part('plates', mat, sheet('main', {'local_identifier', 'session', 'epoch'}, ...
+                {'plate_e1', 'day_1', 't00001'; 'plate_e2', 'day_2', 't00001'})));
+            testCase.verifyEmpty(r.refusals);
+            pin = cellfun(@(b) strcmp(b.document_class.class_name, 'directed_relation'), w.adds);
+            parents = cellfun(@(b) edgeOf(b, 'parent_id'), w.adds(pin), 'UniformOutput', false);
+            testCase.verifyEqual(sort(parents), sort(eids), ...
+                'each plate participates in its own session''s t00001');
+        end
+
+        function testACalculationKeyIncludesItsInputsAndParameters(testCase)
+            % [a calculation key includes its inputs and parameters] (Jess
+            % Haley, 2026-12-27): two calculations of one variable about one
+            % entity that differ only in their inputs, or only in a method
+            % parameter, are two documents; the same inputs (in any order)
+            % and parameters (in any order) are one
+            testCase.seedMiceAndSession();
+            a = testCase.seedStatement('0123456789abcdef_00000000000000a1');
+            b = testCase.seedStatement('0123456789abcdef_00000000000000b2');
+            calc = ndi.v2.writer.kindSpec('statement', 'calculation', 'mass', 'Variable', ...
+                struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
+            testCase.verifyFalse(calc.inputsOrdered, 'calculation declares input_id ordered: false');
+            staged = struct('variable', 'Body Weight', 'class', 'calculation');
+            cols = {'@row', 'entity', 'mass.source_numeric', 'mass.source_unit.name', 'input_id'};
+            % only the inputs differ: two documents
+            rows = sheet('main', cols, {'c1', 'mouse_0001', 24.1, 'gram', a; 'c2', 'mouse_0001', 24.1, 'gram', b});
+            [r, w] = testCase.plan(part('calcs', calc, rows), 'StagedBindings', staged);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 2, 'other inputs: another calculation');
+            testCase.verifyNotEqual(r.per_row(1).id, r.per_row(2).id);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            [r, w] = testCase.plan(part('calcs', calc, rows), 'StagedBindings', staged);
+            testCase.verifyEqual(r.outcomes.unchanged, 2, 'each found again by its own inputs');
+            testCase.verifyEmpty(w.adds);
+            % the inputs are a set: {a, b} and {b, a} are one key
+            two = sheet('main', cols, {'s1', 'mouse_0001', 24.1, 'gram', a; 's2', 'mouse_0001', 24.1, 'gram', b});
+            more = sheet('input_id', {'@row', '@index', 'input_id'}, {'s1', 2, b; 's2', 2, a});
+            r = testCase.plan(part('calcs', calc, [two more]), 'StagedBindings', staged);
+            testCase.verifyEqual(r.outcomes.refused, 2, 'the same input set twice is one key');
+            testCase.verifyEqual(unique({r.refusals.code}), {'duplicate'});
+            % only a method parameter differs: two documents
+            pcols = {'@row', 'entity', 'mass.source_numeric', 'mass.source_unit.name', 'input_id'};
+            prow = sheet('main', pcols, {'p1', 'mouse_0002', 24.1, 'gram', a; 'p2', 'mouse_0002', 24.1, 'gram', a});
+            par = sheet('method.parameters', {'@row', '@index', 'variable.name', 'count'}, ...
+                {'p1', 1, 'fasting', 3; 'p2', 1, 'fasting', 4});
+            [r, w] = testCase.plan(part('calcs', calc, [prow par]), 'StagedBindings', staged);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 2, 'another parameter: another calculation');
+            testCase.verifyNotEqual(r.per_row(1).id, r.per_row(2).id);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            % identical: one document, unchanged on a re-write
+            [r, w] = testCase.plan(part('calcs', calc, [prow par]), 'StagedBindings', staged);
+            testCase.verifyEqual(r.outcomes.unchanged, 2);
+            testCase.verifyEmpty(w.adds);
+            same = sheet('main', pcols, {'q1', 'mouse_0002', 24.1, 'gram', a; 'q2', 'mouse_0002', 24.1, 'gram', a});
+            qpar = sheet('method.parameters', {'@row', '@index', 'variable.name', 'count'}, ...
+                {'q1', 1, 'fasting', 3; 'q2', 1, 'fasting', 3});
+            r = testCase.plan(part('calcs', calc, [same qpar]), 'StagedBindings', staged);
+            testCase.verifyEqual(r.outcomes.refused, 2, 'identical calculations are one key');
+            testCase.verifyEqual(unique({r.refusals.code}), {'duplicate'});
+            % the parameters' order is not part of the key
+            two = sheet('method.parameters', {'@row', '@index', 'variable.name', 'count'}, ...
+                {'p1', 1, 'fasting', 3; 'p1', 2, 'Body Weight', 1});
+            one = sheet('main', pcols, {'p1', 'mouse_0002', 24.1, 'gram', a});
+            [~, w] = testCase.plan(part('calcs', calc, [one two]), 'StagedBindings', staged);
+            swapped = sheet('method.parameters', {'@row', '@index', 'variable.name', 'count'}, ...
+                {'p1', 1, 'Body Weight', 1; 'p1', 2, 'fasting', 3});
+            [~, w2] = testCase.plan(part('calcs', calc, [one swapped]), 'StagedBindings', staged);
+            testCase.assertNotEmpty(w.adds);
+            testCase.assertNotEmpty(w2.adds);
+            testCase.verifyEqual(w2.adds{1}.id, w.adds{1}.id, 'one key in either order');
         end
 
         function testAGroupIsPlacedByItsMembers(testCase)
@@ -1366,12 +1514,12 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             % sessions day_1 and day_2, mice 0001 and 0002, epoch ep_1 part of day_1
             ses = ndi.v2.writer.kindSpec('entity', 'Session');
             org = ndi.v2.writer.kindSpec('entity', 'organism');
+            % (an epoch is keyed by its session, and its session column writes
+            % its isPartOf: [recording epochs are keyed by session])
             epo = ndi.v2.writer.kindSpec('entity', 'recording epoch');
-            ipo = ndi.v2.writer.kindSpec('relation', 'isPartOf');
             [r, w] = testCase.plan([part('sessions', ses, sheet('main', {'local_identifier'}, {'day_1'; 'day_2'})), ...
                 part('mice', org, sheet('main', {'local_identifier'}, {'mouse_0001'; 'mouse_0002'})), ...
-                part('epochs', epo, sheet('main', {'local_identifier'}, {'ep_1'})), ...
-                part('in', ipo, sheet('main', {'child', 'parent'}, {'ep_1', 'day_1'}))]);
+                part('epochs', epo, sheet('main', {'local_identifier', 'session'}, {'ep_1', 'day_1'}))]);
             testCase.assertEmpty(r.refusals);
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
         end
@@ -1404,6 +1552,28 @@ classdef TestWriterPlan < matlab.unittest.TestCase
                 'depends_on', struct('name', {}, 'document_id', {}), 'id', id, ...
                 'document_creation_timestamp', '2026-12-21T09:00:00.000Z', 'version', 1, ...
                 'mass', struct('grams', 24.1));
+        end
+
+        function id = seedStatement(testCase, id)
+            % a stored observation, an input a calculation may name
+            testCase.Store(id) = struct('document_class', struct('class_name', 'observation', ...
+                'superclasses', struct('class_name', {'interaction', 'statement', 'document'})), ...
+                'depends_on', struct('name', {}, 'document_id', {}), 'id', id, ...
+                'document_creation_timestamp', '2026-12-21T09:00:00.000Z', 'version', 1, ...
+                'variable', struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
+        end
+
+        function id = idOfSession(testCase, local)
+            % the stored session entity with this local_identifier
+            id = '';
+            ks = keys(testCase.Store);
+            for k = 1:numel(ks)
+                b = testCase.Store(ks{k});
+                if isfield(b, 'local_identifier') && strcmp(b.local_identifier, local) ...
+                        && isfield(b, 'entity_type') && strcmp(b.entity_type.node, 'NCIT:C67447')
+                    id = ks{k};
+                end
+            end
         end
 
         function id = idOfLocal(testCase, local)
