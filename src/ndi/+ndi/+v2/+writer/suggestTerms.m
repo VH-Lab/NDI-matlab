@@ -72,8 +72,10 @@ function sub = suggestTerms(where)
 %   A term is submitted only when a current document uses it ([an unused
 %   staged term is not submitted]). Builder's choices: the example is a
 %   document, not an input row (the database keeps no input rows); a
-%   staged binding is left out once the loaded registry's binding for its
-%   variable admits everything it stages.
+%   staged binding is left out once the loaded registry admits everything
+%   it stages (ndi.v2.writer.bindingAdmitted: a variable's binding, or a
+%   fixed list's registered values; a staged value by the node its label
+%   was resolved to).
 %
 %   See also ndi.v2.suggestTerms, ndi.v2.resolveStagedTerms,
 %   did2.database.sqlitedb.stagedTerms.
@@ -153,9 +155,10 @@ if ~ismember('stagedBindings', methods(db))
     return;
 end
 b = db.stagedBindings().bindings;
+labelNodes = ndi.v2.writer.resolvedLabelNodes(db);
 for k = 1:numel(b)
     x = b(k);
-    if ~isempty(x.resolved_at) || covered(ctx, x)
+    if ~isempty(x.resolved_at) || ndi.v2.writer.bindingAdmitted(ctx, x, labelNodes)
         continue;
     end
     n = NaN;
@@ -176,32 +179,6 @@ for k = 1:numel(b)
         'value_kind', x.value_kind, 'class', {x.class}, 'units', {x.units}, ...
         'ontologies', {x.ontologies}, 'values', {vals}, 'staged_by', x.staged_by, ...
         'staged_at', x.staged_at, 'documents', n); %#ok<AGROW>
-end
-end
-
-function tf = covered(ctx, x)
-% does the loaded registry's binding admit all the staged binding states?
-tf = false;
-if isempty(x.variable.node) || ~isfield(ctx, 'binding') || (isfield(x, 'field') && ~isempty(x.field))
-    return;
-end
-R = ctx.binding(x.variable);
-% a row with several class/value-kind pairings (`shapes`): the one the
-% staged binding's classes and value kind take
-R = ndi.v2.writer.bindingShape(R, x.class, @(k) strcmp(k, char(x.value_kind)));
-if ~R.found || ~strcmp(char(R.value_kind), char(x.value_kind))
-    return;
-end
-tf = all(ismember(x.class, cellstr(R.class))) && all(ismember(lower(x.ontologies), lower(cellstr(R.ontologies))));
-for k = 1:numel(x.units)
-    u = x.units{k};
-    tf = tf && any(cellfun(@(r) strcmpi(char(r.node), char(u.node)), R.units));
-end
-if isfield(x, 'values') && isfield(R, 'values')
-    for k = 1:numel(x.values)
-        u = x.values{k};
-        tf = tf && ~isempty(u.node) && any(cellfun(@(r) strcmpi(char(r.node), char(u.node)), R.values));
-    end
 end
 end
 

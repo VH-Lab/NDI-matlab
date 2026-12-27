@@ -120,7 +120,8 @@ end
 
 function b = emptyBindings()
 b = struct('variable', {}, 'field', {}, 'key', {}, 'kind', {}, 'value_kind', {}, 'class', {}, ...
-    'units', {}, 'ontologies', {}, 'values', {}, 'adds', {}, 'listed', {}, 'from_call', {}, 'rows', {});
+    'units', {}, 'ontologies', {}, 'values', {}, 'adds', {}, 'listed', {}, 'from_call', {}, 'rows', {}, ...
+    'rowIdx', {});
 end
 
 function a = noAdds()
@@ -130,7 +131,7 @@ end
 function e = entry(variable, field, kind, vk, cls, units, ont, vals, listed, fromCall)
 e = struct('variable', variable, 'field', field, 'key', keyOf(variable, field), 'kind', kind, ...
     'value_kind', vk, 'class', {cls}, 'units', {units}, 'ontologies', {ont}, 'values', {vals}, ...
-    'adds', noAdds(), 'listed', listed, 'from_call', fromCall, 'rows', {{}});
+    'adds', noAdds(), 'listed', listed, 'from_call', fromCall, 'rows', {{}}, 'rowIdx', zeros(1, 0));
 end
 
 function k = keyOf(v, field)
@@ -531,7 +532,7 @@ if ~isempty(R.values)
     end
 end
 if used
-    st.bindings(at).rows{end+1} = rowText(st, i);
+    st = useRow(st, at, i);
 end
 end
 
@@ -596,7 +597,7 @@ if ~isempty(b.ontologies) && ~isempty(outside)
               sprintf('StagedBindings: variable "%s", ontologies "%s"', shownTerm(v), strjoin(outside, ', '))));
     return;
 end
-st.bindings(at).rows{end+1} = rowText(st, i);
+st = useRow(st, at, i);
 end
 
 % ---- fixed lists -----------------------------------------------------------
@@ -613,7 +614,7 @@ key = keyOf(v, target.field);
 at = find(strcmp({st.bindings.key}, key), 1);
 if ~isempty(at) && hasTerm(st.bindings(at).values, t)
     ok = true;
-    st.bindings(at).rows{end+1} = rowText(st, i);
+    st = useRow(st, at, i);
     return;
 end
 if staged
@@ -631,7 +632,7 @@ if staged
             st.bindings(at).kind = 'widening';
         end
     end
-    st.bindings(at).rows{end+1} = rowText(st, i);
+    st = useRow(st, at, i);
     ok = true;
     return;
 end
@@ -820,7 +821,7 @@ end
 
 function out = report(st)
 out = struct('variable', {}, 'field', {}, 'kind', {}, 'value_kind', {}, 'class', {}, 'units', {}, ...
-    'ontologies', {}, 'values', {}, 'adds', {}, 'listed', {}, 'rows', {}, 'commit', {});
+    'ontologies', {}, 'values', {}, 'adds', {}, 'listed', {}, 'rows', {}, 'documents', {}, 'commit', {});
 for k = 1:numel(st.bindings)
     b = st.bindings(k);
     if ~b.from_call && isempty(b.rows)
@@ -829,9 +830,24 @@ for k = 1:numel(st.bindings)
     out(end+1) = struct('variable', b.variable, 'field', b.field, 'kind', b.kind, ...
         'value_kind', b.value_kind, 'class', {b.class}, 'units', {b.units}, ...
         'ontologies', {b.ontologies}, 'values', {b.values}, 'adds', b.adds, 'listed', b.listed, ...
-        'rows', {unique(b.rows, 'stable')}, ...
+        'rows', {unique(b.rows, 'stable')}, 'documents', {usersOf(st, b)}, ...
         'commit', b.from_call && ~strcmp(b.kind, 'covered') && ~isempty(b.rows)); %#ok<AGROW>
 end
+end
+
+function ids = usersOf(st, b)
+% the documents of the rows the binding let through (rows refused for
+% another reason, or with no id, are left out): the binding's users, which
+% commitBatch records ([adding a value to a fixed list is a widening],
+% Jess Haley, 2026-12-21: a release waits for a staged binding in use)
+ids = {};
+for m = unique(b.rowIdx, 'stable')
+    if m < 1 || m > numel(st.R) || st.R(m).refused || isempty(st.R(m).id)
+        continue;
+    end
+    ids{end+1} = char(st.R(m).id); %#ok<AGROW>
+end
+ids = unique(ids, 'stable');
 end
 
 % ---- small helpers -------------------------------------------------------
@@ -863,6 +879,13 @@ end
 sentence = sprintf('%s Hint: %s (%s). Either %s; or %s.', sentence, hint, reason, fx.row, fx.stage);
 st.refusals(end+1) = ndi.v2.writer.refusal(part, row, sheet, column, value, code, sentence, ...
     hint, reason, fx);
+end
+
+function st = useRow(st, at, i)
+% row I is let through by staged binding AT: its text for the report, and
+% its index, for the document id the report names as the binding's user
+st.bindings(at).rows{end+1} = rowText(st, i);
+st.bindings(at).rowIdx(end+1) = i;
 end
 
 function t = rowText(st, i)

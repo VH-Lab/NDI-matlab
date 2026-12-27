@@ -26,7 +26,10 @@ function [ctx, db] = context(where)
 %   and unit_bindings; a row's class/value-kind pairings, top-level or in
 %   `shapes`, are its `shapes`: ndi.v2.writer.bindingShapes),
 %   CTX.boundVariables(KIND) the variables bound to value kind KIND (in any
-%   shape), CTX.stagedBindings() the database's staged-binding list.
+%   shape), CTX.stagedBindings() the database's staged-binding list,
+%   CTX.fixedList(FIELD) the registry's values of a fixed list ('relation':
+%   relation_bindings; 'entity_type': entity_type_bindings; `found` false
+%   for another field), for ndi.v2.writer.bindingAdmitted.
 %   CTX.ontologyLookup(ONT, LABEL) is ndi.ontology.lookup('<ONT>:<LABEL>')
 %   (ndi-ontology-matlab), the one external-ontology lookup NDI has: an
 %   exact label match in one named ontology, not a search across them.
@@ -106,6 +109,7 @@ ctx.terms = @(t) termCheck(ix, t);
 ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
 ctx.stagedBindings = @() storedBindings(db);
+ctx.fixedList = @(field) fixedList(c.bindingRegistry, field);
 curieIndex = ndi.v2.curiePrefixes(c.schemaPath);
 spell = @(ont) ndi.v2.prefixSpelling(ont, curieIndex);
 ctx.ontologySpelling = spell;
@@ -595,6 +599,40 @@ if ismember('stagedBindings', methods(db))
             'value_kind', b(k).value_kind, 'class', {b(k).class}, 'ontologies', {b(k).ontologies}, ...
             'units', {b(k).units}, 'resolved_at', b(k).resolved_at, 'field', f, 'values', {v}); %#ok<AGROW>
     end
+end
+end
+
+function out = fixedList(reg, field)
+% the registered values of the fixed list FIELD ('relation': the
+% binding registry's relation_bindings `relation` terms; 'entity_type':
+% its entity_type_bindings, node and type): {node, name} terms, for
+% ndi.v2.writer.resolveStagedBindings ([adding a value to a fixed list is a
+% widening], Jess Haley, 2026-12-21). FOUND false for any other field (not
+% measured: no registry list is known for it).
+out = struct('found', false, 'values', {{}});
+switch char(field)
+    case 'relation'
+        rows = bindingRows(reg, 'relation_bindings');
+        out.found = true;
+        for k = 1:numel(rows)
+            r = rows{k};
+            if isfield(r, 'relation') && isstruct(r.relation)
+                out.values{end+1} = struct('node', char(r.relation.node), 'name', char(r.relation.name));
+            end
+        end
+    case 'entity_type'
+        rows = bindingRows(reg, 'entity_type_bindings');
+        out.found = true;
+        for k = 1:numel(rows)
+            r = rows{k};
+            if isfield(r, 'node')
+                nm = '';
+                if isfield(r, 'type')
+                    nm = char(r.type);
+                end
+                out.values{end+1} = struct('node', char(r.node), 'name', nm);
+            end
+        end
 end
 end
 
