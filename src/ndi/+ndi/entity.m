@@ -917,8 +917,11 @@ classdef entity
             % REPORT = ndi.entity.create(WHERE, T, 'Mode', 'update', 'Reason', '', ...)
             % writes one entity per row of T (a filled-in template table,
             % or the struct form), keyed by local_identifier (dataset +
-            % local_identifier for organisms, sessions and epochs; owning
-            % session + local_identifier for the others), all or nothing.
+            % local_identifier for organisms, sessions and the
+            % dataset-level kinds; owning session + local_identifier for
+            % the others, recording epochs among them: an epoch row's
+            % `session` column writes its isPartOf that session), all or
+            % nothing.
             % 'Mode' update (default), create or retract; 'Reason', 'By',
             % 'StagedTerms', 'Sheets', 'Type', 'InputFile': see
             % ndi.v2.writer.run and ndi.v2.writer.part. REPORT: see

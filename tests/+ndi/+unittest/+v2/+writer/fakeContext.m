@@ -10,12 +10,15 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   gram 1, milligram 0.001 and kilogram 1000. Person (NCIT:C25190),
 %   Organism Strain (NCIT:C14419), Product (schema:Product) and Study
 %   (NCIT:C63536) are the dataset-level kinds (ctx.datasetKeyed, with
-%   organisms, sessions and epochs). A session's members are the entities a
+%   organisms and sessions; a recording epoch is keyed by its session:
+%   [recording epochs are keyed by session], Jess Haley, 2026-12-27). A session's members are the entities a
 %   stored placing relation (participates in, part of, or isPartOf) names as
 %   child with the session as parent, and, upward, with an epoch of the
 %   session as parent; a group is in its members' sessions (ctx.sessionsOf). ctx.participation is the
 %   `participates in` relation template (ndi.v2.writer.kindSpec, read from
-%   the loaded class files) a session-keyed entity row writes. STAGED (optional) is the database's
+%   the loaded class files) a session-keyed entity row writes;
+%   ctx.epochPlacement the isPartOf template an epoch row writes to its
+%   session. STAGED (optional) is the database's
 %   staged-term list ctx.stagedTerms returns (a struct array: label,
 %   definition); ctx.similar ranks the registry's terms with
 %   ndi.v2.writer.similarTerms, "body mass" being a synonym of Body Weight.
@@ -86,6 +89,7 @@ ctx.groupTypes = {'NCIT:C43359'};
 ctx.membership = 'RO:0002350';
 ctx.epochType = 'EMPTY:0000383';
 ctx.epochPlacing = {'schema:isPartOf'};
+ctx.epochPlacement = ndi.v2.writer.kindSpec('relation', 'isPartOf');
 ctx.datasetKeyed = datasetKeyed();
 ctx.fileUid = @(f) fileUid(f);
 if ~isempty(which('did2.schema.conditionBindingProblems'))
@@ -98,13 +102,14 @@ ctx.by = 'tester';
 end
 
 function n = datasetKeyed()
-n = {'COB:0000022', 'NCIT:C67447', 'EMPTY:0000383', 'NCIT:C25190', 'NCIT:C14419', 'schema:Product', ...
+% not the recording epoch (EMPTY:0000383): [recording epochs are keyed by session]
+n = {'COB:0000022', 'NCIT:C67447', 'NCIT:C25190', 'NCIT:C14419', 'schema:Product', ...
     'NCIT:C63536'};
 end
 
 function out = findLocal(store, local, sid)
 out = struct('id', {});
-% dataset-keyed: organisms, sessions, epochs and the dataset-level kinds
+% dataset-keyed: organisms, sessions and the dataset-level kinds
 % (here Person, Organism Strain and Product) ([dataset-level entities are keyed by dataset])
 ds = datasetKeyed();
 ks = keys(store);

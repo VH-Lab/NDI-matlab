@@ -32,6 +32,11 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %     epoch        true (with session): add the optional `epoch` column, the
 %                  local_identifier of a recording epoch of that session the
 %                  entity participates in
+%     sessionPlacement  'participation' (default): the `session` column
+%                  writes the entity's participates in relation to it;
+%                  'isPartOf': it writes the entity's isPartOf it (a
+%                  recording epoch, [recording epochs are keyed by
+%                  session], Jess Haley, 2026-12-27)
 %     keyFirst     cellstr: columns moved to the front, after the control
 %                  and local_identifier/session columns, in order (the key
 %                  columns of a statement or relation)
@@ -103,10 +108,14 @@ end
 lists = emptyLists();
 keyCols = emptyRecords();
 if opts.session
+    placesBy = 'participates in relation to it.';
+    if strcmp(opts.sessionPlacement, 'isPartOf')
+        placesBy = 'isPartOf relation to it (an epoch is part of its session).';
+    end
     keyCols(end+1) = record('session', 'session', 'char', true, ...
         ['The owning session''s local_identifier: the scope this entity''s ' ...
          'local_identifier is unique in (a lookup, not a stored field: T21). The row ' ...
-         'also writes the entity''s participates in relation to it.']);
+         'also writes the entity''s ' placesBy]);
     if opts.epoch
         keyCols(end+1) = record('epoch', 'epoch', 'char', false, ...
             ['Optional: the local_identifier of a recording epoch of that session the ' ...
@@ -145,7 +154,7 @@ end
 function opts = defaults(opts)
 d = struct('fixed', {{}}, 'valueCell', '', 'valueFields', [], 'session', false, 'epoch', false, ...
     'file', false, 'data', false, ...
-    'keyFirst', {{}});
+    'keyFirst', {{}}, 'sessionPlacement', 'participation');
 names = fieldnames(d);
 for k = 1:numel(names)
     if ~isfield(opts, names{k}) || isempty(opts.(names{k}))

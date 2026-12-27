@@ -8,9 +8,11 @@ function [ctx, db] = context(where)
 %   ndi.session with a v2 database, or a did2.database.sqlitedb. It places
 %   nothing: membership comes from relations and time (T21).
 %
-%   CTX.scopeId, the scope of dataset-keyed entities (organisms, sessions,
-%   epochs), is the dataset's id, the session's id for a session alone, or
-%   the database file's name for a bare database.
+%   CTX.scopeId, the scope of dataset-keyed entities (organisms, sessions
+%   and the dataset-level kinds; a recording epoch is keyed by its session:
+%   [recording epochs are keyed by session], Jess Haley, 2026-12-27), is
+%   the dataset's id, the session's id for a session alone, or the database
+%   file's name for a bare database.
 %
 %   STAGED TERMS (did-schema docs/plans/did_v2_writer_spec.md section 10):
 %   CTX.stagedTerms() reads the database's staged-term list
@@ -55,7 +57,9 @@ function [ctx, db] = context(where)
 %   lists ID in; CTX.groupTypes the entity types placed by their members
 %   (Group); CTX.membership the `member of` node; CTX.epochType the recording
 %   epoch node and CTX.epochPlacing the relations that put an epoch in a
-%   session (isPartOf).
+%   session (isPartOf); CTX.epochPlacement the isPartOf (schema:isPartOf)
+%   template an epoch row's `session` column writes ([recording epochs are
+%   keyed by session], Jess Haley, 2026-12-27).
 %
 %   DATA BODIES: CTX.build builds an @file's opaque_body and an @data
 %   array's sampled_body, and each pyramid level's (ndi.v2.writer.plan);
@@ -90,8 +94,9 @@ function [ctx, db] = context(where)
 c = did2.schema.cache.shared();
 ix = did2.schema.termIndex();
 factors = unitFactors(c);
-% dataset-keyed: organisms, sessions, epochs, and the dataset-level kinds
-% ([dataset-level entities are keyed by dataset], Jess Haley, 2026-12-21)
+% dataset-keyed: organisms, sessions and the dataset-level kinds
+% ([dataset-level entities are keyed by dataset], Jess Haley, 2026-12-21);
+% not epochs ([recording epochs are keyed by session], 2026-12-27)
 datasetTypes = ndi.v2.writer.datasetKeyedTypes(c.schemaPath);
 ctx = struct();
 ctx.scopeId = scopeId;
@@ -132,7 +137,8 @@ ctx.placing = ndi.v2.placingNodes(c);
 % placement by participation ([time places statements, participation places
 % entities], Jess Haley, 2026-12-22; writer spec Q1/Q5): a session-keyed
 % entity row writes `participates in` to its session or epoch; a group is
-% placed through its members; an epoch is in a session by isPartOf
+% placed through its members; an epoch is in a session by isPartOf, which
+% its row's `session` column writes ([recording epochs are keyed by session])
 if isscalar(stores)
     ctx.sessionsOf = @(id) db.sessionsOf(id);
 else
@@ -143,6 +149,7 @@ ctx.groupTypes = {'NCIT:C43359'};
 ctx.membership = 'RO:0002350';
 ctx.epochType = 'EMPTY:0000383';
 ctx.epochPlacing = {'schema:isPartOf'};
+ctx.epochPlacement = epochPlacementSpec();
 ctx.datasetKeyed = datasetTypes;
 ctx.fileUid = @(f) fileUid(f);
 % a data body's conditions against the registry's condition_bindings: the
@@ -821,6 +828,17 @@ function spec = participationSpec()
 spec = [];
 try
     spec = ndi.v2.writer.kindSpec('relation', struct('node', 'RO:0000056', 'name', 'participates in'));
+catch
+end
+end
+
+function spec = epochPlacementSpec()
+% the isPartOf (schema:isPartOf) relation template an epoch row writes to
+% its session; [] on a schema whose directed_relation binds no such
+% relation (a new epoch is then placed only by an isPartOf row of the call)
+spec = [];
+try
+    spec = ndi.v2.writer.kindSpec('relation', struct('node', 'schema:isPartOf', 'name', 'isPartOf'));
 catch
 end
 end
