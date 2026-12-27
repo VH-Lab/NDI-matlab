@@ -190,7 +190,7 @@ classdef TestWriterPieces < matlab.unittest.TestCase
             ix = ndi.v2.curiePrefixes(d);
             spell = @(o) ndi.v2.prefixSpelling(o, ix);
             prefixes = struct('lookup', {{'NCBITaxon', 'RRID', 'CL'}}, 'lookupMessage', '', ...
-                'spelling', spell, 'spellingNames', ix.names.Count);
+                'spelling', spell, 'spellingNames', double(ix.names.Count));
             names = {'taxon', 'cellosaurus', 'addgene', 'CVCL', 'ZZZ', 'placeholder', 'cl', 'EMPTY', ''};
             terms = struct('label', names, 'ontology', names, 'unsupported', false);
             t = ndi.v2.writer.markUnsupported(terms, prefixes);

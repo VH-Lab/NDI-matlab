@@ -95,7 +95,7 @@ classdef TestCuriePrefixSpelling < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.prefixSpelling('NCBIT:6239', ix), 'NCBIT:6239', ...
                 'a CURIE is not a prefix: unchanged');
             unread = ndi.v2.curiePrefixes('');
-            testCase.verifyEqual(unread.names.Count, 0, 'denominator: no registry read');
+            testCase.verifyEqual(double(unread.names.Count), 0, 'denominator: no registry read');
             testCase.verifyEqual(ndi.v2.prefixSpelling('taxonomy', unread), 'taxonomy', ...
                 'no list read: the prefix as written');
         end
