@@ -32,11 +32,11 @@ function [ctx, db] = context(where)
 %   exact label match in one named ontology, not a search across them.
 %   CTX.ontologyPrefixes() is what ndi.v2.writer.markUnsupported reads
 %   ([an unsupported ontology files a lookup issue], Jess Haley,
-%   2026-12-21): `lookup`, the prefixes ndi-ontology-matlab maps to an
+%   2026-12-21; [lookups for every prefix did-schema knows], Jess Haley,
+%   2026-12-26): `lookup`, the prefixes ndi-ontology-matlab maps to an
 %   ontology it can look up (ndi.ontology.getPrefixOntologyMappings; [] and
-%   `lookupMessage` when it cannot be read), and `known`, every name
-%   did-schema knows a CURIE prefix by (ndi.v2.curiePrefixes). It reads
-%   the two lists only; no ontology is asked.
+%   `lookupMessage` when it cannot be read). It reads that list only; no
+%   ontology is asked.
 %
 %   PLACEMENT (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
 %   2026-12-22 [time places statements, participation places entities]):
@@ -74,7 +74,7 @@ ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
 ctx.stagedBindings = @() storedBindings(db);
 ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
-ctx.ontologyPrefixes = @() ontologyPrefixes(c.schemaPath);
+ctx.ontologyPrefixes = @() ontologyPrefixes();
 canon = canonicalUnits(c);
 ctx.canonicalUnit = @(t) canonicalUnit(canon, t);
 ctx.stagedTerms = @() storedStaged(db);
@@ -623,19 +623,18 @@ catch err
 end
 end
 
-function p = ontologyPrefixes(schemaPath)
-% the prefix lists ndi.v2.writer.markUnsupported reads: ndi-ontology-matlab's
-% prefix-to-ontology mappings (the prefixes its lookup dispatches on) and
-% the names did-schema knows a CURIE prefix by
-p = struct('lookup', [], 'lookupMessage', '', 'known', {{}});
+function p = ontologyPrefixes()
+% the prefix list ndi.v2.writer.markUnsupported reads: ndi-ontology-matlab's
+% prefix-to-ontology mappings, the prefixes ndi.ontology.lookup dispatches
+% on (ndi-ontology-matlab is asked, not a copy of did-schema's prefixes:
+% [lookups for every prefix did-schema knows])
+p = struct('lookup', [], 'lookupMessage', '');
 try
     m = ndi.ontology.getPrefixOntologyMappings();
     p.lookup = reshape(arrayfun(@(x) char(x.prefix), m, 'UniformOutput', false), 1, []);
 catch err
     p.lookupMessage = ['ndi-ontology-matlab''s ontology list was not read: ' err.message];
 end
-ix = ndi.v2.curiePrefixes(schemaPath);
-p.known = reshape(keys(ix.names), 1, []);
 end
 
 function out = registryTerms(c)

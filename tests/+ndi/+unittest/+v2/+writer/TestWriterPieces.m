@@ -10,8 +10,10 @@ classdef TestWriterPieces < matlab.unittest.TestCase
 %   bindingShape (a binding row's class/value-kind pairings, top-level or in
 %   `shapes`: did-schema [shared variables are split by measurement]).
 %   testTheRegistrysRowsHaveShapes reads the did-schema registry when
-%   DID_SCHEMA_PATH holds one (filtered otherwise); no other test here
-%   needs a database or a schema.
+%   DID_SCHEMA_PATH holds one (filtered otherwise), and
+%   testTheOntologyPackageLooksUpThePrefixesOfIssue23 reads
+%   ndi-ontology-matlab's prefix list (filtered when it is not on the
+%   path); no other test here needs a database, a schema or a sibling.
 %   Builds part of Jess Haley's [v2 writer design] (2026-12-18).
 
     methods (Test)
@@ -126,33 +128,64 @@ classdef TestWriterPieces < matlab.unittest.TestCase
 
         function testAStagedTermFromAnOntologyNdiCannotLookUpIsMarked(testCase)
             % [an unsupported ontology files a lookup issue] (Jess Haley,
-            % 2026-12-21): unsupported means not in ndi-ontology-matlab and
-            % not a prefix did-schema knows. The lists are mocked: CL and
-            % NCBITaxon are looked up, orcid is only known to did-schema.
-            prefixes = struct('lookup', {{'CL', 'NCBITaxon'}}, 'lookupMessage', '', ...
-                'known', {{'orcid'}});
+            % 2026-12-21) and [lookups for every prefix did-schema knows]
+            % (Jess Haley, 2026-12-26): unsupported means ndi-ontology-matlab
+            % has no lookup for it; a prefix did-schema knows no longer
+            % counts by itself. The list is mocked: CL and NCBITaxon are
+            % looked up; ORCID (a did-schema prefix) is not in this list.
+            prefixes = struct('lookup', {{'CL', 'NCBITaxon'}}, 'lookupMessage', '');
             terms = struct('label', {'a', 'b', 'c', 'd', 'e', 'f'}, ...
                 'ontology', {'CL', 'FBbt', 'EMPTY', '', 'ncbitaxon', 'ORCID'}, ...
                 'unsupported', false);
             t = ndi.v2.writer.markUnsupported(terms, prefixes);
             testCase.verifyFalse(t(1).unsupported, 'a supported prefix is not flagged');
-            testCase.verifyTrue(t(2).unsupported, 'a prefix in neither list is unsupported');
+            testCase.verifyTrue(t(2).unsupported, 'a prefix not in the lookup list is unsupported');
             testCase.verifyFalse(t(3).unsupported, 'an EMPTY term is supported (empty-ontology files it)');
             testCase.verifyFalse(t(4).unsupported, 'no ontology, nothing to look up');
             testCase.verifyFalse(t(5).unsupported, 'prefixes compare ignoring case');
-            testCase.verifyFalse(t(6).unsupported, 'a prefix did-schema knows is supported');
+            testCase.verifyTrue(t(6).unsupported, ...
+                'a prefix did-schema knows but the lookup list lacks is unsupported');
+            % a `known` list in PREFIXES (the old shape) is not read
+            old = struct('lookup', {{'CL'}}, 'lookupMessage', '', 'known', {{'orcid'}});
+            t = ndi.v2.writer.markUnsupported(terms(6), old);
+            testCase.verifyTrue(t.unsupported, 'did-schema''s prefixes are not a lookup list');
             % EMPTY is supported even if the lookup list lacked it
             t = ndi.v2.writer.markUnsupported(terms(3), struct('lookup', {{'CL'}}, ...
-                'lookupMessage', '', 'known', {{}}));
+                'lookupMessage', ''));
             testCase.verifyFalse(t.unsupported);
             % the lookup list not read: not measured, never "supported"
-            unread = struct('lookup', [], 'lookupMessage', 'not on the path', 'known', {{'orcid'}});
+            unread = struct('lookup', [], 'lookupMessage', 'not on the path');
             t = ndi.v2.writer.markUnsupported(terms, unread);
             testCase.verifyEmpty(t(1).unsupported, 'not measured');
             testCase.verifyEmpty(t(2).unsupported, 'not measured');
             testCase.verifyFalse(t(3).unsupported);
             testCase.verifyFalse(t(4).unsupported);
-            testCase.verifyFalse(t(6).unsupported, 'did-schema knows it, whatever the lookup list says');
+            testCase.verifyEmpty(t(6).unsupported, ...
+                'not measured, even for a prefix did-schema knows');
+        end
+
+        function testTheOntologyPackageLooksUpThePrefixesOfIssue23(testCase)
+            % [lookups for every prefix did-schema knows] (Jess Haley,
+            % 2026-12-26; Waltham-Data-Science/ndi-ontology-matlab#23,
+            % built in ndi-ontology-matlab#24): with ndi-ontology-matlab's
+            % own list (ndi.ontology.getPrefixOntologyMappings, as
+            % ndi.v2.writer.context reads it), the prefixes #23 names are
+            % supported, except placeholder, which names nothing to look up.
+            testCase.assumeNotEmpty(which('ndi.ontology'), 'ndi-ontology-matlab is not on the path');
+            m = ndi.ontology.getPrefixOntologyMappings();
+            lookup = reshape(arrayfun(@(x) char(x.prefix), m, 'UniformOutput', false), 1, []);
+            testCase.assertNotEmpty(lookup, 'denominator: the lookup list holds no prefix');
+            looked = {'doi', 'orcid', 'ror', 'pubmed', 'pmc', 'swh', 'emapa', 'fbbi', ...
+                'fbdv', 'genepio', 'nbo', 'wbbt', 'wbphenotype', 'allen_ccf_v3', ...
+                'openminds', 'ndicloud'};
+            names = [looked, {'placeholder'}];
+            terms = struct('label', names, 'ontology', names, 'unsupported', false);
+            t = ndi.v2.writer.markUnsupported(terms, struct('lookup', {lookup}, 'lookupMessage', ''));
+            for k = 1:numel(looked)
+                testCase.verifyFalse(t(k).unsupported, ...
+                    sprintf('%s has a lookup in ndi-ontology-matlab (#24)', looked{k}));
+            end
+            testCase.verifyTrue(t(end).unsupported, 'placeholder stays without a lookup');
         end
 
         function testABindingRowsShapesAreReadInBothForms(testCase)

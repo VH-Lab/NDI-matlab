@@ -6,9 +6,10 @@ function [sub, submitted] = suggestTerms(where, options)
 %   submission: per term, the label, the definition, the optional ontology
 %   and node, the fields that use it, how many current documents use it, an
 %   example, the registered terms like it, and `unsupported`, true when
-%   its ontology is one NDI cannot look up (not in ndi-ontology-matlab, not
-%   a prefix did-schema knows), so the relay files a lookup issue ([an
+%   its ontology is one NDI cannot look up (no lookup in
+%   ndi-ontology-matlab), so the relay files a lookup issue ([an
 %   unsupported ontology files a lookup issue], Jess Haley, 2026-12-21;
+%   [lookups for every prefix did-schema knows], Jess Haley, 2026-12-26;
 %   ndi.v2.writer.markUnsupported). It writes nothing. The
 %   submission's form and where it goes are
 %   Waltham-Data-Science/did-schema#605; the flow's look is mockups to Jess

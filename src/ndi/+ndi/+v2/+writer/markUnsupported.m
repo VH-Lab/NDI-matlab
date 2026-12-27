@@ -5,32 +5,35 @@ function terms = markUnsupported(terms, prefixes)
 %   TERMS(k).unsupported for every entry of TERMS (a struct array with an
 %   `ontology` field, as ndi.v2.writer.suggestTerms builds it). It builds
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md [an unsupported
-%   ontology files a lookup issue] (Jess Haley, 2026-12-21): "`suggestTerms`
-%   marks a staged term whose suggested ontology is unsupported (not in
-%   ndi-ontology-matlab, not a prefix did-schema knows)". NDI Cloud's
-%   term-suggestion relay then files "add a lookup for <ontology>" in
+%   ontology files a lookup issue] (Jess Haley, 2026-12-21) and
+%   [lookups for every prefix did-schema knows] (Jess Haley, 2026-12-26:
+%   "once the lookups land, `markUnsupported` drops did-schema's `known`
+%   list"; tracked in Waltham-Data-Science/ndi-ontology-matlab#23, whose
+%   lookups landed in ndi-ontology-matlab#24). A term is unsupported when
+%   NDI cannot look its ontology up: ndi-ontology-matlab is the one place
+%   that says which prefixes have a lookup. NDI Cloud's term-suggestion
+%   relay then files "add a lookup for <ontology>" in
 %   Waltham-Data-Science/ndi-ontology-matlab (ndi-cloud-node
 %   manuals/term-suggestion-relay.md).
 %
 %   PREFIXES (ndi.v2.writer.context's CTX.ontologyPrefixes()) has:
 %     lookup   the prefixes ndi-ontology-matlab maps to an ontology it can
-%              look up (ndi.ontology.getPrefixOntologyMappings), a cellstr;
-%              [] when that list could not be read
-%     known    every name did-schema knows a CURIE prefix by (its
-%              CURIE_lookups_meta.json, through ndi.v2.curiePrefixes), a
-%              cellstr
-%   Nothing here asks an ontology anything: support is read from the lists.
+%              look up (ndi.ontology.getPrefixOntologyMappings, the
+%              prefixes ndi.ontology.lookup dispatches on), a cellstr; []
+%              when that list could not be read
+%   Nothing here asks an ontology anything: support is read from the list.
+%   A prefix did-schema knows but ndi-ontology-matlab does not map (its
+%   `placeholder`, which names nothing to look up) is unsupported.
 %
 %   unsupported is:
 %     false  the term names no ontology; or names EMPTY (empty-ontology,
 %            whose terms the relay files there); or names a prefix in
-%            `lookup` or in `known` (compared ignoring case, as
-%            ndi.ontology and ndi.v2.curiePrefixes compare them)
-%     true   the term names an ontology in neither list
-%     []     not measured: the lookup list was not read and the prefix is
-%            not one did-schema knows. A submission holding one is refused
-%            before it is sent (termSuggestionBody: `unsupported` must be
-%            true or false).
+%            `lookup` (compared ignoring case, as ndi.ontology.lookup
+%            compares it)
+%     true   the term names an ontology not in `lookup`
+%     []     not measured: the lookup list was not read. A submission
+%            holding one is refused before it is sent (termSuggestionBody:
+%            `unsupported` must be true or false).
 %
 %   See also ndi.v2.writer.suggestTerms, ndi.v2.writer.context.
 
@@ -39,10 +42,9 @@ lookupRead = iscell(lookup);
 if lookupRead
     lookup = lower(cellfun(@char, lookup, 'UniformOutput', false));
 end
-known = lower(cellfun(@char, prefixes.known, 'UniformOutput', false));
 for k = 1:numel(terms)
     ont = lower(strtrim(char(terms(k).ontology)));
-    if isempty(ont) || strcmp(ont, 'empty') || any(strcmp(ont, known))
+    if isempty(ont) || strcmp(ont, 'empty')
         terms(k).unsupported = false;
     elseif ~lookupRead
         terms(k).unsupported = [];
