@@ -1,8 +1,8 @@
 {
   "part": "nocloud",
-  "sha": "ef0dba78f11bdae44643fa8cad07a26bac8f3938",
-  "commit_time": 1798337824,
+  "sha": "a2d6a5e686a9be32c74e75158a428f92d6d01781",
+  "commit_time": 1798344458,
   "tests": 3812,
-  "failed": 1,
+  "failed": 0,
   "skipped": 142
 }
