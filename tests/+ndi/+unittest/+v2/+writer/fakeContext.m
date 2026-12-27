@@ -390,7 +390,7 @@ function r = dataBodyTerms()
 % (did-schema main schemas/registry/did_v2_term_registry.json), checked
 % like every other term ([dimension terms go through the term check])
 r = {'EMPTY:0000309', 'video frame'; 'NCIT:C32221', 'Body Part'; 'NCIT:C44465', 'Coordinate'; ...
-    'STATO:0000006', 'x-axis'; 'STATO:0000008', 'y-axis'};
+    'STATO:0000006', 'x-axis'; 'STATO:0000008', 'y-axis'; 'om:micrometre', 'micrometre'};
 end
 
 function r = pyramidTerms()

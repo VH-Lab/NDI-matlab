@@ -20,7 +20,7 @@ function d = sampledData(values, dimensions, varargin)
 %               of structs); each `n` is the array's extent there. Each
 %               `term` is checked as every term the writer writes is
 %               (registered, or staged with StagedTerms), as is each
-%               covariate's variable.
+%               covariate's variable and unit.
 %   'Covariates'  what is known along them, as did2.build.covariate makes
 %               them (e.g. the sample times, origin + spacing in seconds).
 %               A level carries them at its own resolution: an origin +

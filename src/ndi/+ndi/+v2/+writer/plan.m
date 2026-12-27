@@ -1559,8 +1559,8 @@ end
 % array and how it is laid out (ndi.v2.writer.sampledData): the statement
 % gets one `sampled_body` it owns, holding the array, with `external` true,
 % `data_type` the array's, and its value cell blank, as an @file row.
-% Each dimension's term and each covariate's variable (and its values,
-% when they are terms) is checked like a template cell's term
+% Each dimension's term and each covariate's variable, unit and values
+% (when they are terms) is checked like a template cell's term
 % ([dimension terms go through the term check], Jess Haley, 2026-12-27):
 % dataTerms, below.
 %
@@ -1883,9 +1883,12 @@ function [d, st] = dataTerms(st, i, d)
 % term ([every term is checked], Jess Haley, 2026-12-22; [dimension terms
 % go through the term check], Jess Haley, 2026-12-27): registered, or
 % staged by the call or listed open in the database, with the same
-% matches, staging and hints; an unknown one refuses the row. A checked
-% term is written as the registry has it. A blank term is left to
-% did2.build, which requires it. The covariate's unit is not checked here.
+% matches, staging and hints; an unknown one refuses the row. A
+% covariate's unit goes through the same check, as a template's unit cell
+% does (checkTerm against the term registry, which holds the units; its
+% source_unit is the source's own text, not a term). A checked term is
+% written as the registry has it. A blank term is left to did2.build,
+% which requires it.
 for k = 1:numel(d.dimensions)
     dim = d.dimensions{k};
     if ~isfield(dim, 'term')
@@ -1912,6 +1915,15 @@ for k = 1:numel(d.covariates)
         end
         if ~isempty(t)
             c.variable = t;
+        end
+    end
+    if isfield(c, 'unit') && ~isempty(c.unit)
+        [t, st, ok] = dataTerm(st, i, c.unit, sprintf('@data.covariates(%d).unit', k));
+        if ~ok
+            return;
+        end
+        if ~isempty(t)
+            c.unit = t;
         end
     end
     if isfield(c, 'term') && isstruct(c.term)

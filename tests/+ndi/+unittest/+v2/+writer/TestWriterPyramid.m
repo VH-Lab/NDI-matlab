@@ -455,6 +455,29 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
             testCase.verifyEqual(r.refusals(1).code, 'not in registry');
         end
 
+        function testACovariateUnitIsChecked(testCase)
+            % a covariate's unit goes through the same check as a
+            % template's unit cell ([dimension terms go through the term
+            % check], [every term is checked]): a registered unit passes,
+            % named alone it is written as the registry has it
+            cov = timeCovariate();
+            cov.unit = 'second';
+            d = ndi.v2.writer.sampledData((1:4)', {timeDimension(4)}, 'Covariates', {cov});
+            [r, w] = testCase.planCell(d);
+            testCase.verifyEmpty(r.refusals);
+            [~, full] = split(w.adds);
+            testCase.verifyEqual(full.covariates{1}.unit, struct('node', 'om:second-Time', 'name', 'second'));
+            % an unknown unit is refused, with the registered terms like it
+            cov.unit = struct('node', '', 'name', 'grams');
+            d = ndi.v2.writer.sampledData((1:4)', {timeDimension(4)}, 'Covariates', {cov});
+            [r, w] = testCase.planCell(d);
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+            testCase.verifyEqual(r.refusals(1).column, '@data.covariates(1).unit');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, '"gram" (om:gram, contains match)'), ...
+                r.refusals(1).sentence);
+            testCase.verifyEmpty(w.adds);
+        end
+
         function testAStagedDimensionTermIsStagedAndListed(testCase)
             % a staged label passes as {node: "", name: <label>} and is
             % listed for submission with the field and row that use it
