@@ -14,6 +14,10 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
         % containers.Map: a session folder's epoch files (joined) -> what the
         % migrated database holds for that epoch (see DATABASEEPOCHS)
         cached_database_epochs
+        % containers.Map: the epochs the database holds for this rig, with
+        % their files read from the database (see DATABASEHELDEPOCHS), by
+        % the epoch ids left out
+        cached_held_epochs
     end
 
     methods
@@ -119,6 +123,10 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             end
             if isempty(obj.cached_database_epochs)
                 obj.cached_database_epochs = containers.Map(...
+                    'KeyType', 'char', 'ValueType', 'any');
+            end
+            if isempty(obj.cached_held_epochs)
+                obj.cached_held_epochs = containers.Map(...
                     'KeyType', 'char', 'ValueType', 'any');
             end
         end % filenavigator()
@@ -239,6 +247,16 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             end
 
             if ndi.file.navigator.isingested(epochfiles)
+                % an ingested epoch the database holds with no
+                % ingestion_manifest (its files are its bodies,
+                % DATABASEHELDEPOCHS): its probe map was read with it
+                H = ndi_file_navigator_obj.lastHeldEpochs();
+                at = find(strcmp({H.epoch_id}, ...
+                    ndi.file.navigator.ingestedfiles_epochid(epochfiles)), 1);
+                if ~isempty(at) && H(at).ingested
+                    epochprobemap = H(at).probemap;
+                    return;
+                end
                 d = ndi_file_navigator_obj.getepochingesteddoc(epochfiles);
                 % Same untrusted-class-name check as the non-ingested branch
                 % below, which reaches ndi.epoch.epochset.param/getepochprobemap.
@@ -642,13 +660,36 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                 ndi_filenavigator_obj.add_cached_value('has_ingested_epoch', 'logical', ~isempty(d_ingested));
             end
 
+            % The class name is constant across the loop, so check it once here.
+            % feval alone cannot execute an arbitrary expression, but without this
+            % it would still instantiate whatever class an untrusted document named.
+            probemapClass = ndi_filenavigator_obj.epochprobemap_class;
+            ingested = struct('epoch_id', {}, 'files', {}, 'probemap', {}, 'vintage', {});
+            if ~isempty(d_ingested)
+                ndi.validators.mustBeClassnameOfType(probemapClass, 'ndi.epoch.epochprobemap');
+                % id, files and probe map of each, in either vintage
+                ingested = ndi.vintage.ingestedEpochs(ndi_filenavigator_obj.session, d_ingested, probemapClass);
+            end
+            epoch_id_ingested = {ingested.epoch_id};
+
+            % Step 3: the epochs the database holds, their files read from
+            % the database (DATABASEHELDEPOCHS; [an epoch's files are read
+            % from the database], Jess Haley, 2026-12-27). An epoch an
+            % ingestion_manifest lists is read from the manifest, as before.
+            held = ndi_filenavigator_obj.databaseHeldEpochs(epoch_id_ingested);
+            if ~isempty(held)
+                [epochfiles, epochprobemaps] = ndi_filenavigator_obj.withHeldEpochs( ...
+                    held, ingested, epochfiles_disk);
+                return;
+            end
+
             if isempty(d_ingested) % nothing ingested,
                 epochfiles = epochfiles_disk;
                 epochprobemaps = cell(numel(epochfiles),1);
                 return;
             end
 
-            % Step 3: reconcile epochs on disk and those that are ingested
+            % Step 4: reconcile epochs on disk and those that are ingested
 
             epoch_id_disk = {};
             % a migrated session folder's epochs, read from the database in
@@ -657,16 +698,6 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             for i=1:numel(epochfiles_disk)
                 epoch_id_disk{i} = ndi_filenavigator_obj.epochid(i,epochfiles_disk{i});
             end
-
-            % The class name is constant across the loop, so check it once here.
-            % feval alone cannot execute an arbitrary expression, but without this
-            % it would still instantiate whatever class an untrusted document named.
-            probemapClass = ndi_filenavigator_obj.epochprobemap_class;
-            ndi.validators.mustBeClassnameOfType(probemapClass, 'ndi.epoch.epochprobemap');
-
-            % id, files and probe map of each, in either vintage
-            ingested = ndi.vintage.ingestedEpochs(ndi_filenavigator_obj.session, d_ingested, probemapClass);
-            epoch_id_ingested = {ingested.epoch_id};
 
             [c,ia] = unique(cat(1,epoch_id_ingested(:),epoch_id_disk(:)));
 
@@ -683,6 +714,88 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             end
 
         end % selectfilegroups
+
+        function H = databaseHeldEpochs(ndi_filenavigator_obj, excludeEpochIds)
+            % DATABASEHELDEPOCHS - the epochs the database holds for this rig, files read from the database
+            %
+            % H = DATABASEHELDEPOCHS(NDI_FILENAVIGATOR_OBJ, EXCLUDEEPOCHIDS)
+            %
+            % Decided by Jess Haley, 2026-12-27, did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md [an epoch's files
+            % are read from the database] (VH-Lab/NDI-matlab#1498): for an
+            % epoch the database holds, NDI builds its file list from the
+            % database (epoch -> its time references -> the observations
+            % timed by them -> their bodies, sorted by file name); the folder
+            % scan with the rig's patterns stays only for epochs the
+            % database does not hold. The reader class is still chosen from
+            % the rig's epoch file format assertions (ndi.daq.statedRigs,
+            % unchanged).
+            %
+            % H is ndi.vintage.heldEpochs for this navigator's rig device
+            % (ACQUISITIONSYSTEMID), leaving out the epochs EXCLUDEEPOCHIDS
+            % (those an ingestion_manifest lists, read from it as before).
+            % A navigator that names no rig device (a v1 navigator, or one
+            % built from a v1 `filenavigator` document) holds none: its
+            % epochs are read as before. Each answer is kept for the life of
+            % this object, and each held epoch is also kept as
+            % DATABASEEPOCHS' answer for its file list, so EPOCHID and
+            % GETEPOCHPROBEMAP answer from the database without asking for
+            % its files again.
+            %
+            % See also ndi.vintage.heldEpochs, ndi.file.navigator/selectfilegroups.
+            if nargin < 2
+                excludeEpochIds = {};
+            end
+            H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, ...
+                'probemap', {}, 'staging', {});
+            deviceId = ndi_filenavigator_obj.acquisitionSystemId();
+            S = ndi_filenavigator_obj.session;
+            if isempty(deviceId) || ~isa(S, 'ndi.session') || ~ndi.daq.reader.isv2database(S)
+                ndi_filenavigator_obj.rememberHeld('last:', H);
+                return;
+            end
+            excludeEpochIds = sort(reshape(cellstr(excludeEpochIds), 1, []));
+            key = ['exclude:' strjoin(excludeEpochIds, char(10))];
+            cache = ndi_filenavigator_obj.cached_held_epochs;
+            if isa(cache, 'containers.Map') && isKey(cache, key)
+                H = cache(key);
+                ndi_filenavigator_obj.rememberHeld('last:', H);
+                return;
+            end
+            probemapClass = ndi_filenavigator_obj.epochprobemap_class;
+            ndi.validators.mustBeClassnameOfType(probemapClass, 'ndi.epoch.epochprobemap');
+            H = ndi.vintage.heldEpochs(S, deviceId, probemapClass, 'ExcludeEpochIds', excludeEpochIds);
+            ndi_filenavigator_obj.rememberHeld(key, H);
+            ndi_filenavigator_obj.rememberHeld('last:', H);
+            % DATABASEEPOCHS answers a held epoch's file list from it
+            dbCache = ndi_filenavigator_obj.cached_database_epochs;
+            if isa(dbCache, 'containers.Map')
+                for k = 1:numel(H)
+                    if H(k).ingested
+                        continue;   % an ingested list is never asked there
+                    end
+                    files = cellstr(H(k).files);
+                    dbCache(strjoin(files(:)', char(10))) = struct('found', true, ...
+                        'epoch_id', H(k).epoch_id, 'probemap', {H(k).probemap}, ...
+                        'epoch_doc_id', H(k).epoch_doc_id);
+                end
+            end
+        end % databaseHeldEpochs
+
+        function key = epochSortKey(ndi_filenavigator_obj, epochfiles, epoch_id) %#ok<INUSL>
+            % EPOCHSORTKEY - where an epoch goes in the epoch table, when the database holds epochs
+            %
+            % KEY = EPOCHSORTKEY(NDI_FILENAVIGATOR_OBJ, EPOCHFILES, EPOCH_ID)
+            %
+            % When the database holds some of this navigator's epochs
+            % (DATABASEHELDEPOCHS), the epochs it holds, those an
+            % ingestion_manifest lists and those found only on disk are put
+            % in one list ordered by KEY (a stable sort). Here KEY is the
+            % epoch id, the order the ingested and disk epochs were already
+            % put in (SELECTFILEGROUPS). ndi.file.navigator.stems orders by
+            % stem, as its folder scan does.
+            key = char(epoch_id);
+        end % epochSortKey
 
         function [fullpathfilenames, epochid] = getepochfiles(ndi_filenavigator_obj, epoch_number_or_id)
             % GETEPOCHFILES - Return the file paths for one recording epoch
@@ -940,6 +1053,76 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
     end % methods
 
     methods (Access = private)
+        function [epochfiles, epochprobemaps] = withHeldEpochs(obj, held, ingested, epochfiles_disk)
+            % WITHHELDEPOCHS - SELECTFILEGROUPS when the database holds epochs
+            %
+            % HELD (DATABASEHELDEPOCHS) are read from the database, INGESTED
+            % (ndi.vintage.ingestedEpochs, the ingestion_manifest shape and
+            % v1 epochfiles_ingested) from their documents, and a group
+            % EPOCHFILES_DISK found in the folder only when the database
+            % holds no epoch of that id: [an epoch's files are read from the
+            % database] keeps the folder scan for the epochs the database
+            % does not hold. Each id once (ingested first, then held, then
+            % disk), ordered by EPOCHSORTKEY.
+            heldIds = {held.epoch_id};
+            ingestedIds = {ingested.epoch_id};
+            entries = struct('files', {}, 'probemap', {}, 'epoch_id', {});
+            for k = 1:numel(ingested)
+                entries(end+1) = struct('files', {ingested(k).files}, ...
+                    'probemap', {ingested(k).probemap}, 'epoch_id', ingested(k).epoch_id); %#ok<AGROW>
+            end
+            for k = 1:numel(held)
+                if any(strcmp(ingestedIds, held(k).epoch_id))
+                    continue;
+                end
+                entries(end+1) = struct('files', {held(k).files}, ...
+                    'probemap', {held(k).probemap}, 'epoch_id', held(k).epoch_id); %#ok<AGROW>
+            end
+            % the folder's groups: the database's answer for each (a
+            % migrated folder epoch is found by its files' bodies,
+            % ndi.vintage.folderEpochs), then its id
+            obj.databaseEpochs(epochfiles_disk);
+            taken = [ingestedIds, heldIds];
+            for i = 1:numel(epochfiles_disk)
+                id = obj.epochid(i, epochfiles_disk{i});
+                if any(strcmp(taken, id))
+                    continue;   % the database holds it: read from there
+                end
+                taken{end+1} = id; %#ok<AGROW>
+                entries(end+1) = struct('files', {epochfiles_disk{i}}, ...
+                    'probemap', {[]}, 'epoch_id', id); %#ok<AGROW>
+            end
+            keys = cell(1, numel(entries));
+            for k = 1:numel(entries)
+                keys{k} = char(obj.epochSortKey(entries(k).files, entries(k).epoch_id));
+            end
+            [~, order] = sort(keys);   % stable
+            entries = entries(order);
+            epochfiles = reshape({entries.files}, [], 1);
+            epochprobemaps = reshape({entries.probemap}, [], 1);
+        end % withHeldEpochs
+
+        function H = lastHeldEpochs(obj)
+            % LASTHELDEPOCHS - what DATABASEHELDEPOCHS last answered (read once if never asked)
+            cache = obj.cached_held_epochs;
+            if ~isa(cache, 'containers.Map') || ~isKey(cache, 'last:')
+                obj.selectfilegroups();
+                cache = obj.cached_held_epochs;
+            end
+            if isa(cache, 'containers.Map') && isKey(cache, 'last:')
+                H = cache('last:');
+            else
+                H = obj.databaseHeldEpochs({});
+            end
+        end % lastHeldEpochs
+
+        function rememberHeld(obj, key, H)
+            cache = obj.cached_held_epochs;
+            if isa(cache, 'containers.Map')
+                cache(key) = H; %#ok<NASGU> a handle: kept on the object
+            end
+        end % rememberHeld
+
         function value = get_cached_value(obj, name, type)
             value = [];
             [cache, objectkey] = obj.getcache();
