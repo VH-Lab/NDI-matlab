@@ -160,6 +160,74 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEqual(unique({r.refusals.code}), {'duplicate'});
         end
 
+        function testAStatementKeyIncludesItsValueLink(testCase)
+            % [a statement key includes its conditions and value links]
+            % (Jess Haley, 2026-12-20): two rows the same but for the value
+            % document they link (`value_id`, an identifying edge
+            % ndi.v2.writer.kindSpec gives every statement) are two
+            % statements; the same link twice is one key
+            testCase.seedMiceAndSession();
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'mass', 'Variable', ...
+                struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
+            testCase.assertTrue(any(strcmp(obs.identifyingEdges, 'value_id')), ...
+                'value_id is not an identifying edge of a statement');
+            testCase.assertTrue(any(strcmp({obs.main.path}, 'value_id')), 'no value_id column');
+            v1 = testCase.seedValue('0123456789abcdef_0000000000000001');
+            v2 = testCase.seedValue('0123456789abcdef_0000000000000002');
+            cols = {'@row', 'entity', 'mass.source_numeric', 'mass.source_unit.name', 'frame', 'value_id'};
+            bw = sheet('main', cols, ...
+                {'w1', 'mouse_0001', 24.1, 'gram', 'session_2026_12_01', v1; ...
+                 'w2', 'mouse_0001', 24.1, 'gram', 'session_2026_12_01', v2});
+            [r, w] = testCase.plan(part('statements', obs, bw));
+            testCase.verifyEqual(r.rows(1).rows, 2, 'denominator first');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 2, 'a different value link is another statement');
+            testCase.assertNumElements(r.per_row, 2);
+            testCase.verifyNotEqual(r.per_row(1).id, r.per_row(2).id);
+            testCase.verifyEqual(edgeOf(w.adds{1}, 'value_id'), v1);
+            testCase.verifyEqual(edgeOf(w.adds{2}, 'value_id'), v2);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            % a re-run finds each by its own key
+            r = testCase.plan(part('statements', obs, bw));
+            testCase.verifyEqual(r.outcomes.unchanged, 2);
+            % the same link twice: one key, both rows refused
+            bw.cells{2, 6} = v1;
+            r = testCase.plan(part('statements', obs, bw));
+            testCase.verifyEqual(r.outcomes.refused, 2);
+            testCase.verifyEqual(unique({r.refusals.code}), {'duplicate'});
+        end
+
+        function testALocalIdentifierTwoEntitiesHoldIsRefusedAsAmbiguous(testCase)
+            % [v2 writer design] (Jess Haley, 2026-12-18): "an ambiguous or
+            % unresolved value is refused with its row number" (plan.m
+            % resolveLocal): two stored organisms with one local_identifier
+            % in the dataset's scope make a bare edge column ambiguous
+            testCase.seedMiceAndSession();
+            first = testCase.idOfLocal('mouse_0001');
+            testCase.assertNotEmpty(first);
+            twin = testCase.Store(first);
+            twin.id = '0123456789abcdef_00000000000000aa';
+            testCase.Store(twin.id) = twin;
+            alt = ndi.v2.writer.kindSpec('relation', 'alternative for');
+            rows = sheet('main', {'@row', 'child', 'parent', 'order'}, {'a1', 'mouse_0001', 'mouse_0002', 1});
+            r = testCase.plan(part('relations', alt, rows));
+            testCase.verifyEqual(r.rows(1).rows, 1, 'denominator first');
+            testCase.verifyEqual(r.outcomes.refused, 1);
+            testCase.verifyEqual(r.outcomes.create, 0);
+            testCase.assertNumElements(r.refusals, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'ambiguous');
+            testCase.verifyEqual(r.refusals(1).column, 'child');
+            testCase.verifyEqual(r.refusals(1).value, 'mouse_0001');
+            testCase.verifyEqual(r.refusals(1).row, 1, 'the refusal names its row');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, '2 entities have local_identifier "mouse_0001"'), ...
+                r.refusals(1).sentence);
+            % naming one of them by id is not ambiguous
+            rows = sheet('main', {'@row', 'child_id', 'parent', 'order'}, {'a1', first, 'mouse_0002', 1});
+            r = testCase.plan(part('relations', alt, rows));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 1);
+        end
+
         function testMiceInACohort(testCase)
             testCase.seedMiceAndSession();
             rel = ndi.v2.writer.kindSpec('relation', 'member of');
@@ -1143,6 +1211,15 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.assertEqual(b.relation.node, 'RO:0000056');
             b = testCase.Store(mem);
             testCase.assertEqual(b.relation.node, 'RO:0002350');
+        end
+
+        function id = seedValue(testCase, id)
+            % a standalone value document (a mass), stored as a commit would
+            testCase.Store(id) = struct('document_class', struct('class_name', 'mass', ...
+                'superclasses', struct('class_name', {'value', 'document'})), ...
+                'depends_on', struct('name', {}, 'document_id', {}), 'id', id, ...
+                'document_creation_timestamp', '2026-12-21T09:00:00.000Z', 'version', 1, ...
+                'mass', struct('grams', 24.1));
         end
 
         function id = idOfLocal(testCase, local)

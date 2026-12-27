@@ -25,9 +25,17 @@ classdef imageDocMaker < handle
             %       session = ndi.session.dir('/path/to/my/session');
             %       docMaker = ndi.setup.NDIMaker.imageDocMaker(session);
             %
+            %   A session whose database is v2 (ndi.session/writesV2) is refused
+            %   (NDI:NDIMaker:v2Session), naming the v2 call to use: the v1
+            %   makers are frozen (did-schema did_v2_go_forward_class_audit.md,
+            %   Jess Haley, 2026-12-18 [v2 writer design]).
             arguments
                 session {mustBeA(session,{'ndi.session.dir','ndi.database.dir'})}
             end
+            refuseV2Session(session, 'imageDocMaker', 'ontologyImage', ...
+                ['ndi.statement.create(session, T), the image as the row''s value, with T from ' ...
+                 'ndi.statement.template(direction, valueKind, ''Data'', true) (an @data array ' ...
+                 'writes a sampled_body) or an @file column (an opaque_body)']);
             obj.session = session;
         end % constructor imageDocMaker
         

@@ -41,6 +41,9 @@ classdef stimulusDocMaker < handle
             %       session = ndi.session.dir('/path/to/my/session');
             %       labName = 'labName';
             %       stimulusMaker = ndi.setup.NDIMaker.stimulusDocMaker(session, labName);
+            %
+            %   A session whose database is v2 (ndi.session/writesV2) is refused
+            %   (NDI:NDIMaker:v2Session), naming the v2 call to use.
             
             % Input argument validation
             arguments
@@ -48,6 +51,13 @@ classdef stimulusDocMaker < handle
                 labName (1,:) char
                 options.GetProbes (1,1) logical = false
             end
+
+            % A v2 session is refused, naming the v2 call: the v1 makers are
+            % frozen (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-18 [v2 writer design])
+            refuseV2Session(session, 'stimulusDocMaker', 'stimulus_bath and openminds_stimulus', ...
+                ['ndi.statement.create(session, T), a bath or a stimulation approach as a ' ...
+                 'manipulation statement, with T from ndi.statement.template(''manipulation'', valueKind)']);
 
             % Store the session object
             obj.session = session;

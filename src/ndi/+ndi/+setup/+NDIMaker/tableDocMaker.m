@@ -34,10 +34,19 @@ classdef tableDocMaker < handle
             %       session = ndi.session.dir('/path/to/my/session');
             %       labName = 'myLab';
             %       docMaker = ndi.setup.NDIMaker.tableDocMaker(session, labName);
+            %
+            %   A session whose database is v2 (ndi.session/writesV2) is refused
+            %   (NDI:NDIMaker:v2Session), naming the v2 call to use: the v1
+            %   makers are frozen (did-schema did_v2_go_forward_class_audit.md,
+            %   Jess Haley, 2026-12-18 [v2 writer design]).
             arguments
                 session {mustBeA(session,{'ndi.session.dir','ndi.database.dir'})}
                 labName (1,:) char
             end
+            refuseV2Session(session, 'tableDocMaker', 'ontologyTableRow', ...
+                ['ndi.statement.create(session, T), one statement per measured value, ' ...
+                 'with T from ndi.statement.template(direction, valueKind), or ' ...
+                 'ndi.v2.batch(session, parts) for entities, statements and relations in one call']);
             obj.session = session;
             % Construct the path to the lab-specific variable mapping dictionary file
             labFolder = fullfile(ndi.common.PathConstants.RootFolder,...

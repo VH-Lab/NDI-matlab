@@ -1184,16 +1184,27 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % from its own folder on its own holds only its own documents, so
             % the answer is the same as DATABASE_SEARCH's.
             %
+            % NDI_DOCUMENT_OBJ = DATABASE_SEARCH_WITH_DATASET(..., 'IncludeRetracted', true)
+            % also returns the matching documents that are retracted (a v2
+            % database's search leaves them out): the read a link follows
+            % (ndi.v2.getDocument), which shows a retracted target with its
+            % `retracted` true and its reason in `version_reason` ([v2 writer
+            % design], Jess Haley, 2026-12-18). A v1 database has no
+            % retractions, and its answer is unchanged.
+            %
             % See also: ndi.session/database_search, ndi.dataset/open_session
             arguments
                 ndi_session_obj (1,1) ndi.session
                 searchparameters {mustBeA(searchparameters,{'ndi.query','did.query'})}
+                options.IncludeRetracted (1,1) logical = false
             end
-            ndi_document_obj = ndi_session_obj.database.search(searchparameters);
+            ndi_document_obj = ndi.session.searchIn(ndi_session_obj.database, ...
+                searchparameters, options.IncludeRetracted);
             if ~isempty(ndi_session_obj.datasetDatabase)
                 % a linked session opened through its dataset: the dataset's
                 % own documents too, each once
-                more = ndi_session_obj.datasetDatabase.search(searchparameters);
+                more = ndi.session.searchIn(ndi_session_obj.datasetDatabase, ...
+                    searchparameters, options.IncludeRetracted);
                 have = cellfun(@(d) d.id(), ndi_document_obj, 'UniformOutput', false);
                 keep = ~ismember(cellfun(@(d) d.id(), more, 'UniformOutput', false), have);
                 ndi_document_obj = [reshape(ndi_document_obj, 1, []), reshape(more(keep), 1, [])];
@@ -2224,6 +2235,20 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             keep = ~ismember({more.doc_id}, {rows.doc_id});
             rows = [reshape(rows, 1, []), reshape(more(keep), 1, [])];
         end % rowsOnce()
+
+        function docs = searchIn(db, searchparameters, includeRetracted)
+            % SEARCHIN - DB's search, with retracted documents when INCLUDERETRACTED
+            %
+            % DOCS = ndi.session.searchIn(DB, Q, INCLUDERETRACTED): DB.search(Q),
+            % or, when INCLUDERETRACTED is true and DB is a v2 database
+            % (did2sqlite), DB.searchIncludingRetracted(Q). Another database
+            % keeps no retractions and is searched as usual.
+            if includeRetracted && isa(db, 'ndi.database.implementations.database.did2sqlite')
+                docs = db.searchIncludingRetracted(searchparameters);
+            else
+                docs = db.search(searchparameters);
+            end
+        end % searchIn()
 
         function doc = readIdIn(db, id, sid, anySession)
             % READIDIN - DATABASE_READ_ID's read in one v2 database (did2sqlite)

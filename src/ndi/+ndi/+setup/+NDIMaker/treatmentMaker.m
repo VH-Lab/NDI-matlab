@@ -41,12 +41,22 @@ classdef treatmentMaker < handle
             %       report (struct) - A structure detailing which rows were processed successfully
             %                         and which failed.
             %
+            %   A session whose database is v2 (ndi.session/writesV2) is refused
+            %   (NDI:NDIMaker:v2Session), with doAdd true or false, naming the
+            %   v2 call to use: treatments and measurements are statements
+            %   written through the statement template (did-schema
+            %   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-18
+            %   [v2 writer design]).
+            %
             arguments
                 obj (1,1) ndi.setup.NDIMaker.treatmentMaker
                 S (1,1) ndi.session
                 treatmentTable table
                 options.doAdd (1,1) logical = true
             end
+            refuseV2Session(S, 'treatmentMaker', 'treatment, measurement, treatment_transfer, treatment_drug and virus_injection', ...
+                ['ndi.statement.create(S, T), each treatment a manipulation statement and each ' ...
+                 'measurement an observation, with T from ndi.statement.template(direction, valueKind)']);
             created_docs = {};
             report.success = logical([]);
             report.errors = {};

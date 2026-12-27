@@ -8,7 +8,13 @@ function docs = getDocuments(container, ids, cache)
 %   documents found are also stored in it under 'doc:<id>', and ids already
 %   there are not searched again.
 %
-%   See also ndi.v2.getDocument, ndi.v2.timesOf.
+%   As ndi.v2.getDocument, this is the read a link follows: an id a search
+%   does not find is looked for again among the retracted documents, and a
+%   retracted one is returned with its `retracted` true and its reason in
+%   `version_reason` ([v2 writer design], Jess Haley, 2026-12-18: "shown
+%   with their reason when a link reaches one").
+%
+%   See also ndi.v2.getDocument, ndi.v2.retraction, ndi.v2.timesOf.
 
 arguments
     container
@@ -39,6 +45,13 @@ for c = 1:200:numel(todo)
     found = container.database_search(qs{1});
     if numel(found) < numel(part) && isa(container, 'ndi.session')
         found = container.database_search_with_dataset(qs{1});
+    end
+    if numel(found) < numel(part)
+        % some ids not found by a search: a retracted target is still shown
+        more = ndi.v2.searchIncludingRetracted(container, qs{1});
+        if ~isempty(more)
+            found = more;
+        end
     end
     for i = 1:numel(found)
         p = ndi.v2.props(found{i});
