@@ -38,8 +38,6 @@ function spec = kindSpec(kind, varargin)
 %     identifyingEdges     the value kind's own edges ([a statement key
 %                          includes its conditions and value links])
 %     datasetKeyed         an entity template whose type is keyed by dataset
-%     inputsOrdered        a statement whose `input_id` edge declares
-%                          `ordered` true (its order is part of the key)
 %
 %   An entity type is keyed by dataset + local_identifier when it is an
 %   organism, a session, or a dataset-level kind
@@ -57,9 +55,10 @@ function spec = kindSpec(kind, varargin)
 %
 %   A calculation statement (its chain includes `calculation`) is keyed by
 %   its inputs and its method's parameters too ([a calculation key includes
-%   its inputs and parameters], Jess Haley, 2026-12-27): SPEC.inputsOrdered
-%   is the `ordered` of the chain's `input_id` edge (false: the inputs are
-%   a set in the key; true: a sequence).
+%   its inputs and parameters], Jess Haley, 2026-12-27), its inputs in the
+%   order given ([calculation inputs are ordered], Jess Haley, 2026-12-27;
+%   ndi.v2.writer.plan keyOf). The key does not read the `ordered` the
+%   schema declares on `input_id`, so either declaration keys the same.
 %
 %   Builder's choice: `data_type`, `source_data_type` and `external` are
 %   derived (left out).
@@ -89,7 +88,7 @@ p.parse(kind, varargin{:});
 a = p.Results;
 spec = struct('kind', char(kind), 'className', '', 'valueKind', '', 'chain', {{}}, ...
     'main', [], 'lists', [], 'fixed', struct('path', {}, 'value', {}), 'valueCell', '', 'valueCellKind', '', ...
-    'identifyingEdges', {{}}, 'datasetKeyed', false, 'inputsOrdered', false);
+    'identifyingEdges', {{}}, 'datasetKeyed', false);
 copts = struct('valueFields', @(t) valueFields(c, t));
 switch spec.kind
     case 'entity'
@@ -145,14 +144,6 @@ for k = 1:numel(spec.chain)
     fields = [fields, asCell(fieldOr(s, 'fields'))]; %#ok<AGROW>
     own = asCell(fieldOr(s, 'depends_on'));
     edges = [edges, own]; %#ok<AGROW>
-    for e = 1:numel(own)
-        % the input edge's `ordered`; the chain is root-first, so a
-        % subclass's own declaration, read later, wins
-        if strcmp(char(own{e}.name), 'input_id')
-            spec.inputsOrdered = isfield(own{e}, 'ordered') && ~isempty(own{e}.ordered) ...
-                && logical(own{e}.ordered);
-        end
-    end
     if ~isempty(spec.valueKind) && any(strcmp(spec.chain{k}, c.documentChain(spec.valueKind)))
         spec.identifyingEdges = [spec.identifyingEdges, cellfun(@(e) char(e.name), own, 'UniformOutput', false)];
     end
