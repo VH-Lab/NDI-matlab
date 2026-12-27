@@ -9,7 +9,8 @@ classdef TestCuriePrefixSpelling < matlab.unittest.TestCase
 %   match a prefix by key, spelling or synonym, ignoring case; registry keys
 %   stay the lowercase Bioregistry prefixes."
 %
-%   Covers ndi.v2.curiePrefixes / curieKey / curieSpelling / curieForms,
+%   Covers ndi.v2.curiePrefixes / curieKey / curieSpelling / curieForms /
+%   prefixSpelling,
 %   ndi.v2.matchTerm and ndi.setup.V2.curie over a registry written here in
 %   the V_eta shape, and the Haley spec's strain nodes. One test reads the
 %   schema on DID_SCHEMA_PATH and is filtered when that schema predates the
@@ -71,6 +72,32 @@ classdef TestCuriePrefixSpelling < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.curieSpelling('cellosaurus:0030', ix), 'RRID:CVCL_0030');
             testCase.verifyEqual(ndi.v2.curieSpelling('ZZZ:1', ix), 'ZZZ:1', ...
                 'a writer does not invent a spelling');
+        end
+
+        function testAPrefixAloneIsSpelled(testCase)
+            % ndi.v2.prefixSpelling: the prefix without a local id, as the
+            % v2 writer spells a staged term's ontology before it checks
+            % and looks it up ([lookups for every prefix did-schema knows],
+            % Jess Haley, 2026-12-26; ndi.v2.writer.markUnsupported)
+            ix = testCase.Index;
+            for c = {'taxonomy', 'NCBIT', 'ncbitaxon', 'NCBITaxon'}
+                testCase.verifyEqual(ndi.v2.prefixSpelling(c{1}, ix), 'NCBITaxon', c{1});
+            end
+            testCase.verifyEqual(ndi.v2.prefixSpelling('pubmed', ix), 'PMID');
+            testCase.verifyEqual(ndi.v2.prefixSpelling(' medline ', ix), 'PMID', 'trimmed, ignoring case');
+            testCase.verifyEqual(ndi.v2.prefixSpelling('cellosaurus', ix), 'RRID', ...
+                'an entry written as another is spelled as that one');
+            testCase.verifyEqual(ndi.v2.prefixSpelling('CVCL', ix), 'RRID');
+            testCase.verifyEqual(ndi.v2.prefixSpelling('WBStrain', ix), 'WormBase', 'a legacy prefix');
+            testCase.verifyEqual(ndi.v2.prefixSpelling('ZZZ', ix), 'ZZZ', ...
+                'an unknown prefix stays as written');
+            testCase.verifyEqual(ndi.v2.prefixSpelling('', ix), '');
+            testCase.verifyEqual(ndi.v2.prefixSpelling('NCBIT:6239', ix), 'NCBIT:6239', ...
+                'a CURIE is not a prefix: unchanged');
+            unread = ndi.v2.curiePrefixes('');
+            testCase.verifyEqual(unread.names.Count, 0, 'denominator: no registry read');
+            testCase.verifyEqual(ndi.v2.prefixSpelling('taxonomy', unread), 'taxonomy', ...
+                'no list read: the prefix as written');
         end
 
         function testEveryFormOfANodeIsAskedFor(testCase)

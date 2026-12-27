@@ -37,7 +37,11 @@ function sub = suggestTerms(where)
 %     ontology_lists  what `unsupported` (below) was decided from:
 %                   `lookup`, how many prefixes ndi-ontology-matlab's
 %                   ontology list holds (NaN, not measured, when it could
-%                   not be read, with the reason in `lookup_message`)
+%                   not be read, with the reason in `lookup_message`), and
+%                   `spelling_names`, how many prefix names did-schema's
+%                   CURIE_lookups_meta.json gives to spell a staged
+%                   ontology before it is checked (0 with no schema: each
+%                   ontology is then checked as written)
 %   Each entry of `terms`:
 %     label, definition, ontology, node   as staged ('' when not given)
 %     staged_by, staged_at                who staged it, and when
@@ -55,7 +59,9 @@ function sub = suggestTerms(where)
 %                   (empty when none does)
 %     similar       registered terms like it (ndi.v2.writer.similarTerms)
 %     unsupported   true when its ontology is one NDI cannot look up: not
-%                   in ndi-ontology-matlab's list, so the relay files "add
+%                   in ndi-ontology-matlab's list under the prefix
+%                   did-schema spells it as (a synonym such as `taxon` is
+%                   checked as `NCBITaxon`), so the relay files "add
 %                   a lookup for <ontology>" ([an unsupported ontology
 %                   files a lookup issue], Jess Haley, 2026-12-21; [lookups
 %                   for every prefix did-schema knows], Jess Haley,
@@ -130,7 +136,12 @@ nLookup = NaN;
 if iscell(prefixes.lookup)
     nLookup = numel(prefixes.lookup);
 end
-sub.ontology_lists = struct('lookup', nLookup, 'lookup_message', prefixes.lookupMessage);
+nNames = 0;
+if isfield(prefixes, 'spellingNames')
+    nNames = prefixes.spellingNames;
+end
+sub.ontology_lists = struct('lookup', nLookup, 'lookup_message', prefixes.lookupMessage, ...
+    'spelling_names', nNames);
 sub.bindings = bindingsOf(ctx, db, use);
 end
 

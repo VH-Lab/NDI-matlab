@@ -7,7 +7,8 @@ function [sub, submitted] = suggestTerms(where, options)
 %   and node, the fields that use it, how many current documents use it, an
 %   example, the registered terms like it, and `unsupported`, true when
 %   its ontology is one NDI cannot look up (no lookup in
-%   ndi-ontology-matlab), so the relay files a lookup issue ([an
+%   ndi-ontology-matlab under the prefix did-schema spells it as), so the
+%   relay files a lookup issue ([an
 %   unsupported ontology files a lookup issue], Jess Haley, 2026-12-21;
 %   [lookups for every prefix did-schema knows], Jess Haley, 2026-12-26;
 %   ndi.v2.writer.markUnsupported). It writes nothing. The

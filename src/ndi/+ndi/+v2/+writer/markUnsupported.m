@@ -21,16 +21,25 @@ function terms = markUnsupported(terms, prefixes)
 %              look up (ndi.ontology.getPrefixOntologyMappings, the
 %              prefixes ndi.ontology.lookup dispatches on), a cellstr; []
 %              when that list could not be read
+%     spelling (optional) a function handle, ONT -> the prefix did-schema
+%              writes ONT as (ndi.v2.prefixSpelling with the schema's
+%              CURIE_lookups_meta.json: a synonym such as 'taxon' or
+%              'cellosaurus' becomes 'NCBITaxon' or 'RRID'; an unknown
+%              prefix, or no list read, stays as written). Each term's
+%              ontology is checked under that spelling, the one
+%              CTX.ontologyLookup looks it up under. Without the field the
+%              ontology is checked as written.
 %   Nothing here asks an ontology anything: support is read from the list.
-%   A prefix did-schema knows but ndi-ontology-matlab does not map (its
-%   `placeholder`, which names nothing to look up) is unsupported.
+%   A prefix did-schema knows but ndi-ontology-matlab does not map under
+%   any name (its `placeholder`, which names nothing to look up) is
+%   unsupported.
 %
 %   unsupported is:
 %     false  the term names no ontology; or names EMPTY (empty-ontology,
-%            whose terms the relay files there); or names a prefix in
-%            `lookup` (compared ignoring case, as ndi.ontology.lookup
-%            compares it)
-%     true   the term names an ontology not in `lookup`
+%            whose terms the relay files there); or names a prefix whose
+%            spelling is in `lookup` (compared ignoring case, as
+%            ndi.ontology.lookup compares it)
+%     true   the term names an ontology whose spelling is not in `lookup`
 %     []     not measured: the lookup list was not read. A submission
 %            holding one is refused before it is sent (termSuggestionBody:
 %            `unsupported` must be true or false).
@@ -42,8 +51,16 @@ lookupRead = iscell(lookup);
 if lookupRead
     lookup = lower(cellfun(@char, lookup, 'UniformOutput', false));
 end
+spell = @(o) o;
+if isfield(prefixes, 'spelling') && isa(prefixes.spelling, 'function_handle')
+    spell = prefixes.spelling;
+end
 for k = 1:numel(terms)
-    ont = lower(strtrim(char(terms(k).ontology)));
+    ont = strtrim(char(terms(k).ontology));
+    if ~isempty(ont)
+        ont = char(spell(ont));
+    end
+    ont = lower(strtrim(ont));
     if isempty(ont) || strcmp(ont, 'empty')
         terms(k).unsupported = false;
     elseif ~lookupRead
