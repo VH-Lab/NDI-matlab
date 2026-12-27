@@ -10,8 +10,12 @@ classdef TestV1MakersRefuseV2 < matlab.unittest.TestCase
 %   (given their session when made) and treatmentMaker/addTreatmentsFromTable
 %   error with NDI:NDIMaker:v2Session on a session whose database is v2, the
 %   message naming ndi.statement.create; on a v1 session they are made and
-%   run as before. subjectMaker already writes v2 into a v2 session
-%   (TestMakersGivenSessionV2) and is not refused.
+%   run as before. treatmentMaker refuses with doAdd false too. sessionMaker
+%   with Overwrite refuses to erase an existing v2 session
+%   (NDI:NDIMaker:v2SessionOverwrite), before erasing anything; a v1 session
+%   with Overwrite is erased and recreated as before. subjectMaker already
+%   writes v2 into a v2 session (TestMakersGivenSessionV2) and is not
+%   refused.
 %
 %   Filtered (never passed) when DID-matlab's did2 database is missing.
 
@@ -57,6 +61,40 @@ classdef TestV1MakersRefuseV2 < matlab.unittest.TestCase
             testCase.verifyRefused(@() maker.addTreatmentsFromTable(S, T), 'treatmentMaker');
             % building the v1 documents without adding them is refused too
             testCase.verifyRefused(@() maker.addTreatmentsFromTable(S, T, 'doAdd', false), 'treatmentMaker');
+        end
+
+        function testSessionMakerOverwriteRefusesAV2Session(testCase)
+            S = testCase.v2Session();
+            sid = char(S.id());
+            [~, folder] = fileparts(S.getpath());
+            T = table({'ref2'}, {folder}, 'VariableNames', {'SessionRef', 'SessionPath'});
+            try
+                ndi.setup.NDIMaker.sessionMaker(testCase.Dir, T, 'Overwrite', true);
+                testCase.verifyFail('sessionMaker with Overwrite erased a v2 session without an error');
+            catch ME
+                testCase.verifyEqual(ME.identifier, 'NDI:NDIMaker:v2SessionOverwrite', ME.message);
+                testCase.verifySubstring(ME.message, 'removed deliberately');
+                testCase.verifySubstring(ME.message, sid);
+            end
+            % nothing was erased: the folder still opens as the same v2 session
+            again = ndi.session.dir(S.getpath());
+            testCase.verifyTrue(again.writesV2(), 'the v2 database was replaced');
+            testCase.verifyEqual(char(again.id()), sid);
+            % without Overwrite the v2 session is opened, as before
+            sm = ndi.setup.NDIMaker.sessionMaker(testCase.Dir, T);
+            testCase.verifyEqual(char(sm.sessions{1}.id()), sid);
+        end
+
+        function testSessionMakerOverwriteStillRecreatesAV1Session(testCase)
+            S = testCase.v1Session();
+            sid = char(S.id());
+            [~, folder] = fileparts(S.getpath());
+            T = table({'ref1'}, {folder}, 'VariableNames', {'SessionRef', 'SessionPath'});
+            sm = ndi.setup.NDIMaker.sessionMaker(testCase.Dir, T, 'Overwrite', true);
+            testCase.assertNumElements(sm.sessions, 1);
+            testCase.verifyFalse(sm.sessions{1}.writesV2());
+            testCase.verifyNotEqual(char(sm.sessions{1}.id()), sid, ...
+                'Overwrite did not erase and recreate the v1 session');
         end
 
         function testTheMakersStillTakeAV1Session(testCase)

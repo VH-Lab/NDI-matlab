@@ -41,6 +41,16 @@ classdef sessionMaker < handle % Using handle class for reference behavior (obje
             %
             %   Output Arguments:
             %       obj (sessionMaker)  - The constructed sessionMaker object.
+            %
+            %   With Overwrite true, an existing session whose database is v2
+            %   (ndi.session/writesV2) is refused (NDI:NDIMaker:v2SessionOverwrite)
+            %   before any session is erased: Overwrite would erase the v2
+            %   database and recreate the session as v1. A v2 session is removed
+            %   deliberately, never by a v1 maker (did-schema
+            %   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-18
+            %   [v2 writer design]: the v1 makers are frozen and refuse to
+            %   write into a v2 dataset). A v1 session is erased and recreated
+            %   as before.
             % Input argument validation using the arguments block
             arguments
                 path (1,:) char {mustBeFolder}
@@ -72,6 +82,26 @@ classdef sessionMaker < handle % Using handle class for reference behavior (obje
             obj.tableInd = nan(height(variableTable),1);
             % For the valid rows, assign the index from tableInd_map, which maps to the unique session index
             obj.tableInd(validInd) = tableInd_map;
+            % --- Refuse to overwrite a v2 session (checked before any erase) ---
+            if options.Overwrite
+                for i = 1:numel(sessionRefs)
+                    sessionPath = fullfile(path, variableTable.SessionPath{firstOccurrenceInd(i)});
+                    if ndi.session.dir.exists(sessionPath)
+                        existing = ndi.session.dir(sessionPath);
+                        if existing.writesV2()
+                            error('NDI:NDIMaker:v2SessionOverwrite', ...
+                                ['ndi.setup.NDIMaker.sessionMaker with Overwrite would erase the v2 ' ...
+                                 'session at %s (session %s) and recreate it as a v1 session: the ' ...
+                                 'v1 makers are frozen and do not write into a v2 dataset or session ' ...
+                                 '([v2 writer design], 2026-12-18). Nothing was erased. A v2 session ' ...
+                                 'must be removed deliberately, outside the makers, before its folder ' ...
+                                 'is used again; or open it without Overwrite.'], ...
+                                sessionPath, char(existing.id()));
+                        end
+                    end
+                end
+            end
+
             % --- Create or Load NDI Session Objects ---
             obj.sessions = cell(size(sessionRefs)); % Preallocate cell array for ndi.session.dir objects
             for i = 1:numel(sessionRefs) % Iterate through unique sessions
