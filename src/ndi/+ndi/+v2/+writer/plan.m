@@ -30,8 +30,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %   and of 2026-12-27: [recording epochs are keyed by session] (an epoch is
 %   keyed by its session + local_identifier, and its `session` column
 %   writes its isPartOf that session) and [a calculation key includes its
-%   inputs and parameters] (a calculation's key adds its `input_id` set and
-%   its method's parameters; keyOf).
+%   inputs and parameters] (a calculation's key adds its `input_id` targets
+%   and its method's parameters; keyOf) and [calculation inputs are
+%   ordered] (those targets in the order given, not sorted).
 %
 %   It is plain code: no database, schema cache, table or MATLAB object is
 %   touched here. Everything outside comes through CTX, so the same stages
@@ -1405,7 +1406,7 @@ function key = keyOf(body, spec)
 % the natural key of a statement or relation, read from a built or stored
 % body (spec section 4; [a statement key includes its conditions and value
 % links]; [order is never part of a relation key]; [a calculation key
-% includes its inputs and parameters])
+% includes its inputs and parameters]; [calculation inputs are ordered])
 key = struct('classes', {sort(bodyChain(body))});
 switch spec.kind
     case 'statement'
@@ -1445,15 +1446,14 @@ switch spec.kind
             % [a calculation key includes its inputs and parameters] (Jess
             % Haley, 2026-12-27): two calculations of one variable about
             % one entity that differ in what they were computed from, or in
-            % a setting of the method, are two documents. The inputs are a
-            % set (sorted, each once) unless the class declares its
-            % `input_id` ordered; the parameters are the inline method's
-            % `parameters` entries, each in canonical JSON, order-insensitive.
-            inputs = edgeTargets(body, 'input_id');
-            if ~(isfield(spec, 'inputsOrdered') && ~isempty(spec.inputsOrdered) && spec.inputsOrdered)
-                inputs = reshape(unique(inputs), 1, []);
-            end
-            key.inputs = inputs;
+            % a setting of the method, are two documents. The inputs are
+            % keyed in the order given, not sorted ([calculation inputs are
+            % ordered], Jess Haley, 2026-12-27): "A minus B" and "B minus A"
+            % are two calculations. The `ordered` the schema declares on
+            % `input_id` is not read, so either declaration keys the same.
+            % The parameters are the inline method's `parameters` entries,
+            % each in canonical JSON, order-insensitive.
+            key.inputs = edgeTargets(body, 'input_id');
             key.parameters = methodParameters(body);
         end
     case 'relation'

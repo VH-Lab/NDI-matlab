@@ -25,8 +25,11 @@ classdef TestWriterPlan < matlab.unittest.TestCase
 %   epochs are keyed by session] and [a calculation key includes its inputs
 %   and parameters] (Jess Haley, 2026-12-27): an epoch is keyed by its
 %   session + local_identifier and its session column writes its isPartOf
-%   that session; a calculation's key adds its input set and its method's
-%   parameters.
+%   that session; a calculation's key adds its inputs and its method's
+%   parameters. [Calculation inputs are ordered] (Jess Haley, 2026-12-27):
+%   the inputs are keyed in the order given, so {a, b} and {b, a} are two
+%   calculations, whether the schema declares `input_id` ordered or not
+%   (the test runs on a copy of the loaded schema with each declaration).
 %
 %   Staged terms (spec section 10): a term the registry does not hold
 %   passes only when the call stages it, is written as {node: "", name:
@@ -1198,14 +1201,16 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             % [a calculation key includes its inputs and parameters] (Jess
             % Haley, 2026-12-27): two calculations of one variable about one
             % entity that differ only in their inputs, or only in a method
-            % parameter, are two documents; the same inputs (in any order)
-            % and parameters (in any order) are one
+            % parameter, are two documents; the same inputs in the same
+            % order, and the same parameters (in any order), are one. The
+            % inputs' order is part of the key ([calculation inputs are
+            % ordered], 2026-12-27; on both declarations of `input_id`:
+            % testACalculationKeyUsesItsInputsInTheirGivenOrder)
             testCase.seedMiceAndSession();
             a = testCase.seedStatement('0123456789abcdef_00000000000000a1');
             b = testCase.seedStatement('0123456789abcdef_00000000000000b2');
             calc = ndi.v2.writer.kindSpec('statement', 'calculation', 'mass', 'Variable', ...
                 struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
-            testCase.verifyFalse(calc.inputsOrdered, 'calculation declares input_id ordered: false');
             staged = struct('variable', 'Body Weight', 'class', 'calculation');
             cols = {'@row', 'entity', 'mass.source_numeric', 'mass.source_unit.name', 'input_id'};
             % only the inputs differ: two documents
@@ -1218,11 +1223,19 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             [r, w] = testCase.plan(part('calcs', calc, rows), 'StagedBindings', staged);
             testCase.verifyEqual(r.outcomes.unchanged, 2, 'each found again by its own inputs');
             testCase.verifyEmpty(w.adds);
-            % the inputs are a set: {a, b} and {b, a} are one key
+            % the inputs are ordered: {a, b} and {b, a} are two keys, and
+            % neither is {a} or {b} alone ([calculation inputs are ordered])
             two = sheet('main', cols, {'s1', 'mouse_0001', 24.1, 'gram', a; 's2', 'mouse_0001', 24.1, 'gram', b});
             more = sheet('input_id', {'@row', '@index', 'input_id'}, {'s1', 2, b; 's2', 2, a});
             r = testCase.plan(part('calcs', calc, [two more]), 'StagedBindings', staged);
-            testCase.verifyEqual(r.outcomes.refused, 2, 'the same input set twice is one key');
+            testCase.verifyEmpty(r.refusals, 'the same inputs in two orders are not a duplicate');
+            testCase.verifyEqual(r.outcomes.create, 2, 'each order is another calculation');
+            testCase.verifyNotEqual(r.per_row(1).id, r.per_row(2).id);
+            % the same order twice in one call is one key
+            dup = sheet('main', cols, {'d1', 'mouse_0001', 24.1, 'gram', a; 'd2', 'mouse_0001', 24.1, 'gram', a});
+            dmore = sheet('input_id', {'@row', '@index', 'input_id'}, {'d1', 2, b; 'd2', 2, b});
+            r = testCase.plan(part('calcs', calc, [dup dmore]), 'StagedBindings', staged);
+            testCase.verifyEqual(r.outcomes.refused, 2, 'the same inputs in the same order twice is one key');
             testCase.verifyEqual(unique({r.refusals.code}), {'duplicate'});
             % only a method parameter differs: two documents
             pcols = {'@row', 'entity', 'mass.source_numeric', 'mass.source_unit.name', 'input_id'};
@@ -1255,6 +1268,59 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.assertNotEmpty(w.adds);
             testCase.assertNotEmpty(w2.adds);
             testCase.verifyEqual(w2.adds{1}.id, w.adds{1}.id, 'one key in either order');
+        end
+
+        function testACalculationKeyUsesItsInputsInTheirGivenOrder(testCase)
+            % [calculation inputs are ordered] (Jess Haley, 2026-12-27): a
+            % calculation's key uses its `input_id` in the order given, so
+            % "A minus B" and "B minus A" are two calculations, and each is
+            % found again, unchanged, on a re-run. The writer keys by the
+            % given order whatever the schema declares: the case runs on a
+            % copy of the loaded schema set with `input_id` declared
+            % `ordered: false` and again with `ordered: true` (did-schema
+            % main declares false until Waltham-Data-Science/did-schema#666).
+            src = did2.schema.cache.shared().schemaPath;
+            testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
+            declarations = [false true];
+            fprintf('input_id declarations checked: %d\n', numel(declarations));
+            for declared = declarations
+                tmp = tempname;
+                mkdir(tmp);
+                testCase.addTeardown(@() rmdir(tmp, 's'));
+                did2.schema.cache.copySchemaSet(src, tmp);
+                declareInputsOrdered(ndi.v2.schemaFile(tmp, 'calculation.json'), declared);
+                did2.schema.cache.setSchemaPath(tmp);
+                testCase.assertEqual(inputsDeclaredOrdered(did2.schema.cache.shared()), declared, ...
+                    'the copy declares input_id as this case asks');
+                label = sprintf(' (input_id declared ordered: %d)', declared);
+                [testCase.Ctx, testCase.Store] = ndi.unittest.v2.writer.fakeContext();
+                testCase.seedMiceAndSession();
+                a = testCase.seedStatement('0123456789abcdef_00000000000000a1');
+                b = testCase.seedStatement('0123456789abcdef_00000000000000b2');
+                calc = ndi.v2.writer.kindSpec('statement', 'calculation', 'mass', 'Variable', ...
+                    struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
+                staged = struct('variable', 'Body Weight', 'class', 'calculation');
+                cols = {'@row', 'entity', 'mass.source_numeric', 'mass.source_unit.name', 'input_id'};
+                main = sheet('main', cols, {'ab', 'mouse_0001', 24.1, 'gram', a; 'ba', 'mouse_0001', 24.1, 'gram', b});
+                more = sheet('input_id', {'@row', '@index', 'input_id'}, {'ab', 2, b; 'ba', 2, a});
+                [r, w] = testCase.plan(part('calcs', calc, [main more]), 'StagedBindings', staged);
+                testCase.verifyEmpty(r.refusals, ['swapped inputs are not a duplicate' label]);
+                testCase.verifyEqual(r.outcomes.create, 2, ['swapped inputs: two calculations' label]);
+                testCase.verifyNotEqual(r.per_row(1).id, r.per_row(2).id, ['two ids' label]);
+                % each document keeps its inputs in the order given
+                byId = containers.Map(cellfun(@(x) x.id, w.adds, 'UniformOutput', false), w.adds);
+                testCase.assertTrue(isKey(byId, r.per_row(1).id) && isKey(byId, r.per_row(2).id), ...
+                    ['both calculations are written' label]);
+                testCase.verifyEqual(edgesOf(byId(r.per_row(1).id), 'input_id'), {a, b}, ['A then B' label]);
+                testCase.verifyEqual(edgesOf(byId(r.per_row(2).id), 'input_id'), {b, a}, ['B then A' label]);
+                ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+                % the same order again: each found by its own key, unchanged
+                [r2, w2] = testCase.plan(part('calcs', calc, [main more]), 'StagedBindings', staged);
+                testCase.verifyEmpty(r2.refusals, ['re-run' label]);
+                testCase.verifyEqual(r2.outcomes.unchanged, 2, ['the same order is unchanged on a re-run' label]);
+                testCase.verifyEqual({r2.per_row.id}, {r.per_row.id}, ['the same ids on a re-run' label]);
+                testCase.verifyEmpty(w2.adds, ['nothing written on a re-run' label]);
+            end
         end
 
         function testAGroupIsPlacedByItsMembers(testCase)
@@ -1602,6 +1668,55 @@ id = '';
 for k = 1:numel(b.depends_on)
     if strcmp(b.depends_on(k).name, name)
         id = b.depends_on(k).document_id;
+    end
+end
+end
+
+function ids = edgesOf(b, name)
+% every target of edge NAME of body B, in the order the body holds them
+ids = {};
+d = b.depends_on;
+if iscell(d)
+    d = [d{:}];
+end
+for k = 1:numel(d)
+    if strcmp(char(d(k).name), name)
+        ids{end+1} = char(d(k).document_id); %#ok<AGROW>
+    end
+end
+end
+
+function declareInputsOrdered(file, tf)
+% set the `ordered` of calculation.json's `input_id` edge to TF (a text edit
+% of its one `"ordered": true|false`; the file must hold exactly one), so a
+% test runs on either declaration whatever did-schema main holds
+txt = fileread(file);
+pat = '"ordered":\s*(true|false)';
+n = numel(regexp(txt, pat, 'match'));
+if n ~= 1
+    error('TestWriterPlan:anchor', '%s holds %d "ordered" declarations, not 1', file, n);
+end
+words = {'false', 'true'};
+txt = regexprep(txt, pat, ['"ordered": ' words{tf + 1}]);
+fid = fopen(file, 'w');
+if fid < 0
+    error('TestWriterPlan:write', 'cannot write %s', file);
+end
+fwrite(fid, txt);
+fclose(fid);
+end
+
+function tf = inputsDeclaredOrdered(c)
+% the `ordered` the loaded calculation class declares on `input_id`
+tf = [];
+s = c.getClass('calculation');
+d = s.depends_on;
+if ~iscell(d)
+    d = num2cell(d);
+end
+for k = 1:numel(d)
+    if strcmp(char(d{k}.name), 'input_id')
+        tf = isfield(d{k}, 'ordered') && ~isempty(d{k}.ordered) && logical(d{k}.ordered);
     end
 end
 end
