@@ -960,7 +960,9 @@ function [fields, st] = deriveCanonical(st, i, spec, fields)
 % (spec section 9.1), through did2.convert.toCanonical (CTX.toCanonical):
 % the registry's canonical_unit and factor, into the canonical column the
 % unit converts to ([units convert through the registry], Jess Haley,
-% 2026-12-21); a unit that converts to another quantity is refused
+% 2026-12-21); a unit that converts to another quantity is refused. A row
+% that gives the canonical column too is checked against its source number
+% and unit, and refused when they disagree.
 if isempty(spec.valueCell) || ~isfield(fields, spec.valueCell)
     return;
 end
@@ -972,7 +974,32 @@ for k = 1:numel(canon)
     leaves{k} = canon(k).path(numel(spec.valueCell)+2:end);
     given = given || isfield(cellv, leaves{k});
 end
-if given || ~isfield(cellv, 'source_numeric')
+if ~isfield(cellv, 'source_numeric')
+    return;
+end
+% the kind the cell's units convert against: the row's value kind, else
+% (a named calculator) the value kind that declares the cell
+kind = spec.valueKind;
+if isempty(kind) && isfield(spec, 'valueCellKind')
+    kind = spec.valueCellKind;
+end
+if given
+    % both given: they must agree
+    if ~isfield(cellv, 'source_unit') || ~isnumeric(cellv.source_numeric)
+        return;
+    end
+    [leaf, value, code, sentence] = ndi.v2.writer.canonicalValue(cellv.source_numeric, ...
+        cellv.source_unit, kind, spec.valueCell, leaves, st.ctx.toCanonical);
+    if strcmp(code, 'no conversion')
+        % nothing to check against: the canonical column is what was given
+        return;
+    end
+    if isempty(code)
+        [code, sentence] = ndi.v2.writer.canonicalAgreement(cellv, spec.valueCell, leaf, value);
+    end
+    if ~isempty(code)
+        st = refuse(st, i, 'main', [spec.valueCell '.source_unit'], cellv.source_unit, code, sentence);
+    end
     return;
 end
 if isempty(canon)
@@ -987,7 +1014,7 @@ if ~isfield(cellv, 'source_unit') || ~isnumeric(cellv.source_numeric)
     return;
 end
 [leaf, value, code, sentence] = ndi.v2.writer.canonicalValue(cellv.source_numeric, ...
-    cellv.source_unit, spec.valueKind, spec.valueCell, leaves, st.ctx.toCanonical);
+    cellv.source_unit, kind, spec.valueCell, leaves, st.ctx.toCanonical);
 if ~isempty(code)
     st = refuse(st, i, 'main', [spec.valueCell '.source_unit'], cellv.source_unit, code, sentence);
     return;

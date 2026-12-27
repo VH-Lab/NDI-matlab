@@ -1289,6 +1289,62 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEqual(w.adds{1}.fraction.source_numeric, 30);
             testCase.verifyEqual(w.adds{1}.fraction.source_unit.node, 'om:percent');
         end
+
+        function testACanonicalColumnGivenWithItsSourceMustAgree(testCase)
+            % a row that gives the canonical column and source_numeric /
+            % source_unit is checked through toCanonical: it agrees within a
+            % relative 1e-9 (a rounded factor is not a disagreement), and is
+            % refused 'disagree' otherwise
+            testCase.assumeTrue(~isempty(which('did2.convert.toCanonical')), ...
+                'did2.convert.toCanonical (DID-matlab V2) is not on the path');
+            testCase.seedMiceAndSession();
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'mass', 'Variable', ...
+                struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
+            cols = {'entity', 'mass.grams', 'mass.source_numeric', 'mass.source_unit.name', 'frame'};
+            rows = sheet('main', cols, {'mouse_0001', 22.7, 22700, 'milligram', 'session_2026_12_01'});
+            [r, w] = testCase.plan(part('statements', obs, rows));
+            testCase.verifyEmpty(r.refusals, '22.7 g is 22700 mg');
+            testCase.assertNumElements(w.adds, 1);
+            testCase.verifyEqual(w.adds{1}.mass.grams, 22.7, 'the given number is written');
+            rows.cells{1, 2} = 22.7 * (1 + 1e-12);
+            r = testCase.plan(part('statements', obs, rows));
+            testCase.verifyEmpty(r.refusals, 'a rounding difference is not a disagreement');
+            rows.cells{1, 2} = 23;
+            [r, w] = testCase.plan(part('statements', obs, rows));
+            testCase.assertNumElements(r.refusals, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'disagree');
+            testCase.verifyEqual(r.refusals(1).column, 'mass.source_unit');
+            testCase.verifySubstring(r.refusals(1).sentence, 'mass.grams');
+            testCase.verifyEmpty(w.adds, 'nothing is written');
+        end
+
+        function testANamedCalculatorsCellConvertsAgainstTheKindThatDeclaresIt(testCase)
+            % kindSpec records the value kind that declares the value cell
+            % (did2.schema.cache.valueCellField's third output); the plan
+            % converts against it when the row's value kind is '' (a named
+            % calculator). No calculator on did-schema main has a cell with
+            % source_numeric, so the conversion is shown on a mass cell and
+            % the field on a named calculator's spec
+            testCase.assumeTrue(~isempty(which('did2.convert.toCanonical')), ...
+                'did2.convert.toCanonical (DID-matlab V2) is not on the path');
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'mass');
+            testCase.verifyEqual(obs.valueCellKind, 'mass');
+            canon = obs.main(~cellfun(@isempty, {obs.main.derived_from}));
+            leaves = erase({canon.path}, [obs.valueCell '.']);
+            [leaf, v, code] = ndi.v2.writer.canonicalValue(22700, ...
+                struct('node', 'om:milligram', 'name', 'milligram'), obs.valueCellKind, ...
+                obs.valueCell, leaves, testCase.Ctx.toCanonical);
+            testCase.verifyEmpty(code);
+            testCase.verifyEqual(leaf, 'grams');
+            testCase.verifyEqual(v, 22.7, 'AbsTol', 1e-12);
+            c = did2.schema.cache.shared();
+            if c.hasClass('contrast_sensitivity_calculation')
+                calc = ndi.v2.writer.kindSpec('statement', 'contrast_sensitivity_calculation');
+                testCase.verifyEmpty(calc.valueKind);
+                testCase.verifyEqual(calc.valueCell, 'contrast_sensitivity');
+                testCase.verifyNotEmpty(calc.valueCellKind, 'the kind that declares a named calculator''s cell');
+            end
+        end
     end
 
     methods

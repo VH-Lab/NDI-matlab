@@ -38,8 +38,10 @@ function [leaf, value, code, sentence] = canonicalValue(sourceNumeric, sourceUni
 %     'no conversion'  the unit is not in the term registry, the registry
 %                      records no conversion for it, the value kind declares
 %                      no canonical list, there is no registry, or VALUEKIND
-%                      is '' (a named calculator's row: nothing shows the
-%                      unit is the cell's quantity, so nothing is converted)
+%                      is '' (no value kind declares the cell: nothing shows
+%                      the unit is the cell's quantity, so nothing is
+%                      converted). ndi.v2.writer.plan passes a named
+%                      calculator's cell kind (kindSpec's valueCellKind).
 %   and SENTENCE says why (toCanonical's reason) and what to give instead.
 %
 %   Plain code: everything outside comes through CONVERT, so it ports to
@@ -55,9 +57,11 @@ paths = strcat([char(cellName) '.'], leaves);
 give = strjoin(paths, ' or ');
 if isempty(strtrim(char(valueKind)))
     % with no kind, toCanonical gives the unit's own canonical unit and no
-    % column, so nothing shows the unit is this cell's quantity
+    % column, so nothing shows the unit is this cell's quantity (the plan
+    % passes a named calculator's cell kind, so this is a cell no value
+    % kind declares)
     code = 'no conversion';
-    sentence = sprintf(['%s.source_unit %s: the row names no value kind, so the unit cannot be ' ...
+    sentence = sprintf(['%s.source_unit %s: no value kind declares this cell, so the unit cannot be ' ...
         'checked against this cell''s canonical unit. Give %s directly.'], ...
         char(cellName), shownUnit(sourceUnit), give);
     return;
