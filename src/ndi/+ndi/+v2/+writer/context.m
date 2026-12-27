@@ -78,6 +78,12 @@ function [ctx, db] = context(where)
 %   (ndi.v2.linkedHomes). DB (the second output) is the dataset's own
 %   database; the staged-term and staged-binding lists are read from it.
 %
+%   PROVENANCE: CTX.by is who writes when a call names no one (its 'By'):
+%   the Writer.By setting (ndi.preferences.get('Writer.By')), a name or an
+%   ORCID iD, empty until it is filled in (did-schema
+%   did_v2_go_forward_class_audit.md, Decided by Jess Haley, 2026-12-27
+%   [the writer's name is a setting]). The NDI Cloud login is not read.
+%
 %   See also ndi.v2.writer.plan, ndi.v2.writer.run.
 
 [db, scopeId, stores] = openDb(where);
@@ -148,7 +154,7 @@ if ~isempty(which('did2.schema.conditionBindingProblems'))
     ctx.conditionProblems = @(conds, chain, doc) conditionProblems(conds, chain, doc);
 end
 ctx.now = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z'''));
-ctx.by = '';
+ctx.by = writerBy();
 end
 
 % ---------------------------------------------------------------------------
@@ -816,6 +822,19 @@ spec = [];
 try
     spec = ndi.v2.writer.kindSpec('relation', struct('node', 'RO:0000056', 'name', 'participates in'));
 catch
+end
+end
+
+function by = writerBy()
+% the person who writes: the Writer.By setting (ndi.preferences), a name
+% or an ORCID iD, empty until they fill it in ([the writer's name is a
+% setting], Jess Haley, 2026-12-27). A call's By wins over it. The NDI
+% Cloud login (an email) is never used for it.
+by = '';
+try
+    by = strtrim(char(ndi.preferences.get('Writer.By')));
+catch
+    % an NDI without the setting: no one is recorded unless the call names them
 end
 end
 

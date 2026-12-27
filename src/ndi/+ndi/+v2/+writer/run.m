@@ -19,7 +19,9 @@ function report = run(where, parts, varargin)
 %   Options:
 %     'Mode'            'update' (default), 'create', 'retract'
 %     'Reason', 'By'    of every new version and retraction (a row's
-%                       @reason wins over Reason)
+%                       @reason wins over Reason); By, a name or an
+%                       ORCID iD, defaults to the Writer.By setting
+%                       (ndi.preferences), empty until it is filled in
 %     'StagedTerms'     terms not yet in the registry: a table or struct
 %                       array with label and definition (and optional
 %                       ontology, node, and the confirmations
@@ -89,6 +91,9 @@ p.addParameter('Call', 'ndi.v2.batch');
 p.parse(varargin{:});
 o = p.Results;
 [ctx, db] = ndi.v2.writer.context(where);
+if isempty(strtrim(char(o.By)))
+    o.By = ctx.by;   % the Writer.By setting ([the writer's name is a setting])
+end
 for k = 1:numel(parts)
     more = [];
     if isfield(parts, 'sheets')

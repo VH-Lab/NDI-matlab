@@ -288,8 +288,8 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
             n = 2e6;
             frame = struct('node', 'EMPTY:0000309', 'name', 'video frame');
             d = ndi.v2.writer.sampledData(zeros(n, 1, 2), ...
-                {struct('term', frame, 'n', n), struct('term', 'body part', 'n', 1), ...
-                 struct('term', 'coordinate', 'n', 2)}, ...
+                {struct('term', frame, 'n', n), struct('term', 'Body Part', 'n', 1), ...
+                 struct('term', 'Coordinate', 'n', 2)}, ...
                 'Covariates', {struct('variable', frame, 'along', 0, 'origin', 0, 'spacing', 1, ...
                     'unit', struct('node', 'EMPTY:0000260', 'name', 'frame'))});
             rows = sheet('main', {'entity', 'variable.name', '@data'}, {'mouse_0001', 'species', d});
@@ -303,8 +303,8 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
             % more than 4,096 on a side: halved per level until at most
             % 1,024 on a side; a side that already fits is not reduced
             um = struct('node', 'om:micrometre', 'name', 'micrometre');
-            x = struct('node', '', 'name', 'x position');
-            y = struct('node', '', 'name', 'y position');
+            x = struct('node', 'STATO:0000006', 'name', 'x-axis');
+            y = struct('node', 'STATO:0000008', 'name', 'y-axis');
             d = ndi.v2.writer.sampledData(zeros(4100, 2, 'uint8'), ...
                 {struct('term', x, 'n', 4100), struct('term', y, 'n', 2)}, ...
                 'Covariates', {struct('variable', x, 'along', 0, 'origin', 0, 'spacing', 1, 'unit', um), ...
@@ -412,6 +412,92 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
             testCase.verifyEmpty(r.refusals);
             testCase.verifyNumElements(w.adds, 3);
         end
+
+        function testARegisteredDimensionTermPasses(testCase)
+            % [dimension terms go through the term check] (Jess Haley,
+            % 2026-12-27): a dimension's term and a covariate's variable
+            % are checked like a template cell's; a registered one named
+            % by its name alone is written as the registry has it
+            d = ndi.v2.writer.sampledData((1:4)', {struct('term', 'time', 'n', 4)}, ...
+                'Covariates', {struct('variable', struct('node', '', 'name', 'time'), 'along', 0, ...
+                    'origin', 0, 'spacing', 0.001, 'unit', struct('node', 'om:second-Time', 'name', 'second'))});
+            [r, w] = testCase.planCell(d);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEmpty(r.staged_terms);
+            [~, full] = split(w.adds);
+            testCase.verifyEqual(full.dimensions{1}.term, struct('node', 'om:Time', 'name', 'time'));
+            testCase.verifyEqual(full.covariates{1}.variable, struct('node', 'om:Time', 'name', 'time'));
+        end
+
+        function testAnUnknownDimensionTermIsRefusedWithMatches(testCase)
+            % neither registered nor staged: the usual refusal, with the
+            % registered terms like it
+            d = ndi.v2.writer.sampledData((1:4)', {struct('term', 'body mass', 'n', 4)}, ...
+                'Covariates', {timeCovariate()});
+            [r, w] = testCase.planCell(d);
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+            testCase.verifyEqual(r.refusals(1).column, '@data.dimensions(1).term');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, '"Body Weight" (NCIT:C81328, synonym match)'), ...
+                r.refusals(1).sentence);
+            testCase.verifyEmpty(w.adds);
+            % a covariate's variable is checked the same way
+            d = ndi.v2.writer.sampledData((1:4)', {timeDimension(4)}, 'Covariates', ...
+                {struct('variable', struct('node', '', 'name', 'body mass'), 'along', 0, ...
+                    'origin', 0, 'spacing', 0.001, 'unit', struct('node', 'om:second-Time', 'name', 'second'))});
+            [r, w] = testCase.planCell(d);
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+            testCase.verifyEqual(r.refusals(1).column, '@data.covariates(1).variable');
+            testCase.verifyEmpty(w.adds);
+            % and a node the registry does not hold
+            d = ndi.v2.writer.sampledData((1:4)', ...
+                {struct('term', struct('node', 'EMPTY:9999999', 'name', ''), 'n', 4)});
+            r = testCase.planCell(d);
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+        end
+
+        function testACovariateUnitIsChecked(testCase)
+            % a covariate's unit goes through the same check as a
+            % template's unit cell ([dimension terms go through the term
+            % check], [every term is checked]): a registered unit passes,
+            % named alone it is written as the registry has it
+            cov = timeCovariate();
+            cov.unit = 'second';
+            d = ndi.v2.writer.sampledData((1:4)', {timeDimension(4)}, 'Covariates', {cov});
+            [r, w] = testCase.planCell(d);
+            testCase.verifyEmpty(r.refusals);
+            [~, full] = split(w.adds);
+            testCase.verifyEqual(full.covariates{1}.unit, struct('node', 'om:second-Time', 'name', 'second'));
+            % an unknown unit is refused, with the registered terms like it
+            cov.unit = struct('node', '', 'name', 'grams');
+            d = ndi.v2.writer.sampledData((1:4)', {timeDimension(4)}, 'Covariates', {cov});
+            [r, w] = testCase.planCell(d);
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+            testCase.verifyEqual(r.refusals(1).column, '@data.covariates(1).unit');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, '"gram" (om:gram, contains match)'), ...
+                r.refusals(1).sentence);
+            testCase.verifyEmpty(w.adds);
+        end
+
+        function testAStagedDimensionTermIsStagedAndListed(testCase)
+            % a staged label passes as {node: "", name: <label>} and is
+            % listed for submission with the field and row that use it
+            label = 'whisker pad sector';
+            d = ndi.v2.writer.sampledData((1:4)', {struct('term', label, 'n', 4)});
+            staged = struct('label', label, 'definition', 'one sector of the whisker pad');
+            [r, w] = testCase.planCell(d, 'StagedTerms', staged);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(r.staged_terms, 1);
+            e = r.staged_terms(1);
+            testCase.verifyEqual(e.label, label);
+            testCase.verifyEqual(e.fields, {'@data.dimensions(1).term'});
+            testCase.verifyEqual(e.rows, {'statements:1'});
+            testCase.verifyFalse(e.listed, 'not yet on the database''s staged-term list');
+            [~, full] = split(w.adds);
+            testCase.verifyEqual(full.dimensions{1}.term, struct('node', '', 'name', label));
+            % without the staging it is refused
+            r = testCase.planCell(d);
+            testCase.verifyEqual(r.refusals(1).code, 'not in registry');
+        end
     end
 
     methods
@@ -423,10 +509,15 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
             [r, w] = ndi.v2.writer.plan(part('statements', dataSpec(), rows), testCase.Ctx, o);
         end
 
+        function [r, w] = planCell(testCase, d, varargin)
+            rows = sheet('main', {'entity', 'variable.name', '@data'}, {'mouse_0001', 'species', d});
+            [r, w] = ndi.v2.writer.plan(part('statements', dataSpec(), rows), testCase.Ctx, struct(varargin{:}));
+        end
+
         function [r, w] = planImage(testCase, img, pyramid)
             um = struct('node', 'om:micrometre', 'name', 'micrometre');
-            x = struct('node', '', 'name', 'x position');
-            y = struct('node', '', 'name', 'y position');
+            x = struct('node', 'STATO:0000006', 'name', 'x-axis');
+            y = struct('node', 'STATO:0000008', 'name', 'y-axis');
             d = ndi.v2.writer.sampledData(img, ...
                 {struct('term', x, 'n', size(img, 1)), struct('term', y, 'n', size(img, 2))}, ...
                 'Covariates', {struct('variable', x, 'along', 0, 'origin', 0, 'spacing', 1, 'unit', um), ...

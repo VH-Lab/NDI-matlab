@@ -1559,6 +1559,10 @@ end
 % array and how it is laid out (ndi.v2.writer.sampledData): the statement
 % gets one `sampled_body` it owns, holding the array, with `external` true,
 % `data_type` the array's, and its value cell blank, as an @file row.
+% Each dimension's term and each covariate's variable, unit and values
+% (when they are terms) is checked like a template cell's term
+% ([dimension terms go through the term check], Jess Haley, 2026-12-27):
+% dataTerms, below.
 %
 % THE PYRAMID OPTION. [pyramids are a data-body option] (Jess Haley,
 % 2026-12-21: "the full-resolution `sampled_body` plus downsampled levels,
@@ -1608,6 +1612,11 @@ if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fi
         ['This row gives its value inline (%s) and as an array (@data). A value in a data ' ...
          'body writes no value cell (rules value_inline_or_body and one_kind_cell): ' ...
          'leave the %s columns blank, or drop @data.'], spec.valueCell, spec.valueCell));
+    return;
+end
+before = numel(st.refusals);
+[d, st] = dataTerms(st, i, d);
+if numel(st.refusals) > before
     return;
 end
 [st, d] = pyramidChoice(st, i, d);
@@ -1866,6 +1875,99 @@ if lv.envelope
         end
     end
 end
+end
+
+function [d, st] = dataTerms(st, i, d)
+% a dimension's term and a covariate's terms (its variable, and its values
+% when it is given as terms) go through the term check like every other
+% term ([every term is checked], Jess Haley, 2026-12-22; [dimension terms
+% go through the term check], Jess Haley, 2026-12-27): registered, or
+% staged by the call or listed open in the database, with the same
+% matches, staging and hints; an unknown one refuses the row. A
+% covariate's unit goes through the same check, as a template's unit cell
+% does (checkTerm against the term registry, which holds the units; its
+% source_unit is the source's own text, not a term). A checked term is
+% written as the registry has it. A blank term is left to did2.build,
+% which requires it.
+for k = 1:numel(d.dimensions)
+    dim = d.dimensions{k};
+    if ~isfield(dim, 'term')
+        continue;
+    end
+    [t, st, ok] = dataTerm(st, i, dim.term, sprintf('@data.dimensions(%d).term', k));
+    if ~ok
+        return;
+    end
+    if ~isempty(t)
+        dim.term = t;
+        d.dimensions{k} = dim;
+    end
+end
+for k = 1:numel(d.covariates)
+    c = d.covariates{k};
+    if ~isstruct(c) || ~isscalar(c)
+        continue;
+    end
+    if isfield(c, 'variable')
+        [t, st, ok] = dataTerm(st, i, c.variable, sprintf('@data.covariates(%d).variable', k));
+        if ~ok
+            return;
+        end
+        if ~isempty(t)
+            c.variable = t;
+        end
+    end
+    if isfield(c, 'unit') && ~isempty(c.unit)
+        [t, st, ok] = dataTerm(st, i, c.unit, sprintf('@data.covariates(%d).unit', k));
+        if ~ok
+            return;
+        end
+        if ~isempty(t)
+            c.unit = t;
+        end
+    end
+    if isfield(c, 'term') && isstruct(c.term)
+        vals = c.term;
+        for m = 1:numel(vals)
+            [t, st, ok] = dataTerm(st, i, vals(m), sprintf('@data.covariates(%d).term(%d)', k, m));
+            if ~ok
+                return;
+            end
+            if ~isempty(t)
+                vals(m).node = t.node;
+                vals(m).name = t.name;
+            end
+        end
+        c.term = vals;
+    end
+    d.covariates{k} = c;
+end
+end
+
+function [t, st, ok] = dataTerm(st, i, x, label)
+% one term of an @data cell through checkTerm: a name, or a {node, name}
+% struct (did2.build.dimension and did2.build.covariate take either).
+% T is [] with OK true for a blank term; OK is false when the row is refused
+t = [];
+ok = true;
+if ischar(x) || (isstring(x) && isscalar(x))
+    x = struct('node', '', 'name', char(x));
+elseif ~(isstruct(x) && isscalar(x) && (isfield(x, 'node') || isfield(x, 'name')))
+    st = refuse(st, i, 'main', label, '', 'bad data', sprintf( ...
+        '%s is one term: a name or a {node, name} struct.', label));
+    ok = false;
+    return;
+end
+node = '';
+name = '';
+if isfield(x, 'node') && ~isempty(x.node); node = strtrim(char(x.node)); end
+if isfield(x, 'name') && ~isempty(x.name); name = strtrim(char(x.name)); end
+if isempty(node) && isempty(name)
+    return;
+end
+[t, st] = checkTerm(st, i, struct('node', node, 'name', name), ...
+    struct('term', label, 'allowed', []), 'main');
+ok = ~isempty(t);
 end
 
 function t = envelopeVariable()

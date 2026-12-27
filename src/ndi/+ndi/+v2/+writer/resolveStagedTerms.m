@@ -18,7 +18,8 @@ function report = resolveStagedTerms(where, map, varargin)
 %   containers.Map from label to node.
 %
 %   Options:
-%     'By'       the author of the new versions (and the commit)
+%     'By'       the author of the new versions (and the commit);
+%                default: the Writer.By setting (ndi.preferences)
 %     'Preview'  true: plan only, write nothing
 %
 %   Refused (nothing is written), each with its label, a code and a
@@ -54,6 +55,9 @@ p.parse(varargin{:});
 o = p.Results;
 pairs = mapPairs(map);
 [ctx, db] = ndi.v2.writer.context(where);
+if isempty(strtrim(char(o.By)))
+    o.By = ctx.by;   % the Writer.By setting ([the writer's name is a setting])
+end
 if ~ismember('stagedTerms', methods(db))
     error('ndi:v2:writer:noStagedTermList', ...
         'This database keeps no staged-term list (DID-matlab without did2.database.sqlitedb.stagedTerms).');

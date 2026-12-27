@@ -87,6 +87,59 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyEqual(db.get(id).get('notes'), 'ear tag replaced');
         end
 
+        function testTheWriterSettingIsWhoWrites(testCase)
+            % [the writer's name is a setting] (did-schema
+            % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-27):
+            % Writer.By (ndi.preferences), a name or an ORCID iD, empty
+            % until it is filled in; a write records it unless the call
+            % names another (By). The setting is restored afterwards.
+            prior = ndi.preferences.get('Writer.By');
+            testCase.addTeardown(@() ndi.preferences.set('Writer.By', prior));
+            db = testCase.Db;
+            items = ndi.preferences.list();
+            item = items(strcmp({items.Category}, 'Writer') & strcmp({items.Name}, 'By'));
+            testCase.verifyNumElements(item, 1);
+            testCase.verifyEqual(string(item.DefaultValue), "", 'empty until it is filled in');
+            % the default: no one is recorded
+            ndi.preferences.reset('Writer.By');
+            ctx = ndi.v2.writer.context(db);
+            testCase.verifyEmpty(ctx.by);
+            r = ndi.entity.create(db, struct('local_identifier', 'mouse_0011'), 'Type', 'organism');
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEmpty(commitOf(db, r).by);
+            % set: every write records it, in the commit log, and in a new
+            % version's `by` (did2.database.sqlitedb stamps version_by on an
+            % update or retraction only; a version 1 has the commit's)
+            orcid = '0000-0002-1825-0097';
+            ndi.preferences.set('Writer.By', string(orcid));
+            ctx = ndi.v2.writer.context(db);
+            testCase.verifyEqual(ctx.by, orcid);
+            mouse = struct('local_identifier', 'mouse_0012', 'notes', '');
+            r = ndi.entity.create(db, mouse, 'Type', 'organism');
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(commitOf(db, r).by, orcid);
+            id = r.per_row(1).id;
+            mouse.notes = 'ear tag lost';
+            r = ndi.entity.create(db, mouse, 'Type', 'organism', 'Reason', 'note');
+            testCase.verifyEqual(r.outcomes.new_version, 1);
+            testCase.verifyEqual(commitOf(db, r).by, orcid);
+            h = db.history(id);
+            testCase.verifyEqual(h(end).version, 2);
+            testCase.verifyEqual(h(end).by, orcid);
+            % a call's By wins over the setting, in the commit and the version
+            r = ndi.entity.create(db, struct('local_identifier', 'mouse_0013'), 'Type', 'organism', ...
+                'By', 'tester');
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(commitOf(db, r).by, 'tester');
+            mouse.notes = 'ear tag replaced';
+            r = ndi.entity.create(db, mouse, 'Type', 'organism', 'Reason', 'note', 'By', 'tester');
+            testCase.verifyEqual(r.outcomes.new_version, 1);
+            testCase.verifyEqual(commitOf(db, r).by, 'tester');
+            h = db.history(id);
+            testCase.verifyEqual(h(end).version, 3);
+            testCase.verifyEqual(h(end).by, 'tester');
+        end
+
         function testTheInputFileIsInTheCommitLog(testCase)
             f = [tempname '.csv'];
             fid = fopen(f, 'w'); fprintf(fid, 'local_identifier\nmouse_0009\n'); fclose(fid);
@@ -551,4 +604,10 @@ function t = readBytes(f)
 fid = fopen(f, 'r');
 t = char(fread(fid, Inf, 'char')');
 fclose(fid);
+end
+
+function c = commitOf(db, r)
+% the commit log row of the call that returned R
+log = db.commits();
+c = log(strcmp({log.commit_id}, r.commit_id));
 end
