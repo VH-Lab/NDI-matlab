@@ -165,38 +165,58 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             [~, n, e] = fileparts(f);
             testCase.verifyEqual(log(1).input_name, [n e]);
             testCase.verifyEqual(log(1).input_sha256, ndi.v2.writer.sha256hex(f, true));
-            % the one-file form is read back as a list of one, with its path
-            % (VH-Lab/NDI-matlab#1499)
+            % the one-file form is read back as a list of one (VH-Lab/NDI-matlab
+            % #1499); its path is in the log only where the log keeps an input
+            % list (VH-Lab/DID-matlab#753)
             in = ndi.v2.writer.commitInputs(log(1));
             testCase.verifyNumElements(in, 1);
             testCase.verifyEqual(in.name, [n e]);
             testCase.verifyEqual(in.sha256, ndi.v2.writer.sha256hex(f, true));
-            testCase.verifyEqual(in.path, f);
-            testCase.verifyEqual(r.inputs, in, 'the report lists what the log records');
+            if ismember('inputPath', methods(testCase.Db))
+                testCase.verifyEqual(in.path, f);
+            else
+                testCase.verifyEqual(in.path, '', 'the one-file columns hold no path');
+                testCase.verifyEmpty(log(1).notes, 'nothing is written into notes');
+            end
+            testCase.verifyEqual(r.inputs.path, f, 'the report lists the original path');
+            testCase.verifyEqual(r.inputs.sha256, in.sha256);
         end
 
         function testACommitListsEveryInputFile(testCase)
             % [files belong to the data they hold], [mapping tables travel
             % with the dataset] (Jess Haley, 2026-12-27; VH-Lab/NDI-matlab
             % #1499): the commit's provenance lists every file the rows were
-            % made from, each with its name, SHA-256 and original path
+            % made from, each with its name, SHA-256 and original path. The
+            % list waits on the commit log keeping one (VH-Lab/DID-matlab
+            % #753); until then a write with more than one input is refused
             db = testCase.Db;
             f = testCase.threeInputs();
             mice = struct('local_identifier', {'mouse_0001', 'mouse_0002'});
             r = ndi.entity.preview(db, mice, 'Type', 'organism', 'InputFile', f{1}, ...
                 'Inputs', f(2:3));
             testCase.verifyEqual({r.inputs.name}, {'mice.csv', 'probe_map.tsv', 'reshape.json'}, ...
-                'a preview lists them too');
+                'a preview lists them');
+            testCase.verifyEqual({r.inputs.path}, f);
+            testCase.verifyEqual({r.inputs.sha256}, cellfun(@(x) ndi.v2.writer.sha256hex(x, true), f, ...
+                'UniformOutput', false));
             testCase.verifyEmpty(db.commits(), 'a preview commits nothing');
             r = ndi.entity.create(db, mice, 'Type', 'organism', 'InputFile', f{1}, 'Inputs', f(2:3));
+            if ~ismember('inputPath', methods(db))
+                testCase.verifyFalse(r.committed);
+                testCase.verifyEqual(r.refusals(1).code, 'no input store');
+                testCase.verifySubstring(r.refusals(1).sentence, 'VH-Lab/DID-matlab#753');
+                testCase.verifySubstring(r.refusals(1).value, 'probe_map.tsv');
+                testCase.verifyEqual(db.count(), 0, 'nothing is committed');
+                testCase.verifyEmpty(db.commits());
+                return;
+            end
             testCase.verifyEmpty(r.refusals);
             testCase.verifyTrue(r.committed);
             c = commitOf(db, r);
             in = ndi.v2.writer.commitInputs(c);
             testCase.verifyEqual({in.name}, {'mice.csv', 'probe_map.tsv', 'reshape.json'});
             testCase.verifyEqual({in.path}, f);
-            testCase.verifyEqual({in.sha256}, cellfun(@(x) ndi.v2.writer.sha256hex(x, true), f, ...
-                'UniformOutput', false));
+            testCase.verifyEqual({in.sha256}, {r.inputs.sha256});
             testCase.verifyEqual(c.input_name, 'mice.csv', 'the first input fills the one-file columns');
             testCase.verifyEqual(c.input_sha256, in(1).sha256);
             % one more organism from the same inputs, given as a struct list
@@ -212,17 +232,26 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
         function testARerunWithTheSameInputsCommitsNothing(testCase)
             % a write whose rows and inputs are unchanged writes no version,
             % so no commit row ([every write records its provenance]: one
-            % row per write that wrote)
+            % row per write that wrote), and is not refused for its inputs
             db = testCase.Db;
             f = testCase.threeInputs();
+            first = f;
+            if ~ismember('inputPath', methods(db))
+                first = f(1);   % one input: what today's commit log records
+            end
             mice = struct('local_identifier', {'mouse_0001', 'mouse_0002'});
-            r = ndi.entity.create(db, mice, 'Type', 'organism', 'Inputs', f);
+            r = ndi.entity.create(db, mice, 'Type', 'organism', 'Inputs', first);
             testCase.assertTrue(r.committed);
             n = numel(db.commits());
-            r = ndi.entity.create(db, mice, 'Type', 'organism', 'Inputs', f);
+            r = ndi.entity.create(db, mice, 'Type', 'organism', 'Inputs', first);
             testCase.verifyEmpty(r.refusals);
             testCase.verifyEqual(r.outcomes.unchanged, 2);
             testCase.verifyEmpty(r.commit_id, 'no commit');
+            testCase.verifyNumElements(db.commits(), n);
+            % all three inputs, nothing to write: nothing to record either
+            r = ndi.entity.create(db, mice, 'Type', 'organism', 'Inputs', f);
+            testCase.verifyEmpty(r.refusals, 'a call that writes nothing is not refused for its inputs');
+            testCase.verifyEqual(r.outcomes.unchanged, 2);
             testCase.verifyNumElements(db.commits(), n);
             testCase.verifyEqual(numel(r.inputs), 3, 'the inputs are still listed in the report');
         end
@@ -232,8 +261,9 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             % 2026-12-27): "the database keeps a copy of each, stored by its
             % SHA-256 beside the commit log (not as a v2 document)". An
             % input with copy true is kept by a database with an input store
-            % (did2.database.sqlitedb.inputPath), and refuses the commit on
-            % one without: a copy asked for is never dropped
+            % (did2.database.sqlitedb.inputPath, VH-Lab/DID-matlab#753), and
+            % refuses the commit on one without: a copy asked for is never
+            % dropped
             db = testCase.Db;
             f = testCase.threeInputs();
             inputs = struct('path', f, 'copy', {false, true, true});

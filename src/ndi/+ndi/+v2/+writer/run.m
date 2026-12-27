@@ -50,16 +50,15 @@ function report = run(where, parts, varargin)
 %   #1499): the commit lists every input file, each with its name, SHA-256
 %   and original path (REPORT.inputs, also in a preview). The first one's
 %   name and SHA-256 fill the log's `input_name` and `input_sha256`, as the
-%   one-file form always did. The whole list goes:
-%     - to commitBatch's Provenance.inputs (name, sha256, path, copy) when
-%       the database keeps an input list and an input store (DID-matlab
-%       with did2.database.sqlitedb.inputPath): it records the list and
-%       keeps a copy, by SHA-256, of each input with `copy` true;
-%     - otherwise to Provenance.notes, as {"inputs": [...]} JSON (Builder's
-%       choice: the one text column today's commit log has room in).
-%       ndi.v2.writer.commitInputs reads either shape, and the one-file
-%       form. An input with `copy` true cannot be kept there, so a call
-%       that would write is refused ('no input store') and commits nothing.
+%   one-file form always did. The whole list, and a copy of each input with
+%   `copy` true, goes to commitBatch's Provenance.inputs (name, sha256,
+%   path, copy) when the database keeps an input list and an input store
+%   (DID-matlab with did2.database.sqlitedb.inputPath: VH-Lab/DID-matlab
+%   #753). A database without them records one input file only: a call
+%   that would write with more than one input, or with any input with
+%   `copy` true, is refused ('no input store') and commits nothing. No
+%   input data is written into the log's `notes`, which is prose for
+%   people. ndi.v2.writer.commitInputs reads the list, or the one-file form.
 %
 %   STAGED TERMS (did-schema docs/plans/did_v2_writer_spec.md section 10):
 %   the staged terms the plan uses (REPORT.staged_terms: label, definition,
@@ -143,7 +142,7 @@ prov = struct('by', char(o.By), 'software', 'NDI-matlab', 'software_version', nd
 [prov, why] = inputProvenance(prov, inputs, db, writes);
 if ~isempty(why)
     report.refusals(end+1) = ndi.v2.writer.refusal('', 0, '', 'Inputs', ...
-        strjoin({inputs([inputs.copy]).name}, ', '), 'no input store', why);
+        strjoin({inputs.name}, ', '), 'no input store', why);
     return;
 end
 batchArgs = {'Provenance', prov};
@@ -322,7 +321,7 @@ end
 
 function [prov, why] = inputProvenance(prov, inputs, db, writes)
 % the input files in the commit's provenance (see THE INPUT FILES above);
-% WHY is the refusal's sentence when a copy is asked and cannot be kept
+% WHY is the refusal's sentence when the database cannot record them
 why = '';
 if isempty(inputs)
     return;
@@ -335,16 +334,17 @@ if ismember('inputPath', methods(db))
     return;
 end
 writesSomething = ~isempty(writes.adds) || ~isempty(writes.updates) || ~isempty(writes.retracts);
-if any([inputs.copy]) && writesSomething
-    why = ['This database keeps no copies of input files (DID-matlab without ' ...
-        'did2.database.sqlitedb.inputPath), so the inputs given with copy true (the ' ...
-        'mapping tables and configuration, [mapping tables travel with the dataset]) ' ...
-        'cannot be kept with the commit; nothing is committed.'];
-    return;
+if (numel(inputs) > 1 || any([inputs.copy])) && writesSomething
+    kept = '';
+    if any([inputs.copy])
+        kept = ', some to be kept';
+    end
+    why = sprintf(['This database keeps no input list and no copies of input files ' ...
+        '(DID-matlab without did2.database.sqlitedb.inputPath, VH-Lab/DID-matlab#753): its ' ...
+        'commit log records one input file. This call gives %d input(s)%s, so its provenance ' ...
+        'cannot be recorded ([files belong to the data they hold], [mapping tables travel ' ...
+        'with the dataset]); nothing is committed.'], numel(inputs), kept);
 end
-items = arrayfun(@(e) jsonencode(struct('name', e.name, 'sha256', e.sha256, ...
-    'path', e.path, 'copy', e.copy)), inputs, 'UniformOutput', false);
-prov.notes = ['{"inputs":[' strjoin(items, ',') ']}'];
 end
 
 function v = ndiVersion()

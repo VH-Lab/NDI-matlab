@@ -80,26 +80,24 @@ classdef TestWriterPieces < matlab.unittest.TestCase
 
         function testACommitsInputsAreReadInEveryShape(testCase)
             % ndi.v2.writer.commitInputs reads the input list a commit log
-            % row holds (VH-Lab/NDI-matlab#1499), the notes JSON
-            % ndi.v2.writer.run writes today, and the one-file form
+            % row holds (VH-Lab/DID-matlab#753) and the one-file form; it
+            % never reads data from `notes`, which is prose for people
             a = repmat('a', 1, 64);
             b = repmat('b', 1, 64);
             row = struct('input_name', 'mice.csv', 'input_sha256', a, 'notes', '');
             L = ndi.v2.writer.commitInputs(row);
             testCase.verifyEqual(L, struct('name', 'mice.csv', 'sha256', a, 'path', '', 'copy', false));
-            row.notes = ['{"inputs":[{"name":"mice.csv","sha256":"' a '","path":"/x/mice.csv","copy":false},' ...
-                '{"name":"map.tsv","sha256":"' b '","path":"/x/map.tsv","copy":true}]}'];
-            L = ndi.v2.writer.commitInputs(row);
-            testCase.verifyEqual({L.name}, {'mice.csv', 'map.tsv'});
-            testCase.verifyEqual({L.sha256}, {a, b});
-            testCase.verifyEqual({L.path}, {'/x/mice.csv', '/x/map.tsv'});
-            testCase.verifyEqual([L.copy], [false true]);
             row.inputs = struct('name', {'one', 'two', 'three'}, 'sha256', {a, b, a}, ...
                 'path', {'/p/1', '/p/2', '/p/3'}, 'copy', {false, false, true});
             L = ndi.v2.writer.commitInputs(row);
             testCase.verifyEqual({L.name}, {'one', 'two', 'three'}, 'a kept list wins');
-            row = struct('input_name', '', 'input_sha256', '', 'notes', 'a note someone wrote');
-            testCase.verifyEmpty(ndi.v2.writer.commitInputs(row), 'no inputs, and no notes misread');
+            testCase.verifyEqual({L.sha256}, {a, b, a});
+            testCase.verifyEqual({L.path}, {'/p/1', '/p/2', '/p/3'});
+            testCase.verifyEqual([L.copy], [false false true]);
+            row = struct('input_name', '', 'input_sha256', '', 'notes', ...
+                ['{"inputs":[{"name":"map.tsv","sha256":"' b '","path":"/x/map.tsv","copy":false}]}']);
+            testCase.verifyEmpty(ndi.v2.writer.commitInputs(row), ...
+                'notes are never read as data, even when they look like an input list');
         end
 
         function testAGivenCanonicalNumberMustAgreeWithItsSource(testCase)

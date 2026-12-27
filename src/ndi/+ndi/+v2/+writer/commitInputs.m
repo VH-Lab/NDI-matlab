@@ -6,16 +6,14 @@ function L = commitInputs(row)
 %   `name`, `sha256`, `path` (and `copy`, true when the database keeps a
 %   copy), in the order the write gave them ([files belong to the data they
 %   hold], [mapping tables travel with the dataset], Jess Haley,
-%   2026-12-27). Three shapes are read:
+%   2026-12-27). Two shapes are read:
 %
 %     1. ROW.inputs, a list (a commit log that keeps the input list itself:
-%        the DID-matlab change VH-Lab/NDI-matlab#1499 names)
-%     2. ROW.notes holding {"inputs": [{name, sha256, path, copy}, ...]},
-%        the JSON ndi.v2.writer.run writes there while the commit log has
-%        only one input file's columns (Builder's choice, #1499)
-%     3. ROW.input_name and ROW.input_sha256 alone: the one-file form of
-%        every commit written before (its path was not recorded: '')
+%        VH-Lab/DID-matlab#753)
+%     2. ROW.input_name and ROW.input_sha256 alone: the one-file form (its
+%        path is not recorded: '')
 %
+%   ROW.notes is never read: it is prose for people, not data.
 %   A row with none of them lists no inputs (an empty struct array).
 %
 %   See also ndi.v2.writer.run, ndi.v2.writer.inputList.
@@ -24,17 +22,6 @@ L = struct('name', {}, 'sha256', {}, 'path', {}, 'copy', {});
 if isfield(row, 'inputs') && ~isempty(row.inputs)
     L = normalise(row.inputs);
     return;
-end
-if isfield(row, 'notes') && ~isempty(row.notes)
-    j = [];
-    try
-        j = jsondecode(char(row.notes));
-    catch
-    end
-    if isstruct(j) && isscalar(j) && isfield(j, 'inputs')
-        L = normalise(j.inputs);
-        return;
-    end
 end
 name = fieldText(row, 'input_name');
 sha = fieldText(row, 'input_sha256');
