@@ -89,6 +89,28 @@ classdef stems < ndi.file.navigator
             id = strrep(obj.stemOf(epochfiles), '/', '_');
         end
 
+        function key = epochSortKey(obj, epochfiles, epoch_id)
+            %EPOCHSORTKEY The epoch's stem, as the folder scan orders epochs (else its id).
+            %
+            % When the database holds some of the rig's epochs
+            % (ndi.file.navigator/databaseHeldEpochs), they are put with the
+            % epochs found only on disk in stem order, the order
+            % ndi.file.pattern.stemGroups gives the folder's epochs. A file
+            % list the patterns give no stem (an ingested epoch whose list
+            % holds no recorded file) goes by its epoch id.
+            key = '';
+            files = cellstr(epochfiles);
+            if ndi.file.navigator.isingested(files)
+                files = files(2:end);
+            end
+            if ~isempty(files)
+                key = obj.stemOf(files);
+            end
+            if isempty(key)
+                key = char(epoch_id);
+            end
+        end
+
         function ecfname = epochprobemapfilename(obj, number)
             %EPOCHPROBEMAPFILENAME The epoch's file of the probe-map kind ('' when none).
             ecfname = '';
@@ -139,6 +161,33 @@ classdef stems < ndi.file.navigator
                 if any(tf)
                     s = st{find(tf, 1)};
                     return;
+                end
+            end
+            % a file the database holds somewhere other than the session
+            % folder (ndi.file.navigator/databaseHeldEpochs): its path below
+            % the session folder is not known, so the pattern is tried on
+            % the path's last parts, the file name first, then with one
+            % folder more, and so on (Proposed, not decided)
+            root = strrep(char(obj.path()), '\', '/');
+            for i = 1:numel(files)
+                f = strrep(char(files{i}), '\', '/');
+                if ~isempty(root) && startsWith(f, [root '/'])
+                    continue;   % already tried, below the session folder
+                end
+                parts = strsplit(f, '/');
+                parts = parts(~cellfun(@isempty, parts));
+                for n = 1:numel(parts)
+                    tail = strjoin(parts(end-n+1:end), '/');
+                    for k = 1:numel(pats)
+                        if ~ndi.file.pattern.hasStem(pats{k})
+                            continue;
+                        end
+                        [tf, st] = ndi.file.pattern.fullMatch({tail}, pats{k});
+                        if tf(1)
+                            s = st{1};
+                            return;
+                        end
+                    end
                 end
             end
         end

@@ -149,8 +149,17 @@ function [E, report] = ingestedEpochs(ndi_session_obj, docs, probemapClass, opti
 %   can be read. Index entries answered from the index were computed with
 %   every row placed, so they add nothing to the report.
 %
+%   AN EPOCH WITH NO MANIFEST, READ FROM ITS BODIES. `ingestion_manifest`
+%   retires ([files belong to the data they hold], Jess Haley, 2026-12-27,
+%   did-schema#655), and an epoch the database holds reads its files from
+%   its bodies ([an epoch's files are read from the database], 2026-12-27):
+%   ndi.vintage.heldEpochs finds such an epoch's entity and passes it here
+%   for its probe map, as ndi.vintage.folderEpochs does (AN EPOCH ENTITY IN
+%   DOCS, above). A manifest, while migration still writes one
+%   (VH-Lab/DID-matlab#741), is read here as before: both shapes are read.
+%
 %   See also ndi.vintage.ingestedQuery, ndi.file.navigator/selectfilegroups,
-%   ndi.vintage.folderEpochs.
+%   ndi.vintage.folderEpochs, ndi.vintage.heldEpochs.
 
 arguments
     ndi_session_obj

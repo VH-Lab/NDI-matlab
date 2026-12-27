@@ -1,0 +1,313 @@
+classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
+%TESTDATABASEHELDEPOCHS An epoch the database holds reads its files from the database, not the session folder.
+%
+%   Decided by Jess Haley, 2026-12-27, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md [an epoch's files are read
+%   from the database] (VH-Lab/NDI-matlab#1498): for an epoch the database
+%   holds, NDI builds its file list from the database (epoch -> its time
+%   references -> the observations timed by them -> their bodies, sorted by
+%   file name); the folder scan with the rig's patterns stays only for
+%   epochs the database does not hold. And [files belong to the data they
+%   hold] (did-schema#655, VH-Lab/NDI-matlab#1499): `ingestion_manifest`
+%   retires, so until VH-Lab/DID-matlab#741 stops writing it both shapes are
+%   read.
+%
+%   THE FIXTURE. Each test writes its own v2 session with
+%   ndi.setup.V2.createSession: a rig device, and per held epoch a
+%   `recording epoch` entity, the epoch's during time (framed by the
+%   entity), one recording observation naming the device by
+%   `acquisition_system_id` and timed by that time, and one opaque_body per
+%   file owned by the observation. The files are recorded BY LOCATION
+%   ('Ingest', false) in a data folder that is NOT the session folder, as a
+%   copy of a session opened without its raw folder would have them. The
+%   session folder holds only the database unless a test puts files there.
+%   The rig is read with ndi.file.navigator.stems over two file kinds,
+%   '(.*)/.*\.dat' and '(.*)/.*\.txt' (the stem is the epoch's subfolder),
+%   for the rig's device (withDevice), as ndi.daq.rigFromFormats builds it.
+%
+%   Filtered (never passed) when did2.build or a v2 schema with a term
+%   registry is missing, as ndi.unittest.vintage.TestProbeWiring is.
+
+    properties
+        Dir
+        DataDir
+        SessionDir
+        Sid
+        DeviceId
+    end
+
+    properties (Constant)
+        Patterns = {'(.*)/.*\.dat', '(.*)/.*\.txt'}
+    end
+
+    methods (TestMethodSetup)
+        function folders(testCase)
+            testCase.assumeTrue(~isempty(which('did2.build.statement')) && ...
+                ~isempty(which('did2.build.opaqueBody')), ...
+                'did2.build (DID-matlab V2) is not on the path');
+            testCase.assumeFalse(isempty(which('mksqlite')), 'mksqlite is not on the path');
+            schemaPath = getenv('DID_SCHEMA_PATH');
+            testCase.assumeTrue(~isempty(schemaPath) && ...
+                isfile(ndi.v2.schemaFile(schemaPath, 'term_registry_meta.json')), ...
+                'DID_SCHEMA_PATH does not hold a v2 schema with a term registry');
+            testCase.Dir = tempname;
+            mkdir(testCase.Dir);
+            testCase.addTeardown(@() rmdir(testCase.Dir, 's'));
+            testCase.DataDir = fullfile(testCase.Dir, 'raw_data_elsewhere');
+            testCase.SessionDir = fullfile(testCase.Dir, 'session');
+            mkdir(testCase.DataDir);
+            mkdir(testCase.SessionDir);
+            testCase.Sid = char(ndi.ido.unique_id());
+        end
+    end
+
+    methods (Test)
+        function testAHeldEpochReadsWithTheSessionFolderEmpty(testCase)
+            % the session folder holds no raw file: the folder scan finds
+            % nothing, and the epochs the database holds are still read,
+            % their files where the bodies say they are
+            S = testCase.write({ ...
+                testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'}), ...
+                testCase.heldEpoch('e2', {'a_e2.txt', 'b_e2.dat'})});
+            nav = testCase.navigator(S);
+            disk = nav.selectfilegroups_disk();
+            fprintf('  DENOMINATOR: %d file group(s) found in the session folder; 2 epochs written\n', ...
+                numel(disk));
+            testCase.verifyEmpty(disk, 'the session folder was expected to hold no epoch');
+            et = nav.epochtable();
+            fprintf('  epochs read: %s\n', strjoin({et.epoch_id}, ', '));
+            testCase.verifyEqual({et.epoch_id}, {'e1', 'e2'});
+            testCase.verifyEqual(nav.getepochfiles('e1'), testCase.dataFiles('e1', {'a_e1.txt', 'b_e1.dat'}));
+            testCase.verifyEqual(nav.getepochfiles('e2'), testCase.dataFiles('e2', {'a_e2.txt', 'b_e2.dat'}));
+            % CONTROL: the same rig read by a navigator that names no rig
+            % device reads only the folder, which holds nothing
+            control = ndi.file.navigator.stems(S, testCase.Patterns, 'ndi.epoch.epochprobemap_daqsystem', '');
+            testCase.verifyEmpty(control.epochtable(), ...
+                'a navigator with no rig device read epochs from somewhere other than the folder');
+        end
+
+        function testOneEpochPerEpochNotPerStatement(testCase)
+            % two observations of the rig timed by one epoch, each owning
+            % one body: one epoch, holding both files
+            spec = testCase.heldEpoch('e1', {'a_e1.txt'});
+            spec.extraObservationFiles = {'b_e1.dat'};
+            S = testCase.write({spec});
+            et = testCase.navigator(S).epochtable();
+            testCase.verifyEqual({et.epoch_id}, {'e1'});
+            testCase.verifyEqual(et(1).underlying_epochs.underlying, ...
+                testCase.dataFiles('e1', {'a_e1.txt', 'b_e1.dat'}));
+        end
+
+        function testTheFilesAreOrderedByFileName(testCase)
+            % bodies written c, a, b are listed a, b, c
+            S = testCase.write({testCase.heldEpoch('e1', {'c_e1.dat', 'a_e1.txt', 'b_e1.dat'})});
+            files = testCase.navigator(S).getepochfiles('e1');
+            [~, n, x] = cellfun(@fileparts, files, 'UniformOutput', false);
+            fprintf('  e1 files: %s\n', strjoin(strcat(n, x), ', '));
+            testCase.verifyEqual(files, testCase.dataFiles('e1', {'a_e1.txt', 'b_e1.dat', 'c_e1.dat'}));
+        end
+
+        function testAFileFoundNowhereIsListedAtItsRecordedLocation(testCase)
+            % the raw files are gone from this computer: the epoch is still
+            % one the database holds, listed at the locations its bodies
+            % record
+            S = testCase.write({testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'})});
+            want = testCase.dataFiles('e1', {'a_e1.txt', 'b_e1.dat'});
+            for k = 1:numel(want)
+                delete(want{k});
+            end
+            testCase.assertFalse(any(cellfun(@isfile, want)), 'the raw files were not removed');
+            et = testCase.navigator(S).epochtable();
+            testCase.verifyEqual({et.epoch_id}, {'e1'});
+            testCase.verifyEqual(et(1).underlying_epochs.underlying, want);
+        end
+
+        function testAMixedSessionReadsTheFolderOnlyForEpochsNotHeld(testCase)
+            % e1 and e2 are held (their files in the data folder); e3 is
+            % only in the session folder; the session folder also holds a
+            % copy of e1, which the database holds and so is not read from
+            % the folder
+            S = testCase.write({ ...
+                testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'}), ...
+                testCase.heldEpoch('e2', {'a_e2.txt', 'b_e2.dat'})});
+            onDisk = testCase.diskEpoch('e3', {'x_e3.dat', 'y_e3.txt'});
+            testCase.diskEpoch('e1', {'a_e1.txt', 'b_e1.dat'});   % a copy of a held epoch
+            nav = testCase.navigator(S);
+            disk = nav.selectfilegroups_disk();
+            fprintf('  DENOMINATOR: %d file group(s) in the session folder (e1 copy, e3); 2 held epochs\n', ...
+                numel(disk));
+            testCase.assertNumElements(disk, 2, 'the session folder was expected to hold e1 and e3');
+            et = nav.epochtable();
+            fprintf('  epochs read: %s\n', strjoin({et.epoch_id}, ', '));
+            testCase.verifyEqual({et.epoch_id}, {'e1', 'e2', 'e3'}, ...
+                'the epochs are not the held e1, e2 and the folder-only e3, in stem order');
+            testCase.verifyEqual(nav.getepochfiles('e1'), testCase.dataFiles('e1', {'a_e1.txt', 'b_e1.dat'}), ...
+                'the held e1 was read from the folder, not from the database');
+            testCase.verifyEqual(nav.getepochfiles('e3'), onDisk, ...
+                'the folder-only e3 was not read from the folder');
+        end
+
+        function testAManifestShapedAndABodyShapedEpochBothRead(testCase)
+            % e4 has an ingestion_manifest (the shape migration writes
+            % today) and also a body: it is read from the manifest, as
+            % before. e1 has no manifest: it is read from its bodies.
+            testCase.assumeTrue(did2.schema.cache.shared().hasClass('ingestion_manifest'), ...
+                'the loaded v2 schema has no ingestion_manifest (retired): nothing to read');
+            m = testCase.heldEpoch('e4', {'z_e4.dat'});
+            m.manifestPaths = {'/original/place/e4/m_e4.dat'};
+            S = testCase.write({testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'}), m});
+            nav = testCase.navigator(S);
+            et = nav.epochtable();
+            fprintf('  epochs read: %s\n', strjoin({et.epoch_id}, ', '));
+            testCase.verifyEqual(sort({et.epoch_id}), {'e1', 'e4'});
+            testCase.verifyEqual(nav.getepochfiles('e4'), {'epochid://e4'; '/original/place/e4/m_e4.dat'}, ...
+                'the manifest-shaped epoch was not read from its manifest');
+            testCase.verifyEqual(nav.getepochfiles('e1'), testCase.dataFiles('e1', {'a_e1.txt', 'b_e1.dat'}), ...
+                'the body-shaped epoch was not read from its bodies');
+        end
+
+        function testAMetadataReaderFindsItsFileInTheDatabaseList(testCase)
+            % a metadata reader picks its file by a regular expression over
+            % the epoch's files (ndi.daq.metadatareader/readmetadata, with
+            % the expression ndi.daq.rigFromFormats gives it): the database
+            % list holds the same file names, so it finds and reads it
+            S = testCase.write({testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat', 's_e1.tsv'})});
+            files = testCase.navigator(S).getepochfiles('e1');
+            reader = ndi.daq.metadatareader(ndi.daq.fullPathRegexp('(.*)/.*\.tsv'));
+            p = reader.readmetadata(files);
+            testCase.assertNumElements(p, 2, 'the metadata file was not read from the database list');
+            testCase.verifyEqual([p{1}.contrast, p{2}.contrast], [0.5 1]);
+        end
+
+        function testAnIngestedEpochWithNoManifestReadsFromItsBodies(testCase)
+            % an ingested epoch once ingestion_manifest retires: its bodies
+            % hold the v1 archive (`channel_list.bin`, taken into the
+            % database) and its recorded file by location. It reads as an
+            % ingested epoch ('epochid://' first), and its epoch table
+            % (which asks for its probe map) builds with no manifest.
+            spec = testCase.heldEpoch('e5', {'r_e5.dat'});
+            spec.ingestedFiles = {'channel_list.bin'};
+            S = testCase.write({spec});
+            nav = testCase.navigator(S);
+            et = nav.epochtable();
+            testCase.verifyEqual({et.epoch_id}, {'e5'});
+            files = et(1).underlying_epochs.underlying;
+            testCase.verifyTrue(ndi.file.navigator.isingested(files), ...
+                'the epoch with an ingested archive body is not read as ingested');
+            testCase.verifyEqual(files, [{'epochid://e5'}; testCase.dataFiles('e5', {'r_e5.dat'})]);
+        end
+    end
+
+    methods (Access = private)
+        function spec = heldEpoch(testCase, lid, names)
+            % an epoch the database will hold: its files are written in
+            % the data folder, in the order given
+            spec = struct('lid', lid, 'files', {testCase.dataFiles(lid, names)}, ...
+                'extraObservationFiles', {{}}, 'manifestPaths', {{}}, 'ingestedFiles', {{}});
+            for k = 1:numel(spec.files)
+                testCase.touch(spec.files{k});
+            end
+        end
+
+        function files = dataFiles(testCase, lid, names)
+            files = reshape(cellfun(@(n) fullfile(testCase.DataDir, lid, n), names, ...
+                'UniformOutput', false), [], 1);
+        end
+
+        function files = diskEpoch(testCase, stem, names)
+            % files in the session folder only (no document names them)
+            files = reshape(cellfun(@(n) fullfile(testCase.SessionDir, stem, n), names, ...
+                'UniformOutput', false), [], 1);
+            for k = 1:numel(files)
+                testCase.touch(files{k});
+            end
+        end
+
+        function nav = navigator(testCase, S)
+            nav = ndi.file.navigator.stems(S, testCase.Patterns, ...
+                'ndi.epoch.epochprobemap_daqsystem', '').withDevice(testCase.DeviceId);
+        end
+
+        function S = write(testCase, specs)
+            sid = testCase.Sid;
+            T = @(node) ndi.setup.V2.registeredTerm(node);
+            O = {'SessionId', sid, 'Validate', false};
+            rig = ndi.setup.V2.entityDocuments('device', struct('name', 'rig1'), struct(), 'SessionId', sid);
+            testCase.DeviceId = char(ndi.document.idOf(rig{1}));
+            docs = {rig{1}};
+            epochType = did2.convert.registeredTerm( ...
+                did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch');
+            fileField = ndi.v2.flatFieldName('data_body', 'filename');
+            for s = 1:numel(specs)
+                sp = specs{s};
+                epochDocId = ['epoch_entity_' sp.lid];
+                epoch = did2.build.document('entity', ...
+                    struct(ndi.v2.flatFieldName('entity', 'type'), epochType, 'local_identifier', sp.lid), ...
+                    'Id', epochDocId, O{:});
+                anchor = did2.convert.epochDuringTime(epochDocId, sid);
+                docs = [docs, {epoch, anchor}, ndi.setup.V2.epochSessionLink(epoch, sid)]; %#ok<AGROW>
+                groups = {sp.files};
+                if ~isempty(sp.extraObservationFiles)
+                    groups{end+1} = testCase.dataFiles(sp.lid, sp.extraObservationFiles); %#ok<AGROW>
+                    for k = 1:numel(groups{end})
+                        testCase.touch(groups{end}{k});
+                    end
+                end
+                for g = 1:numel(groups)
+                    obs = did2.build.statement('observation', 'subject_test', T('PATO:0000008'), [], ...
+                        'DataBody', true, 'AcquisitionSystemId', testCase.DeviceId, ...
+                        'TimeReferenceIds', {ndi.document.idOf(anchor)}, O{:}, 'ValueKind', 'velocity');
+                    docs{end+1} = obs; %#ok<AGROW>
+                    obsId = char(ndi.document.idOf(obs));
+                    for k = 1:numel(groups{g})
+                        docs{end+1} = testCase.body(obsId, groups{g}{k}, false, fileField, O); %#ok<AGROW>
+                    end
+                    if g == 1
+                        for k = 1:numel(sp.ingestedFiles)
+                            f = fullfile(testCase.Dir, 'to_ingest', sp.lid, sp.ingestedFiles{k});
+                            testCase.touch(f);
+                            docs{end+1} = testCase.body(obsId, f, true, fileField, O); %#ok<AGROW>
+                        end
+                    end
+                end
+                if ~isempty(sp.manifestPaths)
+                    docs{end+1} = did2.build.document('ingestion_manifest', ...
+                        struct(ndi.v2.flatFieldName('ingestion_manifest', 'file_paths'), {sp.manifestPaths}), ...
+                        'Edges', struct('epoch_id', epochDocId, 'acquisition_system_id', testCase.DeviceId), ...
+                        O{:}); %#ok<AGROW>
+                end
+            end
+            S = ndi.setup.V2.createSession(testCase.SessionDir, 'held epochs', ...
+                'SessionId', sid, 'Documents', docs, 'Validate', false);
+        end
+    end
+
+    methods (Static, Access = private)
+        function b = body(ownerId, file, ingest, fileField, O)
+            [~, n, x] = fileparts(file);
+            fmt = ndi.setup.V2.registeredTerm('EDAM:format_2333');   % Binary format
+            if strcmpi(x, '.txt')
+                fmt = ndi.setup.V2.registeredTerm('EDAM:format_2330');   % Textual format
+            elseif strcmpi(x, '.tsv')
+                fmt = ndi.setup.V2.registeredTerm('EDAM:format_3475');   % TSV
+            end
+            b = did2.build.opaqueBody(ownerId, fmt, 'Fields', struct(fileField, [n x]), O{:});
+            b = ndi.setup.V2.attachFile(b, 'body_data_0', file, 'Ingest', ingest);
+        end
+
+        function touch(f)
+            d = fileparts(f);
+            if ~isfolder(d)
+                mkdir(d);
+            end
+            fid = fopen(f, 'w');
+            if endsWith(f, '.tsv')
+                % a tab-separated stimulus table (ndi.daq.metadatareader)
+                fprintf(fid, 'stimid\tcontrast\n1\t0.5\n2\t1\n');
+            else
+                fwrite(fid, uint8('x'));
+            end
+            fclose(fid);
+        end
+    end
+end

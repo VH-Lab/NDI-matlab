@@ -15,7 +15,17 @@ function files = manifestFiles(p, epochId)
 %   A manifest with neither (an empty `file_paths` is left out) gives just
 %   {'epochid://<EPOCHID>'}.
 %
-%   See also ndi.vintage.ingestedEpochs, ndi.file.navigator.isingested.
+%   THE OTHER SHAPE. `ingestion_manifest` retires (Decided by Jess Haley,
+%   2026-12-27 [files belong to the data they hold], did-schema#655): an
+%   epoch's files become bodies of the data they hold, read by
+%   ndi.vintage.heldEpochs (epoch -> time references -> observations ->
+%   bodies). ndi.file.navigator/selectfilegroups reads both: an epoch a
+%   manifest lists through this function, as before, and an epoch with no
+%   manifest through its bodies, until VH-Lab/DID-matlab#741 stops writing
+%   the manifest.
+%
+%   See also ndi.vintage.ingestedEpochs, ndi.file.navigator.isingested,
+%   ndi.vintage.heldEpochs.
 
 arguments
     p
