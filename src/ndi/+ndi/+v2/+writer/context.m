@@ -442,10 +442,13 @@ try
         % an @file body (ndi.v2.writer.plan fileBodyPlans): BODY.class is
         % 'opaque_body' today; the file is INGESTED by the commit
         % (did2.database.sqlitedb.commitBatch copies it into the database's
-        % file store) under the uid derived from its bytes
+        % file store) under the uid derived from its bytes, or, from an
+        % @location column (BODY.ingest false; [a file row can leave the
+        % file in place], Jess Haley, 2026-12-27), recorded where it is
         if ~isfield(body, 'class') || strcmp(body.class, 'opaque_body')
+            ingest = ~isfield(body, 'ingest') || isempty(body.ingest) || logical(body.ingest);
             doc = did2.build.opaqueBody(body.owner, body.format, 'Id', id, 'CreationTimestamp', ts);
-            doc = ndi.setup.V2.attachFile(doc, 'body_data_0', body.file);
+            doc = ndi.setup.V2.attachFile(doc, 'body_data_0', body.file, 'Ingest', ingest);
         elseif strcmp(body.class, 'sampled_body')
             % an @data array's body, or one of its pyramid levels
             % (ndi.v2.writer.plan attachDataBodies): the bytes are a

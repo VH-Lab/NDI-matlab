@@ -351,7 +351,8 @@ classdef statement
             % column) and narrows a term value to the binding's closed
             % list. The value's canonical number (mass.grams) may be left
             % blank: it is derived from source_numeric and source_unit. A
-            % row attaches a file with @file and @format. See
+            % row attaches a file with @file and @format (copied into the
+            % database), or @location and @format (recorded where it is). See
             % ndi.v2.writer.template.
             if nargin < 2
                 valueKind = '';

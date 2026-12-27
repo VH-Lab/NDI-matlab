@@ -97,7 +97,9 @@ classdef TestWriterPlan < matlab.unittest.TestCase
         function testAStatementTemplateDerivesTheCanonicalNumber(testCase)
             spec = ndi.v2.writer.kindSpec('statement', 'observation', 'mass', 'Variable', 'Body Weight');
             cols = {spec.main.path};
-            testCase.verifyEqual(cols(5:7), {'entity_id', 'entity', 'entity_session'}, 'the key columns first');
+            testCase.verifyEqual(cols(1:5), {'@row', '@reason', '@file', '@location', '@format'}, ...
+                'the control columns ([a file row can leave the file in place]: @location)');
+            testCase.verifyEqual(cols(6:8), {'entity_id', 'entity', 'entity_session'}, 'the key columns first');
             g = find(strcmp(cols, 'mass.grams'));
             s = find(strcmp(cols, 'mass.source_numeric'));
             testCase.verifyGreaterThan(g, s, 'the canonical column comes after the source columns');
@@ -949,6 +951,76 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             testCase.verifyEmpty(r.refusals);
             testCase.verifyEqual(r.per_row(1).documents, {bid, sid});
             fid = fopen(f, 'w'); fwrite(fid, 'abc'); fclose(fid);
+        end
+
+        function testARowCanLeaveItsFileInPlace(testCase)
+            % [a file row can leave the file in place] (Jess Haley,
+            % 2026-12-27, VH-Lab/NDI-matlab#1499): @location records the
+            % file where it is, as ndi.setup.V2.attachFile 'Ingest', false
+            testCase.seedMiceAndSession();
+            sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            testCase.verifyTrue(any(strcmp({sp.main.path}, '@location')), ...
+                'a statement template has the @location column');
+            d = tempname;
+            mkdir(d);
+            testCase.addTeardown(@() rmdir(d, 's'));
+            f = fullfile(d, 'recording.bin');
+            fid = fopen(f, 'w'); fwrite(fid, 'raw bytes'); fclose(fid);
+            rows = sheet('main', {'entity', 'variable.name', '@location', '@format'}, ...
+                {'mouse_0001', 'species', fullfile(d, 'no_such_file.bin'), 'TIFF'});
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'missing file');
+            testCase.verifyEqual(r.refusals(1).column, '@location');
+            % a relative path is recorded in full, from the current folder
+            here = pwd;
+            cd(d);
+            testCase.addTeardown(@() cd(here));
+            rows.cells{1, 3} = 'recording.bin';
+            full = fullfile(pwd, 'recording.bin');
+            [r, w] = testCase.plan(part('statements', sp, rows));
+            cd(here);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.adds, 2, 'the statement and the body it owns');
+            isBody = cellfun(@(b) strcmp(b.document_class.class_name, 'opaque_body'), w.adds);
+            b = w.adds{isBody};
+            L = b.files.file_info(1).locations(1);
+            testCase.verifyEqual(L.ingest, 0, 'not copied into the database');
+            testCase.verifyEqual(L.location, full, 'recorded at its full path');
+            testCase.verifyEqual(L.uid, testCase.Ctx.fileUid(f), 'the uid is from its bytes');
+            testCase.verifyTrue(w.adds{~isBody}.external);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            % a re-run with the same file at the same place writes nothing
+            rows.cells{1, 3} = full;
+            [r, w] = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyEmpty(w.adds);
+            testCase.verifyEmpty(w.updates);
+            % the same bytes at another place: the location is where the
+            % body is read from, so it is a new version of the same body
+            g = fullfile(d, 'moved.bin');
+            copyfile(f, g);
+            rows.cells{1, 3} = g;
+            [r, w] = testCase.plan(part('statements', sp, rows), 'Reason', 'recording moved');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEmpty(w.adds);
+            testCase.verifyNumElements(w.updates, 1, 'only the body is written again');
+            testCase.verifyEqual(w.updates(1).doc.id, b.id, 'the same body');
+            testCase.verifyEqual(w.updates(1).doc.files.file_info(1).locations(1).location, g);
+            testCase.verifyEqual(r.per_row(1).changed(1).path, '@location');
+            % the same file given by @file instead: copied in, the same body
+            rows = sheet('main', {'entity', 'variable.name', '@file', '@format'}, ...
+                {'mouse_0001', 'species', f, 'TIFF'});
+            [r, w] = testCase.plan(part('statements', sp, rows), 'Reason', 'copied in');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyNumElements(w.updates, 1);
+            testCase.verifyEqual(w.updates(1).doc.id, b.id);
+            testCase.verifyEqual(w.updates(1).doc.files.file_info(1).locations(1).ingest, 1);
+            % a row attaches its file one way
+            rows = sheet('main', {'entity', 'variable.name', '@file', '@location', '@format'}, ...
+                {'mouse_0001', 'species', f, f, 'TIFF'});
+            r = testCase.plan(part('statements', sp, rows));
+            testCase.verifyEqual(r.refusals(1).code, 'file and location');
+            testCase.verifyEqual(r.refusals(1).column, '@location');
         end
 
         function testRetractingAnEntityRetractsTheRelationsThatPlaceIt(testCase)

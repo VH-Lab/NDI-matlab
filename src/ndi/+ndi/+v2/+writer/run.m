@@ -32,13 +32,34 @@ function report = run(where, parts, varargin)
 %                       in place ([a retraction lists its dependents])
 %     'Preview'         true: plan only, write nothing
 %     'InputFile'       the file the rows were read from: its name and
-%                       SHA-256 go into the commit log
+%                       SHA-256 go into the commit log (one path; the
+%                       first of the inputs when 'Inputs' is given too)
+%     'Inputs'          every file the rows were made from: a list of
+%                       paths, or a struct array or table of name, sha256,
+%                       path and copy (ndi.v2.writer.inputList); `copy`
+%                       true asks the database to keep a copy
 %     'Call'            the call recorded in the commit log
 %
 %   THE COMMIT LOG ([every write records its provenance], Jess Haley,
 %   2026-12-21): the commit's provenance (By, 'NDI-matlab' and its version,
-%   InputFile's name and SHA-256, Call) is passed to commitBatch, which
-%   writes one log row and links every version it writes to it.
+%   the input files, Call) is passed to commitBatch, which writes one log
+%   row and links every version it writes to it.
+%
+%   THE INPUT FILES ([files belong to the data they hold], [mapping tables
+%   travel with the dataset], Jess Haley, 2026-12-27; VH-Lab/NDI-matlab
+%   #1499): the commit lists every input file, each with its name, SHA-256
+%   and original path (REPORT.inputs, also in a preview). The first one's
+%   name and SHA-256 fill the log's `input_name` and `input_sha256`, as the
+%   one-file form always did. The whole list goes:
+%     - to commitBatch's Provenance.inputs (name, sha256, path, copy) when
+%       the database keeps an input list and an input store (DID-matlab
+%       with did2.database.sqlitedb.inputPath): it records the list and
+%       keeps a copy, by SHA-256, of each input with `copy` true;
+%     - otherwise to Provenance.notes, as {"inputs": [...]} JSON (Builder's
+%       choice: the one text column today's commit log has room in).
+%       ndi.v2.writer.commitInputs reads either shape, and the one-file
+%       form. An input with `copy` true cannot be kept there, so a call
+%       that would write is refused ('no input store') and commits nothing.
 %
 %   STAGED TERMS (did-schema docs/plans/did_v2_writer_spec.md section 10):
 %   the staged terms the plan uses (REPORT.staged_terms: label, definition,
@@ -87,9 +108,11 @@ p.addParameter('StagedBindings', struct('variable', {}));
 p.addParameter('KeepDependents', false);
 p.addParameter('Preview', false);
 p.addParameter('InputFile', '');
+p.addParameter('Inputs', []);
 p.addParameter('Call', 'ndi.v2.batch');
 p.parse(varargin{:});
 o = p.Results;
+inputs = ndi.v2.writer.inputList(o.InputFile, o.Inputs);
 [ctx, db] = ndi.v2.writer.context(where);
 if isempty(strtrim(char(o.By)))
     o.By = ctx.by;   % the Writer.By setting ([the writer's name is a setting])
@@ -106,6 +129,7 @@ popts = struct('Mode', o.Mode, 'Reason', char(o.Reason), 'By', char(o.By), ...
     'StagedTerms', o.StagedTerms, 'KeepDependents', logical(o.KeepDependents), ...
     'StagedBindings', o.StagedBindings);
 [report, writes] = ndi.v2.writer.plan(parts, ctx, popts);
+report.inputs = inputs;
 if logical(o.Preview) || ~isempty(report.refusals)
     return;
 end
@@ -116,10 +140,11 @@ for k = 1:numel(ups)
 end
 prov = struct('by', char(o.By), 'software', 'NDI-matlab', 'software_version', ndiVersion(), ...
     'input_name', '', 'input_sha256', '', 'call', char(o.Call));
-if ~isempty(o.InputFile)
-    [~, n, e] = fileparts(char(o.InputFile));
-    prov.input_name = [n e];
-    prov.input_sha256 = ndi.v2.writer.sha256hex(char(o.InputFile), true);
+[prov, why] = inputProvenance(prov, inputs, db, writes);
+if ~isempty(why)
+    report.refusals(end+1) = ndi.v2.writer.refusal('', 0, '', 'Inputs', ...
+        strjoin({inputs([inputs.copy]).name}, ', '), 'no input store', why);
+    return;
 end
 batchArgs = {'Provenance', prov};
 if ~isempty(report.staged_terms)
@@ -293,6 +318,33 @@ for m = 1:numel(stores)
         return;
     end
 end
+end
+
+function [prov, why] = inputProvenance(prov, inputs, db, writes)
+% the input files in the commit's provenance (see THE INPUT FILES above);
+% WHY is the refusal's sentence when a copy is asked and cannot be kept
+why = '';
+if isempty(inputs)
+    return;
+end
+prov.input_name = inputs(1).name;
+prov.input_sha256 = inputs(1).sha256;
+if ismember('inputPath', methods(db))
+    % a database that keeps the input list and a store of input copies
+    prov.inputs = inputs;
+    return;
+end
+writesSomething = ~isempty(writes.adds) || ~isempty(writes.updates) || ~isempty(writes.retracts);
+if any([inputs.copy]) && writesSomething
+    why = ['This database keeps no copies of input files (DID-matlab without ' ...
+        'did2.database.sqlitedb.inputPath), so the inputs given with copy true (the ' ...
+        'mapping tables and configuration, [mapping tables travel with the dataset]) ' ...
+        'cannot be kept with the commit; nothing is committed.'];
+    return;
+end
+items = arrayfun(@(e) jsonencode(struct('name', e.name, 'sha256', e.sha256, ...
+    'path', e.path, 'copy', e.copy)), inputs, 'UniformOutput', false);
+prov.notes = ['{"inputs":[' strjoin(items, ',') ']}'];
 end
 
 function v = ndiVersion()

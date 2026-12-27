@@ -40,6 +40,20 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
         end
     end
 
+    methods
+        function f = threeInputs(testCase)
+            % the files of one import: its rows, a mapping table and the
+            % reshaping configuration
+            d = tempname;
+            mkdir(d);
+            testCase.addTeardown(@() rmdir(d, 's'));
+            f = {fullfile(d, 'mice.csv'), fullfile(d, 'probe_map.tsv'), fullfile(d, 'reshape.json')};
+            writeBytes(f{1}, sprintf('local_identifier\nmouse_0001\nmouse_0002\n'));
+            writeBytes(f{2}, sprintf('probe\tchannel\nshank1\t1\n'));
+            writeBytes(f{3}, '{"lab": "example", "sheet": "mice"}');
+        end
+    end
+
     methods (TestMethodSetup)
         function openDb(testCase)
             d = tempname;
@@ -151,6 +165,144 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             [~, n, e] = fileparts(f);
             testCase.verifyEqual(log(1).input_name, [n e]);
             testCase.verifyEqual(log(1).input_sha256, ndi.v2.writer.sha256hex(f, true));
+            % the one-file form is read back as a list of one, with its path
+            % (VH-Lab/NDI-matlab#1499)
+            in = ndi.v2.writer.commitInputs(log(1));
+            testCase.verifyNumElements(in, 1);
+            testCase.verifyEqual(in.name, [n e]);
+            testCase.verifyEqual(in.sha256, ndi.v2.writer.sha256hex(f, true));
+            testCase.verifyEqual(in.path, f);
+            testCase.verifyEqual(r.inputs, in, 'the report lists what the log records');
+        end
+
+        function testACommitListsEveryInputFile(testCase)
+            % [files belong to the data they hold], [mapping tables travel
+            % with the dataset] (Jess Haley, 2026-12-27; VH-Lab/NDI-matlab
+            % #1499): the commit's provenance lists every file the rows were
+            % made from, each with its name, SHA-256 and original path
+            db = testCase.Db;
+            f = testCase.threeInputs();
+            mice = struct('local_identifier', {'mouse_0001', 'mouse_0002'});
+            r = ndi.entity.preview(db, mice, 'Type', 'organism', 'InputFile', f{1}, ...
+                'Inputs', f(2:3));
+            testCase.verifyEqual({r.inputs.name}, {'mice.csv', 'probe_map.tsv', 'reshape.json'}, ...
+                'a preview lists them too');
+            testCase.verifyEmpty(db.commits(), 'a preview commits nothing');
+            r = ndi.entity.create(db, mice, 'Type', 'organism', 'InputFile', f{1}, 'Inputs', f(2:3));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            c = commitOf(db, r);
+            in = ndi.v2.writer.commitInputs(c);
+            testCase.verifyEqual({in.name}, {'mice.csv', 'probe_map.tsv', 'reshape.json'});
+            testCase.verifyEqual({in.path}, f);
+            testCase.verifyEqual({in.sha256}, cellfun(@(x) ndi.v2.writer.sha256hex(x, true), f, ...
+                'UniformOutput', false));
+            testCase.verifyEqual(c.input_name, 'mice.csv', 'the first input fills the one-file columns');
+            testCase.verifyEqual(c.input_sha256, in(1).sha256);
+            % one more organism from the same inputs, given as a struct list
+            % with the hashes the script recorded: checked against the bytes
+            given = struct('path', f, 'sha256', {in.sha256});
+            r = ndi.entity.create(db, struct('local_identifier', 'mouse_0003'), 'Type', 'organism', ...
+                'Inputs', given);
+            testCase.verifyTrue(r.committed);
+            again = ndi.v2.writer.commitInputs(commitOf(db, r));
+            testCase.verifyEqual({again.sha256}, {in.sha256});
+        end
+
+        function testARerunWithTheSameInputsCommitsNothing(testCase)
+            % a write whose rows and inputs are unchanged writes no version,
+            % so no commit row ([every write records its provenance]: one
+            % row per write that wrote)
+            db = testCase.Db;
+            f = testCase.threeInputs();
+            mice = struct('local_identifier', {'mouse_0001', 'mouse_0002'});
+            r = ndi.entity.create(db, mice, 'Type', 'organism', 'Inputs', f);
+            testCase.assertTrue(r.committed);
+            n = numel(db.commits());
+            r = ndi.entity.create(db, mice, 'Type', 'organism', 'Inputs', f);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.unchanged, 2);
+            testCase.verifyEmpty(r.commit_id, 'no commit');
+            testCase.verifyNumElements(db.commits(), n);
+            testCase.verifyEqual(numel(r.inputs), 3, 'the inputs are still listed in the report');
+        end
+
+        function testAMappingTableTheDatabaseKeeps(testCase)
+            % [mapping tables travel with the dataset] (Jess Haley,
+            % 2026-12-27): "the database keeps a copy of each, stored by its
+            % SHA-256 beside the commit log (not as a v2 document)". An
+            % input with copy true is kept by a database with an input store
+            % (did2.database.sqlitedb.inputPath), and refuses the commit on
+            % one without: a copy asked for is never dropped
+            db = testCase.Db;
+            f = testCase.threeInputs();
+            inputs = struct('path', f, 'copy', {false, true, true});
+            r = ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism', ...
+                'Inputs', inputs);
+            if ismember('inputPath', methods(db))
+                testCase.verifyEmpty(r.refusals);
+                testCase.verifyTrue(r.committed);
+                for k = 2:3
+                    kept = db.inputPath(ndi.v2.writer.sha256hex(f{k}, true));
+                    testCase.verifyEqual(ndi.v2.writer.sha256hex(kept, true), ...
+                        ndi.v2.writer.sha256hex(f{k}, true), 'the copy is the file''s bytes');
+                end
+                testCase.verifyEqual(db.count(), 1, 'the copies are not v2 documents');
+            else
+                testCase.verifyFalse(r.committed);
+                testCase.verifyEqual(r.refusals(1).code, 'no input store');
+                testCase.verifySubstring(r.refusals(1).value, 'probe_map.tsv');
+                testCase.verifySubstring(r.refusals(1).value, 'reshape.json');
+                testCase.verifyEqual(db.count(), 0, 'nothing is committed');
+                testCase.verifyEmpty(db.commits());
+            end
+        end
+
+        function testAByLocationFileIsNotCopiedAndResolvesToItsPath(testCase)
+            % [a file row can leave the file in place] (Jess Haley,
+            % 2026-12-27, VH-Lab/NDI-matlab#1499): an @location row's body
+            % records the file where it is; the database reads it there and
+            % keeps no copy
+            db = testCase.Db;
+            ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            d = tempname;
+            mkdir(d);
+            testCase.addTeardown(@() rmdir(d, 's'));
+            f = fullfile(d, 'recording.bin');
+            writeBytes(f, 'a raw recording');
+            opts = {'Direction', 'assertion', 'ValueKind', 'term'};
+            row = struct('entity', 'mouse_0001', 'variable', struct('name', 'Species'), ...
+                'at_location', f, 'at_format', 'TIFF');
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            sid = r.per_row(1).id;
+            docs = r.per_row(1).documents;
+            bid = docs{~strcmp(docs, sid)};
+            b = db.get(bid).toStruct();
+            testCase.verifyEqual(b.document_class.class_name, 'opaque_body');
+            L = b.files.file_info(1).locations(1);
+            testCase.verifyFalse(logical(L.ingest), 'recorded by location');
+            testCase.verifyEqual(db.filePath(bid, 'body_data_0'), f, 'it resolves to its path');
+            testCase.verifyFalse(isfile(fullfile(db.fileDir, L.uid)), 'no copy in the database');
+            testCase.verifyTrue(~isfolder(db.fileDir) || isempty(dir(fullfile(db.fileDir, '*_*'))), ...
+                'the file store holds nothing');
+            % a re-run with the same file in the same place commits nothing
+            n = numel(db.commits());
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyNumElements(db.commits(), n);
+            % the file moved: a new version of the same body, read at its
+            % new place
+            g = fullfile(d, 'moved.bin');
+            movefile(f, g);
+            row.at_location = g;
+            r = ndi.statement.create(db, row, opts{:}, 'Reason', 'recording moved');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(r.per_row(1).documents, {bid});
+            testCase.verifyEqual(db.currentVersion(bid), 2);
+            testCase.verifyEqual(db.filePath(bid, 'body_data_0'), g);
         end
 
         function testARelationAndARetractionWithItsDependents(testCase)
