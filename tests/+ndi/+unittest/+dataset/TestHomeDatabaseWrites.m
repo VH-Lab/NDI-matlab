@@ -358,6 +358,136 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
         end
     end
 
+    methods (Test)
+        % ndi.dataset/moveLinkedSessionDocuments (VH-Lab/NDI-matlab#1487):
+        % the documents of a linked session written to the dataset's
+        % database before [a linked session's documents are written to its
+        % folder] are moved to the folder, deliberately, by the same home rule
+
+        function testTheMoveTakesALinkedSessionsDocumentToItsFolder(testCase)
+            d = testCase.writeIntoDatasetDatabase();
+            [~, w] = testCase.datasetDatabaseHolds({d.id()});
+            before = numel(w.db.allIds());
+            w.db.close();
+            ds = ndi.dataset.dir(testCase.DatasetPath);
+            r = ds.moveLinkedSessionDocuments('areYouSure', true, 'askUserToConfirm', false);
+            testCase.verifyEqual(r.inspected, before, 'the denominator: every document of the dataset''s database');
+            testCase.verifyEqual(r.sessions, 1);
+            testCase.verifyEqual({r.moved.id}, {d.id()}, 'the session''s document is moved, nothing else');
+            testCase.verifyEqual(r.moved(1).session_id, testCase.SessionId);
+            testCase.verifyEqual(numel(r.moved) + numel(r.left), r.inspected, 'every document is accounted for');
+            left = r.left(strcmp({r.left.id}, testCase.DatasetId));
+            testCase.verifyEqual({left.reason}, {'dataset level'}, 'the dataset entity stays');
+            testCase.verifyTrue(any(strcmp({r.left.reason}, 'session link')), 'the link stays');
+            folder = ndi.session.dir(testCase.Folder);
+            testCase.verifyNotEmpty(folder.database_read_id(d.id(), 'AnySession', true), 'now in the folder');
+            [inDataset, w] = testCase.datasetDatabaseHolds({d.id()});
+            w.db.close();
+            testCase.verifyFalse(inDataset, 'and no longer in the dataset''s database');
+            S = ndi.dataset.dir(testCase.DatasetPath).open_session(testCase.SessionId);
+            testCase.verifyNumElements(S.database_search(ndi.v2.idQuery('exact_string', d.id(), '')), 1, ...
+                'the linked view shows it once');
+        end
+
+        function testAMoveRunAgainMovesNothing(testCase)
+            testCase.writeIntoDatasetDatabase();
+            ds = ndi.dataset.dir(testCase.DatasetPath);
+            r1 = ds.moveLinkedSessionDocuments('areYouSure', true, 'askUserToConfirm', false);
+            testCase.assertNumElements(r1.moved, 1);
+            r2 = ndi.dataset.dir(testCase.DatasetPath).moveLinkedSessionDocuments( ...
+                'areYouSure', true, 'askUserToConfirm', false);
+            testCase.verifyEqual(r2.inspected, r1.inspected - 1, 'the moved document is no longer read here');
+            testCase.verifyEmpty(r2.moved, 'a re-run moves nothing');
+        end
+
+        function testAPreviewWritesNothing(testCase)
+            d = testCase.writeIntoDatasetDatabase();
+            r = ndi.dataset.dir(testCase.DatasetPath).moveLinkedSessionDocuments('Preview', true);
+            testCase.verifyTrue(r.preview);
+            testCase.verifyEqual({r.moved.id}, {d.id()}, 'it lists what would move');
+            [inDataset, w] = testCase.datasetDatabaseHolds({d.id()});
+            w.db.close();
+            testCase.verifyTrue(inDataset, 'and moves nothing');
+            testCase.verifyEmpty(ndi.session.dir(testCase.Folder).database_read_id(d.id(), 'AnySession', true));
+        end
+
+        function testAParticipationPlacedInNoSessionIsMovedAndShowsOnce(testCase)
+            % the case of #1487's comment: a participation in the dataset's
+            % database whose ends, the worm and the session entity, are both
+            % in the folder is placed in no session by the dataset's index
+            % (a relation goes to the sessions of its ends), so the linked
+            % view does not show it; moved, it shows once
+            testCase.assumeTrue(ndi.v2.sessionIsStated(), ...
+                'the schema does not state session membership');
+            [wormDocs, wormId] = testCase.newWorm('worm@moved');
+            relId = char(ndi.ido.unique_id());
+            rel = did2.build.directedRelation(wormId, testCase.SessionId, ...
+                did2.build.term('RO:0000056', 'participates in'), ...
+                'Id', relId, 'SessionId', testCase.SessionId);
+            testCase.writeDocIntoDatasetDatabase(ndi.document(rel));
+            S = testCase.Dataset.open_session(testCase.SessionId);
+            S.database_add(wormDocs);
+            q = ndi.query('', 'depends_on', 'child_id', wormId);
+            S = ndi.dataset.dir(testCase.DatasetPath).open_session(testCase.SessionId);
+            testCase.assertEmpty(S.database_search(q), ...
+                'the premise: the linked view does not show it (CI run 52050543878)');
+            r = ndi.dataset.dir(testCase.DatasetPath).moveLinkedSessionDocuments( ...
+                'areYouSure', true, 'askUserToConfirm', false);
+            testCase.verifyTrue(any(strcmp({r.moved.id}, relId)), 'the participation is moved');
+            S = ndi.dataset.dir(testCase.DatasetPath).open_session(testCase.SessionId);
+            seen = S.database_search(q);
+            testCase.verifyNumElements(seen, 1, 'the linked view shows it once');
+            testCase.verifyEqual(char(seen{1}.id()), relId);
+            [inDataset, w] = testCase.datasetDatabaseHolds({relId});
+            w.db.close();
+            testCase.verifyFalse(inDataset);
+        end
+
+        function testBinaryFilesMoveWithTheirDocuments(testCase)
+            testCase.assumeTrue(ndi.v2.sessionIsStated(), ...
+                'the schema does not state session membership');
+            [obsId, bodyId, bytes] = testCase.bodyInDatasetDatabase();
+            r = ndi.dataset.dir(testCase.DatasetPath).moveLinkedSessionDocuments( ...
+                'areYouSure', true, 'askUserToConfirm', false);
+            testCase.verifyEmpty(setdiff({obsId, bodyId}, {r.moved.id}), ...
+                'the observation and its body are moved');
+            testCase.verifyEqual(r.files, 1, 'with the one file the body ingested');
+            folder = ndi.session.dir(testCase.Folder);
+            [tf, where] = folder.database_existbinarydoc(bodyId, 'body_data_0');
+            testCase.verifyTrue(tf, 'the folder''s store holds the file');
+            testCase.verifyTrue(startsWith(canonicalPath(where), canonicalPath(testCase.Folder)), ...
+                'in the folder, not the dataset');
+            fid = fopen(where, 'r');
+            got = fread(fid, Inf, 'uint8=>uint8');
+            fclose(fid);
+            testCase.verifyEqual(got, bytes, 'the bytes are the same');
+        end
+
+        function testARefusedMoveLeavesTheDocumentWhereItWas(testCase)
+            % the body's ingested file is missing from the dataset's store:
+            % its copy would lose it, so the add is refused and the body
+            % stays in the dataset's database, reported
+            testCase.assumeTrue(ndi.v2.sessionIsStated(), ...
+                'the schema does not state session membership');
+            [~, bodyId] = testCase.bodyInDatasetDatabase();
+            files = ndi.setup.V2.datasetDatabaseFiles(testCase.DatasetPath);
+            db = did2.database.sqlitedb(files{1});
+            b = db.get(bodyId).toStruct();
+            delete(fullfile(db.fileDir, char(b.files.file_info(1).locations(1).uid)));
+            db.close();
+            r = ndi.dataset.dir(testCase.DatasetPath).moveLinkedSessionDocuments( ...
+                'areYouSure', true, 'askUserToConfirm', false);
+            left = r.left(strcmp({r.left.id}, bodyId));
+            testCase.verifyEqual({left.reason}, {'refused'}, 'the refused add is reported');
+            testCase.verifyNotEmpty(left(1).message);
+            testCase.verifyFalse(any(strcmp({r.moved.id}, bodyId)));
+            [inDataset, w] = testCase.datasetDatabaseHolds({bodyId});
+            w.db.close();
+            testCase.verifyTrue(inDataset, 'it is where it was');
+            testCase.verifyEmpty(ndi.session.dir(testCase.Folder).database_read_id(bodyId, 'AnySession', true));
+        end
+    end
+
     methods
         function [docs, wormId] = newWorm(testCase, local)
             % a new organism of the linked session, as ndi.document objects
@@ -374,6 +504,42 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
             w = ndi.database.implementations.database.did2sqlite( ...
                 fullfile(testCase.DatasetPath, '.ndi'), 'home writes', 'load', files{1});
             tf = cellfun(@(i) w.has(i), ids);
+        end
+
+        function [obsId, bodyId, bytes] = bodyInDatasetDatabase(testCase)
+            % a worm in the linked session's folder, and in the dataset's
+            % database its time, an observation of it with a data body whose one file
+            % is ingested there (as the v2 writer wrote them before #1486)
+            [wormDocs, wormId] = testCase.newWorm('worm@body');
+            S = testCase.Dataset.open_session(testCase.SessionId);
+            S.database_add(wormDocs);
+            obsId = char(ndi.ido.unique_id());
+            bodyId = char(ndi.ido.unique_id());
+            % an interaction has a time (did2.build rule interaction_has_time):
+            % seconds 0 to 2 within the session, framed by it, as
+            % TestGenericDatasetEndToEnd builds it
+            ref = did2.build.timeReference('Frame', testCase.SessionId, 'StartSeconds', 0, ...
+                'EndSeconds', 2, 'OriginRelation', did2.convert.originRelation('within'), ...
+                'SessionId', testCase.SessionId);
+            obs = did2.build.statement('observation', wormId, did2.build.term('PATO:0000008', 'speed'), [], ...
+                'DataBody', true, 'ValueKind', 'velocity', ...
+                'TimeReferenceIds', {did2.document.idOf(ref)}, 'Id', obsId, 'SessionId', testCase.SessionId);
+            body = did2.build.opaqueBody(obsId, did2.build.term('EDAM:format_2333', 'Binary format'), ...
+                'Fields', struct(ndi.v2.fieldName('filename'), 'speed.bin'), ...
+                'Id', bodyId, 'SessionId', testCase.SessionId);
+            f = [tempname '.bin'];
+            bytes = uint8(1:64)';
+            fid = fopen(f, 'w');
+            fwrite(fid, bytes, 'uint8');
+            fclose(fid);
+            testCase.addTeardown(@() deleteIfThere(f));
+            body = ndi.setup.V2.attachFile(body, 'body_data_0', f);
+            files = ndi.setup.V2.datasetDatabaseFiles(testCase.DatasetPath);
+            db = did2.database.sqlitedb(files{1});
+            db.add({did2.document(ref), did2.document(obs), did2.document(body)}, 'Validate', false);
+            testCase.assertTrue(db.has(obsId) && db.has(bodyId) && db.has(did2.document.idOf(ref)));
+            db.close();
+            testCase.Dataset = ndi.dataset.dir(testCase.DatasetPath);
         end
 
         function writeDocIntoDatasetDatabase(testCase, d)
@@ -424,5 +590,16 @@ if tf
     out = a;
 else
     out = b;
+end
+end
+
+function p = canonicalPath(p)
+% the absolute path with links resolved, so two spellings compare equal
+p = char(java.io.File(char(p)).getCanonicalPath());
+end
+
+function deleteIfThere(f)
+if isfile(f)
+    delete(f);
 end
 end

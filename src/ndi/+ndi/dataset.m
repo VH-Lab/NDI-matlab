@@ -881,6 +881,167 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             end
         end % makeSelfContained()
 
+        function report = moveLinkedSessionDocuments(ndi_dataset_obj, options)
+            % MOVELINKEDSESSIONDOCUMENTS - move each linked session's documents from the dataset's database to its folder
+            %
+            % REPORT = MOVELINKEDSESSIONDOCUMENTS(NDI_DATASET_OBJ, ...)
+            %
+            % v2 datasets only. Run deliberately; it never runs on open. A
+            % linked session's documents are written to its folder
+            % (did-schema did_v2_go_forward_class_audit.md, Decided by Jess
+            % Haley, 2026-12-27 [a linked session's documents are written to
+            % its folder]; built in VH-Lab/NDI-matlab#1486). Documents written
+            % to the dataset's database before that stay there. This moves
+            % each of them to its session's folder, by the home rule
+            % ndi.dataset/database_add uses:
+            %   * a document whose stored session id (a v1 document's
+            %     base.session_id) is a linked session's goes to that session;
+            %   * a stated v2 document goes where ndi.v2.linkedHomes places it
+            %     (it points at the session, at something the folder holds, or
+            %     at another document of the dataset's database that belongs
+            %     to the session; a placing relation goes with its parent and
+            %     places its child), with every document of the dataset's
+            %     database read together;
+            %   * everything else stays at dataset level, the relation that
+            %     links a session to the dataset included.
+            % VH-Lab/NDI-matlab#1487. A participation whose ends (the subject
+            % and the session entity) are both in the folder is placed in no
+            % session by the dataset's index, so the linked view does not show
+            % it; moved, it shows once.
+            %
+            % NOTHING IS LOST. Each document is added to the folder first,
+            % with the files it ingested (ndi.v2.copyDocuments: copied from
+            % the dataset's file store; files recorded by location stay where
+            % they are), one document per add; only the documents whose add
+            % succeeded are then removed from the dataset's database, in one
+            % batch. A refused add leaves the document where it was and is
+            % reported. Builder's choices: a document with more than one
+            % version, or a retracted one, is left where it is and reported
+            % (a move writes one version and would drop its history); a
+            % document the folder already holds under the same id is left
+            % in the dataset's database and reported as in both. A re-run
+            % moves nothing more.
+            %
+            % Options:
+            %   Preview (false)          - true: report what would move, write nothing
+            %   areYouSure (false)       - must be true to move, unless confirmed by user
+            %   askUserToConfirm (true)  - if true, ask for confirmation via dialog
+            %
+            % REPORT, the denominator first:
+            %   inspected    documents of the dataset's database read
+            %   sessions     linked sessions with a v2 folder database
+            %   moved        struct array: id, session_id
+            %   left         struct array: id, reason ('dataset level',
+            %                'session link', 'versioned', 'retracted',
+            %                'in both', 'refused'), message, session_id (the
+            %                linked session it belongs to, '' for dataset
+            %                level), listed (the linked sessions the dataset's
+            %                index lists it in)
+            %   files        files copied into the folders' stores
+            %   preview      true when nothing was written
+            %
+            % See also ndi.dataset/database_add, ndi.v2.linkedHomes,
+            %   ndi.v2.copyDocuments.
+            arguments
+                ndi_dataset_obj (1,1) ndi.dataset
+                options.Preview (1,1) logical = false
+                options.areYouSure (1,1) logical = false
+                options.askUserToConfirm (1,1) logical = true
+            end
+            if ~ndi_dataset_obj.isV2()
+                error('ndi:dataset:notV2', ...
+                    'moveLinkedSessionDocuments works on a v2 dataset; this one is v1.');
+            end
+            src = ndi_dataset_obj.v2Db();
+            ids = reshape(cellstr(src.allIds()), 1, []);
+            report = struct('inspected', numel(ids), 'sessions', 0, ...
+                'moved', struct('id', {}, 'session_id', {}), ...
+                'left', struct('id', {}, 'reason', {}, 'message', {}, 'session_id', {}, 'listed', {}), ...
+                'files', 0, 'preview', logical(options.Preview));
+            L = ndi_dataset_obj.linkedStores();
+            report.sessions = numel(L);
+            linkedIds = {L.id};
+            docs = cell(1, numel(ids));
+            for k = 1:numel(ids)
+                docs{k} = src.get(ids{k}).toStruct();
+            end
+            % each document's home: a stored session id first, then the
+            % stated-membership rule over every document read together
+            homes = repmat({''}, 1, numel(ids));
+            if ~isempty(L)
+                placing = unique([ndi.v2.placingNodes(), {'schema:isPartOf'}], 'stable');
+                homes = ndi.v2.linkedHomes(docs, rmfield(L, 'session'), placing);
+            end
+            isLink = false(1, numel(ids));
+            for k = 1:numel(ids)
+                sid = char(did2.schema.cache.sessionIdOf(docs{k}));
+                if any(strcmp(sid, linkedIds)) && ~strcmp(sid, ids{k})
+                    homes{k} = sid;
+                end
+                isLink(k) = ~isempty(ndi.v2.sessionLinkOf(docs{k}).kind);
+                if isLink(k)
+                    homes{k} = '';
+                end
+            end
+            if ~options.Preview && any(~cellfun(@isempty, homes))
+                if ~ndi_dataset_obj.confirm(options, ['Move the documents of the linked ' ...
+                        'sessions from the dataset''s database to their folders?'], 'Confirm Move')
+                    error('Operation not confirmed. Set areYouSure to true or confirm via dialog.');
+                end
+            end
+            moved = {};
+            for k = 1:numel(ids)
+                id = ids{k};
+                h = homes{k};
+                listed = {};
+                if ismethod(src, 'sessionsOf')
+                    listed = reshape(intersect(cellstr(src.sessionsOf(id)), linkedIds, 'stable'), 1, []);
+                end
+                if isempty(h)
+                    reason = 'dataset level';
+                    if isLink(k)
+                        reason = 'session link';
+                    end
+                    report.left(end+1) = struct('id', id, 'reason', reason, 'message', '', ...
+                        'session_id', '', 'listed', {listed});
+                    continue;
+                end
+                d = docs{k};
+                target = L(strcmp(linkedIds, h)).session.database.db;
+                why = '';
+                msg = '';
+                if isfield(d, 'retracted') && ~isempty(d.retracted) && logical(d.retracted)
+                    why = 'retracted';
+                elseif src.currentVersion(id) > 1
+                    why = 'versioned';
+                    msg = sprintf('version %d: a move writes one version', src.currentVersion(id));
+                elseif target.has(id)
+                    why = 'in both';
+                end
+                if isempty(why) && ~options.Preview
+                    try
+                        r = ndi.v2.copyDocuments(src, target, {d});
+                        report.files = report.files + r.ingested;
+                    catch err
+                        why = 'refused';
+                        msg = sprintf('%s (%s)', err.message, err.identifier);
+                    end
+                end
+                if ~isempty(why)
+                    report.left(end+1) = struct('id', id, 'reason', why, 'message', msg, ...
+                        'session_id', h, 'listed', {listed});
+                    continue;
+                end
+                report.moved(end+1) = struct('id', id, 'session_id', h);
+                moved{end+1} = id; %#ok<AGROW>
+            end
+            if ~options.Preview && ~isempty(moved)
+                % only what the folders now hold leaves the dataset's database
+                ndi_dataset_obj.v2Remove(moved);
+                ndi_dataset_obj.build_session_info();
+            end
+        end % moveLinkedSessionDocuments()
+
         function ndi_session_obj = open_session(ndi_dataset_obj, session_id)
             % OPEN_SESSION - open an ndi.session object from an ndi.dataset
             %
