@@ -292,6 +292,35 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyGreaterThanOrEqual(rel.documents, 2);
         end
 
+        function testAStagedOntologyIsLookedUpUnderItsSpelling(testCase)
+            % [lookups for every prefix did-schema knows] (Jess Haley,
+            % 2026-12-26): the real context spells a staged ontology the
+            % way did-schema's CURIE_lookups_meta.json does (on
+            % DID_SCHEMA_PATH) before it looks it up and before
+            % markUnsupported checks it. `taxon` is a did-schema synonym of
+            % NCBITaxon; `cellosaurus` is written as RRID.
+            ix = ndi.v2.curiePrefixes(getenv('DID_SCHEMA_PATH'));
+            testCase.assumeTrue(isKey(ix.names, 'taxon') && isKey(ix.names, 'cellosaurus'), ...
+                'the schema on DID_SCHEMA_PATH has no taxon or cellosaurus synonym');
+            ctx = ndi.v2.writer.context(testCase.Db);
+            testCase.verifyEqual(ctx.ontologySpelling('taxon'), 'NCBITaxon');
+            testCase.verifyEqual(ctx.ontologySpelling('cellosaurus'), 'RRID');
+            testCase.verifyEqual(ctx.ontologySpelling('ZZZ'), 'ZZZ', 'an unknown prefix as written');
+            r = ctx.ontologyLookup('taxon', 'house mouse');
+            testCase.verifyEqual(r.query, 'NCBITaxon:house mouse', ...
+                'ndi.ontology.lookup is asked under the spelling');
+            p = ctx.ontologyPrefixes();
+            testCase.verifyGreaterThan(p.spellingNames, 0, 'denominator: did-schema''s names were read');
+            testCase.assumeTrue(iscell(p.lookup), ['ndi-ontology-matlab''s list was not read: ' p.lookupMessage]);
+            names = {'taxon', 'cellosaurus', 'ZZZ', 'placeholder'};
+            t = ndi.v2.writer.markUnsupported( ...
+                struct('label', names, 'ontology', names, 'unsupported', false), p);
+            testCase.verifyFalse(t(1).unsupported, 'taxon has a lookup (as NCBITaxon)');
+            testCase.verifyFalse(t(2).unsupported, 'cellosaurus has a lookup (as RRID)');
+            testCase.verifyTrue(t(3).unsupported, 'an unknown prefix is unsupported');
+            testCase.verifyTrue(t(4).unsupported, 'placeholder stays unsupported');
+        end
+
         function testAStagedVariableAndItsBindingAreListedAndPassLater(testCase)
             % [any field can take a suggested term], [a staged variable stages
             % its binding], [a listed staged term passes], [an unused staged

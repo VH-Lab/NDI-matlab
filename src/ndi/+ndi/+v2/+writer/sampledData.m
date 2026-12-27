@@ -29,7 +29,14 @@ function d = sampledData(values, dimensions, varargin)
 %               `factor` (per dimension), `statistic` (mean, maximum,
 %               minimum, sum, mode, nearest, median, decimation, envelope,
 %               or the registered term) and, for decimation, `filter`
-%               (type, order, cutoff in hertz).
+%               (type, order, cutoff in hertz). Left out, a body too big to
+%               show at screen resolution gets no level, and the plan's
+%               report lists the levels it suggests (pyramid_suggestions,
+%               ndi.v2.writer.suggestPyramid; [the makers suggest pyramid
+%               levels for big data], Jess Haley, 2026-12-22): pass them
+%               back here to accept them, or give your own. 'suggested'
+%               takes the suggestion as it is; 'none' writes no level and
+%               stops the suggestion.
 %
 %   Example (a 1 kHz trace with a mean level, an envelope level and an
 %   anti-aliased decimation level, each reducing time by 10):

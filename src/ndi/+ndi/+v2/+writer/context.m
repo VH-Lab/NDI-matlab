@@ -30,13 +30,20 @@ function [ctx, db] = context(where)
 %   CTX.ontologyLookup(ONT, LABEL) is ndi.ontology.lookup('<ONT>:<LABEL>')
 %   (ndi-ontology-matlab), the one external-ontology lookup NDI has: an
 %   exact label match in one named ontology, not a search across them.
+%   ONT is first written as did-schema spells it, CTX.ontologySpelling(ONT)
+%   (ndi.v2.prefixSpelling with the schema's CURIE_lookups_meta.json, read
+%   through ndi.v2.curiePrefixes: 'taxon' is looked up as 'NCBITaxon',
+%   'cellosaurus' as 'RRID'; an unknown prefix, or no list read, as
+%   written); the result's `query` is the string asked.
 %   CTX.ontologyPrefixes() is what ndi.v2.writer.markUnsupported reads
 %   ([an unsupported ontology files a lookup issue], Jess Haley,
-%   2026-12-21): `lookup`, the prefixes ndi-ontology-matlab maps to an
+%   2026-12-21; [lookups for every prefix did-schema knows], Jess Haley,
+%   2026-12-26): `lookup`, the prefixes ndi-ontology-matlab maps to an
 %   ontology it can look up (ndi.ontology.getPrefixOntologyMappings; [] and
-%   `lookupMessage` when it cannot be read), and `known`, every name
-%   did-schema knows a CURIE prefix by (ndi.v2.curiePrefixes). It reads
-%   the two lists only; no ontology is asked.
+%   `lookupMessage` when it cannot be read), `spelling`, the same
+%   CTX.ontologySpelling, so a term is checked under the spelling it is
+%   looked up under, and `spellingNames`, how many prefix names did-schema's
+%   list gives (0 when none was read). No ontology is asked.
 %
 %   PLACEMENT (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
 %   2026-12-22 [time places statements, participation places entities]):
@@ -99,8 +106,11 @@ ctx.terms = @(t) termCheck(ix, t);
 ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
 ctx.stagedBindings = @() storedBindings(db);
-ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
-ctx.ontologyPrefixes = @() ontologyPrefixes(c.schemaPath);
+curieIndex = ndi.v2.curiePrefixes(c.schemaPath);
+spell = @(ont) ndi.v2.prefixSpelling(ont, curieIndex);
+ctx.ontologySpelling = spell;
+ctx.ontologyLookup = @(ont, label) ontologyLookup(spell(ont), label);
+ctx.ontologyPrefixes = @() ontologyPrefixes(spell, double(curieIndex.names.Count));
 canon = canonicalUnits(c);
 ctx.canonicalUnit = @(t) canonicalUnit(canon, t);
 ctx.stagedTerms = @() storedStaged(db);
@@ -698,13 +708,15 @@ function r = ontologyLookup(ont, label)
 % T19's second step: the term ONT holds with LABEL, by ndi.ontology.lookup
 % (ndi-ontology-matlab; an exact, case-insensitive label match through
 % the ontology's own lookup, OLS for most)
-r = struct('state', 'unavailable', 'node', '', 'name', '', 'message', '');
+% ONT is already written as did-schema spells it (CTX.ontologySpelling)
+r = struct('state', 'unavailable', 'node', '', 'name', '', 'message', '', ...
+    'query', [char(ont) ':' char(label)]);
 if isempty(which('ndi.ontology.lookup')) && isempty(which('ndi.ontology'))
     r.message = 'ndi.ontology.lookup (ndi-ontology-matlab) is not on the path';
     return;
 end
 try
-    [id, name] = ndi.ontology.lookup([char(ont) ':' char(label)]);
+    [id, name] = ndi.ontology.lookup(r.query);
     r.state = 'found';
     r.node = char(id);
     r.name = char(name);
@@ -718,19 +730,20 @@ catch err
 end
 end
 
-function p = ontologyPrefixes(schemaPath)
-% the prefix lists ndi.v2.writer.markUnsupported reads: ndi-ontology-matlab's
-% prefix-to-ontology mappings (the prefixes its lookup dispatches on) and
-% the names did-schema knows a CURIE prefix by
-p = struct('lookup', [], 'lookupMessage', '', 'known', {{}});
+function p = ontologyPrefixes(spelling, spellingNames)
+% what ndi.v2.writer.markUnsupported reads: ndi-ontology-matlab's
+% prefix-to-ontology mappings, the prefixes ndi.ontology.lookup dispatches
+% on (ndi-ontology-matlab is asked, not a copy of did-schema's prefixes:
+% [lookups for every prefix did-schema knows]), and the spelling a staged
+% ontology is looked up under (did-schema's synonyms, only to spell it)
+p = struct('lookup', [], 'lookupMessage', '', 'spelling', spelling, ...
+    'spellingNames', spellingNames);
 try
     m = ndi.ontology.getPrefixOntologyMappings();
     p.lookup = reshape(arrayfun(@(x) char(x.prefix), m, 'UniformOutput', false), 1, []);
 catch err
     p.lookupMessage = ['ndi-ontology-matlab''s ontology list was not read: ' err.message];
 end
-ix = ndi.v2.curiePrefixes(schemaPath);
-p.known = reshape(keys(ix.names), 1, []);
 end
 
 function out = registryTerms(c)
