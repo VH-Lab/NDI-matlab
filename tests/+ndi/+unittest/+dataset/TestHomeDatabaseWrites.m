@@ -13,7 +13,19 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
 %   database_rm, database_add (refused for a document the other database
 %   already holds) and the version calls. ndi.dataset/database_rm removes a
 %   stated document that only a linked session's folder holds through that
-%   session. The session's search is unchanged (option (a)).
+%   session.
+%
+%   The second part, option (b), with the two decisions of 2026-12-27
+%   (Jess Haley, did-schema did_v2_go_forward_class_audit.md): the linked
+%   session's view includes the dataset database's members of the session,
+%   so it equals ndi.dataset/database_search(Q, 'Session', S) (this
+%   INVERTS the option (a) check the first part made in
+%   testALinkedSessionReachesTheDatasetDatabase); [a linked session's
+%   documents are written to its folder]: a stated document that belongs to
+%   a linked session, added through the dataset, is written to the folder;
+%   [the participation check reads both databases]: a participation the
+%   dataset's database already holds, by the derived id or another, is not
+%   written again.
 %
 %   Each test builds its own small v2 dataset (ndi.setup.V2.createDataset)
 %   and links a new session to it (ndi.setup.V2.createSession,
@@ -96,9 +108,122 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
             % opened on its own, the folder is the only database
             alone = ndi.session.dir(testCase.Folder);
             testCase.verifyFalse(alone.inDatasetDatabase(d.id()));
-            % option (a) stays: the session's search does not return it
-            testCase.verifyEmpty(S.database_search(ndi.v2.idQuery('exact_string', d.id(), '')), ...
-                'the session view is unchanged until option (b) is built');
+            % option (b): the session's view returns it (it pinned option
+            % (a), the empty answer, until option (b) was built)
+            found = S.database_search(ndi.v2.idQuery('exact_string', d.id(), ''));
+            testCase.verifyNumElements(found, 1, ...
+                'the linked view includes the dataset database''s members of the session');
+            testCase.verifyEmpty(alone.database_search(ndi.v2.idQuery('exact_string', d.id(), '')), ...
+                'opened on its own, the folder holds only its own documents');
+        end
+
+        function testTheLinkedViewIsTheDatasetFilteredToTheSession(testCase)
+            d = testCase.writeIntoDatasetDatabase();
+            S = testCase.Dataset.open_session(testCase.SessionId);
+            % a v1-template document's stored class chain is its own class
+            % only (its superclasses carry a definition and no class_name),
+            % so `isa base` does not match it: its class is asked for too
+            q = allQuery() | ndi.query('', 'isa', 'sorting_parameters', '');
+            viaSession = idsOf(S.database_search(q));
+            viaDataset = idsOf(testCase.Dataset.database_search(q, 'Session', testCase.SessionId));
+            testCase.verifyTrue(any(strcmp(viaSession, d.id())), 'the dataset database''s member');
+            testCase.verifyTrue(any(strcmp(viaSession, testCase.SessionId)), 'the folder''s own');
+            testCase.verifyEqual(sort(viaSession), sort(viaDataset), ...
+                'one answer however the data is opened');
+            testCase.verifyEqual(numel(unique(viaSession)), numel(viaSession), 'each document once');
+            % the readers that share the view's scope
+            testCase.verifyNotEmpty(S.database_read_id(d.id()), 'read by key from the dataset''s database');
+            testCase.verifyTrue(S.database_has_id(d.id()));
+            testCase.verifyEmpty(S.database_read_id(testCase.DatasetId), ...
+                'a dataset document of no session is not in the session''s view');
+            alone = ndi.session.dir(testCase.Folder);
+            testCase.verifyEmpty(alone.database_read_id(d.id()));
+        end
+
+        function testTheDatasetSearchReturnsEachDocumentOnce(testCase)
+            % the dataset's search reads its own database and each linked
+            % session's view, which now holds the dataset database's members
+            % of that session too
+            d = testCase.writeIntoDatasetDatabase();
+            ds = ndi.dataset.dir(testCase.DatasetPath);
+            testCase.verifyNumElements(ds.database_search(ndi.v2.idQuery('exact_string', d.id(), '')), 1);
+        end
+
+        function testTheDatasetAddsALinkedSessionsDocumentToItsFolder(testCase)
+            % [a linked session's documents are written to its folder]: a
+            % new worm and its participation in the linked session, added
+            % through the dataset, go to the session's folder; an organism
+            % nothing places stays in the dataset's database
+            testCase.assumeTrue(ndi.v2.sessionIsStated(), ...
+                'the schema does not state session membership');
+            testCase.assumeTrue(~isempty(which('did2.build.directedRelation')), ...
+                'did2.build.directedRelation is not on the path');
+            [wormDocs, wormId] = testCase.newWorm('worm@dataset');
+            rel = ndi.document(did2.build.directedRelation(wormId, testCase.SessionId, ...
+                did2.build.term('RO:0000056', 'participates in'), ...
+                'Id', char(ndi.ido.unique_id()), 'SessionId', testCase.SessionId));
+            otherId = char(ndi.ido.unique_id());
+            other = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', 'worm@nowhere', ...
+                'type', did2.build.term('', 'organism')), struct(), ...
+                'SessionId', testCase.DatasetId, 'Id', otherId);
+            other = reshape(cellfun(@(x) ndi.document(x), other, 'UniformOutput', false), 1, []);
+            ds = ndi.dataset.dir(testCase.DatasetPath);
+            ds.database_add([wormDocs, {rel}, other]);
+            folder = ndi.session.dir(testCase.Folder);
+            testCase.verifyNotEmpty(folder.database_read_id(wormId, 'AnySession', true), ...
+                'the worm is written to the session''s folder');
+            testCase.verifyNotEmpty(folder.database_read_id(rel.id(), 'AnySession', true), ...
+                'and its participation');
+            [inDataset, w] = testCase.datasetDatabaseHolds({wormId, rel.id(), otherId});
+            w.db.close();
+            testCase.verifyEqual(inDataset, [false false true], ...
+                'only the organism nothing places is written to the dataset''s database');
+            testCase.verifyEmpty(folder.database_read_id(otherId, 'AnySession', true));
+            S = ndi.dataset.dir(testCase.DatasetPath).open_session(testCase.SessionId);
+            testCase.verifyNotEmpty(S.database_read_id(wormId), 'the worm is in the session''s view');
+        end
+
+        function testTheParticipationCheckReadsBothDatabases(testCase)
+            % [the participation check reads both databases]: the dataset's
+            % database already holds the worm's participation in the linked
+            % session (written by the v2 writer before the routing, say); a
+            % worm added through the session gets no second one
+            testCase.assumeTrue(ndi.v2.sessionIsStated(), ...
+                'the schema does not state session membership');
+            testCase.assumeTrue(~isempty(which('did2.convert.writesParticipation')) && ...
+                did2.convert.writesParticipation(), ...
+                'the schema does not bind "participates in", so none is written');
+            for derived = [true false]
+                [wormDocs, wormId] = testCase.newWorm(sprintf('worm@both%d', derived));
+                relId = char(ndi.ido.unique_id());
+                if derived
+                    relId = did2.convert.mintId(['participates in|' testCase.SessionId], wormId);
+                end
+                rel = did2.build.directedRelation(wormId, testCase.SessionId, ...
+                    did2.build.term('RO:0000056', 'participates in'), ...
+                    'Id', relId, 'SessionId', testCase.SessionId);
+                testCase.writeDocIntoDatasetDatabase(ndi.document(rel));
+                S = testCase.Dataset.open_session(testCase.SessionId);
+                S.database_add(wormDocs);
+                folder = ndi.session.dir(testCase.Folder);
+                testCase.verifyNotEmpty(folder.database_read_id(wormId, 'AnySession', true), ...
+                    'the worm is written to the folder');
+                rels = folder.database_search_with_dataset(ndi.query('', 'depends_on', 'child_id', wormId));
+                testCase.verifyEmpty(rels, sprintf(['no second participation is written to the ' ...
+                    'folder (the stored one''s id %s derived)'], ifelse(derived, 'is', 'is not')));
+                % across both databases the session reaches, the fact is
+                % stored once. (Not read through the linked view: the
+                % dataset's session index places a relation by its ends'
+                % sessions, and this fixture's dataset database holds
+                % neither end, the worm nor the session entity, so it lists
+                % the hand-written relation in no session. CI run
+                % 52050543878 showed the view returning 0 for it.)
+                S = testCase.Dataset.open_session(testCase.SessionId);
+                seen = S.database_search_with_dataset(ndi.query('', 'depends_on', 'child_id', wormId));
+                testCase.verifyNumElements(seen, 1, ...
+                    'the folder''s and the dataset''s databases hold the subject''s participation once');
+                testCase.verifyEqual(char(seen{1}.id()), relId, 'and it is the one already stored');
+            end
         end
 
         function testASessionRemovesADocumentFromItsHome(testCase)
@@ -165,7 +290,103 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
         end
     end
 
+    methods (Test)
+        function testTheWriterWritesALinkedSessionsDocumentsToItsFolder(testCase)
+            % [a linked session's documents are written to its folder], the
+            % v2 writer pointed at the dataset: an epoch part of the linked
+            % session, a worm that participates in the epoch and an
+            % observation of the worm framed by it go to the session's
+            % folder, with the two relations; a person nothing links to goes
+            % to the dataset's database. A re-run finds what is in the folder
+            % and writes nothing new.
+            testCase.assumeTrue(ndi.v2.sessionIsStated(), ...
+                'the schema does not state session membership');
+            testCase.assumeTrue(~isempty(which('ndi.v2.batch')), 'ndi.v2.batch is not on the path');
+            sid = testCase.SessionId;
+            ent = @(type, cols, cells) struct('spec', ndi.v2.writer.kindSpec('entity', type), ...
+                'rows', mainSheet(cols, cells), 'sheets', []);
+            rel = @(name, cols, cells) struct('spec', ndi.v2.writer.kindSpec('relation', name), ...
+                'rows', mainSheet(cols, cells), 'sheets', []);
+            rows = struct();
+            rows.entities = { ...
+                ent('recording epoch', {'@row', 'local_identifier'}, {'epoch', 'hw_epoch'}), ...
+                ent('organism', {'@row', 'local_identifier'}, {'worm', 'hw_worm'}), ...
+                ent('Person', {'@row', 'local_identifier', 'name'}, {'person', 'hw_person', 'A. Person'})};
+            rows.relations = { ...
+                rel('isPartOf', {'@row', 'child', 'parent_id'}, {'epoch_in_session', 'hw_epoch', sid}), ...
+                rel('participates in', {'@row', 'child', 'parent'}, {'worm_in_epoch', 'hw_worm', 'hw_epoch'})};
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'term', 'Variable', ...
+                struct('node', 'NCIT:C43531', 'name', 'Developmental Stage'));
+            rows.statements = struct('spec', obs, 'rows', mainSheet( ...
+                {'@row', 'entity', 'term.node', 'term.name', 'frame', ...
+                 'time_reference.origin_relation.node', 'time_reference.origin_relation.name'}, ...
+                {'observation', 'hw_worm', 'WBls:0000038', 'L4 larva Ce', 'hw_epoch', ...
+                 'RO:0002092', 'happens during'}), 'sheets', []);
+            ds = ndi.dataset.dir(testCase.DatasetPath);
+            r = ndi.v2.batch(ds, rows, 'By', 'TestHomeDatabaseWrites');
+            refusals = arrayfun(@(x) sprintf('%s:%d %s %s', x.part, x.row, x.code, x.sentence), ...
+                r.refusals, 'UniformOutput', false);
+            testCase.assertEmpty(r.refusals, strjoin(refusals, newline));
+            testCase.assertTrue(r.committed);
+            a = struct();
+            for k = 1:numel(r.per_row)
+                a.(r.per_row(k).label) = r.per_row(k).id;
+            end
+            inFolder = {a.epoch, a.worm, a.epoch_in_session, a.worm_in_epoch, a.observation};
+            folder = ndi.session.dir(testCase.Folder);
+            for k = 1:numel(inFolder)
+                testCase.verifyNotEmpty(folder.database_read_id(inFolder{k}, 'AnySession', true), ...
+                    sprintf('%s is written to the linked session''s folder', inFolder{k}));
+            end
+            [inDataset, w] = testCase.datasetDatabaseHolds([inFolder, {a.person}]);
+            w.db.close();
+            testCase.verifyEqual(inDataset, [false(1, numel(inFolder)), true], ...
+                'only the person nothing links to is written to the dataset''s database');
+            testCase.verifyEqual(sort({r.parts.sessionId}), sort({'', sid}), ...
+                'one commit per database written');
+            % the linked view holds them, as the dataset filtered to the session does
+            S = ndi.dataset.dir(testCase.DatasetPath).open_session(sid);
+            viaSession = idsOf(S.database_search(allQuery()));
+            testCase.verifyEmpty(setdiff(inFolder, viaSession));
+            % a re-run finds the folder's documents: nothing new is written
+            again = ndi.v2.batch(ndi.dataset.dir(testCase.DatasetPath), rows, 'By', 'TestHomeDatabaseWrites');
+            testCase.assertEmpty(again.refusals);
+            for k = 1:numel(again.per_row)
+                testCase.verifyEqual(again.per_row(k).id, a.(again.per_row(k).label), ...
+                    sprintf('row %s is found again, not written twice', again.per_row(k).label));
+            end
+        end
+    end
+
     methods
+        function [docs, wormId] = newWorm(testCase, local)
+            % a new organism of the linked session, as ndi.document objects
+            wormId = char(ndi.ido.unique_id());
+            docs = ndi.setup.V2.entityDocuments('subject', struct('local_identifier', local, ...
+                'type', did2.build.term('', 'organism')), struct(), ...
+                'SessionId', testCase.SessionId, 'Id', wormId);
+            docs = reshape(cellfun(@(x) ndi.document(x), docs, 'UniformOutput', false), 1, []);
+        end
+
+        function [tf, w] = datasetDatabaseHolds(testCase, ids)
+            % which of IDS the dataset's database holds (W, its connection, is left open)
+            files = ndi.setup.V2.datasetDatabaseFiles(testCase.DatasetPath);
+            w = ndi.database.implementations.database.did2sqlite( ...
+                fullfile(testCase.DatasetPath, '.ndi'), 'home writes', 'load', files{1});
+            tf = cellfun(@(i) w.has(i), ids);
+        end
+
+        function writeDocIntoDatasetDatabase(testCase, d)
+            % D written straight into the dataset's database
+            files = ndi.setup.V2.datasetDatabaseFiles(testCase.DatasetPath);
+            w = ndi.database.implementations.database.did2sqlite( ...
+                fullfile(testCase.DatasetPath, '.ndi'), 'home writes', 'load', files{1});
+            w.add(d);
+            testCase.assertTrue(w.has(d.id()));
+            w.db.close();
+            testCase.Dataset = ndi.dataset.dir(testCase.DatasetPath);
+        end
+
         function d = writeIntoDatasetDatabase(testCase)
             % a v1-template document of the linked session, written straight
             % into the dataset's database (stamped did_v1 by did2sqlite/do_add;
@@ -183,4 +404,25 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
             testCase.Dataset = ndi.dataset.dir(testCase.DatasetPath);
         end
     end
+end
+
+function q = allQuery()
+% every document, of either layout (as TestDatasetUnitFilters reads it)
+q = ndi.query('', 'isa', 'base', '') | ndi.query('', 'isa', 'document', '');
+end
+
+function s = mainSheet(cols, cells)
+s = struct('name', 'main', 'columns', {cols}, 'cells', {cells});
+end
+
+function ids = idsOf(docs)
+ids = cellfun(@(d) char(d.id()), docs, 'UniformOutput', false);
+end
+
+function out = ifelse(tf, a, b)
+if tf
+    out = a;
+else
+    out = b;
+end
 end

@@ -40,9 +40,23 @@ function [rels, report] = sessionParticipation(docs, sessionId, options)
 %   in the database (OPTIONS.Exists). A relation of this kind among DOCS
 %   with another id, for the same entity and session, also counts.
 %
+%   A relation of this kind already STORED with another id, for the same
+%   entity and session, counts too (OPTIONS.Stored): the v2 writer derives
+%   a participation's id its own way. A LINKED session opened through its
+%   dataset passes checks that read both its folder's database and the
+%   dataset's (did-schema did_v2_go_forward_class_audit.md, Decided by Jess
+%   Haley, 2026-12-27 [the participation check reads both databases]:
+%   "before a participation is written, the check for an existing one reads
+%   both the session's folder database and the dataset's database, so the
+%   linked view never shows one subject twice"; VH-Lab/NDI-matlab#1477).
+%
 %   Options:
 %     Exists   function handle TF = F(ID): is a document of that id already
 %              in the database (default: none is)
+%     Stored   function handle DOCS = F(ENTITYID): the stored documents
+%              (ndi.document, did2.document or property structs) whose
+%              child_id edge names ENTITYID; a `participates in` among them
+%              whose parent_id is SESSIONID counts as stated (default: none)
 %
 %   REPORT (the denominator first): documents (numel(DOCS)), subjects, rigs,
 %   already_stated (found among DOCS or in the database), written.
@@ -54,6 +68,7 @@ arguments
     docs
     sessionId (1,:) char
     options.Exists = []
+    options.Stored = []
 end
 if ~iscell(docs)
     docs = {docs};
@@ -74,6 +89,10 @@ for k = 1:numel(docs)
         continue;
     end
     cls = char(p.document_class.class_name);
+    if strcmp(cls, 'directed_relation')
+        stated = [stated, participationPairs(p)]; %#ok<AGROW>
+        continue;
+    end
     if strcmp(cls, 'entity')
         h = ndi.v2.vocabHandle('entity_type', did2.document.entityTypeOf(p));
         if any(strcmp(h, {'organism', 'culture'}))
@@ -87,18 +106,6 @@ for k = 1:numel(docs)
         dev = dev(~ismember(dev, want));
         want = [want, dev]; %#ok<AGROW>
         report.rigs = report.rigs + numel(dev);
-    elseif strcmp(cls, 'directed_relation')
-        r = did2.document.blockOf(p, 'directed_relation');
-        if isstruct(r) && isfield(r, 'relation') ...
-                && strcmp(ndi.v2.vocabHandle('relation', r.relation), 'participates_in')
-            c = ndi.vintage.edgeTargets(p, 'child_id');
-            q = ndi.vintage.edgeTargets(p, 'parent_id');
-            for i = 1:numel(c)
-                for j = 1:numel(q)
-                    stated{end+1} = [c{i} '|' q{j}]; %#ok<AGROW>
-                end
-            end
-        end
     end
 end
 want = unique(want, 'stable');
@@ -106,7 +113,8 @@ for k = 1:numel(want)
     entityId = want{k};
     relId = did2.convert.mintId(['participates in|' sessionId], entityId);
     if any(strcmp(stated, [entityId '|' sessionId])) || any(strcmp(ids, relId)) ...
-            || (~isempty(options.Exists) && options.Exists(relId))
+            || (~isempty(options.Exists) && options.Exists(relId)) ...
+            || storedParticipation(options.Stored, entityId, sessionId)
         report.already_stated = report.already_stated + 1;
         continue;
     end
@@ -115,6 +123,45 @@ for k = 1:numel(want)
         'Id', relId, 'SessionId', sessionId); %#ok<AGROW>
 end
 report.written = numel(rels);
+end
+
+% -----------------------------------------------------------------------------
+function pairs = participationPairs(p)
+%PARTICIPATIONPAIRS 'child|parent' of a `participates in` relation P ({} for any other)
+pairs = {};
+if ~isfield(p, 'document_class') || ~isstruct(p.document_class) ...
+        || ~strcmp(char(p.document_class.class_name), 'directed_relation')
+    return;
+end
+r = did2.document.blockOf(p, 'directed_relation');
+if isstruct(r) && isfield(r, 'relation') ...
+        && strcmp(ndi.v2.vocabHandle('relation', r.relation), 'participates_in')
+    c = ndi.vintage.edgeTargets(p, 'child_id');
+    q = ndi.vintage.edgeTargets(p, 'parent_id');
+    for i = 1:numel(c)
+        for j = 1:numel(q)
+            pairs{end+1} = [c{i} '|' q{j}]; %#ok<AGROW>
+        end
+    end
+end
+end
+
+function tf = storedParticipation(stored, entityId, sessionId)
+%STOREDPARTICIPATION Is a `participates in` ENTITYID -> SESSIONID stored, whatever its id?
+tf = false;
+if isempty(stored)
+    return;
+end
+docs = stored(entityId);
+if ~iscell(docs)
+    docs = num2cell(docs);
+end
+for k = 1:numel(docs)
+    if any(strcmp(participationPairs(ndi.v2.props(docs{k})), [entityId '|' sessionId]))
+        tf = true;
+        return;
+    end
+end
 end
 
 % -----------------------------------------------------------------------------

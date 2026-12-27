@@ -1042,6 +1042,19 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             % the document matches the id of the NDI_DATASET_OBJ, it will be added to the dataset
             % instead of one of the invidiual sessions.
             %
+            % A stated v2 document (no session id) that belongs to a LINKED
+            % session is added through that session, so it is written to the
+            % session's folder (did-schema did_v2_go_forward_class_audit.md,
+            % Decided by Jess Haley, 2026-12-27 [a linked session's documents
+            % are written to its folder]: "only dataset-level documents and
+            % the link itself are written to the dataset's database";
+            % VH-Lab/NDI-matlab#1477). It belongs to that session when what
+            % it points at is the session, is held by the session's folder,
+            % or is a document of the same call that belongs to it; a
+            % `participates in` (or other placing) relation to the session
+            % places its child (ndi.v2.linkedHomes). Any other stated
+            % document is added to the dataset's database, as before.
+            %
             % The database can be queried by calling NDI_DATASET_OBJ/SEARCH
             %
             % This function also takes parameters as name/value pairs that modify its behavior:
@@ -1066,8 +1079,12 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
                 ndi_session_ids_here{end+1} = document{i}.session_id();
             end
             % a stated v2 document (no session id) is stored in the
-            % dataset's database; its index records its sessions
+            % dataset's database, its index recording its sessions; one
+            % that belongs to a LINKED session is written to that
+            % session's folder instead ([a linked session's documents are
+            % written to its folder], Jess Haley, 2026-12-27)
             ndi_session_ids_here = ndi_dataset_obj.homeSessionIds(document, ndi_session_ids_here, false);
+            ndi_session_ids_here = ndi_dataset_obj.linkedHomeSessionIds(document, ndi_session_ids_here);
 
             usession_ids = setdiff(unique(ndi_session_ids_here),ndi.session.empty_id());
 
@@ -1225,10 +1242,18 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             open_linked_sessions(ndi_dataset_obj);
             match = find([ndi_dataset_obj.session_info.is_linked]);
             for i=1:numel(match)
+                % the linked session's FOLDER, restricted to the session: its
+                % view (ndi.session/database_search) also holds the dataset
+                % database's members of the session (option (b) of
+                % [linked-session search follows home-database writes], Jess
+                % Haley, 2026-12-26), which the search above found already
+                Si = ndi_dataset_obj.session_array(match(i)).session;
                 ndi_document_obj = cat(2,ndi_document_obj,...
-                    ndi_dataset_obj.session_array(match(i)).session.database_search(searchparameters));
+                    reshape(Si.database.search(Si.inSessionQuery(searchparameters)), 1, []));
                 mksqlite('close'); % TODO: update ndi.session with a close database files method
             end
+            % each document once
+            ndi_document_obj = ndi.dataset.onceEach(ndi_document_obj);
             if nargout > 1
                 counts = ndi.v2.layoutCounts(ndi_document_obj);
             end
@@ -1622,6 +1647,95 @@ classdef dataset < handle % & ndi.ido but this cannot be a superclass because it
             end
             db = ndi_dataset_obj.v2Db();
         end
+
+        function stores = v2WriterStores(ndi_dataset_obj)
+            % V2WRITERSTORES - every database the v2 writer reads and writes for this dataset
+            %
+            % STORES = V2WRITERSTORES(NDI_DATASET_OBJ) is a struct array,
+            % `sessionId` and `db` (a did2.database.sqlitedb): first the
+            % dataset's own database (sessionId ''), then the folder database
+            % of each LINKED session with a v2 database (sessionId its id).
+            % did-schema did_v2_go_forward_class_audit.md, Decided by Jess
+            % Haley, 2026-12-27 [a linked session's documents are written to
+            % its folder] ("whether it is added through the session, the
+            % dataset or the v2 writer"); VH-Lab/NDI-matlab#1477. Read by
+            % ndi.v2.writer.context (CTX.stores).
+            stores = struct('sessionId', '', 'db', ndi_dataset_obj.v2WriterDb());
+            L = ndi_dataset_obj.linkedStores();
+            for k = 1:numel(L)
+                stores(end+1) = struct('sessionId', L(k).id, 'db', L(k).session.database.db); %#ok<AGROW>
+            end
+        end % v2WriterStores()
+
+        function L = linkedStores(ndi_dataset_obj)
+            % LINKEDSTORES - this dataset's LINKED sessions whose folder holds a v2 database
+            %
+            % L = LINKEDSTORES(NDI_DATASET_OBJ) is a struct array, `id` (the
+            % session's id), `session` (the ndi.session, opened through this
+            % dataset) and `holds` (TF = F(ID): does its folder's database
+            % hold a document with that id, a read by key). Empty for a
+            % dataset that is not v2 or links no session. The sessions are
+            % opened (OPEN_SESSION) if they are not open yet.
+            L = struct('id', {}, 'session', {}, 'holds', {});
+            if ~ndi_dataset_obj.isV2()
+                return;
+            end
+            if isempty(ndi_dataset_obj.session_info)
+                ndi_dataset_obj.build_session_info();
+            end
+            if isempty(ndi_dataset_obj.session_info)
+                return;
+            end
+            linked = find(logical([ndi_dataset_obj.session_info.is_linked]));
+            v2 = 'ndi.database.implementations.database.did2sqlite';
+            for k = linked
+                sid = char(ndi_dataset_obj.session_info(k).session_id);
+                S = ndi_dataset_obj.open_session(sid);
+                if isa(S.database, v2)
+                    sdb = S.database;
+                    L(end+1) = struct('id', sid, 'session', S, 'holds', @(id) sdb.has(id)); %#ok<AGROW>
+                end
+            end
+        end % linkedStores()
+
+        function sids = linkedHomeSessionIds(ndi_dataset_obj, docs, sids)
+            % LINKEDHOMESESSIONIDS - send a linked session's new stated documents to its folder
+            %
+            % SIDS = LINKEDHOMESESSIONIDS(NDI_DATASET_OBJ, DOCS, SIDS): SIDS
+            % (HOMESESSIONIDS(DOCS, SIDS, false): each document's session id,
+            % the dataset's own for a stated v2 document) with the entry of
+            % every stated v2 document that was given the dataset's own id
+            % replaced by the id of the LINKED session it belongs to
+            % (ndi.v2.linkedHomes: what it points at is that session, or is
+            % held by that session's folder, or is a document of the same
+            % call that belongs to it; a placing relation places its child).
+            % did-schema did_v2_go_forward_class_audit.md, Decided by Jess
+            % Haley, 2026-12-27 [a linked session's documents are written to
+            % its folder]: "only dataset-level documents and the link itself
+            % are written to the dataset's database"; VH-Lab/NDI-matlab#1477.
+            % A document the dataset's database already holds is left to it
+            % (its home). Unchanged for a dataset that links no v2 session.
+            stated = ndi.session.statedDocuments(docs, sids);
+            ask = stated & strcmp(sids, ndi_dataset_obj.id());
+            if ~any(ask)
+                return;
+            end
+            L = ndi_dataset_obj.linkedStores();
+            if isempty(L)
+                return;
+            end
+            % the relations that place their child in the parent's
+            % sessions, and an epoch's isPartOf its session (as
+            % ndi.v2.writer.context's epochPlacing)
+            placing = unique([ndi.v2.placingNodes(), {'schema:isPartOf'}], 'stable');
+            homes = ndi.v2.linkedHomes(docs, rmfield(L, 'session'), placing);
+            db = ndi_dataset_obj.session.database;
+            for k = reshape(find(ask), 1, [])
+                if ~isempty(homes{k}) && ~db.has(docs{k}.id())
+                    sids{k} = homes{k};
+                end
+            end
+        end % linkedHomeSessionIds()
     end
 
     methods (Access=protected)

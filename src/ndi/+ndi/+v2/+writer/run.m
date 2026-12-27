@@ -50,6 +50,23 @@ function report = run(where, parts, varargin)
 %   transaction committed, `commit_id`, and `database` (commitBatch's own
 %   report, when it ran).
 %
+%   A DATASET WITH LINKED SESSIONS (did-schema did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley, 2026-12-27 [a linked session's documents are
+%   written to its folder]: "whether it is added through the session, the
+%   dataset or the v2 writer"; VH-Lab/NDI-matlab#1477): each document is
+%   written to its home. A new version or a retraction goes to the database
+%   that holds the document; a new document goes to the folder of the
+%   linked session it belongs to (ndi.v2.linkedHomes), else to the
+%   dataset's database. One commitBatch per database written, the linked
+%   sessions' folders first and the dataset's last, each with the call's
+%   provenance and staged lists. REPORT.parts lists them (`sessionId`, ''
+%   for the dataset; `adds`, `updates`, `retracts`; `committed`;
+%   `commit_id`; `database`); `committed` is true only when every part
+%   committed, and `commit_id` is the last part's. Builder's choice: two
+%   database files cannot share one transaction, so the call stops at the
+%   first part refused and REPORT.partial is true when an earlier part had
+%   already committed (its documents stay, and are listed in REPORT.parts).
+%
 %   See also ndi.v2.writer.plan, ndi.v2.batch, ndi.entity.create.
 
 p = inputParser;
@@ -122,13 +139,111 @@ if ~isempty(sb)
     batchArgs = [batchArgs, {'StagedBindings', rmfield(sb, {'adds', 'listed', 'rows', 'commit'})}];
     % (variable, field, kind, value_kind, class, units, ontologies, values)
 end
-r = db.commitBatch(adds, ups, writes.retracts, batchArgs{:});
-report.database = r;
-report.committed = r.committed;
-report.commit_id = r.commit_id;
-for k = 1:numel(r.refusals)
-    report.refusals(end+1) = ndi.v2.writer.refusal('', 0, '', '', r.refusals(k).id, ...
-        r.refusals(k).code, r.refusals(k).message);
+if ~isfield(ctx, 'stores') || numel(ctx.stores) < 2
+    r = db.commitBatch(adds, ups, writes.retracts, batchArgs{:});
+    report.database = r;
+    report.committed = r.committed;
+    report.commit_id = r.commit_id;
+    for k = 1:numel(r.refusals)
+        report.refusals(end+1) = ndi.v2.writer.refusal('', 0, '', '', r.refusals(k).id, ...
+            r.refusals(k).code, r.refusals(k).message);
+    end
+    return;
+end
+% a dataset with linked sessions: each document to its home database
+dbParts = homeParts(ctx, adds, ups, writes.retracts);
+report.parts = struct('sessionId', {}, 'adds', {}, 'updates', {}, 'retracts', {}, ...
+    'committed', {}, 'commit_id', {}, 'database', {});
+report.partial = false;
+report.committed = false;
+for q = 1:numel(dbParts)
+    P = dbParts(q);
+    r = P.db.commitBatch(P.adds, P.updates, P.retracts, batchArgs{:});
+    report.parts(end+1) = struct('sessionId', P.sessionId, 'adds', numel(P.adds), ...
+        'updates', numel(P.updates), 'retracts', numel(P.retracts), ...
+        'committed', logical(r.committed), 'commit_id', r.commit_id, 'database', r);
+    report.database = r;
+    report.commit_id = r.commit_id;
+    for k = 1:numel(r.refusals)
+        report.refusals(end+1) = ndi.v2.writer.refusal('', 0, '', '', r.refusals(k).id, ...
+            r.refusals(k).code, r.refusals(k).message);
+    end
+    if ~r.committed
+        report.partial = q > 1;
+        return;
+    end
+end
+report.committed = true;
+end
+
+function parts = homeParts(ctx, adds, ups, retracts)
+% the call's writes grouped by home database (ctx.stores: the dataset's
+% first, then each linked session's folder); the folders' parts first, the
+% dataset's last, and only the parts that write something
+stores = ctx.stores;
+nS = numel(stores);
+sessions = struct('id', {}, 'holds', {});
+for k = 2:nS
+    dbk = stores(k).db;
+    sessions(end+1) = struct('id', char(stores(k).sessionId), 'holds', @(id) dbk.has(id)); %#ok<AGROW>
+end
+addHome = ones(1, numel(adds));
+if ~isempty(adds)
+    % the relations that place their child in the parent's sessions, and
+    % the epoch's isPartOf its session (CTX.epochPlacing)
+    homes = ndi.v2.linkedHomes(adds, sessions, unique([reshape(ctx.placing, 1, []), ...
+        reshape(ctx.epochPlacing, 1, [])], 'stable'));
+    for i = 1:numel(adds)
+        if ~isempty(homes{i})
+            addHome(i) = 1 + find(strcmp({sessions.id}, homes{i}), 1);
+        end
+    end
+end
+upHome = ones(1, numel(ups));
+for i = 1:numel(ups)
+    upHome(i) = holder(stores, char(did2.document.idOf(ups(i).doc.toStruct())));
+end
+if iscell(retracts)
+    retracts = [retracts{:}];
+end
+if isempty(retracts)
+    retracts = struct('id', {});
+end
+rtHome = ones(1, numel(retracts));
+for i = 1:numel(retracts)
+    rid = retracts(i).id;
+    if isa(rid, 'did2.document')
+        rid = did2.document.idOf(rid.toStruct());
+    end
+    rtHome(i) = holder(stores, char(rid));
+end
+parts = struct('sessionId', {}, 'db', {}, 'adds', {}, 'updates', {}, 'retracts', {});
+for k = [2:nS, 1]
+    a = adds(addHome == k);
+    u = ups(upHome == k);
+    t = retracts(rtHome == k);
+    if isempty(a) && isempty(u) && isempty(t)
+        continue;
+    end
+    if isempty(a), a = {}; end
+    parts(end+1) = struct('sessionId', char(stores(k).sessionId), 'db', stores(k).db, ...
+        'adds', {a}, 'updates', u, 'retracts', t); %#ok<AGROW>
+end
+if isempty(parts)
+    % nothing to write: one empty commit on the dataset's database, as before
+    parts = struct('sessionId', '', 'db', stores(1).db, 'adds', {{}}, 'updates', ups, ...
+        'retracts', retracts);
+end
+end
+
+function k = holder(stores, id)
+% the store that holds ID (the dataset's, 1, when none does)
+k = 1;
+for m = 1:numel(stores)
+    if stores(m).db.has(id)
+        k = m;
+        return;
+    end
 end
 end
 
