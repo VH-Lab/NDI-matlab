@@ -1170,7 +1170,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             end
         end % database_read_json_ids()
 
-        function ndi_document_obj = database_search_with_dataset(ndi_session_obj, searchparameters)
+        function ndi_document_obj = database_search_with_dataset(ndi_session_obj, searchparameters, options)
             % DATABASE_SEARCH_WITH_DATASET - search this session's database, dataset documents included
             %
             % NDI_DOCUMENT_OBJ = DATABASE_SEARCH_WITH_DATASET(NDI_SESSION_OBJ, SEARCHPARAMETERS)
