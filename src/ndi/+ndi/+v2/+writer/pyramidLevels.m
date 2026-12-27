@@ -85,11 +85,17 @@ function [levels, problems] = pyramidLevels(values, pyramid, axes)
 %   end of a dimension is reduced over the samples it has, so a level has
 %   ceil(n/factor) samples and every full-resolution sample is in one block;
 %   mean, sum and median include NaN (a block with NaN gives NaN), maximum,
-%   minimum and the envelope skip it, as MATLAB's max and min do; mode
+%   minimum and the envelope skip it, as MATLAB's max and min do; the
+%   median of a block with an even number of samples is the lower of its
+%   two middle values, so every median is a value the block holds
+%   ([the default pyramid reductions], did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md); mode
 %   breaks a tie with the smallest value; nearest keeps the first sample of
 %   each block; a level is stored in VALUES' class (the owner's data_type,
-%   which a body cannot restate), so a mean, median or decimated level of
-%   integer data is rounded, and a level whose values the class cannot hold
+%   which a body cannot restate): every level, suggested or given, with any
+%   statistic, keeps the source's element type (an int8 or uint16 image's
+%   levels are int8 or uint16), so a mean or decimated level of integer data
+%   is rounded to the nearest integer, and a level whose values the class cannot hold
 %   is refused rather than clipped; logical data takes maximum, minimum,
 %   mode, nearest and the envelope only. Decimation reduces exactly one
 %   dimension, one with a spacing in seconds; its cutoff must be above 0 and
@@ -486,7 +492,7 @@ switch how
         for c = unique(cnt)'
             rows = find(cnt == c);
             S = sort(X(rows, :), 2);
-            r(rows) = (S(:, floor((c + 1) / 2)) + S(:, ceil((c + 1) / 2))) / 2;
+            r(rows) = S(:, floor((c + 1) / 2));   % the lower middle value
         end
         r(hasNan) = NaN;
     case 'NCIT:C53320'   % mode

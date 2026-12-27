@@ -130,6 +130,14 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 listed, rows, commit
 %     documents   counts by class of what a commit would write
 %     committed   false (ndi.v2.writer.run sets it)
+%     pyramid_suggestions  one per @data row too big to show at screen
+%                 resolution in one read and given without a pyramid, or
+%                 with `pyramid` 'suggested' ([the makers suggest pyramid
+%                 levels for big data], Jess Haley, 2026-12-22;
+%                 ndi.v2.writer.suggestPyramid): part, row, label, size,
+%                 reason, levels (pass them back as the row's `pyramid` to
+%                 accept, or give your own list, or 'none'), accepted (true
+%                 for 'suggested': the levels are written)
 %   WRITES: `adds` (bodies), `updates` (struct: doc, BasedOn, Reason, By),
 %   `retracts` (struct: id, BasedOn, Reason, By).
 %
@@ -225,6 +233,7 @@ st.sheetRows = struct('part', {}, 'sheet', {}, 'rows', {});
 st.entityIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 st.idIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 st.staged = emptyStaged();
+st.suggestions = emptySuggestions();
 st.callLabels = cellfun(@(x) strtrim(char(x)), {opts.StagedTerms.label}, 'UniformOutput', false);
 st.storedStaged = struct('label', {}, 'definition', {});
 if isfield(ctx, 'stagedTerms')
@@ -1601,6 +1610,7 @@ if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fi
          'leave the %s columns blank, or drop @data.'], spec.valueCell, spec.valueCell));
     return;
 end
+[st, d] = pyramidChoice(st, i, d);
 st.R(i).data = d;
 st.R(i).levels = [];
 if ~isempty(d.pyramid)
@@ -1640,6 +1650,89 @@ if ~isempty(d.pyramid)
 end
 fields.external = true;
 fields.data_type = d.data_type;
+end
+
+function [st, d] = pyramidChoice(st, i, d)
+% [the makers suggest pyramid levels for big data] (Jess Haley,
+% 2026-12-22): "The person accepts or overrides; nothing is added without
+% them." A big body given without a pyramid writes no level; the report's
+% pyramid_suggestions lists the levels the writer suggests for it, which
+% the person passes back as the row's `pyramid` (or their own list, or
+% 'none' to say no levels and stop the suggestion). `pyramid` 'suggested'
+% takes the suggested levels, the person having seen them in a preview.
+p = d.pyramid;
+word = '';
+if ischar(p) || (isstring(p) && isscalar(p))
+    word = lower(strtrim(char(p)));
+end
+if strcmp(word, 'none')
+    d.pyramid = [];
+    return;
+end
+if ~(isempty(p) || strcmp(word, 'suggested'))
+    return;   % the person's own list
+end
+[levels, reason] = ndi.v2.writer.suggestPyramid(dataSize(d), axisKinds(st, d), class(d.values));
+accepted = strcmp(word, 'suggested');
+if accepted
+    d.pyramid = levels;   % empty when the body is not big: no levels
+end
+if isempty(levels)
+    return;
+end
+st.suggestions(end+1) = struct('part', st.parts(st.R(i).part).label, 'row', st.R(i).row, ...
+    'label', st.R(i).label, 'size', dataSize(d), 'reason', reason, 'levels', levels, ...
+    'accepted', accepted);
+end
+
+function s = emptySuggestions()
+s = struct('part', {}, 'row', {}, 'label', {}, 'size', {}, 'reason', {}, 'levels', {}, ...
+    'accepted', {});
+end
+
+function sz = dataSize(d)
+sz = cellfun(@(x) double(x.n), d.dimensions);
+end
+
+function kinds = axisKinds(st, d)
+% per dimension: 'time' (a regular covariate in seconds), 'space' (in a
+% length or pixels) or 'other', by the covariate's unit's canonical unit
+kinds = repmat({'other'}, 1, numel(d.dimensions));
+for k = 1:numel(d.covariates)
+    c = d.covariates{k};
+    if ~isstruct(c) || ~isfield(c, 'along') || numel(c.along) ~= 1 || ...
+            ~isfield(c, 'origin') || ~isfield(c, 'spacing') || isempty(c.spacing) || ~isfield(c, 'unit')
+        continue;
+    end
+    u = c.unit;
+    if ischar(u)
+        u = struct('node', '', 'name', u);
+    end
+    if ~isstruct(u) || ~isscalar(u)
+        continue;
+    end
+    if ~isfield(u, 'node'); u.node = ''; end
+    if ~isfield(u, 'name'); u.name = ''; end
+    canon = char(u.node);
+    if isfield(st.ctx, 'canonicalUnit') && ~isempty(st.ctx.canonicalUnit)
+        cu = st.ctx.canonicalUnit(u);
+        if isstruct(cu) && isfield(cu, 'node')
+            cu = cu.node;
+        end
+        if ~isempty(cu)
+            canon = char(cu);
+        end
+    end
+    if isempty(canon) && strcmp(char(u.name), 'second')
+        canon = 'om:second-Time';
+    end
+    switch canon
+        case 'om:second-Time'
+            kinds{double(c.along) + 1} = 'time';
+        case {'om:metre', 'om:pixel'}
+            kinds{double(c.along) + 1} = 'space';
+    end
+end
 end
 
 function [d, why] = readData(d)
@@ -2554,6 +2647,7 @@ report = struct('mode', st.opts.Mode, 'rows', st.sheetRows, 'outcomes', counts, 
     'per_row', perRow, 'refusals', st.refusals, 'staged_terms', st.staged, ...
     'staged_bindings', ndi.v2.writer.stagedBindings('report', st), ...
     'documents', docCounts, 'committed', false, 'commit_id', '');
+report.pyramid_suggestions = st.suggestions;
 if anyRefused
     % a call with any refusal commits nothing (spec 7.2)
     writes = struct('adds', {{}}, 'updates', writes.updates([]), 'retracts', writes.retracts([]));

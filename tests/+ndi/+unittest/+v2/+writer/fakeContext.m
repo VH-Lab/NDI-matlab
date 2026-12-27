@@ -33,7 +33,8 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   a mass, read from a registry row by ndi.v2.writer.bindingShapes as
 %   ndi.v2.writer.context reads it. Units'
 %   canonical units: gram, milligram and kilogram convert to om:gram,
-%   second to itself; frame has none.
+%   second to itself, metre and micrometre to om:metre, pixel to itself;
+%   frame has none.
 %
 %   See also ndi.v2.writer.plan, ndi.unittest.v2.writer.fakeApply.
 
@@ -337,6 +338,10 @@ switch strtrim(char(t.node))
         c = 'om:gram';
     case 'om:second-Time'
         c = 'om:second-Time';
+    case {'om:metre', 'om:micrometre'}
+        c = 'om:metre';
+    case 'om:pixel'
+        c = 'om:pixel';
     otherwise
         c = '';   % frame: no canonical unit
 end
