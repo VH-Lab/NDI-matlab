@@ -36,9 +36,11 @@ function [levels, reason] = suggestPyramid(sz, kinds, cls)
 %     A time series is looked for first. 'other' dimensions (channels, body
 %     parts, video frames counted as frames) are never reduced and never
 %     make a body big.
-%   The statistic suggested (a question for VH-Lab/NDI-matlab#1007, see
-%   the PR): the min/max envelope for a time series, the arithmetic mean
-%   for an image of numbers, the mode for a logical image (a mask).
+%   The statistic suggested ([the default pyramid reductions], did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md): the min/max envelope for
+%   a time series, the median for an image of numbers (the lower of the two
+%   middle values on an even block, so every value is one the block holds,
+%   stored in the image's own type), the mode for a logical image (a mask).
 %
 %   See also ndi.v2.writer.pyramidLevels, ndi.v2.writer.plan.
 
@@ -93,7 +95,7 @@ end
 if max(steps) == 0
     return;   % a deep stack whose sides already fit a screen
 end
-stat = 'Arithmetic Mean';
+stat = 'Median';
 if strcmp(cls, 'logical')
     stat = 'Mode';
 end

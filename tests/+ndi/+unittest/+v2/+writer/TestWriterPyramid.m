@@ -315,7 +315,8 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
             testCase.verifyNumElements(r.pyramid_suggestions, 1);
             lv = r.pyramid_suggestions(1).levels;
             testCase.verifyEqual(vertcat(lv.factor), [2 1; 4 1; 8 1]);
-            testCase.verifyEqual(unique({lv.statistic}), {'Arithmetic Mean'});
+            testCase.verifyEqual(unique({lv.statistic}), {'Median'}, ...
+                '[the default pyramid reductions]: an image of numbers takes the median');
             % the rule itself: a deep stack, a mask, and a stack that fits
             [lv, why] = ndi.v2.writer.suggestPyramid([2048 2048 8], {'space', 'space', 'space'}, 'uint16');
             testCase.verifyEqual(vertcat(lv.factor), [2 2 1], 'more than 4096 x 4096 in all');
@@ -327,6 +328,75 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
                 {'space', 'space', 'space'}, 'uint16'), 'every side already fits a screen');
             testCase.verifyEmpty(ndi.v2.writer.suggestPyramid([5e6 4], {'other', 'other'}, 'double'), ...
                 'a dimension that is neither time nor space never makes a body big');
+        end
+
+        function testAnIntegerImageIsSuggestedMedianLevelsInItsOwnType(testCase)
+            % [the default pyramid reductions]: an image's suggested levels
+            % are the median, the lower of the two middle values on an even
+            % block, so every value is one the block holds, and every level
+            % is stored in the image's element type
+            for cls = {'int8', 'uint16'}
+                c = cls{1};
+                % rows alternate 1 and 3: every block of 2, 4 or 8 rows
+                % holds as many 1s as 3s, so its lower median is 1 (a mean
+                % would be 2)
+                img = repmat(cast([1; 3], c), 2050, 2);
+                [r, w] = testCase.planImage(img, []);
+                testCase.verifyEmpty(r.refusals);
+                testCase.verifyNumElements(w.adds, 2, 'no level is written without the person');
+                lv = r.pyramid_suggestions(1).levels;
+                testCase.verifyEqual(vertcat(lv.factor), [2 1; 4 1; 8 1], c);
+                testCase.verifyEqual(unique({lv.statistic}), {'Median'}, c);
+                [r, w] = testCase.planImage(img, 'suggested');
+                testCase.verifyEmpty(r.refusals);
+                [st, full, levels] = split(w.adds);
+                testCase.verifyEqual(st.data_type, c, 'the one element type of every body');
+                testCase.verifyEqual(readBack(full, [c '=>' c]), img(:));
+                testCase.verifyNumElements(levels, 3);
+                for k = 1:numel(levels)
+                    b = levels{k};
+                    testCase.verifyEqual(b.conditions{1}.term.node, 'NCIT:C28007', 'the median');
+                    n = b.dimensions{1}.n * b.dimensions{2}.n;
+                    testCase.verifyEqual(fileBytes(b), n * bytesOf(c), ...
+                        [c ': the level is stored in the image''s type']);
+                    x = readBack(b, [c '=>' c]);
+                    testCase.verifyClass(x, c);
+                    testCase.verifyEqual(x, ones(n, 1, c), ...
+                        [c ': the lower median of {1,3,...} is 1, a value the block holds']);
+                end
+            end
+            % a 2x2 block {1,1,3,3}: the lower median, 1
+            [r, w] = testCase.planImage(uint16([1 3; 1 3]), ...
+                struct('factor', [2 2], 'statistic', 'median'));
+            testCase.verifyEmpty(r.refusals);
+            [~, ~, levels] = split(w.adds);
+            testCase.verifyNumElements(levels, 1);
+            testCase.verifyEqual(readBack(levels{1}, 'uint16=>uint16'), uint16(1));
+            testCase.verifyEqual(fileBytes(levels{1}), 2, 'one uint16');
+        end
+
+        function testAMeanLevelOfAnIntegerBodyKeepsItsType(testCase)
+            % every level, with any statistic, is stored in its source's
+            % element type: a mean of integers is rounded back to the type
+            v = uint16([1 2 4 4 10 20])';
+            [r, w] = testCase.planData(v, struct('factor', 2, 'statistic', 'mean'));
+            testCase.verifyEmpty(r.refusals);
+            [st, ~, levels] = split(w.adds);
+            testCase.verifyEqual(st.data_type, 'uint16');
+            testCase.verifyNumElements(levels, 1);
+            testCase.verifyEqual(fileBytes(levels{1}), 3 * 2, 'three uint16 values');
+            x = readBack(levels{1}, 'uint16=>uint16');
+            testCase.verifyClass(x, 'uint16');
+            testCase.verifyEqual(x, uint16([2; 4; 15]), 'the means 1.5, 4 and 15, rounded');
+            % a mask keeps mode, and its level is logical
+            [lv] = ndi.v2.writer.suggestPyramid([8192 2], {'space', 'space'}, 'logical');
+            testCase.verifyEqual(unique({lv.statistic}), {'Mode'}, 'a mask takes the mode');
+            [r, w] = testCase.planData(logical([1 1 0 0 1 0])', struct('factor', 3, 'statistic', 'mode'));
+            testCase.verifyEmpty(r.refusals);
+            [st, ~, levels] = split(w.adds);
+            testCase.verifyEqual(st.data_type, 'bool');
+            testCase.verifyEqual(fileBytes(levels{1}), 2, 'two one-byte values');
+            testCase.verifyEqual(readBack(levels{1}, 'uint8'), [1; 0]);
         end
 
         function testARowGivesDataInTheStructForm(testCase)
@@ -351,6 +421,19 @@ classdef TestWriterPyramid < matlab.unittest.TestCase
             rows = sheet('main', {'entity', 'variable.name', '@data'}, {'mouse_0001', 'species', d});
             o = struct(varargin{:});
             [r, w] = ndi.v2.writer.plan(part('statements', dataSpec(), rows), testCase.Ctx, o);
+        end
+
+        function [r, w] = planImage(testCase, img, pyramid)
+            um = struct('node', 'om:micrometre', 'name', 'micrometre');
+            x = struct('node', '', 'name', 'x position');
+            y = struct('node', '', 'name', 'y position');
+            d = ndi.v2.writer.sampledData(img, ...
+                {struct('term', x, 'n', size(img, 1)), struct('term', y, 'n', size(img, 2))}, ...
+                'Covariates', {struct('variable', x, 'along', 0, 'origin', 0, 'spacing', 1, 'unit', um), ...
+                               struct('variable', y, 'along', 1, 'origin', 0, 'spacing', 1, 'unit', um)}, ...
+                'Pyramid', pyramid);
+            rows = sheet('main', {'entity', 'variable.name', '@data'}, {'mouse_0001', 'species', d});
+            [r, w] = ndi.v2.writer.plan(part('statements', dataSpec(), rows), testCase.Ctx, struct());
         end
     end
 end
@@ -396,6 +479,15 @@ f = b.files.file_info(1).locations(1).location;
 fid = fopen(f, 'r', 'ieee-le');
 x = fread(fid, Inf, precision);
 fclose(fid);
+end
+
+function n = fileBytes(b)
+f = dir(b.files.file_info(1).locations(1).location);
+n = f.bytes;
+end
+
+function n = bytesOf(cls)
+n = numel(typecast(zeros(1, cls), 'uint8'));
 end
 
 function reg = registryWithoutMedian()
