@@ -121,6 +121,53 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
                 'none', 'another variable is not the statistic');
         end
 
+        function testAReducedLevelReadsEitherMaximumTerm(testCase)
+            % [one term for maximum] (Decided by Jess Haley, 2026-12-27;
+            % the read-both step of VH-Lab/NDI-matlab#1502): maximum moves
+            % from NCIT:C25564 'Maximum' to STATO:0000151 'maximum observed
+            % value'. A level labelled with either term reads the same,
+            % before any writer writes STATO.
+            F = ndi.unittest.vintage.LightsheetFixtures;
+            s = F.level('lvl_max3', 'pyr_ls_1', 2, 'max', {});
+            c = ndi.v2.blockOf(s, 'data_body', 'conditions');
+            c.variable = struct('node', 'STATO:0000039', 'name', 'statistic');
+            s = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);   % either layout
+            testCase.verifyEqual(c.term.node, 'NCIT:C25564', 'the fixture is NCIT, as migrated today');
+            ref = ndi.vintage.lightsheetLevel(ndi.document(s));
+            testCase.verifyEqual(ref.reduction_function, 'max');
+            terms = {'STATO:0000151', 'maximum observed value', 'by node and name'; ...
+                'STATO:0000151', '', 'by node alone'; ...
+                'stato:0000151', 'maximum observed value', 'the prefix in another case'; ...
+                '', 'maximum observed value', 'by name alone'};
+            for k = 1:size(terms, 1)
+                c.term = struct('node', terms{k, 1}, 'name', terms{k, 2});
+                s2 = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);
+                p = ndi.vintage.lightsheetLevel(ndi.document(s2));
+                testCase.verifyEqual(p, ref, ['STATO:0000151 reads as NCIT:C25564 does, ' terms{k, 3}]);
+            end
+        end
+
+        function testAReducedLevelWhoseMinimumIsSTATO0000150Reads(testCase)
+            % [one term for maximum]: minimum is STATO:0000150 'minimum
+            % observed value', read as v1's 'min'
+            F = ndi.unittest.vintage.LightsheetFixtures;
+            s = F.level('lvl_min3', 'pyr_ls_1', 2, 'minimum', {});
+            ref = ndi.vintage.lightsheetLevel(ndi.document(s));
+            testCase.verifyEqual(ref.reduction_function, 'min', 'the name-only minimum');
+            c = ndi.v2.blockOf(s, 'data_body', 'conditions');
+            c.variable = struct('node', 'STATO:0000039', 'name', 'statistic');
+            terms = {'STATO:0000150', 'minimum observed value', 'by node and name'; ...
+                'STATO:0000150', '', 'by node alone'; ...
+                '', 'minimum observed value', 'by name alone'};
+            for k = 1:size(terms, 1)
+                c.term = struct('node', terms{k, 1}, 'name', terms{k, 2});
+                s2 = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);
+                p = ndi.vintage.lightsheetLevel(ndi.document(s2));
+                testCase.verifyEqual(p.reduction_function, 'min', terms{k, 3});
+                testCase.verifyEqual(p, ref, terms{k, 3});
+            end
+        end
+
         function testALevelWithACompressionBlockReadsItsCodecAndParams(testCase)
             % [compression block and empty levels] (1) (Decided by Jess
             % Haley, 2026-10-26, did-schema V_eta_go_forward_class_audit.md;

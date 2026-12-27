@@ -24,8 +24,10 @@ function [levels, problems] = pyramidLevels(values, pyramid, axes)
 %       `conditions`.
 %     [the pyramid reduction terms] (2026-12-22) and [the statistics a
 %       pyramid level names] (2026-12-26): the statistic is one of Arithmetic
-%       Mean (NCIT:C53319), Maximum (NCIT:C25564), minimum observed value
-%       (STATO:0000150), Sum (NCIT:C25697), Mode (NCIT:C53320),
+%       Mean (NCIT:C53319), Maximum (NCIT:C25564; STATO:0000151 "maximum
+%       observed value" is read as it, [one term for maximum], 2026-12-27,
+%       and a level is still written NCIT:C25564 until the writer switches),
+%       minimum observed value (STATO:0000150), Sum (NCIT:C25697), Mode (NCIT:C53320),
 %       nearest-neighbor interpolation (wikidata:Q4202129), Median
 %       (NCIT:C28007) or anti-aliased decimation (EMPTY:0000595), named by
 %       the condition `statistic` (STATO:0000039); an envelope level names
@@ -195,7 +197,7 @@ end
 isDecimation = ~envelope && strcmp(stat.node, 'EMPTY:0000595');
 cls = class(values);
 if islogical(values) && ~envelope && ~any(strcmp(stat.node, ...
-        {'NCIT:C25564', 'STATO:0000150', 'NCIT:C53320', 'wikidata:Q4202129'}))
+        {'NCIT:C25564', 'STATO:0000151', 'STATO:0000150', 'NCIT:C53320', 'wikidata:Q4202129'}))
     p = problem(k, 'statistic', 'statistic for data type', sprintf( ...
         ['Level %d: %s of logical data is not logical. A mask takes maximum, minimum, mode, ' ...
          'nearest or the envelope.'], k, stat.name));
@@ -272,29 +274,43 @@ else
     return;
 end
 for k = 1:size(list, 1)
-    if (~isempty(node) && strcmpi(node, list{k, 1})) || ...
-            (isempty(node) && ~isempty(name) && (strcmpi(name, list{k, 2}) || ...
-             any(strcmpi(name, list{k, 3}))))
-        if ~isempty(node) && ~isempty(name) && ~strcmpi(name, list{k, 2})
+    % the row's term, then the other terms the writer reads as it
+    nodes = [list(k, 1), list{k, 4}(:, 1)'];
+    names = [list(k, 2), list{k, 4}(:, 2)'];
+    if ~isempty(node)
+        j = find(strcmpi(node, nodes), 1);
+        if isempty(j)
+            continue;
+        end
+        if ~isempty(name) && ~strcmpi(name, names{j})
             return;   % a node and a name that disagree name nothing
         end
-        stat = struct('node', list{k, 1}, 'name', list{k, 2});
-        return;
+    elseif isempty(name) || ~(any(strcmpi(name, names)) || any(strcmpi(name, list{k, 3})))
+        continue;
     end
+    % the row's own term is what the level is written with
+    stat = struct('node', list{k, 1}, 'name', list{k, 2});
+    return;
 end
 end
 
 function list = statistics()
-% node, registered name, the words the writer also reads
+% node, registered name, the words the writer also reads, and the other
+% terms ({node, name} rows) the writer reads as the same statistic. A level
+% is written with the row's own node and name. [one term for maximum]
+% (Decided by Jess Haley, 2026-12-27; VH-Lab/NDI-matlab#1502): maximum
+% moves from NCIT:C25564 'Maximum' to STATO:0000151 'maximum observed
+% value'; both are read before the writer switches.
+none = cell(0, 2);
 list = { ...
-    'NCIT:C53319', 'Arithmetic Mean', {'mean', 'average'}; ...
-    'NCIT:C25564', 'Maximum', {'max', 'maximum'}; ...
-    'STATO:0000150', 'minimum observed value', {'min', 'minimum'}; ...
-    'NCIT:C25697', 'Sum', {'sum'}; ...
-    'NCIT:C53320', 'Mode', {'mode'}; ...
-    'wikidata:Q4202129', 'nearest-neighbor interpolation', {'nearest', 'nearest neighbor', 'nearest-neighbor'}; ...
-    'NCIT:C28007', 'Median', {'median'}; ...
-    'EMPTY:0000595', 'anti-aliased decimation', {'decimation', 'decimate'}};
+    'NCIT:C53319', 'Arithmetic Mean', {'mean', 'average'}, none; ...
+    'NCIT:C25564', 'Maximum', {'max', 'maximum'}, {'STATO:0000151', 'maximum observed value'}; ...
+    'STATO:0000150', 'minimum observed value', {'min', 'minimum'}, none; ...
+    'NCIT:C25697', 'Sum', {'sum'}, none; ...
+    'NCIT:C53320', 'Mode', {'mode'}, none; ...
+    'wikidata:Q4202129', 'nearest-neighbor interpolation', {'nearest', 'nearest neighbor', 'nearest-neighbor'}, none; ...
+    'NCIT:C28007', 'Median', {'median'}, none; ...
+    'EMPTY:0000595', 'anti-aliased decimation', {'decimation', 'decimate'}, none};
 end
 
 function [filt, p] = filterOf(s, k, f, axes)
@@ -477,7 +493,7 @@ switch how
     case 'NCIT:C53319'   % mean
         X(P) = 0;
         r = sum(X, 2) ./ cnt;
-    case {'max', 'NCIT:C25564'}
+    case {'max', 'NCIT:C25564', 'STATO:0000151'}
         X(P) = -Inf;
         r = max(X, [], 2);
         r(all(isnan(X) | P, 2)) = NaN;
