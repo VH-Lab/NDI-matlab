@@ -39,6 +39,10 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
 %   Filtered (never passed) without did2.build, did2.validate.v1Document or
 %   a v2 DID_SCHEMA_PATH.
 %
+%   ndi.dataset/database_release checks every one of these databases for
+%   staged bindings in use before it makes a release in each ([adding a
+%   value to a fixed list is a widening], Jess Haley, 2026-12-21).
+%
 %   UNVERIFIED: written without MATLAB; CI is the first run.
 
     properties
@@ -355,6 +359,50 @@ classdef TestHomeDatabaseWrites < matlab.unittest.TestCase
                 testCase.verifyEqual(again.per_row(k).id, a.(again.per_row(k).label), ...
                     sprintf('row %s is found again, not written twice', again.per_row(k).label));
             end
+        end
+
+        function testADatasetReleaseWaitsForAStagedBindingInALinkedFolder(testCase)
+            % [adding a value to a fixed list is a widening] (Jess Haley,
+            % 2026-12-21: "a release waits for it like any staged term"):
+            % ndi.dataset/database_release checks every database the
+            % dataset releases. The only user of an open staged binding is
+            % in the linked session's folder (the session's own entity),
+            % and the dataset's own database holds none.
+            ds = ndi.dataset.dir(testCase.DatasetPath);
+            stores = ds.v2WriterStores();
+            testCase.assertEqual(numel(stores), 2, 'the dataset''s database and the linked folder');
+            folderDb = stores(2).db;
+            testCase.assumeTrue(ismember('stagedBindingsInUse', methods(folderDb)), ...
+                'the database records no staged-binding users (DID-matlab before staged-bindings-hold-a-release)');
+            sid = testCase.SessionId;
+            testCase.assertTrue(folderDb.has(sid), 'the session''s entity is in its folder');
+            b = struct('variable', struct('node', '', 'name', ''), 'field', 'relation', ...
+                'kind', 'widening', 'values', {{struct('node', 'BFO:0000050', 'name', 'part of')}}, ...
+                'documents', {{sid}});
+            c = folderDb.commitBatch({}, [], [], 'StagedBindings', b);
+            testCase.assertTrue(c.committed);
+            testCase.verifyEmpty(stores(1).db.stagedBindingsInUse().bindings, ...
+                'the dataset''s own database holds no user');
+            testCase.verifyNumElements(folderDb.stagedBindingsInUse().bindings, 1);
+            try
+                ds.database_release('v1');
+                testCase.verifyFail('the release is refused');
+            catch err
+                testCase.verifyEqual(err.identifier, 'ndi:dataset:stagedBindings');
+                testCase.verifyTrue(contains(err.message, sid), 'it names the linked folder');
+                testCase.verifyTrue(contains(err.message, 'field:relation'), err.message);
+            end
+            testCase.verifyEmpty(stores(1).db.releases(), 'nothing is recorded in the dataset''s database');
+            testCase.verifyEmpty(folderDb.releases(), 'nor in the folder');
+            % resolved: the release is made in both databases
+            c = folderDb.commitBatch({}, [], [], 'ResolvedBindings', struct('field', 'relation'));
+            testCase.assertTrue(c.committed);
+            rep = ds.database_release('v1', 'Note', 'first');
+            testCase.verifyEqual(rep.databases, 2, 'denominator first');
+            testCase.verifyEqual({rep.releases.sessionId}, {'', sid});
+            testCase.verifyEqual({folderDb.releases().name}, {'v1'});
+            testCase.verifyEqual({stores(1).db.releases().name}, {'v1'});
+            testCase.verifyError(@() ds.database_release('v1'), 'ndi:dataset:releaseExists');
         end
     end
 

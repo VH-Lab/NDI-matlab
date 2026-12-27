@@ -5,8 +5,9 @@ function m = resolvedLabelNodes(db)
 %   (did2.database.sqlitedb.stagedTerms) and returns a containers.Map from
 %   each resolved label to its `resolved_node`; an empty map when DB keeps
 %   no list. ndi.v2.writer.bindingAdmitted reads a staged value or
-%   variable with no node through it: the staged-binding list keeps the
-%   label it was staged under.
+%   variable with no node through it, as a fallback for a staged-binding
+%   row written before DID-matlab's ResolvedTerms wrote the resolved node
+%   into the list.
 %
 %   See also ndi.v2.writer.bindingAdmitted, ndi.v2.resolveStagedTerms.
 

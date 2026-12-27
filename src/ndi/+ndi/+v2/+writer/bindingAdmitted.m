@@ -22,9 +22,13 @@ function [tf, why] = bindingAdmitted(ctx, x, labelNodes)
 %     staged direction, ontology, source unit and listed value.
 %   - A fixed list no variable keys (`field` 'relation' or 'entity_type';
 %     CTX.fixedList): the registry's list holds every staged value.
-%   - A staged value or variable with no node is looked up in LABELNODES
-%     (a containers.Map, staged label to the node the staged-term list
-%     resolved it to; optional): a label not resolved yet is not admitted.
+%   - A staged value or variable with no node: DID-matlab's ResolvedTerms
+%     writes the resolved node into the staged-binding list (values and
+%     units; a staged variable's binding is re-keyed by its node), so a
+%     node is normally there. Only for a row written before that, the
+%     label is looked up in LABELNODES (a containers.Map, staged label to
+%     the node the staged-term list resolved it to; optional) as a
+%     fallback; a label not resolved yet is not admitted.
 %
 %   Builder's choices: values and units are compared by node (CURIE,
 %   case-insensitive); a field with no registry list known to CTX is not
