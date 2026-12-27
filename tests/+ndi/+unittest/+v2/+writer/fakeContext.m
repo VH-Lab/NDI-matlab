@@ -63,10 +63,10 @@ ctx.currentVersion = @(id) versionOf(store(id));
 ctx.candidates = @(kind, id) candidates(store, kind, id);
 ctx.dependents = @(id) dependents(store, id);
 % the pyramid terms (did-schema [the pyramid reduction terms], [the
-% statistics a pyramid level names]) and what an @data body writes are
-% registered too, but kept out of ctx.similar's list, so the similar-term
+% statistics a pyramid level names]), what an @data body writes and the
+% dimension terms the tests name are registered too, but kept out of ctx.similar's list, so the similar-term
 % cases are unchanged
-ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms()], t);
+ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms(); dataBodyTerms()], t);
 ctx.stagedTerms = @() staged;
 regTerms = struct('node', reg(:, 1)', 'name', reg(:, 2)', 'synonyms', {{}});
 regTerms(strcmp({regTerms.name}, 'Body Weight')).synonyms = {'body mass'};
@@ -383,6 +383,14 @@ end
 function r = shapedTerms()
 % the test-only variable bound with `shapes` (kept out of ctx.similar's list)
 r = {'EMPTY:9999001', 'shaped test variable'};
+end
+
+function r = dataBodyTerms()
+% terms an @data cell's dimensions and covariates name in the tests
+% (did-schema main schemas/registry/did_v2_term_registry.json), checked
+% like every other term ([dimension terms go through the term check])
+r = {'EMPTY:0000309', 'video frame'; 'NCIT:C32221', 'Body Part'; 'NCIT:C44465', 'Coordinate'; ...
+    'STATO:0000006', 'x-axis'; 'STATO:0000008', 'y-axis'};
 end
 
 function r = pyramidTerms()

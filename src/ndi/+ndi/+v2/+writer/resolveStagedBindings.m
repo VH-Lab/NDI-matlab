@@ -20,7 +20,8 @@ function report = resolveStagedBindings(where, varargin)
 %   was resolved to (ndi.v2.writer.resolvedLabelNodes).
 %
 %   Options:
-%     'By'       who resolves (the commit's provenance)
+%     'By'       who resolves (the commit's provenance); default:
+%                the Writer.By setting (ndi.preferences)
 %     'Preview'  true: report only, write nothing
 %
 %   REPORT (data), denominators first:
@@ -47,6 +48,9 @@ p.addParameter('Preview', false);
 p.parse(varargin{:});
 o = p.Results;
 [ctx, db] = ndi.v2.writer.context(where);
+if isempty(strtrim(char(o.By)))
+    o.By = ctx.by;   % the Writer.By setting ([the writer's name is a setting])
+end
 if ~ismember('stagedBindingsInUse', methods(db))
     error('ndi:v2:writer:noStagedBindingResolution', ...
         ['This database cannot mark a staged binding resolved (DID-matlab without ' ...
