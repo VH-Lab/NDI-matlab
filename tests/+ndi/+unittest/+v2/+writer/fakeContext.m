@@ -24,8 +24,8 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   STAGEDBINDINGS (optional) is the database's staged-binding list.
 %   ctx.ontologyLookup knows NCBITaxon's "house mouse" (NCBITaxon:10090) and
 %   finds several "zebra mouse"; everything else is not found.
-%   ctx.ontologyPrefixes looks up NCBITaxon, CL and EMPTY, and did-schema
-%   also knows orcid. Equipment
+%   ctx.ontologyPrefixes looks up NCBITaxon, CL and EMPTY (the shape
+%   ndi.v2.writer.context returns: ndi-ontology-matlab's list only). Equipment
 %   Type takes assertions of a term from a fixed list (microscope).
 %   "shaped test variable" (EMPTY:9999001, a test-only term) is bound with
 %   two class/value-kind pairings in `shapes` (did-schema [shared variables
@@ -75,8 +75,7 @@ ctx.binding = @(v) binding(v);
 ctx.boundVariables = @(kind) boundVariables(kind);
 ctx.stagedBindings = @() stagedBindings;
 ctx.ontologyLookup = @(ont, label) ontologyLookup(ont, label);
-ctx.ontologyPrefixes = @() struct('lookup', {{'NCBITaxon', 'CL', 'EMPTY'}}, 'lookupMessage', '', ...
-    'known', {{'ncbitaxon', 'cl', 'empty', 'orcid'}});
+ctx.ontologyPrefixes = @() struct('lookup', {{'NCBITaxon', 'CL', 'EMPTY'}}, 'lookupMessage', '');
 ctx.canonicalUnit = @(t) canonicalUnit(t);
 ctx.unitFactor = @(t) unitFactor(t);
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body);
