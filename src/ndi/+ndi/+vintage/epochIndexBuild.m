@@ -9,7 +9,10 @@ function report = epochIndexBuild(root)
 %   record), each system's navigator reads its ingested epochs and, for an
 %   mfdaq or image system, its reader their clocks (what
 %   ndi.daq.system/buildepochtable reads of them, without opening any
-%   epoch on disk), and they store the rows they compute. Dropping and rebuilding gives the same rows: they
+%   epoch on disk), and they store the rows they compute; a stated rig's
+%   navigator also walks for the epochs the database holds besides those
+%   its manifests list (ndi.file.navigator/databaseHeldEpochs,
+%   ndi.vintage.heldEpochs), whose answer is a row too. Dropping and rebuilding gives the same rows: they
 %   are computed only from the documents. REPORT says what was done,
 %   denominator first (sessions, systems, epochs, rows).
 %
@@ -93,6 +96,17 @@ for i = 1:numel(sids)
         docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), ...
             nav.acquisitionSystemId()));   % a stated rig's manifests name its device
         E = ndi.vintage.ingestedEpochs(S, docs, cls);
+        % a stated rig's navigator: the epochs the database holds besides
+        % those the manifests list, the walk ndi.file.navigator/
+        % selectfilegroups asks for with the same ids left out
+        % (ndi.vintage.heldEpochs keeps its answer in the index)
+        if isa(nav, 'ndi.file.navigator')
+            ingestedIds = {};
+            if ~isempty(E)
+                ingestedIds = {E.epoch_id};
+            end
+            nav.databaseHeldEpochs(ingestedIds);
+        end
         if isa(dev, 'ndi.daq.system.mfdaq') || isa(dev, 'ndi.daq.system.image')
             ids = {};
             if ~isempty(E)

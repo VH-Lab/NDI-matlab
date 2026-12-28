@@ -1,4 +1,4 @@
-function found = systemStatements(S, systemId, inSession)
+function [found, channelIds] = systemStatements(S, systemId, inSession)
 %SYSTEMSTATEMENTS The recording statements of one acquisition system, from either shape.
 %
 %   FOUND = ndi.vintage.systemStatements(SESSION, SYSTEMID, INSESSION) returns
@@ -10,13 +10,23 @@ function found = systemStatements(S, systemId, inSession)
 %   is listed once. INSESSION is the query restricting the search to the
 %   session (ndi.query('base.session_id', 'exact_string', ...)).
 %
-%   See also ndi.file.navigator.bodies.
+%   [FOUND, CHANNELIDS] = ndi.vintage.systemStatements(...) also returns the
+%   ids of the system's `acquisition_channels` documents (a cellstr row), so
+%   a caller that keeps an answer read from these statements
+%   (ndi.vintage.heldEpochs) can record them: a new statement about one of
+%   them changes the answer.
+%
+%   See also ndi.file.navigator.bodies, ndi.vintage.heldEpochs.
 
 found = {S.database_search(ndi.v2.isaQuery('statement') & ...
     ndi.query('', 'depends_on', 'acquisition_system_id', systemId) & inSession)};
 seen = cellfun(@(d) d.id(), found{1}, 'UniformOutput', false);
 channels = S.database_search(ndi.query('', 'isa', 'acquisition_channels', '') & ...
     ndi.query('', 'depends_on', 'acquisition_system_id', systemId) & inSession);
+if ~iscell(channels)
+    channels = {};
+end
+channelIds = cellfun(@(d) char(d.id()), reshape(channels, 1, []), 'UniformOutput', false);
 for c = 1:numel(channels)
     st = S.database_search(ndi.v2.isaQuery('statement') & ...
         ndi.query('', 'depends_on', 'acquisition_channels_id', channels{c}.id()) & inSession);

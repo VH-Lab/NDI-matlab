@@ -89,6 +89,12 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %   folders under ROOT (default: ndi.common.PathConstants.TempFolder,
 %   'epoch_files').
 %
+%   H = ndi.vintage.heldEpochs(..., 'UseIndex', false) walks the database
+%   even when the epoch-table index (ndi.vintage.epochIndex) keeps the
+%   walk's answer, and keeps no answer. By default the answer the index
+%   keeps for DEVICEID and these EXCLUDEEPOCHIDS is read instead of the
+%   walk, and a walk's answer is kept (see THE WALK'S ANSWER IS KEPT below).
+%
 %   On a session that is not on a v2 database, or with DEVICEID '', H is
 %   empty.
 %
@@ -101,6 +107,7 @@ arguments
     probemapClass (1,:) char
     options.ExcludeEpochIds = {}
     options.StageRoot (1,:) char = defaultStageRoot()
+    options.UseIndex (1,1) logical = true
 end
 
 H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, 'probemap', {}, ...
@@ -108,124 +115,55 @@ H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, 'pro
 if isempty(deviceId) || isempty(S) || ~ndi.daq.reader.isv2database(S)
     return;
 end
-inSession = ndi.v2.sessionScopeQuery(S.id());   % none where membership is stated
+exclude = reshape(unique(cellstr(options.ExcludeEpochIds)), 1, []);
 
-% ---- the rig's statements -------------------------------------------
-found = ndi.vintage.systemStatements(S, deviceId, inSession);
-statements = {};
-stIds = {};
-stIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
-for c = 1:numel(found)
-    for t = 1:numel(found{c})
-        id = char(found{c}{t}.id());
-        if ~isKey(stIndex, id)   % each statement once
-            statements{end+1} = found{c}{t}; %#ok<AGROW>
-            stIds{end+1} = id; %#ok<AGROW>
-            stIndex(id) = numel(stIds);
-        end
-    end
-end
-if isempty(statements)
-    return;
-end
-
-% ---- statements -> time references -> epoch entities -----------------
-refsOf = cell(1, numel(statements));
-allRefs = {};
-for k = 1:numel(statements)
-    refsOf{k} = ndi.v2.edgeIds(statements{k}.document_properties, 'time_reference_id');
-    allRefs = [allRefs, refsOf{k}]; %#ok<AGROW>
-end
-refDocs = ndi.vintage.docsById(S, unique(allRefs));
-targetsOf = cell(1, numel(statements));
-allTargets = {};
-for k = 1:numel(statements)
-    t = {};
-    if isempty(refsOf{k})
-        % an inline time: the statement names its frame itself
-        t = ndi.vintage.anchorTargets(statements{k});
-    end
-    for r = 1:numel(refsOf{k})
-        if isKey(refDocs, refsOf{k}{r}) && ~isempty(refDocs(refsOf{k}{r}))
-            t = [t, ndi.vintage.anchorTargets(refDocs(refsOf{k}{r}))]; %#ok<AGROW>
-        end
-    end
-    targetsOf{k} = unique(t, 'stable');
-    allTargets = [allTargets, targetsOf{k}]; %#ok<AGROW>
-end
-allTargets = unique(allTargets);
-if isempty(allTargets)
-    return;
-end
-targetDocs = ndi.vintage.docsById(S, allTargets);
-exclude = reshape(cellstr(options.ExcludeEpochIds), 1, []);
-epochOf = cell(1, numel(statements));   % each statement's epoch entity ids
-epochDoc = containers.Map('KeyType', 'char', 'ValueType', 'any');
-for k = 1:numel(statements)
-    e = {};
-    for t = 1:numel(targetsOf{k})
-        id = targetsOf{k}{t};
-        if ~isKey(targetDocs, id) || isempty(targetDocs(id))
-            continue;
-        end
-        d = targetDocs(id);
-        p = ndi.v2.props(d);
-        if ~isEpochEntity(p) || any(strcmp(exclude, localIdentifier(p)))
-            continue;
-        end
-        e{end+1} = id; %#ok<AGROW>
-        epochDoc(id) = d;
-    end
-    epochOf{k} = e;
-end
-if epochDoc.Count == 0
-    return;
-end
-
-% ---- the bodies the statements own ----------------------------------
-timed = stIds(~cellfun(@isempty, epochOf));
-bodies = {};
-for c = 1:200:numel(timed)
-    part = timed(c:min(c + 199, numel(timed)));
-    bodies = [bodies, reshape(S.database_search(ndi.query('', 'isa', 'data_body', '') & ...
-        ndi.vintage.edgeIn('owner_id', part)), 1, [])]; %#ok<AGROW>
-end
-if isempty(bodies)
-    return;
-end
-
-% each epoch's bodies, once each, in the order the search returned them
-bodiesOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
-seenIn = containers.Map('KeyType', 'char', 'ValueType', 'any');
-for b = 1:numel(bodies)
-    bid = char(bodies{b}.id());
-    owners = ndi.v2.edgeIds(bodies{b}.document_properties, 'owner_id');
-    for o = 1:numel(owners)
-        if ~isKey(stIndex, owners{o})
-            continue;
-        end
-        ofOwner = epochOf{stIndex(owners{o})};
-        for e = 1:numel(ofOwner)
-            key = [ofOwner{e} char(10) bid];
-            if isKey(seenIn, key)
-                continue;
-            end
-            seenIn(key) = true;
-            if isKey(bodiesOf, ofOwner{e})
-                bodiesOf(ofOwner{e}) = [bodiesOf(ofOwner{e}), bodies(b)];
-            else
-                bodiesOf(ofOwner{e}) = bodies(b);
+% ---- the walk, or its answer kept in the epoch-table index -----------
+% THE WALK'S ANSWER IS KEPT (Proposed, not decided): which epoch entities
+% are held and which bodies are each one's is a derived row of
+% ndi.vintage.epochIndex (namespace ndi.epochs.navigator, built after
+% migration by ndi.vintage.epochIndexBuild), recorded with every document
+% the walk read: the device, its acquisition_channels, the statements,
+% their time references, the entities those are onto and the bodies. Any
+% add or remove of one of them, or of a document with an edge to one (a
+% new statement about the device, a new body a statement owns), drops the
+% row, and the next read walks again. The files, staging and probe maps
+% are still read each time from the kept epoch and body documents. On Dab
+% the walk read 4,812 statements and their references and entities to
+% find no held epoch (every epoch is listed by its ingestion_manifest),
+% 9.6 s of the 30.3 s getprobes read under the profiler (run 52229257526).
+useIndex = options.UseIndex && ndi.vintage.epochIndex('available', S);
+plan = struct('epoch_doc_id', {}, 'body_ids', {});
+docs = [];
+if useIndex
+    key = indexKey(deviceId, exclude);
+    m = ndi.vintage.epochIndex('get', S, 'ndi.epochs.navigator', INDEX_SCOPE, {key});
+    if isKey(m, key)
+        [plan, ok] = planFromRow(m(key));
+        if ok
+            docs = ndi.vintage.docsById(S, planDocIds(plan));
+            if ~all(isKey(docs, planDocIds(plan)))
+                docs = [];   % a kept document is gone: walk again
             end
         end
     end
+end
+if ~isa(docs, 'containers.Map')
+    [plan, deps, docs] = walkPlan(S, deviceId, exclude);
+    if useIndex
+        ndi.vintage.epochIndex('put', S, 'ndi.epochs.navigator', INDEX_SCOPE, {key}, ...
+            {struct('iv', ROW_VERSION, 'epochs', plan)}, {deps});
+    end
+end
+if isempty(plan)
+    return;
 end
 
 % ---- each epoch's file list -----------------------------------------
-ids = bodiesOf.keys;
 epochDocs = {};
-for k = 1:numel(ids)
-    p = ndi.v2.props(epochDoc(ids{k}));
-    mine = bodiesOf(ids{k});
+for k = 1:numel(plan)
+    d = docs(plan(k).epoch_doc_id);
+    p = ndi.v2.props(d);
+    mine = cellfun(@(i) docs(i), plan(k).body_ids, 'UniformOutput', false);
     lid = localIdentifier(p);
     series = ndi.vintage.ingestedArchiveSeries(mine);
     isIngested = series.Count > 0;
@@ -263,9 +201,9 @@ for k = 1:numel(ids)
     if isempty(files)
         continue;
     end
-    H(end+1) = struct('epoch_id', lid, 'epoch_doc_id', ids{k}, 'files', {files}, ...
+    H(end+1) = struct('epoch_id', lid, 'epoch_doc_id', plan(k).epoch_doc_id, 'files', {files}, ...
         'ingested', isIngested, 'probemap', {[]}, 'staging', staging); %#ok<AGROW>
-    epochDocs{end+1} = epochDoc(ids{k}); %#ok<AGROW>
+    epochDocs{end+1} = d; %#ok<AGROW>
 end
 if isempty(H)
     return;
@@ -284,6 +222,198 @@ for k = 1:numel(H)
     H(k).probemap = E(k).probemap;
 end
 end
+
+function s = INDEX_SCOPE()
+% the scope of the walk's rows in the ndi.epochs.navigator namespace
+s = 'ndi.vintage.heldEpochs';
+end
+
+function v = ROW_VERSION()
+% the version of a kept row's shape; a row of another version is walked again
+v = 1;
+end
+
+function key = indexKey(deviceId, exclude)
+% the device, and the epochs left out (by a hash of their sorted ids)
+key = [char(deviceId) '|' ndi.v2.writer.sha256hex(strjoin(sort(exclude), char(10)))];
+end
+
+function ids = planDocIds(plan)
+% every document a plan names: its epoch entities and their bodies
+ids = {};
+for k = 1:numel(plan)
+    ids = [ids, {plan(k).epoch_doc_id}, reshape(plan(k).body_ids, 1, [])]; %#ok<AGROW>
+end
+ids = reshape(unique(ids), 1, []);
+end
+
+function [plan, ok] = planFromRow(v)
+% a kept row (decoded JSON) as a plan; OK false for a row of another shape
+plan = struct('epoch_doc_id', {}, 'body_ids', {});
+ok = isstruct(v) && isscalar(v) && isfield(v, 'iv') && isfield(v, 'epochs') ...
+    && isequal(double(v.iv), ROW_VERSION());
+if ~ok
+    return;
+end
+e = v.epochs;
+if isempty(e)
+    return;
+end
+if iscell(e)
+    e = [e{:}];
+end
+if ~isstruct(e) || ~isfield(e, 'epoch_doc_id') || ~isfield(e, 'body_ids')
+    ok = false;
+    return;
+end
+for k = 1:numel(e)
+    b = e(k).body_ids;
+    if ischar(b) || isstring(b)
+        b = cellstr(b);   % one body: decoded as a char
+    end
+    plan(end+1) = struct('epoch_doc_id', char(e(k).epoch_doc_id), ...
+        'body_ids', {reshape(cellstr(b), 1, [])}); %#ok<AGROW>
+end
+end
+
+function [plan, deps, docs] = walkPlan(S, deviceId, exclude)
+% THE WALK (see the help above): the held epoch entities of the rig and the
+% bodies of each, ordered by epoch entity id; DEPS every document read
+% (and the device and its acquisition_channels, whose new statements
+% would change the answer); DOCS the epoch and body documents by id
+plan = struct('epoch_doc_id', {}, 'body_ids', {});
+docs = containers.Map('KeyType', 'char', 'ValueType', 'any');
+inSession = ndi.v2.sessionScopeQuery(S.id());   % none where membership is stated
+
+% ---- the rig's statements -------------------------------------------
+[found, channelIds] = ndi.vintage.systemStatements(S, deviceId, inSession);
+deps = [{char(deviceId)}, reshape(cellstr(channelIds), 1, [])];
+statements = {};
+stIds = {};
+stIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for c = 1:numel(found)
+    for t = 1:numel(found{c})
+        id = char(found{c}{t}.id());
+        if ~isKey(stIndex, id)   % each statement once
+            statements{end+1} = found{c}{t}; %#ok<AGROW>
+            stIds{end+1} = id; %#ok<AGROW>
+            stIndex(id) = numel(stIds);
+        end
+    end
+end
+deps = [deps, reshape(stIds, 1, [])];
+if isempty(statements)
+    return;
+end
+
+% ---- statements -> time references -> epoch entities -----------------
+refsOf = cell(1, numel(statements));
+allRefs = {};
+for k = 1:numel(statements)
+    refsOf{k} = ndi.v2.edgeIds(statements{k}.document_properties, 'time_reference_id');
+    allRefs = [allRefs, refsOf{k}]; %#ok<AGROW>
+end
+allRefs = reshape(unique(allRefs), 1, []);
+deps = [deps, allRefs];
+refDocs = ndi.vintage.docsById(S, allRefs);
+targetsOf = cell(1, numel(statements));
+allTargets = {};
+for k = 1:numel(statements)
+    t = {};
+    if isempty(refsOf{k})
+        % an inline time: the statement names its frame itself
+        t = ndi.vintage.anchorTargets(statements{k});
+    end
+    for r = 1:numel(refsOf{k})
+        if isKey(refDocs, refsOf{k}{r}) && ~isempty(refDocs(refsOf{k}{r}))
+            t = [t, ndi.vintage.anchorTargets(refDocs(refsOf{k}{r}))]; %#ok<AGROW>
+        end
+    end
+    targetsOf{k} = unique(t, 'stable');
+    allTargets = [allTargets, targetsOf{k}]; %#ok<AGROW>
+end
+allTargets = reshape(unique(allTargets), 1, []);
+deps = [deps, allTargets];
+if isempty(allTargets)
+    return;
+end
+targetDocs = ndi.vintage.docsById(S, allTargets);
+% each target is judged once (an epoch is the target of many statements)
+isHeldTarget = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+tk = targetDocs.keys;
+for t = 1:numel(tk)
+    d = targetDocs(tk{t});
+    ok = false;
+    if ~isempty(d)
+        p = ndi.v2.props(d);
+        ok = isEpochEntity(p) && ~any(strcmp(exclude, localIdentifier(p)));
+    end
+    isHeldTarget(tk{t}) = ok;
+end
+epochOf = cell(1, numel(statements));   % each statement's epoch entity ids
+epochDoc = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(statements)
+    e = {};
+    for t = 1:numel(targetsOf{k})
+        id = targetsOf{k}{t};
+        if ~isKey(isHeldTarget, id) || ~isHeldTarget(id)
+            continue;
+        end
+        e{end+1} = id; %#ok<AGROW>
+        epochDoc(id) = targetDocs(id);
+    end
+    epochOf{k} = e;
+end
+if epochDoc.Count == 0
+    return;
+end
+
+% ---- the bodies the statements own ----------------------------------
+timed = stIds(~cellfun(@isempty, epochOf));
+bodies = {};
+for c = 1:200:numel(timed)
+    part = timed(c:min(c + 199, numel(timed)));
+    bodies = [bodies, reshape(S.database_search(ndi.query('', 'isa', 'data_body', '') & ...
+        ndi.vintage.edgeIn('owner_id', part)), 1, [])]; %#ok<AGROW>
+end
+deps = [deps, reshape(cellfun(@(b) char(b.id()), bodies, 'UniformOutput', false), 1, [])];
+if isempty(bodies)
+    return;
+end
+
+% each epoch's bodies, once each, in the order the search returned them
+bodiesOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
+seenIn = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for b = 1:numel(bodies)
+    bid = char(bodies{b}.id());
+    owners = ndi.v2.edgeIds(bodies{b}.document_properties, 'owner_id');
+    for o = 1:numel(owners)
+        if ~isKey(stIndex, owners{o})
+            continue;
+        end
+        ofOwner = epochOf{stIndex(owners{o})};
+        for e = 1:numel(ofOwner)
+            key = [ofOwner{e} char(10) bid];
+            if isKey(seenIn, key)
+                continue;
+            end
+            seenIn(key) = true;
+            docs(bid) = bodies{b};
+            if isKey(bodiesOf, ofOwner{e})
+                bodiesOf(ofOwner{e}) = [bodiesOf(ofOwner{e}), {bid}];
+            else
+                bodiesOf(ofOwner{e}) = {bid};
+            end
+        end
+    end
+end
+ids = bodiesOf.keys;   % sorted
+for k = 1:numel(ids)
+    docs(ids{k}) = epochDoc(ids{k});
+    plan(end+1) = struct('epoch_doc_id', ids{k}, 'body_ids', {bodiesOf(ids{k})}); %#ok<AGROW>
+end
+end
+
 
 function [files, name, asName, isHere, hash] = bodyFiles(S, body)
 % the local paths of a body's files, resolved by the database; a file found

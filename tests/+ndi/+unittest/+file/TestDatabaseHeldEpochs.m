@@ -248,6 +248,83 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                 'the epoch with an ingested archive body is not read as ingested');
             testCase.verifyEqual(files, [{'epochid://e5'}; testCase.dataFiles('e5', {'r_e5.dat'})]);
         end
+
+        function testTheWalksAnswerIsKeptInTheEpochIndex(testCase)
+            % the walk's answer (which epochs are held, which bodies are
+            % each one's) is a row of the epoch-table index, read by the
+            % next call instead of walking again, and the same as a walk
+            S = testCase.write({ ...
+                testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'}), ...
+                testCase.heldEpoch('e2', {'a_e2.txt', 'b_e2.dat'})});
+            testCase.assumeTrue(ndi.vintage.epochIndex('available', S), ...
+                'this database keeps no derived rows (did2 derivedRowsAvailable)');
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            before = S.database_derived('count', 'ndi.epochs.navigator');
+            first = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            after = S.database_derived('count', 'ndi.epochs.navigator');
+            kept = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            walked = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'UseIndex', false);
+            fprintf(['  DENOMINATOR: 2 epochs written; %d held by the walk, %d by the kept ' ...
+                'answer, %d by a walk with no index; navigator rows %d -> %d\n'], ...
+                numel(first), numel(kept), numel(walked), before, after);
+            testCase.verifyEqual(after, before + 1, 'the walk kept no row (or more than one)');
+            testCase.verifyEqual(S.database_derived('count', 'ndi.epochs.navigator'), after, ...
+                'the second read kept another row: it walked again');
+            testCase.verifyEqual({kept.epoch_id}, {first.epoch_id});
+            testCase.verifyEqual({kept.files}, {first.files});
+            testCase.verifyEqual({kept.epoch_doc_id}, {first.epoch_doc_id});
+            testCase.verifyEqual({walked.epoch_id}, {'e1', 'e2'});
+            testCase.verifyEqual({walked.files}, {first.files});
+        end
+
+        function testTheKeptAnswerIsPerExcludedSet(testCase)
+            % the epochs left out are part of the answer's key: leaving out
+            % e1 keeps another row, and leaving out both keeps an empty
+            % answer that is read back as empty
+            S = testCase.write({ ...
+                testCase.heldEpoch('e1', {'a_e1.txt'}), ...
+                testCase.heldEpoch('e2', {'a_e2.txt'})});
+            testCase.assumeTrue(ndi.vintage.epochIndex('available', S), ...
+                'this database keeps no derived rows (did2 derivedRowsAvailable)');
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            all2 = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            no1 = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'ExcludeEpochIds', {'e1'});
+            none = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'ExcludeEpochIds', {'e2', 'e1'});
+            noneAgain = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'ExcludeEpochIds', {'e1', 'e2'});
+            fprintf('  held: none left out %d, e1 left out %d, both left out %d then %d\n', ...
+                numel(all2), numel(no1), numel(none), numel(noneAgain));
+            testCase.verifyEqual({all2.epoch_id}, {'e1', 'e2'});
+            testCase.verifyEqual({no1.epoch_id}, {'e2'});
+            testCase.verifyEmpty(none);
+            testCase.verifyEmpty(noneAgain, 'the kept empty answer was not read back as empty');
+            testCase.verifyEqual(S.database_derived('count', 'ndi.epochs.navigator'), 3, ...
+                'expected one kept row per excluded set (the order of the ids does not matter)');
+        end
+
+        function testARemovedBodyIsNotReadFromTheKeptAnswer(testCase)
+            % removing a body the kept answer names drops the answer (it
+            % was read from that body): the next read walks again and
+            % lists the epoch without the removed file
+            S = testCase.write({testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'})});
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            first = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            testCase.assertNumElements(first, 1);
+            bodies = S.database_search(ndi.query('', 'isa', 'data_body', ''));
+            gone = {};
+            for k = 1:numel(bodies)
+                if strcmp(char(ndi.v2.blockOf(bodies{k}.document_properties, 'data_body', ...
+                        'filename', '')), 'b_e1.dat')
+                    gone{end+1} = bodies{k}.id(); %#ok<AGROW>
+                end
+            end
+            testCase.assertNumElements(gone, 1, 'expected one body of b_e1.dat');
+            S.database_rm(gone{1});
+            later = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            fprintf('  e1 files before %d, after removing a body %d\n', ...
+                numel(first.files), numel(later.files));
+            testCase.assertNumElements(later, 1);
+            testCase.verifyEqual(later.files, testCase.dataFiles('e1', {'a_e1.txt'}));
+        end
     end
 
     methods (Access = private)
