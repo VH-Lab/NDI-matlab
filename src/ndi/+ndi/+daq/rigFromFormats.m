@@ -1,4 +1,4 @@
-function [sys, C] = rigFromFormats(session, name, formats, patterns, markers, ids)
+function [sys, C] = rigFromFormats(session, name, formats, patterns, markers, ids, options)
 %RIGFROMFORMATS Build a rig's NDI objects in code from its epoch file formats and patterns.
 %
 %   [SYS, C] = ndi.daq.rigFromFormats(SESSION, NAME, FORMATS, PATTERNS)
