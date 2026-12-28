@@ -6,7 +6,10 @@ function rigs = statedRigs(session, options)
 %   (ndi.daq.rigFileFormats), with its stimulus marker signal assertions
 %   (ndi.daq.rigStimulusMarkers): a rig NDI added from its formats, or a
 %   migrated rig. The classes come from
-%   ndi.daq.rigFromFormats ([reader lookup in NDI code]). A rig whose formats
+%   ndi.daq.rigFromFormats ([reader lookup in NDI code]), from each file
+%   kind's format and its stated epoch file role, when the rig states roles
+%   (did-schema did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+%   2026-12-27 [rig file kinds state their role]; ndi.daq.rigClasses). A rig whose formats
 %   name no reader is skipped with a warning ('ndi:daq:statedRigs:noReader').
 %
 %   ndi.daq.statedRigs(SESSION, 'NameRegexp', RX) keeps the rigs whose name
@@ -55,7 +58,7 @@ for i = 1:numel(devices)
         % ids by own file; syncgraph rebuilt], Jess Haley, 2026-12-11)
         ids = struct('system', devices{i}, 'assertions', {{mine.assertion_id}});
         rigs{end+1} = ndi.daq.rigFromFormats(session, name, {mine.format}, {mine.pattern}, ...
-            myMarkers, ids); %#ok<AGROW>
+            myMarkers, ids, 'Roles', {mine.role}); %#ok<AGROW>
     catch err
         if strcmp(err.identifier, 'ndi:daq:rigFromFormats:noReader')
             warning('ndi:daq:statedRigs:noReader', '%s', err.message);

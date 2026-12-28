@@ -4,13 +4,17 @@ function T = rigFormats()
 %   T = ndi.daq.rigFormats() is a struct array, one row per file format a
 %   rig's epochs can hold, with fields
 %     name          the format term's name, as the decision line spells it
-%     node          the format term's node, or '' while it is not minted
+%     node          the format term's node; a format is matched by node only
 %     reader        the ndi.daq.reader class that reads the rig's data from
 %                   files of this format, or ''
-%     precedence    when a rig's formats name several readers, the reader of
-%                   the highest precedence reads the rig (a stimulus layout
-%                   that adds text files to a Spike2 file outranks the plain
-%                   Spike2 reader)
+%     addsTo        for a reader that reads another kind's recorded signals
+%                   together with files of this format, the reader of that
+%                   recorded-signals format it extends (a stimulus layout
+%                   that adds text files to a Spike2 file), else ''
+%     precedence    for a rig that states no file roles: when its formats
+%                   name several readers, the reader of the highest
+%                   precedence reads the rig (the stimulus layout outranks the
+%                   plain Spike2 reader)
 %     probeMap      the epoch probe map class that reads a file of this
 %                   format as the epoch's probe map, or ''
 %     metadataReader  the ndi.daq.metadatareader class that reads a file of
@@ -29,9 +33,18 @@ function T = rigFormats()
 %   Decided by Jess Haley, 2026-12-10 [DAQ setup is statements about the
 %   rig]: "NDI chooses the reader class in code from the format and the
 %   reading software, and stores no class name as data."
-%   Decided by Jess Haley, 2026-12-11 [rig file questions settled] (3): "with
-%   no file roles ... the format term is the only thing that tells NDI which
-%   file holds what."
+%   Decided by Jess Haley, 2026-12-27 [rig file kinds state their role]: each
+%   epoch file format assertion of a rig gets a second condition, an "epoch
+%   file role" (EMPTY:0000600); "NDI chooses the reader and probe-map
+%   classes from the roles; ... NDI's `rigFormats` precedence go[es]". It
+%   revisits [rig file questions settled] (3) ("with no file roles ... the
+%   format term is the only thing that tells NDI which file holds what").
+%   ndi.daq.rigClasses reads the roles when a rig states them; the
+%   precedence column is read only for a rig that states none (a rig written
+%   before the roles, e.g. a migrated corpus until VH-Lab/DID-matlab#741
+%   re-runs), and goes when every rig states its roles.
+%   Decided by Jess Haley, 2026-12-27 [formats are matched by node]: "NDI's
+%   format-to-reader lookup ... matches a format by node only".
 %
 %   The rows are the file kinds of the v1 rigs in the B, Dab, 20211116 and
 %   Soph corpora, each with the class v1 used for it (filenavigator
@@ -40,9 +53,10 @@ function T = rigFormats()
 %   [Spike2 files are the openMINDS content type], [VH-Lab and NDI probe
 %   list formats], [VH-Lab stimulus file formats], [rig clock alignment
 %   shape] (1), [image formats are the EDAM rows; Dab MAT layout] (2). The
-%   EMPTY nodes are those of empty-ontology PR #63 (draft, not merged);
-%   "NewStim stimulus record MAT layout" has no node yet and matches by name.
-%   A term with a node matches a row by node; with none, by name.
+%   EMPTY nodes are those of empty-ontology PR #63, merged into
+%   empty-ontology `V2` on 2026-12-11; "NewStim stimulus record MAT layout"
+%   is EMPTY:0000585 there, the node DID-matlab's did2.convert.rigFileFormat
+%   writes for it. Every row has a node.
 %
 %   The PRED corpus's rigs hold Intan RHD files and an NDI epoch probe map
 %   file; a rig has no relation to the software that reads its files, and
@@ -56,7 +70,7 @@ function T = rigFormats()
 %   See also ndi.daq.rigClasses.
 
 row = @(name, node, reader, precedence, probeMap, metadataReader, system, ndrReader) struct( ...
-    'name', name, 'node', node, 'reader', reader, 'precedence', precedence, ...
+    'name', name, 'node', node, 'reader', reader, 'addsTo', '', 'precedence', precedence, ...
     'probeMap', probeMap, 'metadataReader', metadataReader, 'system', system, ...
     'ndrReader', ndrReader);
 vhProbeMap = 'ndi.setup.epoch.epochprobemap_daqsystem_vhlab';
@@ -68,13 +82,20 @@ T = [ ...
     row('VH-Lab stimulus trigger times format', 'EMPTY:0000553', ...
         'ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2', 2, vhProbeMap, '', mfdaq, ''), ...
     row('VH-Lab vertical blanking times format', 'EMPTY:0000554', '', 0, '', '', '', ''), ...
-    row('NewStim stimulus record MAT layout', '', '', 0, '', 'ndi.daq.metadatareader.NewStimStims', '', ''), ...
+    row('NewStim stimulus record MAT layout', 'EMPTY:0000585', '', 0, '', 'ndi.daq.metadatareader.NewStimStims', '', ''), ...
     row('VH-Lab reference list format', 'EMPTY:0000550', '', 0, '', '', '', ''), ...
     row('VH-Lab channel grouping format', 'EMPTY:0000551', '', 0, vhProbeMap, '', '', ''), ...
     row('NDI epoch probe map format', 'EMPTY:0000552', '', 0, 'ndi.epoch.epochprobemap_daqsystem', '', '', ''), ...
     row('linear clock mapping text format', 'EMPTY:0000555', '', 0, '', '', '', ''), ...
     row('Dabrowska lab MAT layout', 'EMPTY:0000556', 'ndi.daq.reader.mfdaq.ndr', 1, '', '', mfdaq, 'dabrowska') ...
     ];
+% the stimulus layout's reader reads the rig's Spike2 recorded signals with
+% its trigger times files: ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2
+% is a subclass of ndi.daq.reader.mfdaq.cedspike2. Proposed (not decided):
+% [rig file kinds state their role] does not say how a reader that reads
+% two kinds is chosen from the roles; this column says it without a
+% precedence.
+T(strcmp({T.name}, 'VH-Lab stimulus trigger times format')).addsTo = 'ndi.daq.reader.mfdaq.cedspike2';
 % the navigator NDI reads a rig's epochs with: '' is ndi.file.navigator.stems
 % (the rig's epoch files laid out in the session folder, [epochs are equal
 % stems]); ndi.file.navigator.bodies reads them from the data bodies of the
