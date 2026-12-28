@@ -4,6 +4,7 @@ function spec = kindSpec(kind, varargin)
 %   SPEC = ndi.v2.writer.kindSpec('entity', TYPE)
 %   SPEC = ndi.v2.writer.kindSpec('statement', DIRECTION, VALUEKIND, 'Variable', V)
 %   SPEC = ndi.v2.writer.kindSpec('relation', RELATION)
+%   SPEC = ndi.v2.writer.kindSpec('time_reference')
 %
 %   reads the class chain from the did-schema class files DID-matlab's
 %   schema cache has loaded (DID_SCHEMA_PATH), so a template cannot drift
@@ -20,6 +21,16 @@ function spec = kindSpec(kind, varargin)
 %   name) fixes the variable and narrows its value to the binding's closed
 %   list when the binding has one. RELATION is a relation term or the exact
 %   name of a bound relation, or '' for a template with relation columns.
+%
+%   A relation row may carry its own time inline, in the columns a
+%   statement's inline time uses (time_reference.value.start.*, frame,
+%   origin_id, clock_owner_id, ...), read from directed_relation's class
+%   file; the time is part of the relation's key ([a relation carries its
+%   own time], Jess Haley, 2026-12-27; ndi.v2.writer.plan keyOf). A
+%   'time_reference' row writes a standalone time_reference document, a
+%   moment many records share (an epoch's extent, the time a wiring holds
+%   from), keyed by its frame, origin, origin_relation and reading (the
+%   same decision).
 %
 %   'Data', true (statements; default false) adds the `@data` control
 %   column: the row gives its value as an array, written as a sampled_body
@@ -71,7 +82,7 @@ c = did2.schema.cache.shared();
 % ("'organism' ... does not match any parameter names").
 textOrTerm = @(x) ischar(x) || isstring(x) || isstruct(x);
 p = inputParser;
-p.addRequired('kind', @(x) any(strcmp(char(x), {'entity', 'statement', 'relation'})));
+p.addRequired('kind', @(x) any(strcmp(char(x), {'entity', 'statement', 'relation', 'time_reference'})));
 switch char(kind)
     case 'entity'
         p.addOptional('type', '', textOrTerm);
@@ -135,6 +146,12 @@ switch spec.kind
             spec.fixed(end+1) = struct('path', 'relation', ...
                 'value', boundTerm(c, 'directed_relation', 'relation', a.relation));
         end
+    case 'time_reference'
+        % a shared moment ([a relation carries its own time]: "the writer
+        % gets a time_reference row for shared moments"); its frame first,
+        % the key's first part
+        spec.className = 'time_reference';
+        copts.keyFirst = {'frame_id', 'frame', 'frame_session', 'origin_id'};
 end
 spec.chain = c.documentChain(spec.className, spec.valueKind);
 fields = {};

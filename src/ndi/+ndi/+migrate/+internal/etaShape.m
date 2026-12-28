@@ -214,12 +214,19 @@ classdef etaShape
         function body = relation(childId, parentId, relationTerm, varargin)
             %RELATION A directed_relation CHILDID <RELATIONTERM> PARENTID.
             %   OPTS: Id, SessionId, Datestamp, Order, EpochId,
-            %   TimeReferenceIds, Method (a term). ORDER is the position among
-            %   siblings, written to `directed_relation.order` (named
-            %   `sequence` until did-schema T20, 6f10f73).
+            %   TimeReferenceIds, Method (a term), FrameIds, Time. ORDER is
+            %   the position among siblings, written to
+            %   `directed_relation.order` (named `sequence` until did-schema
+            %   T20, 6f10f73). FRAMEIDS (cellstr) and TIME (a struct, the
+            %   `time_reference` block) are the relation's own inline time
+            %   ([a relation carries its own time], Jess Haley,
+            %   2026-12-27): TIME is written as `time_reference` and each
+            %   frame as a `frame_id` edge. EPOCHID is the old epoch scope
+            %   (`epoch_id`), which [the epoch of a relation is its time's
+            %   frame] retires; nothing in NDI writes it any more.
             opts = ndi.migrate.internal.etaShape.options(struct('Id', '', ...
                 'SessionId', '', 'Datestamp', '', 'Order', [], 'EpochId', '', ...
-                'TimeReferenceIds', {{}}, 'Method', []), varargin);
+                'TimeReferenceIds', {{}}, 'Method', [], 'FrameIds', {{}}, 'Time', []), varargin);
             S = ndi.migrate.internal.etaShape;
             body = struct();
             body.document_class = S.docClass('directed_relation');
@@ -231,6 +238,10 @@ classdef etaShape
             end
             if ~isempty(opts.EpochId)
                 body = S.addEdge(body, 'epoch_id', opts.EpochId);
+            end
+            frames = cellstr(opts.FrameIds);
+            for k = 1:numel(frames)
+                body = S.addEdge(body, 'frame_id', frames{k});
             end
             body = S.rootFields(body, opts.Id, opts.Datestamp);
             % a relation NDI knows is written with its node and the name the
@@ -247,6 +258,9 @@ classdef etaShape
             % unordered relation writes no `order` and 0 is never "no order"
             if ~isempty(opts.Order) && opts.Order >= 0
                 blk.order = opts.Order;
+            end
+            if isstruct(opts.Time) && ~isempty(opts.Time)
+                blk.time_reference = opts.Time;
             end
             body = S.put(body, 'directed_relation', blk);
             if ~isempty(opts.Method)

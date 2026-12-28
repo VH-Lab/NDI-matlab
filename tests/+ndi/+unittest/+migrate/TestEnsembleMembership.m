@@ -188,7 +188,20 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             m = ofRelation(minted, 'member_of');
             testCase.verifyEqual(numel(m), 2);
             for k = 1:numel(m)
-                testCase.verifyEqual(depValue(m{k}, 'epoch_id'), 'epochdoc_epoch_a');
+                % CHANGED for [the epoch of a relation is its time's frame]
+                % (Jess Haley, 2026-12-27): the epoch is the frame of the
+                % edge's own inline time, and no `epoch_id` is written
+                testCase.verifyEqual(depValue(m{k}, 'frame_id'), 'epochdoc_epoch_a', ...
+                    'the epoch frames the relation''s time');
+                names = {m{k}.depends_on.name};
+                testCase.verifyFalse(any(strcmp(names, 'epoch_id')), 'epoch_id is not written');
+                tr = ndi.v2.blockOf(m{k}, 'directed_relation', 'time_reference', []);
+                testCase.assertTrue(isstruct(tr) && ~isempty(tr), 'the edge carries its own time');
+                testCase.verifyEqual(tr.origin_relation.node, 'RO:0002092', ...
+                    'happens during its frame');
+                testCase.verifyFalse(isfield(tr, 'value'), 'no reading: the epoch is the whole time');
+                testCase.verifyEqual(ndi.v2.relationEpoch(m{k}), 'epochdoc_epoch_a', ...
+                    'read back as the relation''s epoch');
                 testCase.verifyEqual(depValue(m{k}, 'parent_id'), 'ens_1');
             end
             testCase.verifyTrue(report.changed);
@@ -319,7 +332,9 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             m = ofRelation(minted, 'member_of');
             scopes = {};
             for k = 1:numel(m)
-                scopes{end+1} = depValue(m{k}, 'epoch_id'); %#ok<AGROW>
+                % the epoch is the frame of the edge's time ([the epoch of a
+                % relation is its time's frame])
+                scopes{end+1} = depValue(m{k}, 'frame_id'); %#ok<AGROW>
             end
             testCase.verifyTrue(any(strcmp(scopes, 'epochdoc_epoch_a')));
             testCase.verifyTrue(any(strcmp(scopes, 'epochdoc_epoch_b')));
@@ -329,12 +344,17 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
 
         function testEpochScopeIsAbsentNotEmptyByDefault(testCase)
             % Never emit an empty edge: with no resolver there is no `epoch_id`
-            % entry at all, rather than one carrying ''.
+            % entry at all, rather than one carrying '' -- and no frame and
+            % no time, the shape the epoch takes now ([the epoch of a
+            % relation is its time's frame])
             structs = ensembleCorpus('ens_1', 'epoch_a', {'nrn_1'});
             [~, minted, ~] = ndi.migrate.internal.ensembleMembership(structs);
             for k = 1:numel(minted)
                 names = {minted{k}.depends_on.name};
                 testCase.verifyFalse(any(strcmp(names, 'epoch_id')));
+                testCase.verifyFalse(any(strcmp(names, 'frame_id')));
+                testCase.verifyEmpty(ndi.v2.blockOf(minted{k}, 'directed_relation', 'time_reference', []), ...
+                    'an unscoped edge has no time');
                 for j = 1:numel(minted{k}.depends_on)
                     testCase.verifyNotEmpty(minted{k}.depends_on(j).value);
                 end
@@ -520,6 +540,7 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             for k = 1:numel(minted)
                 names = {minted{k}.depends_on.name};
                 testCase.verifyFalse(any(strcmp(names, 'epoch_id')));
+                testCase.verifyFalse(any(strcmp(names, 'frame_id')), 'nor a frame');
             end
         end
 

@@ -40,7 +40,10 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   two class/value-kind pairings in `shapes` (did-schema [shared variables
 %   are split by measurement]): assertions of a term, and observations of
 %   a mass, read from a registry row by ndi.v2.writer.bindingShapes as
-%   ndi.v2.writer.context reads it. Units'
+%   ndi.v2.writer.context reads it.
+%   The origin relation "happens during" (RO:0002092) is registered for
+%   the time rows, kept out of ctx.similar's list too. ctx.candidates finds
+%   a stored time_reference by its frame. Units'
 %   canonical units: gram, milligram and kilogram convert to om:gram,
 %   second to itself, metre and micrometre to om:metre, pixel to itself;
 %   frame has none.
@@ -75,7 +78,7 @@ ctx.dependents = @(id) dependents(store, id);
 % statistics a pyramid level names]), what an @data body writes and the
 % dimension terms the tests name are registered too, but kept out of ctx.similar's list, so the similar-term
 % cases are unchanged
-ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms(); dataBodyTerms(); unitTerms()], t);
+ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms(); dataBodyTerms(); unitTerms(); timeTerms()], t);
 ctx.stagedTerms = @() staged;
 regTerms = struct('node', reg(:, 1)', 'name', reg(:, 2)', 'synonyms', {{}});
 regTerms(strcmp({regTerms.name}, 'Body Weight')).synonyms = {'body mass'};
@@ -178,6 +181,16 @@ for k = 1:numel(b.depends_on)
 end
 end
 
+function ids = edges(b, name)
+% every target of edge NAME (a repeatable edge such as frame_id)
+ids = {};
+for k = 1:numel(b.depends_on)
+    if strcmp(b.depends_on(k).name, name)
+        ids{end+1} = b.depends_on(k).document_id; %#ok<AGROW>
+    end
+end
+end
+
 function b = getBody(store, id)
 b = [];
 if isKey(store, id)
@@ -197,11 +210,16 @@ c = {};
 name = 'entity_id';
 if strcmp(kind, 'relation')
     name = 'child_id';
+elseif strcmp(kind, 'time_reference')
+    name = 'frame_id';   % a shared time, by its frame
 end
 ks = keys(store);
 for k = 1:numel(ks)
     b = store(ks{k});
-    if strcmp(edge(b, name), id) && ~isempty(id)
+    if strcmp(kind, 'time_reference') && ~strcmp(b.document_class.class_name, 'time_reference')
+        continue;   % an inline time names its frame by the same edge
+    end
+    if any(strcmp(edges(b, name), id)) && ~isempty(id)
         c{end+1} = b; %#ok<AGROW>
     end
 end
@@ -412,6 +430,12 @@ end
 function r = shapedTerms()
 % the test-only variable bound with `shapes` (kept out of ctx.similar's list)
 r = {'EMPTY:9999001', 'shaped test variable'};
+end
+
+function r = timeTerms()
+% the origin relation a time row names ([a relation carries its own time]),
+% kept out of ctx.similar's list so the similar-term cases are unchanged
+r = {'RO:0002092', 'happens during'};
 end
 
 function r = unitTerms()

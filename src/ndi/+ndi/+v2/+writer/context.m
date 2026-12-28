@@ -285,8 +285,17 @@ switch kind
         edge = 'entity_id';
     case 'relation'
         edge = 'child_id';
+    case 'time_reference'
+        % a shared time, by its frame ([a relation carries its own time])
+        edge = 'frame_id';
 end
-docs = db.search(did2.query('', 'depends_on', edge, id), 'IncludeRetracted', true);
+q = did2.query('', 'depends_on', edge, id);
+if strcmp(kind, 'time_reference')
+    % only the times: interactions and relations with an inline time name
+    % their frame by the same edge
+    q = and(did2.query('', 'isa', 'time_reference'), q);
+end
+docs = db.search(q, 'IncludeRetracted', true);
 c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 end
 

@@ -350,6 +350,52 @@ classdef TestTimeModelRead < matlab.unittest.TestCase
             testCase.verifyEqual(r.owner, 'dev');
         end
 
+        function testARelationsInlineTimeIsReadAsASharedTime(testCase)
+            % [a relation carries its own time] (Jess Haley, 2026-12-27): a
+            % directed relation's inline time names its frame by the
+            % relation's own frame_id and reads as an interaction's does
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            rel = inlineRelation(newTime('t_dev', 'ep', 'Seconds', P.DevT, ...
+                'Origin', 'ep', 'Owner', 'dev'));
+            r = ndi.v2.timeClock(rel);
+            testCase.verifyTrue(r.ok);
+            testCase.verifyEqual(r.shape, 'new');
+            testCase.verifyEqual(r.onto, {'ep'}, 'the relation''s own frame');
+            testCase.verifyEqual(r.clock, 'dev_local_time');
+            testCase.verifyEqual([r.t0 r.t1], P.DevT);
+            testCase.verifyEqual(r.owner, 'dev');
+            [d, blk] = ndi.v2.inlineTime(rel);
+            testCase.verifyEqual(d.document_class.class_name, 'time_reference');
+            testCase.verifyEqual(blk.origin_relation.node, 'RO:0002092');
+            testCase.verifyEqual(ndi.v2.relationEpoch(rel), 'ep', 'its time''s frame is its epoch');
+        end
+
+        function testARelationsInlineDateReadsAsItsSharedTime(testCase)
+            % ndi.relation.time reads the inline time as the time_reference
+            % it could have been (ndi.v2.timeOf on each, the same result)
+            shared = newTime('t_utc', 'ep', 'Datetime', {'2021-07-23T16:00:00Z', '2021-07-23T16:05:00Z'});
+            rel = inlineRelation(shared);
+            t = ndi.relation.time([], rel);
+            want = ndi.v2.timeOf([], shared);
+            testCase.assertNotEmpty(t, 'the relation has a time');
+            testCase.verifyEqual(t.kind, 'absolute');
+            testCase.verifyEqual(t.start, want.start);
+            testCase.verifyEqual(t.end, want.end);
+            testCase.verifyEqual(t.start, frame_start());
+        end
+
+        function testARelationWithASharedTimeIsNotAnInlineTime(testCase)
+            % a relation has one time ([a directed relation has one time]):
+            % with a time_reference_id it is the document it names
+            P = ndi.unittest.vintage.TestTimeModelRead;
+            rel = inlineRelation(newTime('t_dev', 'ep', 'Seconds', P.DevT, 'Origin', 'ep', 'Owner', 'dev'));
+            rel.depends_on(end+1) = struct('name', 'time_reference_id', 'value', 't_dev');
+            testCase.verifyEmpty(ndi.v2.inlineTime(rel));
+            r = ndi.v2.timeClock(rel);
+            testCase.verifyFalse(r.ok);
+            testCase.verifyEmpty(r.shape);
+        end
+
         function testAnInteractionWithASharedTimeIsNotATime(testCase)
             % its time is the document it names, read on its own
             P = ndi.unittest.vintage.TestTimeModelRead;
@@ -462,6 +508,20 @@ obs.document_class = struct('class_name', 'observation', 'superclasses', ...
 obs.base = struct('id', 'ee_inline', 'session_id', 'sess');
 obs.depends_on = [struct('name', 'entity_id', 'value', 'el_neuron'), t.depends_on];
 obs.interaction = struct('time_reference', t.time_reference);
+end
+
+function rel = inlineRelation(t)
+% a `member of` directed relation whose time is INLINE ([a relation carries
+% its own time]): T's block as the relation's own `time_reference`, T's
+% frame, origin and owner edges on the relation, no time_reference_id
+rel = struct();
+rel.document_class = struct('class_name', 'directed_relation', 'superclasses', ...
+    struct('class_name', {'relation', 'document'}));
+rel.base = struct('id', 'rr_inline', 'session_id', 'sess');
+rel.depends_on = [struct('name', 'child_id', 'value', 'el_neuron'), ...
+    struct('name', 'parent_id', 'value', 'el_ensemble'), t.depends_on];
+rel.directed_relation = struct('relation', struct('node', 'RO:0002350', 'name', 'member of'), ...
+    'time_reference', t.time_reference);
 end
 
 function d = lookupIn(m, id)

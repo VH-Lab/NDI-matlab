@@ -31,6 +31,14 @@ classdef TestWriterPlan < matlab.unittest.TestCase
 %   calculations, whether the schema declares `input_id` ordered or not
 %   (the test runs on a copy of the loaded schema with each declaration).
 %
+%   [A relation carries its own time] (Jess Haley, 2026-12-27): a relation
+%   row may carry an inline time (the columns a statement's inline time
+%   uses), and the time is part of its key, so the same member in a group
+%   in two epochs (each a time framed by its epoch: [the epoch of a
+%   relation is its time's frame]) is two relations; a re-run of the same
+%   time is unchanged. A time_reference row writes a shared moment, keyed
+%   by its frame, origin, origin_relation and reading.
+%
 %   Staged terms (spec section 10): a term the registry does not hold
 %   passes only when the call stages it, is written as {node: "", name:
 %   <label>}, and is reported with the fields and rows that use it and the
@@ -272,6 +280,152 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             r = testCase.plan(part('relations', rel, rows), 'Reason', 'moved');
             testCase.verifyEqual([r.outcomes.create r.outcomes.new_version r.outcomes.unchanged], [0 1 1]);
             testCase.verifyEqual(r.per_row(1).changed(1).path, 'order');
+        end
+
+        function testARelationsInlineTimeIsPartOfItsKey(testCase)
+            % [a relation carries its own time], [the epoch of a relation is
+            % its time's frame] (Jess Haley, 2026-12-27): plate_1 in
+            % cohort_A in epochs ep_1 and ep_2, each a time framed by its
+            % epoch, are two `member of` relations, not one; the same rows
+            % again are unchanged
+            testCase.seedSessionsAndEpoch();
+            testCase.seedPlateInCohort();
+            epo = ndi.v2.writer.kindSpec('entity', 'recording epoch');
+            [r, w] = testCase.plan(part('epochs', epo, sheet('main', {'local_identifier', 'session'}, {'ep_2', 'day_1'})));
+            testCase.assertEmpty(r.refusals);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            mem = ndi.v2.writer.kindSpec('relation', 'member of');
+            cols = {mem.main.path};
+            for c = {'frame', 'frame_session', 'frame_id', 'origin_id', 'clock_owner_id', ...
+                    'time_reference.origin_relation.name', 'time_reference.value.start.seconds'}
+                testCase.assertTrue(any(strcmp(cols, c{1})), sprintf('a relation template has %s', c{1}));
+            end
+            rows = sheet('main', {'@row', 'child', 'child_session', 'parent', 'parent_session', ...
+                'frame', 'frame_session', 'time_reference.origin_relation.name'}, ...
+                {'m1', 'plate_1', 'day_1', 'cohort_A', 'day_1', 'ep_1', 'day_1', 'happens during'; ...
+                 'm2', 'plate_1', 'day_1', 'cohort_A', 'day_1', 'ep_2', 'day_1', 'happens during'});
+            [r, w] = testCase.plan(part('members', mem, rows));
+            testCase.verifyEmpty(r.refusals, 'two times are two keys, not a duplicate');
+            testCase.verifyEqual(r.outcomes.create, 2, ...
+                'two relations, and neither is the stored untimed membership');
+            testCase.assertNumElements(w.adds, 2);
+            testCase.verifyNotEqual(r.per_row(1).id, r.per_row(2).id);
+            testCase.verifyEqual(edgeOf(w.adds{1}, 'frame_id'), testCase.idOfLocal('ep_1'), ...
+                'the first is framed by ep_1');
+            testCase.verifyEqual(edgeOf(w.adds{2}, 'frame_id'), testCase.idOfLocal('ep_2'));
+            testCase.verifyEqual(w.adds{1}.time_reference.origin_relation.node, 'RO:0002092');
+            testCase.verifyEqual(ndi.v2.relationEpoch(w.adds{2}), testCase.idOfLocal('ep_2'), ...
+                'the reader finds the epoch as its time''s frame');
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            [r, w] = testCase.plan(part('members', mem, rows));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.unchanged, 2, 'the same times re-run are unchanged');
+            testCase.verifyEmpty(w.adds);
+            testCase.verifyEmpty(w.updates);
+            % the same epoch twice in one call is one key: refused, both rows named
+            rows.cells{2, 6} = 'ep_1';
+            r = testCase.plan(part('members', mem, rows));
+            testCase.verifyEqual(r.outcomes.refused, 2);
+            testCase.verifyEqual(unique({r.refusals.code}), {'duplicate'});
+        end
+
+        function testARelationsInlineReadingIsPartOfItsKey(testCase)
+            % two readings in one frame are two relations; a changed order
+            % at one reading is a new version of that one ([order is never
+            % part of a relation key])
+            testCase.seedMiceAndSession();
+            alt = ndi.v2.writer.kindSpec('relation', 'alternative for');
+            rows = sheet('main', {'@row', 'child', 'parent', 'order', 'frame', ...
+                'time_reference.origin_relation.name', 'time_reference.value.start.seconds'}, ...
+                {'a1', 'mouse_0001', 'mouse_0002', 1, 'session_2026_12_01', 'happens during', 0; ...
+                 'a2', 'mouse_0001', 'mouse_0002', 1, 'session_2026_12_01', 'happens during', 10});
+            [r, w] = testCase.plan(part('alternatives', alt, rows));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 2, 'two readings, two relations');
+            testCase.assertNumElements(w.adds, 2);
+            testCase.verifyEqual(w.adds{2}.time_reference.value.start.seconds, 10);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            ids = {r.per_row.id};
+            r = testCase.plan(part('alternatives', alt, rows));
+            testCase.verifyEqual(r.outcomes.unchanged, 2);
+            testCase.verifyEqual({r.per_row.id}, ids, 'found again by their times');
+            rows.cells{2, 4} = 2;
+            r = testCase.plan(part('alternatives', alt, rows), 'Reason', 're-ranked at 10 s');
+            testCase.verifyEqual([r.outcomes.unchanged r.outcomes.new_version r.outcomes.create], [1 1 0]);
+            testCase.verifyEqual(r.per_row(2).id, ids{2}, 'the same relation, a new version');
+            % the same pair with no time is a third relation, keyed as before
+            r = testCase.plan(part('alternatives', alt, sheet('main', {'child', 'parent', 'order'}, ...
+                {'mouse_0001', 'mouse_0002', 1})));
+            testCase.verifyEqual(r.outcomes.create, 1);
+            testCase.verifyFalse(any(strcmp(r.per_row(1).id, ids)));
+        end
+
+        function testATimeReferenceRowWritesASharedMoment(testCase)
+            % [a relation carries its own time]: "the writer gets a
+            % time_reference row for shared moments", keyed by frame,
+            % origin, origin_relation and reading
+            testCase.seedSessionsAndEpoch();
+            tr = ndi.v2.writer.kindSpec('time_reference');
+            testCase.verifyEqual(tr.className, 'time_reference');
+            cols = {tr.main.path};
+            for c = {'frame', 'frame_session', 'frame_id', 'origin_id', 'clock_owner_id', ...
+                    'origin_relation.name', 'value.start.seconds', 'value.end.seconds'}
+                testCase.assertTrue(any(strcmp(cols, c{1})), sprintf('a time template has %s', c{1}));
+            end
+            rows = sheet('main', {'@row', 'frame', 'origin_relation.name', 'value.start.seconds', 'value.end.seconds'}, ...
+                {'t1', 'day_1', 'happens during', 0, 30; ...
+                 't2', 'day_1', 'happens during', 30, 60});
+            [r, w] = testCase.plan(part('times', tr, rows));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.outcomes.create, 2, 'two readings, two times');
+            testCase.assertNumElements(w.adds, 2);
+            testCase.verifyEqual(w.adds{1}.document_class.class_name, 'time_reference');
+            testCase.verifyEqual(edgeOf(w.adds{1}, 'frame_id'), testCase.idOfSession('day_1'));
+            testCase.verifyEqual(w.adds{2}.value.start.seconds, 30);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            ids = {r.per_row.id};
+            [r, w] = testCase.plan(part('times', tr, rows));
+            testCase.verifyEqual(r.outcomes.unchanged, 2, 'found again by frame and reading');
+            testCase.verifyEqual({r.per_row.id}, ids);
+            testCase.verifyEmpty(w.adds);
+            % another frame is another time, at the same reading
+            other = sheet('main', {'frame', 'frame_session', 'origin_relation.name', 'value.start.seconds', 'value.end.seconds'}, ...
+                {'ep_1', 'day_1', 'happens during', 0, 30});
+            r = testCase.plan(part('times', tr, other));
+            testCase.verifyEqual(r.outcomes.create, 1);
+            testCase.verifyFalse(any(strcmp(r.per_row(1).id, ids)));
+            % a time with no frame is refused: a re-run could not find it
+            r = testCase.plan(part('times', tr, sheet('main', {'origin_relation.name', 'value.start.seconds'}, ...
+                {'happens during', 5})));
+            testCase.verifyEqual(r.outcomes.refused, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'not framed');
+            % the same time twice in one call is refused, both rows named
+            rows.cells(2, 2:end) = rows.cells(1, 2:end);
+            r = testCase.plan(part('times', tr, rows));
+            testCase.verifyEqual(r.outcomes.refused, 2);
+            testCase.verifyEqual(unique({r.refusals.code}), {'duplicate'});
+        end
+
+        function testARelationNamesATimeOfTheSameCall(testCase)
+            % a shared moment and the relation that holds from it, in one
+            % call: the time row is planned first, whatever the part order,
+            % so the relation row's time_reference_id finds it; the shared
+            % time is the relation's key
+            testCase.seedMiceAndSession();
+            tr = ndi.v2.writer.kindSpec('time_reference');
+            times = sheet('main', {'frame', 'origin_relation.name', 'value.start.seconds'}, ...
+                {'session_2026_12_01', 'happens during', 120});
+            r = testCase.plan(part('times', tr, times));
+            testCase.assertEmpty(r.refusals);
+            tid = r.per_row(1).id;
+            alt = ndi.v2.writer.kindSpec('relation', 'alternative for');
+            rel = sheet('main', {'child', 'parent', 'time_reference_id'}, {'mouse_0001', 'mouse_0002', tid});
+            [r, w] = testCase.plan([part('alternatives', alt, rel), part('times', tr, times)]);
+            testCase.verifyEmpty(r.refusals, 'the relation finds the time the call writes');
+            testCase.verifyEqual(r.outcomes.create, 2);
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan([part('alternatives', alt, rel), part('times', tr, times)]);
+            testCase.verifyEqual(r.outcomes.unchanged, 2);
         end
 
         function testAReRankedAlternativeIsANewVersion(testCase)
