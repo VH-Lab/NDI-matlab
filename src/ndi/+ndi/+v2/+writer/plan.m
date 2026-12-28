@@ -902,7 +902,10 @@ function target = listTarget(st, i, col)
 % (its value narrowed to the variable's listed values), else the field's own
 spec = st.parts(st.R(i).part).spec;
 target = struct('field', col.term, 'variable', struct('node', '', 'name', ''));
-if ~isempty(spec.valueCell) && strncmp(col.term, spec.valueCell, numel(spec.valueCell))
+if ~isempty(spec.valueCell) && strncmp(col.term, spec.valueCell, numel(spec.valueCell)) ...
+        && ~strcmp(col.term, [spec.valueCell '.aggregate'])
+    % (a value's `aggregate` keeps its own list, not the variable's: [a
+    % value carries its statistics])
     at = find(strcmp({spec.fixed.path}, 'variable'), 1);
     if ~isempty(at)
         target.field = '';
@@ -1477,6 +1480,23 @@ switch spec.kind
             links.(spec.identifyingEdges{k}) = edgeTargets(body, spec.identifyingEdges{k});
         end
         key.links = links;
+        % [a value carries its statistics] (Jess Haley, 2026-12-27): the
+        % value's `aggregate` (mean, median, maximum, ...) is part of the
+        % key, so the mean and the median of one thing are two statements;
+        % its `statistics` (a standard deviation, a sample size) are
+        % content, so a changed one is a new version of the same statement.
+        % Compared by node, as every term is. Keyed only when given, so a
+        % single measurement's key (and the id minted from it) is what it
+        % was before the field existed.
+        if isfield(spec, 'valueCell') && ~isempty(spec.valueCell)
+            vc = fieldOf(body, spec.valueCell);
+            if isstruct(vc) && ~isempty(vc) && isfield(vc, 'aggregate')
+                agg = termKey(vc(1).aggregate);
+                if ~isempty(agg)
+                    key.aggregate = agg;
+                end
+            end
+        end
         if any(strcmp(bodyChain(body), 'calculation'))
             % [a calculation key includes its inputs and parameters] (Jess
             % Haley, 2026-12-27): two calculations of one variable about

@@ -17,6 +17,11 @@ function [value, present, code, msg] = parseCell(x, col)
 %     iso8601        a datetime cell's text: ISO 8601 at the precision
 %                    written, with no zone (the zone is its own column)
 %     matrix         a JSON array of numbers, or a single number
+%     integer array, double array, number array
+%                    a JSON array of numbers, or a single number, each a
+%                    whole number for `integer array`, each at or above a
+%                    declared minimum (a statistics entry's `count`, one per
+%                    position of a series value: ndi.v2.writer.columns)
 %     did_uid        an id in did.ido form (16 hex, '_', 16 hex)
 %     any            the cell as given (the @data control column)
 %
@@ -119,6 +124,39 @@ switch typ
             end
         else
             [code, msg] = wrong(col, x, 'a JSON array of numbers');
+        end
+    case {'integer array', 'double array', 'number array'}
+        whole = strcmp(typ, 'integer array');
+        want = 'a JSON array of numbers or a single number';
+        if whole
+            want = 'a JSON array of whole numbers or a single whole number';
+        end
+        v = [];
+        if (isnumeric(x) || islogical(x)) && ~isempty(x)
+            v = double(x);
+        elseif ischar(x)
+            [n, ok] = asNumber(x);
+            if ok
+                v = n;
+            else
+                try
+                    v = jsondecode(strtrim(x));
+                catch
+                    v = [];
+                end
+                if ~isnumeric(v)
+                    v = [];
+                end
+            end
+        end
+        if isempty(v) || ~isvector(v) || any(~isfinite(v(:))) || (whole && any(v(:) ~= round(v(:))))
+            [code, msg] = wrong(col, x, want);
+            return;
+        end
+        value = reshape(double(v), 1, []);   % a JSON array is a row
+        if isfield(col, 'minimum') && ~isempty(col.minimum) && any(value < col.minimum)
+            code = 'below minimum';
+            msg = sprintf('%s holds %g, below its minimum %g.', col.path, min(value), col.minimum);
         end
     case 'did_uid'
         if ischar(x) && ~isempty(regexp(strtrim(x), '^[0-9a-f]{16}_[0-9a-f]{16}$', 'once'))
