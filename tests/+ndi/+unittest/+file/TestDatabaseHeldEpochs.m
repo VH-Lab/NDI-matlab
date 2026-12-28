@@ -154,31 +154,19 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
 
         function testAManifestShapedAndABodyShapedEpochBothRead(testCase)
             % e4 has an ingestion_manifest (the shape migration writes
-            % today) and also a body owned by a statement naming the rig:
-            % it is read from its bodies, the edge first. e6 has a manifest
-            % and a statement of the rig that owns no body: the database
-            % holds no file of it through the edge, so it is read from the
-            % manifest. e1 has no manifest: it is read from its bodies.
-            % INVERTED 2026-12-28 (VH-Lab/NDI-matlab#1497, VH-Lab/DID-matlab#741:
-            % presentations name their rig, so their stimulus logs are
-            % found through the edge before the manifest): until then e4
-            % was read from its manifest.
+            % today) and also a body: it is read from the manifest, as
+            % before. e1 has no manifest: it is read from its bodies.
             testCase.assumeTrue(did2.schema.cache.shared().hasClass('ingestion_manifest'), ...
                 'the loaded v2 schema has no ingestion_manifest (retired): nothing to read');
             m = testCase.heldEpoch('e4', {'z_e4.dat'});
             m.manifestPaths = {'/original/place/e4/m_e4.dat'};
-            onlyManifest = testCase.heldEpoch('e6', {});
-            onlyManifest.manifestPaths = {'/original/place/e6/m_e6.dat'};
-            S = testCase.write({testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'}), m, onlyManifest});
+            S = testCase.write({testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'}), m});
             nav = testCase.navigator(S);
             et = nav.epochtable();
-            fprintf('  DENOMINATOR: 3 epochs written (2 with a manifest, 2 with bodies); read: %s\n', ...
-                strjoin({et.epoch_id}, ', '));
-            testCase.verifyEqual(sort({et.epoch_id}), {'e1', 'e4', 'e6'});
-            testCase.verifyEqual(nav.getepochfiles('e4'), testCase.dataFiles('e4', {'z_e4.dat'}), ...
-                'the epoch held through the edge was not read from its bodies before its manifest');
-            testCase.verifyEqual(nav.getepochfiles('e6'), {'epochid://e6'; '/original/place/e6/m_e6.dat'}, ...
-                'the epoch only a manifest lists was not read from its manifest');
+            fprintf('  epochs read: %s\n', strjoin({et.epoch_id}, ', '));
+            testCase.verifyEqual(sort({et.epoch_id}), {'e1', 'e4'});
+            testCase.verifyEqual(nav.getepochfiles('e4'), {'epochid://e4'; '/original/place/e4/m_e4.dat'}, ...
+                'the manifest-shaped epoch was not read from its manifest');
             testCase.verifyEqual(nav.getepochfiles('e1'), testCase.dataFiles('e1', {'a_e1.txt', 'b_e1.dat'}), ...
                 'the body-shaped epoch was not read from its bodies');
         end
@@ -189,17 +177,17 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             % NDI's second pass, stimulusPresentationToItem), and owns the
             % log's bodies ([stimulus log owned by its presentation]): the
             % ingested archive `channel_list.bin` and a file by location.
-            % The rig's epoch is found through that edge and read from the
-            % bodies ([an epoch's files are read from the database]), before
-            % the ingestion_manifest that also lists it. The same
-            % presentation naming no rig holds nothing for the rig, and the
-            % epoch is read from its manifest (the fallback).
-            testCase.assumeTrue(did2.schema.cache.shared().hasClass('ingestion_manifest'), ...
-                'the loaded v2 schema has no ingestion_manifest (retired): no fallback to compare');
+            % With no ingestion_manifest (the shape once it retires,
+            % did-schema#655), the rig's epoch is found through that edge
+            % and read from the bodies ([an epoch's files are read from the
+            % database]); the same presentation naming no rig holds nothing
+            % for the rig. An epoch a manifest also lists is still read from
+            % the manifest, as testAManifestShapedAndABodyShapedEpochBothRead
+            % checks (the probe map of an epoch whose rows have no v2 home is
+            % kept only there: Dab's 25 kept-whole epochfiles_ingested).
             for namesRig = [true false]
                 spec = testCase.heldEpoch('s1', {'stimtimes.txt'});
                 spec.ingestedFiles = {'channel_list.bin'};
-                spec.manifestPaths = {'/original/place/s1/stimtimes.txt'};
                 spec.statementClass = 'manipulation';
                 spec.namesRig = namesRig;
                 % a session of its own for each case
@@ -215,18 +203,18 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                 et = nav.epochtable();
                 fprintf('  names its rig %d: DENOMINATOR: 1 epoch written; %d held through the edge; read: %s\n', ...
                     namesRig, numel(H), strjoin({et.epoch_id}, ', '));
-                testCase.verifyEqual({et.epoch_id}, {'s1'});
-                files = nav.getepochfiles('s1');
                 if namesRig
                     testCase.verifyEqual({H.epoch_id}, {'s1'}, ...
                         'the presentation naming the rig does not hold the rig''s epoch');
+                    testCase.assertNotEmpty(H);
                     testCase.verifyTrue(H(1).ingested, 'the stimulus log''s archive body is not seen');
-                    testCase.verifyEqual(files, [{'epochid://s1'}; testCase.dataFiles('s1', {'stimtimes.txt'})], ...
+                    testCase.verifyEqual({et.epoch_id}, {'s1'});
+                    testCase.verifyEqual(nav.getepochfiles('s1'), ...
+                        [{'epochid://s1'}; testCase.dataFiles('s1', {'stimtimes.txt'})], ...
                         'the stimulus log was not read from the presentation''s bodies through the edge');
                 else
                     testCase.verifyEmpty(H, 'a presentation naming no rig holds the rig''s epoch');
-                    testCase.verifyEqual(files, {'epochid://s1'; '/original/place/s1/stimtimes.txt'}, ...
-                        'with no edge the epoch was not read from its manifest');
+                    testCase.verifyEmpty(et, 'with no edge and no manifest the rig has an epoch');
                 end
             end
         end

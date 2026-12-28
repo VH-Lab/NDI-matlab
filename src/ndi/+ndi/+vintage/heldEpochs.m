@@ -80,13 +80,10 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %   has no file of it); its files, if any, are found by the folder scan.
 %
 %   H = ndi.vintage.heldEpochs(..., 'ExcludeEpochIds', IDS) leaves out the
-%   epochs whose id is in IDS before their files and probe maps are read.
-%   ndi.file.navigator/selectfilegroups passes none: an epoch held here is
-%   read from its bodies before an `ingestion_manifest` that lists it, and
-%   the manifest is read only for the epochs not held here (both shapes are
-%   read until VH-Lab/DID-matlab#741 stops writing the manifest). Until
-%   2026-12-28 it passed the manifest-listed epochs, which were then read
-%   from the manifest.
+%   epochs whose id is in IDS before their files and probe maps are read:
+%   the navigator passes the epochs an `ingestion_manifest` already lists,
+%   which are read from the manifest as before (both shapes are read until
+%   VH-Lab/DID-matlab#741 stops writing the manifest).
 %
 %   H = ndi.vintage.heldEpochs(..., 'StageRoot', ROOT) puts the per-epoch
 %   folders under ROOT (default: ndi.common.PathConstants.TempFolder,
