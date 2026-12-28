@@ -208,6 +208,23 @@ classdef TestWriterPieces < matlab.unittest.TestCase
                 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', 'SHA-256 of "abc"');
         end
 
+        function testSha256OfNoBytesAndOfOneByte(testCase)
+            % no bytes reach Java as no array (MATLAB:Java:NonScalarArg
+            % before the empty case was handled; ndi.vintage.heldEpochs
+            % hashes an empty set of excluded epoch ids), and one byte as a
+            % scalar: both give the standard digests
+            testCase.verifyEqual(ndi.v2.writer.sha256hex(''), ...
+                'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'SHA-256 of ""');
+            testCase.verifyEqual(ndi.v2.writer.sha256hex('a'), ...
+                'ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb', 'SHA-256 of "a"');
+            f = [tempname '.bin'];
+            fid = fopen(f, 'w');
+            fclose(fid);
+            testCase.addTeardown(@() delete(f));
+            testCase.verifyEqual(ndi.v2.writer.sha256hex(f, true), ...
+                'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'SHA-256 of an empty file');
+        end
+
         function testStructFormRoundTripsThroughSheets(testCase)
             S = struct('at_row', {'m1', 'm2'}, 'local_identifier', {'a', 'b'}, ...
                 'mass', {struct('grams', 1, 'tolerance', struct('minus', 0.1)), ...
