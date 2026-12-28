@@ -151,6 +151,8 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
             % never re-derives them. reference.txt and the clock alignment
             % file are stated Other here, where derivation would give probe
             % map and clock synchronization, so a re-derived role would show.
+            mkdir(fullfile(testCase.Dir, 'first'));
+            mkdir(fullfile(testCase.Dir, 'second'));
             S = ndi.setup.V2.createSession(fullfile(testCase.Dir, 'first'), 'd1');
             f = { ...
                 struct('node', 'EMPTY:0000550', 'name', 'VH-Lab reference list format'), ...

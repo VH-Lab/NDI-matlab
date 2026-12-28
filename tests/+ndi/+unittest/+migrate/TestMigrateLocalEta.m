@@ -1434,8 +1434,12 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             % recorded its stimulus log: its epoch's daq system whose probe
             % map names the stimulator (the fixture's stim_daq, ingested),
             % whose id is its rig's device entity's ([rig v1 ids go to their
-            % assertions]).
-            [result, presId, sysId] = runIngestedClockPresentation(testCase);
+            % assertions]). The rig is B's Spike2 rig, whose channel grouping
+            % file takes its navigator's id: a rig with no probe-map kind
+            % cannot place that id (DID-matlab did2.convert.rigPlan,
+            % rig_v1_id_not_placed), so it would be carried whole as v1 and
+            % no device entity would exist to name.
+            [result, presId, sysId] = runIngestedClockPresentation(testCase, true);
             r = result.secondPass.stimulusSequence;
             % denominators first
             verifyEqual(testCase, r.presentations_read, 1, resultDiag(result));
@@ -1751,7 +1755,7 @@ bodies = { ...
 result = runMigrate(testCase, bodies);
 end
 
-function [result, presId, sysId] = runIngestedClockPresentation(testCase)
+function [result, presId, sysId] = runIngestedClockPresentation(testCase, stated)
 %RUNINGESTEDCLOCKPRESENTATION The runFileClockPresentation presentation with
 %   no presentation_time.bin, and the stimulator's daq system ingested: its
 %   filenavigator, daqreader and daqsystem, the epochfiles_ingested of t00001
@@ -1764,7 +1768,12 @@ function [result, presId, sysId] = runIngestedClockPresentation(testCase)
 %   time comes from a SECOND stimulator's element_epoch (the recording
 %   element is ndi.element and carried, with its element_epoch, as in
 %   runFileClockPresentation); that record is not the presentation's
-%   stimulator's, so it is no clock record for it.
+%   stimulator's, so it is no clock record for it. STATED (default false):
+%   give the daq system B's Spike2 rig file kinds (ingestedDaqBodies), so it
+%   is stated as a rig rather than carried as v1.
+if nargin < 2
+    stated = false;
+end
 subjId  = 'aabb1122ccdd3344_5500000000000040';
 recElem = 'aabb1122ccdd3344_5500000000000041';
 stimEl  = 'aabb1122ccdd3344_5500000000000042';
@@ -1783,7 +1792,7 @@ otherStim.element.name = 'stim2';
 otherEpoch = makeElementEpoch(otherSt, 't00001', 'dev_local_time');
 otherEpoch.base.id = 'aabb1122ccdd3344_550000000000004b';
 % SYSID: the daq system's id (testTheSecondPassKeepsTheBatchsRigIndex)
-[daq, sysId] = ingestedDaqBodies('t00001');
+[daq, sysId] = ingestedDaqBodies('t00001', stated);
 bodies = { ...
     jsonencode(makeSessionDoc(session())), ...
     jsonencode(makeSubject(subjId)), ...
@@ -1798,7 +1807,7 @@ bodies = { ...
 result = runMigrate(testCase, bodies);
 end
 
-function [daq, sysId] = ingestedDaqBodies(epochString)
+function [daq, sysId] = ingestedDaqBodies(epochString, stated)
 %INGESTEDDAQBODIES The stimulator's daq system ingested, as JSON text: its
 %   filenavigator, daqreader and daqsystem, the epochfiles_ingested of
 %   EPOCHSTRING whose epochprobemap names the stimulator of
@@ -1807,6 +1816,16 @@ function [daq, sysId] = ingestedDaqBodies(epochString)
 %   dev_local_time. Shapes read from B.zip (runIngestedClockPresentation);
 %   shared with the bath test of [bath clock from the ingested epoch table]
 %   (Jess Haley, 2026-12-18; VH-Lab/DID-matlab#701).
+%   STATED (default false): the navigator holds B's Spike2 rig file kinds
+%   (reference.txt, the .smr files, vhspike2_channelgrouping.txt, its probe
+%   map; the shape DID-matlab's tests/+did2/+unittest/+helpers/rigContextFor
+%   gives that rig), so the migration states the daq system as a rig (its
+%   navigator's id goes to the channel grouping kind). With only the .smr
+%   kind there is no kind for the navigator's id, and the rig is carried
+%   whole as v1 (rig_v1_id_not_placed).
+if nargin < 2
+    stated = false;
+end
 navId   = 'aabb1122ccdd3344_5500000000000045';
 readId  = 'aabb1122ccdd3344_5500000000000046';
 sysId   = 'aabb1122ccdd3344_5500000000000047';
@@ -1825,6 +1844,12 @@ nav.filenavigator = struct('ndi_filenavigator_class', 'ndi.file.navigator.epochd
     'fileparameters', '{ ''.*\.smr\>'' }', ...
     'epochprobemap_class', 'ndi.epoch.epochprobemap_daqsystem', ...
     'epochprobemap_fileparameters', '');
+if stated
+    nav.filenavigator.fileparameters = ...
+        '{ ''reference.txt'', ''.*\.smr\>'', ''vhspike2_channelgrouping.txt'' }';
+    nav.filenavigator.epochprobemap_class = 'ndi.setup.epoch.epochprobemap_daqsystem_vhlab';
+    nav.filenavigator.epochprobemap_fileparameters = '{ ''vhspike2_channelgrouping.txt'' }';
+end
 rd = struct();
 rd.document_class = cls('daqreader', baseSuper);
 rd.depends_on = struct('name', {}, 'value', {});
