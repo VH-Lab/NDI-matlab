@@ -20,8 +20,14 @@ classdef recordingObservation
 %     R.isSpikeTimes(S, UNITS)  S is a sorted unit's spike-time observation:
 %                               the variable above AND its subject
 %                               (`entity_id`) is one of UNITS
+%     R.isStimulatorEvents(S)   S is an `observation` of value kind `time`
+%                               whose variable is a stimulator event
+%                               channel's ("display frame time"
+%                               EMPTY:0000581, "display refresh time"
+%                               EMPTY:0000582): about the stimulator
 %     R.is(S, UNITS)            S is a recording observation: a recording
-%                               kind, and not a unit's spike times
+%                               kind, not a unit's spike times, and not a
+%                               stimulator's events
 %     R.query()                 an ndi.query for the observations of a
 %                               recording kind (a superset of R.is: a search
 %                               cannot leave out the spike times)
@@ -51,6 +57,21 @@ classdef recordingObservation
 %       observation of GO:0001508 is a unit's train only when its subject
 %       is a sorted unit; otherwise it is a recording. The variable alone
 %       no longer tells them apart.
+%
+%     [presentation setup and events placed] (b) (Decided by Jess Haley,
+%       2026-12-11, same document): "`stimevents` become observations about
+%       the stimulator (the presentation's `instrument_id` device entity),
+%       one per event channel", written by ndi.migrate.local's
+%       resolveStimulatorEvents with the variables "display frame time" and
+%       "display refresh time" ([terms owed by today's decisions] (4), (5)).
+%       They are of value kind `time`, a recording kind, and name no
+%       instrument, so without this they read as a recording ABOUT a probe:
+%       on a direct stimulator recordingAttribution moved them onto the
+%       animal (V_eta end-to-end run of NDI-matlab #1518 at a6ef3966,
+%       testPresentationTimesAreReadFromTheFileInTheStore: entity the
+%       subject, not the stimulator). The decision names what they are
+%       about, so they are not recordings. Recognised by the two variable
+%       nodes: Proposed (not decided).
 %
 %   THE KINDS are DID-matlab's: the `kinds` its isRecordingObservation reads
 %   in did2.convert.epochMint and did2.convert.resolveEpochProbemap, the
@@ -108,6 +129,22 @@ classdef recordingObservation
             v = S.variable(s);
             tf = isstruct(v) && isfield(v, 'node') && strcmpi(strtrim(char(v.node)), ...
                 ndi.migrate.internal.recordingObservation.spikeTimesVariableNode());
+        end
+
+        function n = stimulatorEventVariableNodes()
+            % "display frame time", "display refresh time"
+            n = {'EMPTY:0000581', 'EMPTY:0000582'};
+        end
+
+        function tf = isStimulatorEvents(s)
+            S = ndi.migrate.internal.etaShape;
+            tf = false;
+            if ~strcmp(S.direction(s), 'observation') || ~strcmp(S.valueKind(s), 'time')
+                return;
+            end
+            v = S.variable(s);
+            tf = isstruct(v) && isfield(v, 'node') && any(strcmpi(strtrim(char(v.node)), ...
+                ndi.migrate.internal.recordingObservation.stimulatorEventVariableNodes()));
         end
 
         function tf = isUnitEntity(e)
@@ -210,7 +247,8 @@ classdef recordingObservation
                 units containers.Map
             end
             R = ndi.migrate.internal.recordingObservation;
-            tf = R.isRecordingKind(s) && ~R.isSpikeTimes(s, units);
+            tf = R.isRecordingKind(s) && ~R.isSpikeTimes(s, units) ...
+                && ~R.isStimulatorEvents(s);
         end
 
         function q = query()

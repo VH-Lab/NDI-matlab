@@ -336,6 +336,38 @@ classdef TestRecordingAttribution < matlab.unittest.TestCase
             end
         end
 
+        function aStimulatorsEventsStayAboutTheStimulator(testCase)
+            % [presentation setup and events placed] (b) (Jess Haley,
+            % 2026-12-11): a stimulator's event channels are observations
+            % ABOUT the stimulator ("display frame time" EMPTY:0000581,
+            % "display refresh time" EMPTY:0000582; value kind `time`, no
+            % instrument), not recordings: with the stimulator's v1 subject
+            % known they are still not moved onto the animal (NDI-matlab
+            % #1518, V_eta end-to-end at a6ef3966). The control: a `time`
+            % observation with another variable about the same element is
+            % still a candidate, attributed through the v1 subject.
+            fr = testCase.as88(testCase.candidate('stim-1', 'ev-frame'));
+            fr.document_class.superclasses(4).class_name = 'time';
+            fr.statement.variable = struct('node', 'EMPTY:0000581', 'name', 'display frame time');
+            rf = testCase.as88(testCase.candidate('stim-1', 'ev-refresh'));
+            rf.document_class.superclasses(4).class_name = 'time';
+            rf.statement.variable = struct('node', 'EMPTY:0000582', 'name', 'display refresh time');
+            ctl = testCase.as88(testCase.candidate('stim-1', 'ev-other'));
+            ctl.document_class.superclasses(4).class_name = 'time';
+            [plan, report] = ndi.migrate.internal.recordingAttribution({fr, rf, ctl}, ...
+                'ElementSubjects', subjectsOf('stim-1', 'mouse-7'));
+            testCase.verifyEqual(report.without_instrument, 3);
+            testCase.verifyEqual(report.candidates, 1);
+            testCase.verifyEqual(report.skipped_not_a_recording, 2);
+            testCase.verifyEqual(report.skipped_not_a_recording_by_kind, ...
+                struct('stimulator_events', 2));
+            testCase.verifyEqual({plan.source_id}, {'ev-other'});
+            R = ndi.migrate.internal.recordingObservation;
+            testCase.verifyTrue(R.isStimulatorEvents(fr));
+            testCase.verifyTrue(R.isStimulatorEvents(rf));
+            testCase.verifyFalse(R.isStimulatorEvents(ctl));
+        end
+
         function withoutEpochFilesTheElementsV1SubjectIsTheDonor(testCase)
             % Decided by Jess Haley, 2026-10-21 [preview attribution without
             % epoch files]: no per-epoch recording observation exists (PRED
