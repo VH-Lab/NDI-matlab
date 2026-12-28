@@ -47,7 +47,12 @@ if exist('OCTAVE_VERSION', 'builtin')
 end
 if usejava('jvm')
     md = java.security.MessageDigest.getInstance('SHA-256');
-    md.update(typecast(bytes, 'int8'));
+    if ~isempty(bytes)
+        % an empty array reaches Java as no array at all
+        % (MATLAB:Java:NonScalarArg, "A Non-scalar value was passed for a
+        % scalar argument"); the digest of no bytes is the digest of ''
+        md.update(typecast(bytes, 'int8'));
+    end
     d = typecast(md.digest(), 'uint8');
     h = lower(reshape(dec2hex(d, 2).', 1, []));
     return;
