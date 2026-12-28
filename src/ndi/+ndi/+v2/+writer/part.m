@@ -10,6 +10,7 @@ function [p, rest] = part(kind, label, rows, varargin)
 %     statement  'Direction', 'ValueKind', 'Variable', 'Data' (the @data
 %                column; default: true when the rows give @data, at_data)
 %     relation   'Relation'
+%     time_reference  (nothing: a shared moment's template has no choices)
 %   'Sheets' gives the list sheets (an N x 2 cell {name, table}, or the
 %   template INFO.sheets).
 %
@@ -52,6 +53,8 @@ if isempty(spec)
                 'Data', logical(data));
         case 'relation'
             spec = ndi.v2.writer.kindSpec('relation', o.Relation);
+        case 'time_reference'
+            spec = ndi.v2.writer.kindSpec('time_reference');
     end
 end
 if ~strcmp(spec.kind, kind)

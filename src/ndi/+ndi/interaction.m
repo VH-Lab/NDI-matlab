@@ -49,10 +49,11 @@ classdef (Abstract) interaction < ndi.statement
                 r = ndi.v2.timeOf(obj.container_, d);
                 if isempty(t), t = r; else, t(end+1) = r; end %#ok<AGROW>
             end
-            inline = ndi.v2.blockOf(p, 'interaction', 'time_reference', []);
-            if isempty(ids) && isstruct(inline) && ~isempty(inline)
-                d = struct('document_class', struct('class_name', 'time_reference'), ...
-                    'time_reference', inline(1), 'depends_on', inlineEdges(p));
+            % the inline time, read as a time_reference document would be
+            % (ndi.v2.inlineTime: an interaction's, or a directed
+            % relation's, [a relation carries its own time])
+            d = ndi.v2.inlineTime(p);
+            if isempty(ids) && ~isempty(d)
                 t = ndi.v2.timeOf(obj.container_, d);
             end
         end
@@ -130,13 +131,3 @@ v = [];
 if isstruct(s) && isfield(s, name), v = s.(name); end
 end
 
-function e = inlineEdges(p)
-% the interaction's edges an inline time names: frame_id, origin_id,
-% clock_owner_id
-e = struct('name', {}, 'value', {});
-for n = {'frame_id', 'origin_id', 'clock_owner_id'}
-    for id = ndi.v2.edgeIds(p, n{1})
-        e(end+1) = struct('name', n{1}, 'value', id{1}); %#ok<AGROW>
-    end
-end
-end

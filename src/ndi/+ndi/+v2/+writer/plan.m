@@ -42,7 +42,8 @@ function [report, writes] = plan(parts, ctx, opts)
 %   'statements', 'relations', ...), `spec` (ndi.v2.writer.kindSpec) and
 %   `sheets` (ndi.v2.writer.readInput). Entity parts are keyed first, so a
 %   statement or relation row may point at an entity another row of the
-%   same call creates.
+%   same call creates; then time_reference rows, so a statement or relation
+%   row may name a time of the same call by its id.
 %
 %   CTX is a struct of function handles and values (ndi.v2.writer.context
 %   makes it from a dataset or session):
@@ -56,8 +57,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             included; [] when there is none
 %     currentVersion(ID)      its version
 %     candidates(KIND, ID)    stored bodies that may share a key: KIND
-%                             'statement' (those whose entity_id is ID) or
-%                             'relation' (those whose child_id is ID),
+%                             'statement' (those whose entity_id is ID),
+%                             'relation' (those whose child_id is ID) or
+%                             'time_reference' (those framed by ID),
 %                             retracted ones included
 %     dependents(ID)          ids of current, not retracted documents with
 %                             an edge to ID
@@ -178,7 +180,8 @@ end
 order = [rowsWhere(st, @(r) isEntity(st, r) && ~needsSession(st, r)), ...
          rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && isEpochRow(st, r)), ...
          rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && ~isEpochRow(st, r)), ...
-         rowsWhere(st, @(r) ~isEntity(st, r))];
+         rowsWhere(st, @(r) isTimeRow(st, r)), ...
+         rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r))];
 for i = order
     st = planRow(st, i);
 end
@@ -301,6 +304,12 @@ end
 
 function tf = isEntity(st, i)
 tf = strcmp(st.parts(st.R(i).part).spec.kind, 'entity');
+end
+
+function tf = isTimeRow(st, i)
+% a time_reference row ([a relation carries its own time]): planned after
+% the entities it is framed by, before the rows that name it
+tf = strcmp(st.parts(st.R(i).part).spec.kind, 'time_reference');
 end
 
 function tf = needsSession(st, i)
@@ -684,6 +693,19 @@ if strcmp(spec.kind, 'statement')
     cands = st.ctx.candidates('statement', edgeTarget(body, 'entity_id'));
 elseif strcmp(spec.kind, 'relation')
     cands = st.ctx.candidates('relation', edgeTarget(body, 'child_id'));
+elseif strcmp(spec.kind, 'time_reference')
+    % Builder's choice: a shared time is found again by its frame, so a
+    % time row names one ([a relation carries its own time]: keyed by
+    % frame, origin, origin_relation and reading); a frameless time could
+    % not be found by a re-run (the dataset frames a dataset-wide moment)
+    frames = sort(edgeTargets(body, 'frame_id'));
+    if isempty(frames)
+        st = refuse(st, i, 'main', 'frame', '', 'not framed', ...
+            ['A time row needs its frame (frame or frame_id: an epoch, a session, a study ' ...
+             'or the dataset), or a re-run cannot find it.']);
+        return;
+    end
+    cands = st.ctx.candidates('time_reference', frames{1});
 end
 for c = 1:numel(cands)
     if strcmp(ndi.v2.writer.canonicalJson(keyOf(cands{c}, spec)), st.R(i).keyText)
@@ -1475,9 +1497,33 @@ switch spec.kind
         key.relation = rel;
         key.parent = edgeTarget(body, 'parent_id');
         key.time = edgeTargets(body, 'time_reference_id');
+        if isempty(key.time)
+            % [a relation carries its own time] (Jess Haley, 2026-12-27):
+            % an inline time is part of the key, read as a statement's
+            % (its frames and the canonical inline time), with its origin:
+            % the same child, relation and parent at two times are two
+            % relations (neuron 7 in ensemble E in epochs 1 and 3). A
+            % relation with no time keys as before ({}), so the ids of
+            % timeless relations do not change.
+            tr = fieldOf(body, 'time_reference');
+            frames = sort(edgeTargets(body, 'frame_id'));
+            if ~isempty(tr) || ~isempty(frames)
+                key.time = struct('frames', {frames}, 'origin', edgeTarget(body, 'origin_id'), ...
+                    'inline', ndi.v2.writer.canonicalJson(normal(tr)));
+            end
+        end
         % `order` is never part of the key: changing it writes a new version
         % of the same relation ([order is never part of a relation key],
         % Jess Haley, 2026-12-21)
+    case 'time_reference'
+        % [a relation carries its own time]: a shared moment is keyed by
+        % its frame, origin, origin_relation and reading. Builder's choice:
+        % its repeat, clock_tolerance and clock owner are content (a
+        % changed one is a new version of the same time).
+        key.frames = sort(edgeTargets(body, 'frame_id'));
+        key.origin = edgeTarget(body, 'origin_id');
+        key.origin_relation = termKey(fieldOf(body, 'origin_relation'));
+        key.reading = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'value')));
 end
 end
 

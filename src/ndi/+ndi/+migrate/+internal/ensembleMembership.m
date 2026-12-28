@@ -95,8 +95,21 @@ function [kept, minted, report] = ensembleMembership(structs, options)
 %                                      order = i - 1 (the column index,
 %                                      counted from 0; `sequence` until
 %                                      did-schema T20)
-%                                      epoch_id  = the map's epoch, when it
-%                                      resolves (item 2)
+%                                      time_reference = the map's epoch,
+%                                      when it resolves (item 2): the
+%                                      relation's own inline time, framed
+%                                      by the epoch (`frame_id` = the epoch
+%                                      entity), origin_relation RO:0002092
+%                                      "happens during", no reading
+%
+%   [the epoch of a relation is its time's frame] (Jess Haley, 2026-12-27:
+%   "an epoch scope is a time framed by the epoch; `directed_relation.epoch_id`
+%   retires"), with [a relation carries its own time] (the same day): the
+%   epoch is the frame of the relation's time, not an `epoch_id` edge, and
+%   `epoch_id` is no longer written. The readers (ndi.element.ensemble
+%   loadaddedepochs, ndi.vintage.ensembleMembers) read both shapes
+%   (ndi.v2.relationEpoch: the frame, else `epoch_id`), since corpora
+%   migrated before carry `epoch_id` until they are migrated again.
 %
 %   Nothing else is minted. In particular there is NO `derived_from` edge and
 %   NO `sampled_body` cache document for the combined binary ([no ensemble
@@ -194,8 +207,10 @@ function [kept, minted, report] = ensembleMembership(structs, options)
 %
 %      HOOK, unchanged and ready: pass OPTIONS.EpochDocumentIdFor, a function
 %      handle `docId = f(epochidString, sessionId)` returning '' when unknown.
-%      When it returns a non-empty id an `epoch_id` dependency is added to both
-%      edge kinds and the dedupe key separates epochs. Nothing empty is ever
+%      When it returns a non-empty id the edge's time is framed by that epoch
+%      (a `frame_id` edge and its inline `time_reference`; an `epoch_id`
+%      dependency until [the epoch of a relation is its time's frame],
+%      2026-12-27) and the dedupe key separates epochs. Nothing empty is ever
 %      emitted (rule: never emit an empty edge).
 %
 %   3. NO CACHE, AND NO CACHE PROVENANCE. Decided by Jess Haley, 2026-10-22
@@ -623,12 +638,24 @@ end
 function body = relationBody(childId, parentId, relTerm, order, epochDocId, ...
         sessionId, ds, ~, id)
 %RELATIONBODY One `directed_relation` (did-schema #88: `child_id` /
-%   `parent_id`, no base.name). Emits only NON-EMPTY edges: `epoch_id` is
+%   `parent_id`, no base.name). Emits only NON-EMPTY edges: the epoch is
 %   written only when OPTIONS.EpochDocumentIdFor supplied a real id (item 2 of
-%   the header); the slot is declared and OPTIONAL on directed_relation, so an
-%   unscoped edge cannot quarantine under #37 RequiredDependencies.
+%   the header), as the frame of the relation's own inline time ([the epoch
+%   of a relation is its time's frame], Jess Haley, 2026-12-27): a
+%   `frame_id` edge to the epoch and a `time_reference` block with no
+%   reading, "happens during" its frame (RO:0002092, the origin relation
+%   migration writes on every time it makes: did2.convert.originRelation),
+%   so the time names its frame as a time must. `epoch_id` is not written.
+%   The slots are declared and OPTIONAL on directed_relation, so an unscoped
+%   edge cannot quarantine under #37 RequiredDependencies.
+time = [];
+frames = {};
+if ~isempty(epochDocId)
+    frames = {epochDocId};
+    time = struct('origin_relation', struct('node', 'RO:0002092', 'name', 'happens during'));
+end
 body = ndi.migrate.internal.etaShape.relation(childId, parentId, relTerm, ...
-    'Id', id, 'Order', order, 'EpochId', epochDocId, ...
+    'Id', id, 'Order', order, 'FrameIds', frames, 'Time', time, ...
     'SessionId', sessionId, 'Datestamp', ds);
 end
 
