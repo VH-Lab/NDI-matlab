@@ -37,8 +37,11 @@ function [p, vintage] = lightsheetLevel(levelDoc, pyramidDoc)
 %                         has parameters: them, as v1's JSON ('{"cname":
 %                         "zstd","clevel":5,...}', [compression block and
 %                         empty levels] (1), Jess Haley, 2026-10-26)
-%     reduction_function  the statistic condition: NCIT:C25564 -> 'max',
-%                         NCIT:C53319 -> 'mean', else the term's name; 'none'
+%     reduction_function  the statistic condition: NCIT:C25564 or
+%                         STATO:0000151 -> 'max', STATO:0000150 -> 'min',
+%                         NCIT:C53319 -> 'mean' ([one term for maximum],
+%                         Jess Haley, 2026-12-27: both maximum terms are
+%                         read), else the term's name; 'none'
 %                         for a body with no such condition. The condition's
 %                         variable is STATO:0000039 "statistic" (Decided by
 %                         Jess Haley, 2026-12-02; VH-Lab/DID-matlab#568), read
@@ -167,17 +170,23 @@ for i = 1:numel(list)
         t = c.term;
         if isfield(t, 'value') && ~isfield(t, 'node'), t = t(1).value; end   % before 2026-10-19
     end
-    switch termOf(t, 'node')
-        case 'NCIT:C25564', r = 'max';
-        case 'NCIT:C53319', r = 'mean';
+    % [one term for maximum] (Decided by Jess Haley, 2026-12-27): maximum
+    % moves from NCIT:C25564 'Maximum' to STATO:0000151 'maximum observed
+    % value', minimum is STATO:0000150 'minimum observed value'. Both
+    % maximum terms are read before any writer writes STATO
+    % (VH-Lab/NDI-matlab#1502).
+    switch upper(termOf(t, 'node'))
+        case {'NCIT:C25564', 'STATO:0000151'}, r = 'max';
+        case 'STATO:0000150',                  r = 'min';
+        case 'NCIT:C53319',                    r = 'mean';
         otherwise
             name = lower(termOf(t, 'name'));
             switch name
-                case 'maximum',         r = 'max';
-                case 'arithmetic mean', r = 'mean';
-                case 'minimum',         r = 'min';
-                case '',                r = 'none';
-                otherwise,              r = name;
+                case {'maximum', 'maximum observed value'}, r = 'max';
+                case 'arithmetic mean',                     r = 'mean';
+                case {'minimum', 'minimum observed value'}, r = 'min';
+                case '',                                    r = 'none';
+                otherwise,                                  r = name;
             end
     end
     return;
