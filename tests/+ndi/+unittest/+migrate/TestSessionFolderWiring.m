@@ -17,11 +17,14 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
 %         id is read from its `recording epoch` entity's `local_identifier`;
 %         existing hidden files are left as they are.
 %
-%   THE FIXTURE is a real v1 session folder, NOT ingested: three epochs of
-%   the Intan file NDI ships (e1, e2, e3), each with its probe map. The
-%   n-trode `ctx` is on intan1:ai1 in e1 and e3 and on intan1:ai2 in e2 (a
-%   probe rewired between epochs); the stimulator `stim` is on intan1:di1 in
-%   e1 and e2 and absent from e3. The v1 session is read (epoch table, the
+%   THE FIXTURE is a real v1 session folder, NOT ingested: four epochs of
+%   the Intan file NDI ships (e1, e2, e3, e4), each with its probe map. The
+%   n-trode `ctx` is on intan1:ai1 in e1, e3 and e4 and on intan1:ai2 in e2
+%   (a probe rewired between epochs); the stimulator `stim` is on intan1:di1
+%   in e1, e2 and e4 and absent from e3. e4 repeats e1's probe map, so one
+%   rig setup is held across two epochs (e1 and e4) and has an epoch group
+%   ([one epoch group per rig setup], Jess Haley, 2026-12-27); e2 and e3 are
+%   setups of one epoch each. The v1 session is read (epoch table, the
 %   probes and their epochs, the samples of `ctx`), migrated in place with
 %   ndi.migrate.local, reopened and read again. Then the folder is changed
 %   the way a person might change it after migration: e1's probe map file
@@ -41,7 +44,7 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
     end
 
     properties (Constant)
-        Epochs = {'e1', 'e2', 'e3'}
+        Epochs = {'e1', 'e2', 'e3', 'e4'}
         SubjectString = 'anteater27@nosuchlab.org'
         IntanFile = 'Intan_160317_125049_short.rhd'
     end
@@ -123,13 +126,17 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
             % [the walk fills in only; group-framed statements] (Jess Haley,
             % 2026-12-11, did-schema docs/plans/did_v2_go_forward_class_audit.md,
             % item 2; did-schema #414): a time whose frame is a group (a
-            % probe wiring framed by its epoch group, [one epoch group per
-            % distinct epoch set]) is in the group's sessions, as one framed
-            % by a session or an epoch is in its own; the wiring timed by it
-            % takes them. Item 1: the group, which states no session of its
-            % own, gets its sessions by the relation walk. Here ctx is wired
-            % to intan1:ai1 in e1 and e3 and stim to intan1:di1 in e1 and e2,
-            % so each of those wirings is held by an epoch group's time.
+            % probe wiring framed by its epoch group) is in the group's
+            % sessions, as one framed by a session or an epoch is in its own;
+            % the wiring timed by it takes them. Item 1: the group, which
+            % states no session of its own, gets its sessions by the relation
+            % walk. The group is the rig setup's ([one epoch group per rig
+            % setup], Jess Haley, 2026-12-27, revisiting [one epoch group per
+            % distinct epoch set]: "a rewiring starts a new group"; a setup
+            % held in one epoch keeps its epoch anchor). Here e1 and e4 hold
+            % the same setup (ctx on intan1:ai1, stim on intan1:di1), so the
+            % wirings of ctx and stim in that setup are held by its group's
+            % time; e2 (ctx rewired) and e3 (no stim) are one-epoch setups.
             % DID-matlab builds the rule (did2.database.deriveSessionMembership,
             % VIA frame); this reads the migrated session's index, and checks
             % that the session's own search finds the time and the wiring.
@@ -213,7 +220,8 @@ classdef TestSessionFolderWiring < matlab.unittest.TestCase
             maps = struct( ...
                 'e1', {{'ctx', 'n-trode', 'intan1:ai1'; 'stim', 'stimulator', 'intan1:di1'}}, ...
                 'e2', {{'ctx', 'n-trode', 'intan1:ai2'; 'stim', 'stimulator', 'intan1:di1'}}, ...
-                'e3', {{'ctx', 'n-trode', 'intan1:ai1'}});
+                'e3', {{'ctx', 'n-trode', 'intan1:ai1'}}, ...
+                'e4', {{'ctx', 'n-trode', 'intan1:ai1'; 'stim', 'stimulator', 'intan1:di1'}});
             src = fullfile(ndi.common.PathConstants.ExampleDataFolder, 'exp1_eg_saved', P.IntanFile);
             for k = 1:numel(P.Epochs)
                 e = P.Epochs{k};
