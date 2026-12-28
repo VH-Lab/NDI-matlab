@@ -42,7 +42,10 @@ for i = 1:numel(devices)
     if isempty(devDoc)
         continue;
     end
-    name = char(ndi.v2.blockOf(devDoc{1}.document_properties, 'entity', 'name', ''));
+    % the device's NDI name: its name, or its local identifier where the name
+    % is a display name with whitespace (ndi.vintage.deviceName, #1521), the
+    % name a probe map's devicestring gives the rig
+    name = ndi.vintage.deviceName(devDoc{1});
     if ~isempty(options.NameRegexp) && isempty(regexp(name, options.NameRegexp, 'once'))
         continue;
     end

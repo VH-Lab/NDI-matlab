@@ -2041,6 +2041,13 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                             sprintf('%s %s: one probe-map row (its recording)', refs{s}, H(k).epoch_id));
                         if ~isempty(H(k).probemap)
                             testCase.verifyNotEmpty(H(k).probemap(1).type, H(k).epoch_id);
+                            % the rig is named by its instrument's local
+                            % identifier, an NDI name: its `name` ('Camera 1')
+                            % has whitespace, which no devicestring may hold
+                            % (ndi.vintage.deviceName)
+                            testCase.verifyTrue(any(strcmp(H(k).probemap(1).devicestring, ...
+                                {'camera1', 'camera2', 'axiozoom1'})), ...
+                                sprintf('%s: devicestring %s', H(k).epoch_id, H(k).probemap(1).devicestring));
                             types{end+1} = H(k).probemap(1).type; %#ok<AGROW>
                         end
                     end

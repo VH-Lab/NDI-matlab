@@ -32,7 +32,7 @@ if isfield(cache, 'wiringGroups') && isa(cache.wiringGroups, 'containers.Map') .
         && isKey(cache.wiringGroups, ['name|' char(sysId)])
     s = cache.wiringGroups(['name|' char(sysId)]);   % the system's name, kept per call
 else
-    s = char(ndi.vintage.objectName(sys));
+    s = ndi.vintage.deviceName(sys);   % an NDI name: no whitespace (#1521)
     if isfield(cache, 'wiringGroups') && isa(cache.wiringGroups, 'containers.Map')
         cache.wiringGroups(['name|' char(sysId)]) = s;
     end
