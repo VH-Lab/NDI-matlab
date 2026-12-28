@@ -18,6 +18,19 @@ function docs = rigFileFormatAssertions(deviceId, formats, patterns, sessionId, 
 %   A pattern that is not a valid rig file pattern is an error
 %   (did2.convert.rigfiles.isPattern, when DID-matlab is on the path).
 %
+%   ndi.setup.V2.rigFileFormatAssertions(..., 'Roles', ROLES) also writes
+%   each kind's "epoch file role": ROLES is a cell array of the same size as
+%   FORMATS, each a {node, name} term of ndi.daq.rigFileRoles, or [] for a
+%   kind that states none. A kind with a role gets a second condition beside
+%   its pattern condition, variable "epoch file role" (EMPTY:0000600)
+%   holding the role term (Decided by Jess Haley, 2026-12-27 [rig file kinds
+%   state their role]: "each epoch file format assertion of a rig gets a
+%   second condition, an 'epoch file role' variable ... with one term from
+%   a closed list"). It is the shape DID-matlab's migration writes
+%   (VH-Lab/DID-matlab PR #757, +migrators_j/private/jRigFormatAssertion.m)
+%   and ndi.daq.rigFileFormats reads back. A role that is not one of the
+%   six (matched by node) is an error, never written.
+%
 %   See also ndi.daq.rigFileFormats, ndi.daq.rigFromFormats.
 
 arguments
@@ -29,14 +42,24 @@ arguments
     % rig's navigator, reader and metadata readers ([rig v1 ids go to their
     % assertions], Jess Haley, 2026-12-11; ndi.daq.system/statedDocuments)
     options.Ids cell = {}
+    % each kind's epoch file role ({} or []: none), [rig file kinds state
+    % their role]; ndi.daq.system/statedDocuments passes the roles the rig
+    % holds, or ndi.daq.rigDerivedRoles for a rig whose roles are not known
+    options.Roles cell = {}
 end
 
 if numel(formats) ~= numel(patterns)
     error('ndi:setup:V2:rigFileFormatAssertions:sizes', ...
         '%d formats but %d patterns.', numel(formats), numel(patterns));
 end
+if ~isempty(options.Roles) && numel(options.Roles) ~= numel(formats)
+    error('ndi:setup:V2:rigFileFormatAssertions:sizes', ...
+        '%d formats but %d roles.', numel(formats), numel(options.Roles));
+end
 variable = ndi.setup.V2.registeredTerm('EMPTY:0000548', 'epoch file format');
 regex = ndi.setup.V2.registeredTerm('EDAM:data_1352', 'Regular expression');
+roleVariable = ndi.setup.V2.registeredTerm('EMPTY:0000600', 'epoch file role');
+R = ndi.daq.rigFileRoles();
 docs = cell(1, numel(formats));
 for k = 1:numel(formats)
     p = char(patterns{k});
@@ -57,8 +80,24 @@ for k = 1:numel(formats)
     if numel(options.Ids) >= k && ~isempty(options.Ids{k})
         idOpt = {'Id', char(options.Ids{k})};
     end
+    conds = did2.build.condition(regex, 'Text', p);
+    if ~isempty(options.Roles) && ~isempty(options.Roles{k})
+        role = options.Roles{k};
+        node = '';
+        if isstruct(role) && isscalar(role) && isfield(role, 'node')
+            node = char(role.node);
+        end
+        r = find(strcmp({R.node}, node), 1);
+        if isempty(node) || isempty(r)
+            error('ndi:setup:V2:rigFileFormatAssertions:badRole', ...
+                ['The role of file kind %d (%s) is not an epoch file role ' ...
+                '(ndi.daq.rigFileRoles; matched by node).'], k, p);
+        end
+        conds = did2.build.list(conds, did2.build.condition(roleVariable, 'Term', ...
+            ndi.setup.V2.registeredTerm(R(r).node, R(r).name)));
+    end
     docs{k} = did2.build.statement('assertion', char(deviceId), variable, term, ...
-        'ValueKind', 'term', 'Conditions', did2.build.condition(regex, 'Text', p), ...
+        'ValueKind', 'term', 'Conditions', conds, ...
         'SessionId', char(sessionId), idOpt{:});
 end
 end

@@ -171,6 +171,54 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                 'the body-shaped epoch was not read from its bodies');
         end
 
+        function testAStimulusLogIsFoundThroughItsPresentationsEdge(testCase)
+            % A stimulus presentation names the rig that recorded its
+            % stimulus log by `acquisition_system_id` (VH-Lab/DID-matlab#741;
+            % NDI's second pass, stimulusPresentationToItem), and owns the
+            % log's bodies ([stimulus log owned by its presentation]): the
+            % ingested archive `channel_list.bin` and a file by location.
+            % With no ingestion_manifest (the shape once it retires,
+            % did-schema#655), the rig's epoch is found through that edge
+            % and read from the bodies ([an epoch's files are read from the
+            % database]); the same presentation naming no rig holds nothing
+            % for the rig. An epoch a manifest also lists is still read from
+            % the manifest, as testAManifestShapedAndABodyShapedEpochBothRead
+            % checks (the probe map of an epoch whose rows have no v2 home is
+            % kept only there: Dab's 25 kept-whole epochfiles_ingested).
+            for namesRig = [true false]
+                spec = testCase.heldEpoch('s1', {'stimtimes.txt'});
+                spec.ingestedFiles = {'channel_list.bin'};
+                spec.statementClass = 'manipulation';
+                spec.namesRig = namesRig;
+                % a session of its own for each case
+                testCase.Sid = char(ndi.ido.unique_id());
+                staged = fullfile(ndi.common.PathConstants.TempFolder, 'epoch_files', ...
+                    regexprep(testCase.Sid, '[^A-Za-z0-9._-]', '_'));
+                testCase.addTeardown(@() ndi.unittest.file.TestDatabaseHeldEpochs.removeIf(staged));
+                testCase.SessionDir = fullfile(testCase.Dir, ['session_' char(string(namesRig))]);
+                mkdir(testCase.SessionDir);
+                S = testCase.write({spec});
+                nav = testCase.navigator(S);
+                H = nav.databaseHeldEpochs({});
+                et = nav.epochtable();
+                fprintf('  names its rig %d: DENOMINATOR: 1 epoch written; %d held through the edge; read: %s\n', ...
+                    namesRig, numel(H), strjoin({et.epoch_id}, ', '));
+                if namesRig
+                    testCase.verifyEqual({H.epoch_id}, {'s1'}, ...
+                        'the presentation naming the rig does not hold the rig''s epoch');
+                    testCase.assertNotEmpty(H);
+                    testCase.verifyTrue(H(1).ingested, 'the stimulus log''s archive body is not seen');
+                    testCase.verifyEqual({et.epoch_id}, {'s1'});
+                    testCase.verifyEqual(nav.getepochfiles('s1'), ...
+                        [{'epochid://s1'}; testCase.dataFiles('s1', {'stimtimes.txt'})], ...
+                        'the stimulus log was not read from the presentation''s bodies through the edge');
+                else
+                    testCase.verifyEmpty(H, 'a presentation naming no rig holds the rig''s epoch');
+                    testCase.verifyEmpty(et, 'with no edge and no manifest the rig has an epoch');
+                end
+            end
+        end
+
         function testAMetadataReaderFindsItsFileInTheDatabaseList(testCase)
             % a metadata reader picks its file by a regular expression over
             % the epoch's files (ndi.daq.metadatareader/readmetadata, with
@@ -331,8 +379,13 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
         function spec = heldEpoch(testCase, lid, names)
             % an epoch the database will hold: its files are written in
             % the data folder, in the order given
+            % statementClass: the class of the statement that owns the
+            % bodies ('observation', a recording; 'manipulation', a stimulus
+            % presentation); namesRig: it names the rig by
+            % `acquisition_system_id`
             spec = struct('lid', lid, 'files', {testCase.dataFiles(lid, names)}, ...
-                'extraObservationFiles', {{}}, 'manifestPaths', {{}}, 'ingestedFiles', {{}});
+                'extraObservationFiles', {{}}, 'manifestPaths', {{}}, 'ingestedFiles', {{}}, ...
+                'statementClass', 'observation', 'namesRig', true);
             for k = 1:numel(spec.files)
                 testCase.touch(spec.files{k});
             end
@@ -383,9 +436,22 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                     end
                 end
                 for g = 1:numel(groups)
-                    obs = did2.build.statement('observation', 'subject_test', T('PATO:0000008'), [], ...
-                        'DataBody', true, 'AcquisitionSystemId', testCase.DeviceId, ...
-                        'TimeReferenceIds', {ndi.document.idOf(anchor)}, O{:}, 'ValueKind', 'velocity');
+                    rigOpt = {};
+                    if sp.namesRig
+                        rigOpt = {'AcquisitionSystemId', testCase.DeviceId};
+                    end
+                    if strcmp(sp.statementClass, 'manipulation')
+                        % a stimulus presentation: NCIT:C41210 "Stimulus",
+                        % method OBI:0000807 "presentation of stimulus", as
+                        % stimulusPresentationToItem writes it
+                        obs = did2.build.statement('manipulation', 'subject_test', T('NCIT:C41210'), [], ...
+                            'DataBody', true, 'Method', T('OBI:0000807'), rigOpt{:}, ...
+                            'TimeReferenceIds', {ndi.document.idOf(anchor)}, O{:}, 'ValueKind', 'velocity');
+                    else
+                        obs = did2.build.statement('observation', 'subject_test', T('PATO:0000008'), [], ...
+                            'DataBody', true, rigOpt{:}, ...
+                            'TimeReferenceIds', {ndi.document.idOf(anchor)}, O{:}, 'ValueKind', 'velocity');
+                    end
                     docs{end+1} = obs; %#ok<AGROW>
                     obsId = char(ndi.document.idOf(obs));
                     for k = 1:numel(groups{g})

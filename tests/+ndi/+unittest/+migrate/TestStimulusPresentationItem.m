@@ -517,6 +517,26 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
             verifyNoEmptyEdges(testCase, m2);
         end
 
+        function testThePresentationNamesTheRigThatRecordedItsLog(testCase)
+            % VH-Lab/DID-matlab#741: NDI's second pass sets the
+            % presentation manipulation's `acquisition_system_id` to the rig
+            % (its device entity) that recorded the stimulus log, when the
+            % caller knows it ('AcquisitionSystemId'; ndi.migrate.local
+            % finds it through the presentation's epoch and its daq system)
+            pres = presentationBody('pres_rig', 1, { gratingStim(0, 0.04, 0.5) });
+            [m, ~, report] = emit(testCase, pres, [], 'AcquisitionSystemId', 'rig_device_1');
+            testCase.assertTrue(isItemManipulation(m), 'the presentation did not fold');
+            testCase.verifyEqual(depValue(m, 'acquisition_system_id'), 'rig_device_1');
+            testCase.verifyEqual(report.acquisition_system_id, 'rig_device_1');
+            testCase.verifyEqual(depValue(m, 'instrument_id'), ...
+                '4126943ebaa51186_40d4b41387c4b1a3', 'the rig is beside the stimulator, not in its place');
+            % no rig known: no edge, and no empty one
+            [m2, ~, report2] = emit(testCase, pres);
+            testCase.verifyEmpty(depValue(m2, 'acquisition_system_id'));
+            testCase.verifyEmpty(report2.acquisition_system_id);
+            verifyNoEmptyEdges(testCase, m2);
+        end
+
         function testAnIncompleteBaseIsRefusedRatherThanQuarantined(testCase)
             pres = presentationBody('pres_nodate', 1, { gratingStim(0, 0.04, 0.5) });
             pres.base.datestamp = '';
@@ -1675,7 +1695,8 @@ classdef TestStimulusPresentationItem < matlab.unittest.TestCase
                 'subjects_resolved'; 'sibling_subjects'; 'stimulator_subjects'; ...
                 'several_animals'; 'animals'; 'distributive'; ...
                 'standalone'; 'no_subject_reason'; ...
-                'instrument_resolved'; 'epoch_id'; 'animal_source'; ...
+                'instrument_resolved'; 'acquisition_system_id'; ...
+                'epoch_id'; 'animal_source'; ...
                 'trial_positions'; 'control_records'; 'control_records_folded'; ...
                 'control_true'; 'control_unfolded_reason'; ...
                 'control_calculations'; 'control_converted_ids'; ...

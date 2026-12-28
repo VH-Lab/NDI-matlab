@@ -638,6 +638,18 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             % session]). A rig built from v1-style parts (a navigator with v1
             % file patterns) is stated the way the migration states a v1
             % daqsystem (statedKinds). {} for a rig with no name.
+            %
+            % THE ROLES. Each epoch file format assertion states its kind's
+            % "epoch file role" (Decided by Jess Haley, 2026-12-27 [rig file
+            % kinds state their role]). A rig read from its assertions keeps
+            % the roles they state (the navigator's `roles`,
+            % ndi.daq.rigFromFormats), so a rig written again keeps them. A
+            % rig whose roles are not known (built in code from formats, read
+            % from assertions that state none, or built from v1-style parts)
+            % takes the roles DID-matlab's migration gives a v1 rig
+            % (ndi.daq.rigDerivedRoles; VH-Lab/DID-matlab PR #757): what each
+            % kind's files hold, from its format ([a file's role is what it
+            % holds], Jess Haley, 2026-12-28).
             docs = {};
             nav = ndi_daqsystem_obj.filenavigator;
             if isempty(ndi_daqsystem_obj.name)
@@ -647,6 +659,10 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 formats = nav.formats;
                 patterns = nav.fileparameters.filematch;
                 ids = {};
+                roles = nav.roles;
+                if isempty(roles) || all(cellfun(@isempty, roles))
+                    roles = ndi.daq.rigDerivedRoles(formats);
+                end
             else
                 % a rig NDI built from v1-style parts: its file patterns are
                 % translated and given their formats exactly as the migration
@@ -656,12 +672,14 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 % (statedKinds); a kind with no translation or no decided
                 % format is an error, never a guess
                 [formats, patterns, ids] = statedKinds(ndi_daqsystem_obj);
+                roles = ndi.daq.rigDerivedRoles(formats);
             end
             sid = ndi_daqsystem_obj.session.id();
             dev = ndi.setup.V2.entityDocuments('device', struct('name', ndi_daqsystem_obj.name), ...
                 struct(), 'SessionId', sid, 'Id', ndi_daqsystem_obj.id());
             devId = ndi.document.idOf(dev{1});
-            fa = ndi.setup.V2.rigFileFormatAssertions(devId, formats, patterns, sid, 'Ids', ids);
+            fa = ndi.setup.V2.rigFileFormatAssertions(devId, formats, patterns, sid, 'Ids', ids, ...
+                'Roles', roles);
             parts = [dev, fa];
             if isa(ndi_daqsystem_obj.daqreader, 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries')
                 parts = [parts, ndi.setup.V2.rigStimulusMarkerAssertion(devId, sid)];
@@ -822,10 +840,16 @@ function [formats, patterns, ids] = statedKinds(sys)
 %   terms the decisions name). IDS gives the navigator's, the reader's and
 %   each metadata reader's id to the kind the migration gives a v1 document's
 %   id to (DID-matlab did2.convert.rigPlan, Proposed where it says so): the
-%   reader's to the first kind in a recorded-data format, the navigator's to
-%   the kind of its epoch probe map file, a metadata reader's to the kind of
-%   the file it reads. Errors 'ndi:daq:system:rigNotStated' for a kind with no
-%   translation or no decided format term.
+%   reader's to the first kind whose role is recorded signals (the roles
+%   are ndi.daq.rigFormatRole's, as VH-Lab/DID-matlab PR #757's rigPlan
+%   finds the reader's kind by role), the navigator's to the kind of its
+%   epoch probe map file, else to the one kind in a channel grouping, NDI
+%   epoch probe map or stimulus trigger times format, else to the one
+%   reference list kind (by format, as ndi.daq.rigFromFormats reads it back
+%   and as PR #757's rigNavigatorOf does; [a file's role is what it holds]:
+%   a role does not single the navigator's kind out), a metadata reader's to
+%   the kind of the file it reads. Errors 'ndi:daq:system:rigNotStated' for
+%   a kind with no translation or no decided format term.
 nav = sys.filenavigator;
 v1 = nav.fileparameters;
 if isstruct(v1) && isfield(v1, 'filematch'); v1 = v1.filematch; end
@@ -848,8 +872,7 @@ for k = 1:n
     formats{k} = f;
     patterns{k} = p;
 end
-rec = {'EMPTY:0000549', 'openminds:contentTypes/application_vnd.spike2.sonpy.son', 'EMPTY:0000556'};
-k = find(cellfun(@(f) any(strcmp(f.node, rec)), formats), 1);
+k = firstOfRole(formats, 'EMPTY:0000601');   % recorded signals
 if ~isempty(k); ids{k} = sys.daqreader.id(); end
 pm = {};
 if isstruct(nav.epochprobemap_fileparameters) && isfield(nav.epochprobemap_fileparameters, 'filematch')
@@ -858,11 +881,9 @@ end
 k = find(ismember(v1, pm), 1);
 if isempty(k)
     % a probe map named by a pattern of its own (e.g. '(.*)epochprobemap.ndi'
-    % beside the file kind '#.epochprobemap.ndi'): the one kind in a probe
-    % list format, as DID-matlab's did2.convert.rigPlan places the
-    % navigator's id
-    k = find(cellfun(@(f) any(strcmp(f.node, {'EMPTY:0000551', 'EMPTY:0000552'})), formats));
-    if ~isscalar(k); k = []; end
+    % beside the file kind '#.epochprobemap.ndi'): the kind found by format,
+    % as ndi.daq.rigFromFormats finds the navigator's kind
+    k = navigatorKindByFormat(formats);
 end
 if ~isempty(k) && isempty(ids{k}); ids{k} = nav.id(); end
 for j = 1:numel(sys.daqmetadatareader)
@@ -871,4 +892,35 @@ for j = 1:numel(sys.daqmetadatareader)
     k = find(strcmp(v1, char(m.tab_separated_file_parameter)), 1);
     if ~isempty(k) && isempty(ids{k}); ids{k} = m.id(); end
 end
+end
+
+function k = navigatorKindByFormat(formats)
+% the one kind in a channel grouping, NDI epoch probe map or stimulus trigger
+% times format, else the one reference list kind; [] when there is no single
+% one (VH-Lab/DID-matlab PR #757, rigNavigatorOf; Proposed, not decided)
+nodes = cellfun(@(f) formatNode(f), formats, 'UniformOutput', false);
+k = find(ismember(nodes, {'EMPTY:0000551', 'EMPTY:0000552', 'EMPTY:0000553'}));
+if isempty(k)
+    k = find(strcmp(nodes, 'EMPTY:0000550'));
+end
+if ~isscalar(k)
+    k = [];
+end
+end
+
+function n = formatNode(f)
+n = '';
+if isstruct(f) && isfield(f, 'node')
+    n = char(f.node);
+end
+end
+
+function k = firstOfRole(formats, roleNode)
+% the first file kind whose format's own role (ndi.daq.rigFormatRole) is ROLENODE ([] when none)
+k = find(cellfun(@(f) hasRole(f, roleNode), formats), 1);
+end
+
+function tf = hasRole(format, roleNode)
+r = ndi.daq.rigFormatRole(format);
+tf = isstruct(r) && strcmp(r.node, roleNode);
 end

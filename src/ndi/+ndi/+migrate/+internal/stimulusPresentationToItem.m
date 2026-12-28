@@ -39,6 +39,11 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %                                    (see SEVERAL ANIMALS)
 %                     instrument_id  the stimulator, v1 `stimulus_element_id`
 %                                    (T7), omitted when absent
+%                     acquisition_system_id  the rig (its `device` entity)
+%                                    that recorded the presentation's
+%                                    stimulus log, the caller's
+%                                    'AcquisitionSystemId'; omitted when the
+%                                    caller knows none (see THE RIG)
 %                     item_id        the distinct method documents, in order
 %                     item.value.item         the v1 playlist remapped onto
 %                                             the distinct set, 0-BASED (T14)
@@ -154,6 +159,25 @@ function [manipBody, methodBodies, report, softwareBodies, controlCalcs] = ...
 %   resolve to no subject is a standalone item too (Jess Haley, 2026-10-26
 %   [unresolved recorded elements make a standalone item], "1 a"); the
 %   stimulator route is not tried for it.
+%
+%   THE RIG. 'AcquisitionSystemId', the id of the rig device that recorded
+%   the presentation's stimulus log: ndi.migrate.local finds it as the v1
+%   daq system of the presentation's epoch whose probe map names the
+%   stimulator (resolver.acquisitionSystemOfElement, the same system that
+%   owns the stimulator's clock on that epoch), and passes it only when the
+%   migrated batch states that rig as a device entity (a v1 daqsystem's id
+%   is its rig device's, [rig v1 ids go to their assertions]). The
+%   manipulation names it by `acquisition_system_id` (did-schema
+%   manipulation.json: "the acquisition device (the rig's `device` entity)
+%   this interaction was recorded on or delivered through"), so NDI finds
+%   the epoch's stimulus log through the rig's statements
+%   (ndi.vintage.heldEpochs; [an epoch's files are read from the database],
+%   Jess Haley, 2026-12-27) and an epoch's rig through its data ([an
+%   epoch's rig is found through its data], Jess Haley, 2026-12-27).
+%   VH-Lab/DID-matlab#741: "presentations' `acquisition_system_id`: DID's
+%   pass 1 passes presentations through; NDI's second pass
+%   (`stimulusPresentationToItem`) builds them, so the edge is set there". A
+%   standalone item (NO SUBJECT, below) is no interaction and names no rig.
 %
 %   SEQUENCE (optional) supplies an enumeration the presentation lacks:
 %     .item_ids     cell of ALREADY-MINTED method ids
@@ -375,6 +399,9 @@ arguments
     options.ControlRecords = {}
     options.PresentationTimeFile = ''
     options.PresentationTimeFileStatus = ''
+    % the rig device that recorded the presentation's stimulus log ('' when
+    % not known; see THE RIG)
+    options.AcquisitionSystemId (1,:) char = ''
     % [generic stage is lossless] (Jess Haley, 2026-10-25): true (the default,
     % the generic stage) carries as v1 a presentation with any field the
     % decomposition does not write; false writes the decomposition even so
@@ -612,7 +639,8 @@ if ~isempty(sequence)
     end
     manipBody = itemBody(report.standalone, presentationId, sessionId, datestamp, ...
         entityId, stimulatorId, itemIds, value, dims, covs, report.distributive, ...
-        '', swIds, ownParams);
+        '', swIds, ownParams, options.AcquisitionSystemId);
+    report.acquisition_system_id = rigNamed(report.standalone, options.AcquisitionSystemId);
     report = inlineTimingNotPlaced(presentationBlock(v1Body), report);
     [manipBody, report] = carryFiles(manipBody, v1Body, report);
     return;
@@ -772,7 +800,8 @@ softwareBodies = [softwareBodies, calcSoftware];
 
 manipBody = itemBody(report.standalone, presentationId, sessionId, datestamp, ...
     entityId, stimulatorId, itemIds, value, dims, covs, report.distributive, ...
-    notesText, swIds, []);
+    notesText, swIds, [], options.AcquisitionSystemId);
+report.acquisition_system_id = rigNamed(report.standalone, options.AcquisitionSystemId);
 report = stimulusEventPlan(timing, report, stimulatorId);
 report = inlineTimingNotPlaced(block, report);
 [manipBody, report] = carryFiles(manipBody, v1Body, report);
@@ -1080,7 +1109,7 @@ end
 
 function b = itemBody(standalone, presentationId, sessionId, datestamp, ...
         entityId, stimulatorId, itemIds, value, dims, covs, distributive, notes, ...
-        swIds, methodParams)
+        swIds, methodParams, rigId)
 if nargin < 12
     notes = '';
 end
@@ -1089,6 +1118,9 @@ if nargin < 13
 end
 if nargin < 14
     methodParams = [];
+end
+if nargin < 15
+    rigId = '';
 end
 % The T19 TermRegistry check is left as the caller set it: every term this
 % document carries is registered and written by node ([term check stays on
@@ -1099,7 +1131,15 @@ if standalone
 else
     b = itemManipulation(presentationId, sessionId, datestamp, ...
         entityId, stimulatorId, itemIds, value, dims, covs, distributive, notes, ...
-        swIds, methodParams);
+        swIds, methodParams, rigId);
+end
+end
+
+function id = rigNamed(standalone, rigId)
+% the rig the document names by acquisition_system_id ('' for a standalone item)
+id = '';
+if ~standalone
+    id = char(rigId);
 end
 end
 
@@ -1165,7 +1205,7 @@ end
 
 function m = itemManipulation(presentationId, sessionId, datestamp, ...
         entityId, stimulatorId, itemIds, value, dims, covs, distributive, notes, ...
-        swIds, methodParams)
+        swIds, methodParams, rigId)
 if nargin < 11
     notes = '';
 end
@@ -1174,6 +1214,9 @@ if nargin < 12
 end
 if nargin < 13
     methodParams = [];
+end
+if nargin < 14
+    rigId = '';
 end
 % The T19 TermRegistry check is left as the caller set it (armed by
 % default): the method term is the registered OBI:0000807 and every other
@@ -1196,6 +1239,10 @@ args = {'Method', presentationTerm(), ...
     'CreationTimestamp', datestamp, 'Validate', false};
 if ~isempty(stimulatorId)
     args = [args, {'InstrumentId', stimulatorId}];
+end
+if ~isempty(rigId)
+    % THE RIG: the device that recorded the stimulus log (VH-Lab/DID-matlab#741)
+    args = [args, {'AcquisitionSystemId', char(rigId)}];
 end
 if ~isempty(swIds.software)
     % [presentation app is software] (Jess Haley, 2026-10-26)
@@ -2141,6 +2188,7 @@ r = struct( ...
     'standalone',          false, ...
     'no_subject_reason',   '', ...
     'instrument_resolved', false, ...
+    'acquisition_system_id', '', ...
     'epoch_id',            '', ...
     'animal_source',       '', ...
     'trial_positions',     [], ...

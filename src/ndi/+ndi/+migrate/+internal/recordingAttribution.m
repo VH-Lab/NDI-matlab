@@ -115,6 +115,10 @@ function [plan, report] = recordingAttribution(structs, options)
 %   probe's own spike-time recording (the v1 probe-map `spikes` row) takes
 %   GO:0001508 too, about the animal, and IS a recording. The observations
 %   with the spike-time variable are counted by subject
+%   (and, by [presentation setup and events placed] (b), a stimulator's event
+%   channel observation, "display frame time" / "display refresh time", is
+%   about the stimulator and is no recording: skipped, by_kind
+%   stimulator_events)
 %   (spike_variable_observations, spike_variable_unit_subject,
 %   spike_variable_other_subject). The definition is
 %   ndi.migrate.internal.recordingObservation, which ndi.vintage.elementFields
@@ -367,10 +371,14 @@ end
 function kind = kindOf(body, units)
 % an observation's value kind for a by-kind count; a unit's spike times are
 % 'spike_times' (the spike-time variable about a sorted unit in UNITS,
-% [spike times share one variable, the subject decides])
+% [spike times share one variable, the subject decides]); a stimulator's
+% event channels are 'stimulator_events' ([presentation setup and events
+% placed] (b): about the stimulator)
 kind = ndi.migrate.internal.etaShape.valueKind(body);
 if ndi.migrate.internal.recordingObservation.isSpikeTimes(body, units)
     kind = 'spike_times';
+elseif ndi.migrate.internal.recordingObservation.isStimulatorEvents(body)
+    kind = 'stimulator_events';
 end
 end
 

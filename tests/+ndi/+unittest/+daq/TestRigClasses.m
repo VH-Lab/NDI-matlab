@@ -16,10 +16,12 @@ classdef TestRigClasses < matlab.unittest.TestCase
 %   give them (their nodes are written out below, in `names`, not read from
 %   ndi.daq.rigFormats); the expected classes are the ones v1 stored for
 %   that rig. A case with no roles is a rig written before the roles (the
-%   fallback); a case with roles states them as DID-matlab's rigPlan places
-%   the v1 ids (the recorded-data kind is recorded signals, the navigator's
-%   probe-map kind is probe map, a metadata reader's kind is stimulus
-%   parameters).
+%   fallback); a case with roles states what each kind's file holds
+%   (Decided by Jess Haley, 2026-12-28 [a file's role is what it holds]; the
+%   roles DID-matlab's did2.convert.rigFileFormat gives, VH-Lab/DID-matlab
+%   PR #757): reference.txt and a channel grouping file are probe map,
+%   stimtimes.txt and verticalblanking.txt stimulus events, whichever v1
+%   part reads them.
 
     methods (Test)
         function testTheIntanRig(testCase)
@@ -186,6 +188,19 @@ classdef TestRigClasses < matlab.unittest.TestCase
             testCase.verifyEqual(sys.daqreader.id(), 'a_smr');
             testCase.verifyEqual(sys.daqmetadatareader{1}.id(), 'a_stims');
             testCase.verifyEqual(sys.filenavigator.acquisitionSystemId(), 'dev_1');
+            % with the roles each file holds ([a file's role is what it
+            % holds]): reference.txt is the probe-map kind, but the ids sit
+            % where v1's parts put them (VH-Lab/DID-matlab PR #757: navigator
+            % on stimtimes.txt, reader on spike2data.smr, metadata on
+            % stims.mat), and the navigator still opens stimtimes.txt
+            r = {role('probe map'), role('stimulus events'), role('stimulus events'), ...
+                role('stimulus parameters'), role('recorded signals')};
+            sys = ndi.daq.rigFromFormats([], 'vhvis_spike2', f, p, {}, ids, 'Roles', r);
+            testCase.verifyClass(sys.daqreader, ?ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2);
+            testCase.verifyEqual(sys.filenavigator.id(), 'a_stimtimes');
+            testCase.verifyEqual(sys.filenavigator.probemap_pattern, p{2});
+            testCase.verifyEqual(sys.daqreader.id(), 'a_smr');
+            testCase.verifyEqual(sys.daqmetadatareader{1}.id(), 'a_stims');
         end
 
         function testARigBuiltWithoutIdsTakesNewOnes(testCase)
@@ -249,19 +264,34 @@ classdef TestRigClasses < matlab.unittest.TestCase
             testCase.verifyEqual(C.probeMapFormat, 2);
             testCase.verifyError(@() ndi.daq.rigClasses(f, {}, 'Roles', ...
                 {role('recorded signals'), role('probe map'), role('probe map')}), ...
-                'ndi:daq:rigClasses:ambiguousProbeMap');
+                'ndi:daq:rigClasses:ambiguousProbeMap', ...
+                'two probe-map kinds whose classes differ are still an error');
+            % [a file's role is what it holds]: reference.txt and a channel
+            % grouping file are both probe map, read by one class: no error
+            f = names('VH-Lab reference list format', 'Intan RHD format', 'VH-Lab channel grouping format');
+            C = ndi.daq.rigClasses(f, {}, 'Roles', ...
+                {role('probe map'), role('recorded signals'), role('probe map')});
+            testCase.verifyEqual(C.probeMap, 'ndi.setup.epoch.epochprobemap_daqsystem_vhlab');
+            testCase.verifyEqual(C.probeMapFormat, [1 3]);
+            testCase.verifyEqual(C.probeMapFile, 3, 'the channel grouping file is the one the class opens');
+            testCase.verifyEmpty(C.unread);
+            % reference.txt the only probe-map kind: it is the file
+            C = ndi.daq.rigClasses(f(1:2), {}, 'Roles', {role('probe map'), role('recorded signals')});
+            testCase.verifyEqual(C.probeMapFormat, 1);
+            testCase.verifyEqual(C.probeMapFile, 1);
         end
 
         function testTheV1RigsWithRolesGetTheirV1Classes(testCase)
             % the corpus rigs, roles stated: the same classes v1 stored
             C = ndi.daq.rigClasses(names('VH-Lab reference list format', 'Intan RHD format', ...
                 'VH-Lab channel grouping format', 'linear clock mapping text format'), {}, 'Roles', ...
-                {role('Other'), role('recorded signals'), role('probe map'), role('clock synchronization')});
+                {role('probe map'), role('recorded signals'), role('probe map'), role('clock synchronization')});
             testCase.verifyTrue(C.byRole);
             testCase.verifyEqual(C.reader, 'ndi.daq.reader.mfdaq.intan');
             testCase.verifyEqual(C.readerFormat, 2);
             testCase.verifyEqual(C.probeMap, 'ndi.setup.epoch.epochprobemap_daqsystem_vhlab');
-            testCase.verifyEqual(C.probeMapFormat, 3);
+            testCase.verifyEqual(C.probeMapFormat, [1 3], 'reference.txt and the channel grouping file');
+            testCase.verifyEqual(C.probeMapFile, 3, 'v1 read the channel grouping file');
             testCase.verifyEmpty(C.metadataReaders);
             testCase.verifyEmpty(C.unread);
 
@@ -270,13 +300,16 @@ classdef TestRigClasses < matlab.unittest.TestCase
             C = ndi.daq.rigClasses([names('VH-Lab reference list format', ...
                 'VH-Lab stimulus trigger times format', 'VH-Lab vertical blanking times format', ...
                 'NewStim stimulus record MAT layout'), {spike2()}], {}, 'Roles', ...
-                {role('Other'), role('probe map'), role('stimulus events'), ...
+                {role('probe map'), role('stimulus events'), role('stimulus events'), ...
                 role('stimulus parameters'), role('recorded signals')});
             testCase.verifyEqual(C.reader, 'ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2');
             testCase.verifyEqual(C.readerFormat, 2);
             testCase.verifyEqual(C.system, 'ndi.daq.system.mfdaq');
             testCase.verifyEqual(C.probeMap, 'ndi.setup.epoch.epochprobemap_daqsystem_vhlab');
-            testCase.verifyEqual(C.probeMapFormat, 2);
+            testCase.verifyEqual(C.probeMapFormat, 1, 'reference.txt is the probe-map kind');
+            testCase.verifyEqual(C.probeMapFile, 2, ...
+                'the class opens stimtimes.txt, as v1 did (a stimulus-events kind in a format it reads)');
+            testCase.verifyEmpty(C.unread);
             testCase.verifyNumElements(C.metadataReaders, 1);
             testCase.verifyEqual(C.metadataReaders(1).class, 'ndi.daq.metadatareader.NewStimStims');
             testCase.verifyEqual(C.metadataReaders(1).format, 4);
@@ -377,6 +410,22 @@ classdef TestRigClasses < matlab.unittest.TestCase
             testCase.verifyEqual(sys.filenavigator.id(), 'a_cg');
             testCase.verifyEqual(sys.filenavigator.probemap_pattern, p{4});
             testCase.verifyEqual(sys.filenavigator.roles, r);
+            % reference.txt states probe map beside the channel grouping
+            % file ([a file's role is what it holds]): the navigator's id
+            % and its probe-map file are still the channel grouping kind's
+            % (by format, VH-Lab/DID-matlab PR #757's rigNavigatorOf)
+            r2 = {role('probe map'), role('Other'), role('recorded signals'), role('probe map')};
+            sys = ndi.daq.rigFromFormats([], 'vhintan', f, p, {}, ids, 'Roles', r2);
+            testCase.verifyEqual(sys.daqreader.id(), 'a_rhd2');
+            testCase.verifyEqual(sys.filenavigator.id(), 'a_cg', 'the channel grouping kind''s id, not reference.txt''s');
+            testCase.verifyEqual(sys.filenavigator.probemap_pattern, p{4});
+            testCase.verifyEqual(sys.filenavigator.roles, r2);
+            % with no channel grouping kind, the reference list kind's
+            sys = ndi.daq.rigFromFormats([], 'vhintan', f(1:3), p(1:3), {}, ...
+                struct('system', 'dev_1', 'assertions', {{'a_ref', 'a_rhd1', 'a_rhd2'}}), ...
+                'Roles', r2(1:3));
+            testCase.verifyEqual(sys.filenavigator.id(), 'a_ref');
+            testCase.verifyEqual(sys.filenavigator.probemap_pattern, p{1});
             sys = ndi.daq.rigFromFormats([], 'vhintan', f, p, {}, ids);
             testCase.verifyEqual(sys.daqreader.id(), 'a_rhd1', 'with no role: the first recorded-data kind');
             testCase.verifyEqual(sys.filenavigator.roles, {});
@@ -423,6 +472,43 @@ classdef TestRigClasses < matlab.unittest.TestCase
             rigs = ndi.daq.rigClasses({rows.format}, {}, 'Roles', {rows.role});
             testCase.verifyTrue(rigs.byRole);
             testCase.verifyEqual(rigs.reader, 'ndi.daq.reader.mfdaq.intan');
+        end
+
+        function testTheWriterStatesTheRoleBesideThePattern(testCase)
+            % ndi.setup.V2.rigFileFormatAssertions 'Roles': a kind with a
+            % role gets the "epoch file role" condition beside its pattern
+            % condition, and ndi.daq.rigFileFormats reads it back; a kind
+            % with [] states none; a role outside the closed list is refused
+            testCase.assumeTrue(~isempty(which('did2.build.statement')), ...
+                'did2.build (DID-matlab V2) is not on the path');
+            schemaPath = getenv('DID_SCHEMA_PATH');
+            testCase.assumeTrue(~isempty(schemaPath) && ...
+                isfile(ndi.v2.schemaFile(schemaPath, 'assertion.json')), ...
+                'DID_SCHEMA_PATH does not hold a v2 schema with `assertion`');
+            f = names('VH-Lab reference list format', 'Intan RHD format');
+            p = {'([^/]+)/reference\.txt', '([^/]+)/[^/]*\.rhd'};
+            docs = ndi.setup.V2.rigFileFormatAssertions('dev_1', f, p, 'session_1', ...
+                'Roles', {[], role('recorded signals')});
+            testCase.verifyNumElements(docs, 2);
+            S = struct('database_search', @(q) cellfun(@(d) struct('document_properties', props(d)), ...
+                docs, 'UniformOutput', false));
+            rows = ndi.daq.rigFileFormats(S);
+            fprintf('  DENOMINATOR: %d assertion(s) written; %d row(s) read\n', numel(docs), numel(rows));
+            testCase.assertNumElements(rows, 2);
+            a = rows(strcmp({rows.pattern}, p{1}));
+            b = rows(strcmp({rows.pattern}, p{2}));
+            testCase.assertNumElements(a, 1);
+            testCase.assertNumElements(b, 1);
+            testCase.verifyEmpty(a.role, 'a kind given no role states one');
+            testCase.verifyEqual(b.role.node, 'EMPTY:0000601');
+            t = jsonencode(props(docs{2}));
+            testCase.verifyTrue(contains(t, '"epoch file role"'));
+            testCase.verifyTrue(contains(t, '"Regular expression"'), 'the pattern condition is still there');
+            testCase.verifyError(@() ndi.setup.V2.rigFileFormatAssertions('dev_1', f, p, 'session_1', ...
+                'Roles', {[], struct('node', 'EMPTY:0000999', 'name', 'recorded data')}), ...
+                'ndi:setup:V2:rigFileFormatAssertions:badRole');
+            testCase.verifyError(@() ndi.setup.V2.rigFileFormatAssertions('dev_1', f, p, 'session_1', ...
+                'Roles', {role('Other')}), 'ndi:setup:V2:rigFileFormatAssertions:sizes');
         end
 
         % ---- [formats are matched by node] ------------------------------

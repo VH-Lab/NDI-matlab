@@ -1426,6 +1426,44 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
         end
 
+        function testAMigratedPresentationNamesItsRig(testCase)
+            % VH-Lab/DID-matlab#741 ("presentations' `acquisition_system_id`
+            % ... NDI's second pass (`stimulusPresentationToItem`) builds
+            % them, so the edge is set there"): the presentation's
+            % manipulation names, by `acquisition_system_id`, the rig that
+            % recorded its stimulus log: its epoch's daq system whose probe
+            % map names the stimulator (the fixture's stim_daq, ingested),
+            % whose id is its rig's device entity's ([rig v1 ids go to their
+            % assertions]). The rig is B's Spike2 rig, whose channel grouping
+            % file takes its navigator's id: a rig with no probe-map kind
+            % cannot place that id (DID-matlab did2.convert.rigPlan,
+            % rig_v1_id_not_placed), so it would be carried whole as v1 and
+            % no device entity would exist to name.
+            [result, presId, sysId] = runIngestedClockPresentation(testCase, true);
+            r = result.secondPass.stimulusSequence;
+            % denominators first
+            verifyEqual(testCase, r.presentations_read, 1, resultDiag(result));
+            verifyEqual(testCase, r.presentations_decomposed, 1, resultDiag(result));
+            rig = findById(result.destination, sysId);
+            verifyNotEmpty(testCase, rig, ['the fixture''s daq system is not in the ' ...
+                'destination. ' resultDiag(result)]);
+            if isempty(rig); return; end
+            verifyEqual(testCase, rig.document_class.class_name, 'entity', ['the fixture''s ' ...
+                'daq system is not stated as its rig''s device entity. ' resultDiag(result)]);
+            manip = findById(result.destination, presId);
+            verifyNotEmpty(testCase, manip, resultDiag(result));
+            if isempty(manip); return; end
+            verifyEqual(testCase, manip.document_class.class_name, 'manipulation', ...
+                resultDiag(result));
+            verifyEqual(testCase, depValue(manip, 'acquisition_system_id'), sysId, ...
+                ['the presentation does not name the rig that recorded its stimulus log. ' ...
+                 resultDiag(result)]);
+            verifyEqual(testCase, r.presentations_naming_rig, 1, resultDiag(result));
+            verifyEqual(testCase, r.presentations_rig_not_named, 0, resultDiag(result));
+            verifyEqual(testCase, result.references.orphan_count, 0, ...
+                ['the graph does not close. ' resultDiag(result)]);
+        end
+
         function testTheSecondPassKeepsTheBatchsRigIndex(testCase)
             % ndi.migrate.local's second pass is a batch pass of the
             % migration (did2.convert.sessionLedger 'pass'), so the sub-batch
@@ -1717,7 +1755,7 @@ bodies = { ...
 result = runMigrate(testCase, bodies);
 end
 
-function [result, presId, sysId] = runIngestedClockPresentation(testCase)
+function [result, presId, sysId] = runIngestedClockPresentation(testCase, stated)
 %RUNINGESTEDCLOCKPRESENTATION The runFileClockPresentation presentation with
 %   no presentation_time.bin, and the stimulator's daq system ingested: its
 %   filenavigator, daqreader and daqsystem, the epochfiles_ingested of t00001
@@ -1730,7 +1768,12 @@ function [result, presId, sysId] = runIngestedClockPresentation(testCase)
 %   time comes from a SECOND stimulator's element_epoch (the recording
 %   element is ndi.element and carried, with its element_epoch, as in
 %   runFileClockPresentation); that record is not the presentation's
-%   stimulator's, so it is no clock record for it.
+%   stimulator's, so it is no clock record for it. STATED (default false):
+%   give the daq system B's Spike2 rig file kinds (ingestedDaqBodies), so it
+%   is stated as a rig rather than carried as v1.
+if nargin < 2
+    stated = false;
+end
 subjId  = 'aabb1122ccdd3344_5500000000000040';
 recElem = 'aabb1122ccdd3344_5500000000000041';
 stimEl  = 'aabb1122ccdd3344_5500000000000042';
@@ -1749,7 +1792,7 @@ otherStim.element.name = 'stim2';
 otherEpoch = makeElementEpoch(otherSt, 't00001', 'dev_local_time');
 otherEpoch.base.id = 'aabb1122ccdd3344_550000000000004b';
 % SYSID: the daq system's id (testTheSecondPassKeepsTheBatchsRigIndex)
-[daq, sysId] = ingestedDaqBodies('t00001');
+[daq, sysId] = ingestedDaqBodies('t00001', stated);
 bodies = { ...
     jsonencode(makeSessionDoc(session())), ...
     jsonencode(makeSubject(subjId)), ...
@@ -1764,7 +1807,7 @@ bodies = { ...
 result = runMigrate(testCase, bodies);
 end
 
-function [daq, sysId] = ingestedDaqBodies(epochString)
+function [daq, sysId] = ingestedDaqBodies(epochString, stated)
 %INGESTEDDAQBODIES The stimulator's daq system ingested, as JSON text: its
 %   filenavigator, daqreader and daqsystem, the epochfiles_ingested of
 %   EPOCHSTRING whose epochprobemap names the stimulator of
@@ -1773,6 +1816,16 @@ function [daq, sysId] = ingestedDaqBodies(epochString)
 %   dev_local_time. Shapes read from B.zip (runIngestedClockPresentation);
 %   shared with the bath test of [bath clock from the ingested epoch table]
 %   (Jess Haley, 2026-12-18; VH-Lab/DID-matlab#701).
+%   STATED (default false): the navigator holds B's Spike2 rig file kinds
+%   (reference.txt, the .smr files, vhspike2_channelgrouping.txt, its probe
+%   map; the shape DID-matlab's tests/+did2/+unittest/+helpers/rigContextFor
+%   gives that rig), so the migration states the daq system as a rig (its
+%   navigator's id goes to the channel grouping kind). With only the .smr
+%   kind there is no kind for the navigator's id, and the rig is carried
+%   whole as v1 (rig_v1_id_not_placed).
+if nargin < 2
+    stated = false;
+end
 navId   = 'aabb1122ccdd3344_5500000000000045';
 readId  = 'aabb1122ccdd3344_5500000000000046';
 sysId   = 'aabb1122ccdd3344_5500000000000047';
@@ -1780,30 +1833,36 @@ efiId   = 'aabb1122ccdd3344_5500000000000048';
 ingId   = 'aabb1122ccdd3344_5500000000000049';
 base = @(id, name) struct('id', id, 'session_id', session(), 'name', name, ...
     'datestamp', datestamp());
-cls = @(name, supers) struct('class_name', name, 'class_version', '1.0.0', ...
-    'superclasses', supers);
-baseSuper = struct('class_name', 'base', 'class_version', '1.0.0');
+% document_class as ndi.document writes it from the templates
+% (v1DocumentClass): definition, validation, class_name,
+% property_list_name, class_version 1, superclasses by definition
 nav = struct();
-nav.document_class = cls('filenavigator', baseSuper);
+nav.document_class = v1DocumentClass('filenavigator', 'daq/filenavigator', {'base'});
 nav.depends_on = struct('name', {}, 'value', {});
 nav.base = base(navId, '');
 nav.filenavigator = struct('ndi_filenavigator_class', 'ndi.file.navigator.epochdir', ...
     'fileparameters', '{ ''.*\.smr\>'' }', ...
     'epochprobemap_class', 'ndi.epoch.epochprobemap_daqsystem', ...
     'epochprobemap_fileparameters', '');
+if stated
+    nav.filenavigator.fileparameters = ...
+        '{ ''reference.txt'', ''.*\.smr\>'', ''vhspike2_channelgrouping.txt'' }';
+    nav.filenavigator.epochprobemap_class = 'ndi.setup.epoch.epochprobemap_daqsystem_vhlab';
+    nav.filenavigator.epochprobemap_fileparameters = '{ ''vhspike2_channelgrouping.txt'' }';
+end
 rd = struct();
-rd.document_class = cls('daqreader', baseSuper);
+rd.document_class = v1DocumentClass('daqreader', 'daq/daqreader', {'base'});
 rd.depends_on = struct('name', {}, 'value', {});
 rd.base = base(readId, '');
 rd.daqreader = struct('ndi_daqreader_class', 'ndi.daq.reader.mfdaq.cedspike2');
 sys = struct();
-sys.document_class = cls('daqsystem', baseSuper);
+sys.document_class = v1DocumentClass('daqsystem', 'daq/daqsystem', {'base'});
 sys.depends_on = struct('name', {'filenavigator_id', 'daqreader_id', 'daqmetadatareader_id'}, ...
     'value', {navId, readId, ''});
 sys.base = base(sysId, 'stim_daq');
 sys.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
 efi = struct();
-efi.document_class = cls('epochfiles_ingested', baseSuper);
+efi.document_class = v1DocumentClass('epochfiles_ingested', 'ingestion/epochfiles_ingested', {'base'});
 efi.depends_on = struct('name', {'filenavigator_id'}, 'value', {navId});
 efi.base = base(efiId, '');
 efi.epochfiles_ingested = struct('epoch_id', epochString, ...
@@ -1811,9 +1870,9 @@ efi.epochfiles_ingested = struct('epoch_id', epochString, ...
     'epochprobemap', sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
     'stim\t1\tstimulator\tstim_daq:mk1\tanimalA\n']));
 ing = struct();
-ing.document_class = cls('daqreader_mfdaq_epochdata_ingested', [baseSuper, ...
-    struct('class_name', 'epochid', 'class_version', '1.0.0'), ...
-    struct('class_name', 'daqreader_epochdata_ingested', 'class_version', '1.0.0')]);
+ing.document_class = v1DocumentClass('daqreader_mfdaq_epochdata_ingested', ...
+    'ingestion/daqreader_mfdaq_epochdata_ingested', ...
+    {'base', 'epochid', 'ingestion/daqreader_epochdata_ingested'});
 ing.depends_on = struct('name', {'daqreader_id'}, 'value', {readId});
 ing.base = base(ingId, '');
 ing.epochid = struct('epochid', epochString);
@@ -1821,8 +1880,35 @@ ing.daqreader_epochdata_ingested = struct('epochtable', ...
     struct('epochclock', {{'dev_local_time'}}, 't0_t1', [0 100]));
 ing.daqreader_mfdaq_epochdata_ingested = struct('parameters', ...
     struct('sample_analog_segment', 1e6, 'sample_digital_segment', 1e7));
+% the archive's files, as ndi.daq.reader.mfdaq/ingest writes them (the
+% Dab corpus's documents: file_list, and file_info naming each file's
+% cloud location); the bytes are absent, as in the corpus zips
+% (NDI-matlab #785)
+fi = @(name, uid) struct('name', name, 'locations', struct('delete_original', 0, ...
+    'uid', uid, 'location', ['ndic://000000000000000000000000/' uid], 'parameters', '', ...
+    'location_type', 'ndicloud', 'ingest', 0));
+ing.files = struct('file_list', {{'channel_list.bin', 'ai_group1_seg.nbf_#'}}, ...
+    'file_info', [fi('channel_list.bin', 'aabb1122ccdd3344_550000000000004c'), ...
+    fi('ai_group1_seg.nbf_1', 'aabb1122ccdd3344_550000000000004d')]);
 daq = {jsonencode(nav), jsonencode(rd), jsonencode(sys), jsonencode(efi), ...
     jsonencode(ing)};
+end
+
+function dc = v1DocumentClass(className, path, supers)
+%V1DOCUMENTCLASS The document_class block ndi.document writes for the NDI
+%   template PATH (relative to database_documents, no .json), class
+%   CLASSNAME, with the superclass templates SUPERS: as NDI origin/main's
+%   templates give it and the Dab corpus's documents hold it
+%   (dab_slice_tetanus_v1.json): definition, validation, class_name,
+%   property_list_name, class_version 1, superclasses by definition only.
+sup = struct('definition', {});
+for k = 1:numel(supers)
+    sup(k).definition = ['$NDIDOCUMENTPATH/' supers{k} '.json'];
+end
+dc = struct('definition', ['$NDIDOCUMENTPATH/' path '.json'], ...
+    'validation', ['$NDISCHEMAPATH/' path '_schema.json'], ...
+    'class_name', className, 'property_list_name', className, ...
+    'class_version', 1, 'superclasses', sup);
 end
 
 function assertNoDeferral(testCase, result)
@@ -1882,13 +1968,22 @@ function body = makeStimulatorElement(stimId, subjId)
 % carry-149) carries an element whose base.name is non-empty, and with it,
 % by [dependents of a carried document carry], its epoch and presentations.
 body = struct();
-body.document_class = struct('class_name', 'element', 'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
-body.depends_on = struct('name', {'subject_id'}, 'value', {subjId});
+body.document_class = v1DocumentClass('element', 'element', {'base'});
+% depends_on as ndi.element/newdocument writes it, in NDI's element.json
+% template order: underlying_element_id ([] for a probe, which has no
+% underlying element: set_dependency_value(..., []), as the Dab corpus
+% holds it), then subject_id. ndi.element opens a document only with both.
+body.depends_on = struct('name', {'underlying_element_id', 'subject_id'}, 'value', {[], subjId});
 body.base = struct('id', stimId, 'session_id', session(), ...
     'name', '', 'datestamp', datestamp());
+% direct true: ndi.probe(SESSION, NAME, REFERENCE, TYPE, SUBJECT) always
+% sets direct = 1 (probe.m), and newdocument writes it (the Dab corpus's
+% stimulators hold "direct": true). A stimulator with direct 0 is a shape
+% no writer produces: the migrator then writes its subject as a
+% derived_from parent, which ndi.element reads as an underlying element
+% (ndi.vintage.elementFields, RESIDUAL AMBIGUITY).
 body.element = struct('ndi_element_class', 'ndi.probe.timeseries.stimulator', 'name', 'stim', ...
-    'reference', 1, 'type', 'stimulator', 'direct', 0);
+    'reference', 1, 'type', 'stimulator', 'direct', true);
 end
 
 function body = makeElementEpoch(stimId, epochId, clock)
@@ -1935,13 +2030,16 @@ function body = makeRecordingElement(elemId, subjId)
 % base.name '' as ndi.element/newdocument writes it (see makeStimulatorElement;
 % a non-empty one is carry-149).
 body = struct();
-body.document_class = struct('class_name', 'element', 'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
-body.depends_on = struct('name', {'subject_id'}, 'value', {subjId});
+body.document_class = v1DocumentClass('element', 'element', {'base'});
+% depends_on as ndi.element/newdocument writes it, in NDI's element.json
+% template order: underlying_element_id ([] for a probe, which has no
+% underlying element: set_dependency_value(..., []), as the Dab corpus
+% holds it), then subject_id. ndi.element opens a document only with both.
+body.depends_on = struct('name', {'underlying_element_id', 'subject_id'}, 'value', {[], subjId});
 body.base = struct('id', elemId, 'session_id', session(), ...
     'name', '', 'datestamp', datestamp());
 body.element = struct('ndi_element_class', 'ndi.element', 'name', 'ctx', ...
-    'reference', 1, 'type', 'lfp', 'direct', 1);
+    'reference', 1, 'type', 'lfp', 'direct', true);
 end
 
 function body = makeStimulusResponse(respId, presId, elemId)

@@ -994,6 +994,13 @@ function result = local(path, options)
                 stimulusSequenceReport.epoch_clock_from_epochtable, ...
                 stimulusSequenceReport.epoch_clock_from_file, ...
                 stimulusSequenceReport.epoch_clock_none);
+            % the presentations that name the rig that recorded their
+            % stimulus log (acquisition_system_id; VH-Lab/DID-matlab#741)
+            fprintf(['[migrate step]   stimulus presentations: of %d read, folded naming ' ...
+                'their rig %d, folded naming none %d\n'], ...
+                stimulusSequenceReport.presentations_read, ...
+                stimulusSequenceReport.presentations_naming_rig, ...
+                stimulusSequenceReport.presentations_rig_not_named);
             % [other control rules stay v1] (Jess Haley, 2026-12-15): the
             % control records whose rule is not the decided one, carried whole
             % as v1 and deferred under [corpora first], by id
@@ -4293,8 +4300,16 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
     % on (a record it quarantined is not folded) and, below, to drop the
     % handed-on copy of each record converted (same id).
     handedOnIds = cell(1, numel(convertResult.migrated));
+    % THE RIGS the batch states: a v1 daqsystem's id is its rig's `device`
+    % entity's ([rig v1 ids go to their assertions], Jess Haley,
+    % 2026-12-11), so a presentation names its rig only when the batch holds
+    % an entity of that id (a rig carried as v1 is not one)
+    entityIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
     for k = 1:numel(convertResult.migrated)
         handedOnIds{k} = char(did2.document.idOf(convertResult.migrated{k}));
+        if ~isempty(handedOnIds{k}) && strcmp(convertResult.migrated{k}.className(), 'entity')
+            entityIds(handedOnIds{k}) = true;
+        end
     end
     [controlsByPresentation, report.control_v1] = ...
         ndi.migrate.internal.controlRecordsByPresentation(bodies, handedOnIds);
@@ -4332,6 +4347,15 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
             [ptFile, ptStatus] = ndi.migrate.internal.v1AttachedFile(b, ...
                 'presentation_time.bin', ndiDir);
         end
+        % THE RIG that recorded the presentation's stimulus log: the v1
+        % daq system of the presentation's epoch whose probe map names the
+        % stimulator (resolver.acquisitionSystemOfElement, the system that
+        % owns the stimulator's clock on the epoch), when the batch states
+        % it as a device; the manipulation names it by
+        % `acquisition_system_id` (VH-Lab/DID-matlab#741: "NDI's second pass
+        % (`stimulusPresentationToItem`) builds them, so the edge is set
+        % there"; did-schema manipulation.json). '' when not known.
+        rigId = presentationRig(resolver, b, entityIds);
         % the methods, software and control calculations minted for this
         % presentation take ids derived from it ([migration reliability
         % practices] (b), Jess Haley, 2026-10-26;
@@ -4341,7 +4365,7 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
             @() ndi.migrate.internal.stimulusPresentationToItem( ...
             b, resolver, sequence, 'CohortIdFor', cohortIdFor, ...
             'ControlRecords', controls, 'PresentationTimeFile', ptFile, ...
-            'PresentationTimeFileStatus', ptStatus));
+            'PresentationTimeFileStatus', ptStatus, 'AcquisitionSystemId', rigId));
         epochClock = '';
         if ~isempty(manip) && ~rep.standalone && ~isempty(rep.epoch_id)
             % [epoch-less presentations carry] (Jess Haley, 2026-10-27): the
@@ -4401,6 +4425,14 @@ function [convertResult, report, presentationAnchors, eventPlans] = resolveStimu
         report = tallyStimulusKinds(report, rep, ~isempty(manip));
         if ~isempty(manip)
             report.timing = tallyTiming(report.timing, rep);
+            % the presentations folded that name their rig, and those
+            % that do not (no rig known, or a standalone item); a fold the
+            % epoch anchor later carries as v1 is still counted here
+            if isfield(rep, 'acquisition_system_id') && ~isempty(rep.acquisition_system_id)
+                report.presentations_naming_rig = report.presentations_naming_rig + 1;
+            else
+                report.presentations_rig_not_named = report.presentations_rig_not_named + 1;
+            end
         end
         if ~isempty(manip) && ~isempty(controls)
             [report, controlFolded] = tallyControl(report, rep, controls, controlFolded);
@@ -5268,6 +5300,38 @@ function out = decodeBodies(bodies)
     end
 end
 
+function rigId = presentationRig(resolver, b, entityIds)
+%PRESENTATIONRIG The rig device that recorded a v1 stimulus_presentation's stimulus log.
+%   The v1 presentation's epoch (`epochid.epochid`) -> the one v1 daq system
+%   whose ingested epoch probe map for that epoch, in the stimulator's
+%   session, names the stimulator (`stimulus_element_id`;
+%   resolver.acquisitionSystemOfElement) -> its id, which is its rig
+%   device's ([rig v1 ids go to their assertions]). '' when the presentation
+%   names no epoch or no stimulator, when no system or several name the
+%   stimulator, or when the batch does not state that rig as an entity
+%   (ENTITYIDS, the ids of the batch's entities): a presentation never names
+%   a document that is not a device. Proposed (not decided): the epoch's
+%   daq system is the one whose probe map names the stimulator, as the
+%   stimulator's clock is read ([stimulator clock from the ingested epoch
+%   table], Jess Haley, 2026-12-18).
+rigId = '';
+if ~isfield(resolver, 'acquisitionSystemOfElement')
+    return;
+end
+epochId = '';
+if isfield(b, 'epochid') && isstruct(b.epochid) && isfield(b.epochid, 'epochid')
+    epochId = char(b.epochid.epochid);
+end
+stimulatorId = char(ndi.migrate.internal.etaShape.edge(b, 'stimulus_element_id'));
+if isempty(epochId) || isempty(stimulatorId)
+    return;
+end
+id = char(resolver.acquisitionSystemOfElement(stimulatorId, epochId));
+if ~isempty(id) && isKey(entityIds, id)
+    rigId = id;
+end
+end
+
 function tf = isPresentationBody(b)
     tf = isstruct(b) && isfield(b, 'document_class') ...
         && isfield(b.document_class, 'class_name') ...
@@ -5313,6 +5377,8 @@ function r = newStimulusSequenceReport()
         'epoch_carried',              struct('total', 0, ...
             'no_epoch_minted', 0, 'clock_no_time', 0, ...
             'clock_inherited', 0, 'clock_unknown', 0, 'no_clock_record', 0), ...
+        'presentations_naming_rig',   0, ...
+        'presentations_rig_not_named', 0, ...
         'epoch_clock_from_record',    0, ...
         'epoch_clock_from_epochtable', 0, ...
         'epoch_clock_from_file',      0, ...
