@@ -255,7 +255,12 @@ if ~strcmp(options.Studies, 'only')
             'documented_by'});
         v = struct();
         if isfield(c, 'type')
-            v.type = asTerm(c.type);
+            % the spec's `type` is written under the name the loaded schema
+            % declares on formulation's cell: `type`, or `formulation_type`
+            % once did-schema renames it (Decided by Jess Haley, 2026-12-28
+            % [three renames finished], did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md; did2.schema.slotName)
+            v.(formulationTypeSlot()) = asTerm(c.type);
         end
         ingredients = asCell(getOr(c, 'ingredients', {}));
         ids = cell(1, numel(ingredients));
@@ -525,6 +530,12 @@ if isstruct(v)
 else
     t = did2.build.label(v);
 end
+end
+
+function name = formulationTypeSlot()
+% the name of formulation's type on the loaded schema ([three renames
+% finished]: `type` -> `formulation_type`), as DID-matlab writes it
+name = did2.schema.slotName('formulation', 'type', did2.build.cellSlotNames('formulation'));
 end
 
 function state = checkKnown(state, kind, entry, known, noted)

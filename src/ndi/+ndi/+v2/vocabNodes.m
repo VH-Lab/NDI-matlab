@@ -49,6 +49,19 @@ function V = vocabNodes(kind, schemaPath)
 %   still hold EMPTY nodes, `storedNode` is '' and ndi.v2.vocabTerm writes
 %   the decided node from the table below (see its CLOCKS note).
 %
+%   A HANDLE COLUMN (Decided by Jess Haley, 2026-12-27 [one consistency
+%   batch], did-schema docs/plans/did_v2_go_forward_class_audit.md; the
+%   2026-12-27 v2 schema review's D1; Waltham-Data-Science/did-schema#670,
+%   VH-Lab/NDI-matlab#1503): did-schema gives each `entity_type_bindings`
+%   and `relation_bindings` row a `handle`, the name code uses for it
+%   ('group', 'member_of'), beside its node and stored name. Code first:
+%   a row is matched to NDI's handle by its node, else by its `handle`
+%   column, else by its stored name. A row matched by its handle whose node
+%   this table does not hold adds that node (a node the schema replaces is
+%   then read by node too). A row without the column reads as before. The
+%   handle table above stays NDI's own: a registry handle NDI's code does
+%   not use adds no handle (ndi.v2.bindingRowHandle names such a row).
+%
 %   The handle table is checked against the schema by
 %   ndi.unittest.setup.V2.TestVocabNodes: every node the binding registry
 %   holds is here, and every handle that is still the stored name has the
@@ -101,20 +114,28 @@ for k = 1:size(aliases, 1)
     V.nameHandle(aliases{k, 1}) = aliases{k, 2};
 end
 % the names the schema stores for each node: by node when it has one, else
-% (a node-less row, e.g. entity type `culture`) by the name itself
+% by the row's `handle` column where it has one ([one consistency batch]
+% D1), else (a node-less row, e.g. entity type `culture`) by the name itself
 for k = 1:size(rows, 1)
     node = rows{k, 1};
     name = rows{k, 2};
+    rowHandle = rows{k, 3};
     h = '';
     if ~isempty(node) && isKey(V.nodeHandle, node)
         h = V.nodeHandle(node);
+    elseif ~isempty(rowHandle) && isKey(V.nameHandle, rowHandle)
+        h = V.nameHandle(rowHandle);
+        if ~isempty(node)
+            % the row says which handle this node is: read it by node too
+            V.nodeHandle(node) = h;
+        end
     elseif isKey(V.nameHandle, name)
         h = V.nameHandle(name);
     end
     if isempty(h)
         continue;
     end
-    if ~isKey(V.nameHandle, name)
+    if ~isempty(name) && ~isKey(V.nameHandle, name)
         V.nameHandle(name) = h;
     end
     if isempty(V.storedName(h))
@@ -325,8 +346,9 @@ end
 end
 
 function rows = schemaRows(kind, schemaPath)
-%SCHEMAROWS {node, name} per term the schema copy binds for KIND.
-rows = cell(0, 2);
+%SCHEMAROWS {node, name, handle} per term the schema copy binds for KIND
+%   (handle: the row's `handle` column, '' where it has none: D1).
+rows = cell(0, 3);
 if isempty(schemaPath)
     return;
 end
@@ -346,14 +368,16 @@ try
             r = listOf(s, 'relation_bindings');
             for k = 1:numel(r)
                 if isfield(r{k}, 'relation') && isstruct(r{k}.relation)
-                    rows(end+1, :) = {strOf(r{k}.relation, 'node'), strOf(r{k}.relation, 'name')}; %#ok<AGROW>
+                    rows(end+1, :) = {strOf(r{k}.relation, 'node'), strOf(r{k}.relation, 'name'), ...
+                        strtrim(strOf(r{k}, 'handle'))}; %#ok<AGROW>
                 end
             end
         case 'entity_type'
             r = listOf(s, 'entity_type_bindings');
             for k = 1:numel(r)
-                if isfield(r{k}, 'type')
-                    rows(end+1, :) = {strOf(r{k}, 'node'), char(r{k}.type)}; %#ok<AGROW>
+                if isfield(r{k}, 'type') || ~isempty(strOf(r{k}, 'handle'))
+                    rows(end+1, :) = {strOf(r{k}, 'node'), strOf(r{k}, 'type'), ...
+                        strtrim(strOf(r{k}, 'handle'))}; %#ok<AGROW>
                 end
             end
         case 'channel_type'
@@ -363,16 +387,16 @@ try
                 v = channelBindingValues(s);
             end
             for k = 1:numel(v)
-                rows(end+1, :) = {strOf(v{k}, 'node'), strOf(v{k}, 'name')}; %#ok<AGROW>
+                rows(end+1, :) = {strOf(v{k}, 'node'), strOf(v{k}, 'name'), ''}; %#ok<AGROW>
             end
         case 'clock'
             v = clockBindingValues(s);
             for k = 1:numel(v)
-                rows(end+1, :) = {strOf(v{k}, 'node'), strOf(v{k}, 'name')}; %#ok<AGROW>
+                rows(end+1, :) = {strOf(v{k}, 'node'), strOf(v{k}, 'name'), ''}; %#ok<AGROW>
             end
     end
 catch
-    rows = cell(0, 2);
+    rows = cell(0, 3);
 end
 end
 

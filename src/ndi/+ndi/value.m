@@ -95,6 +95,7 @@ classdef value
             if iscell(r) && ~isempty(r) && all(cellfun(@isstruct, r))
                 try r = [r{:}]; catch, end
             end
+            r = labelCellAsName(obj.class_name, r);
             if isstruct(r) && ~isempty(obj.canonical_field) && isfield(r, obj.canonical_field)
                 if ~any(arrayfun(@(x) numberCount(x.(obj.canonical_field)) > 1, r))
                     v = arrayfun(@(x) double(firstOr(x.(obj.canonical_field), NaN)), r);
@@ -131,6 +132,7 @@ classdef value
             if iscell(r) && ~isempty(r) && all(cellfun(@isstruct, r))
                 try r = [r{:}]; catch, end
             end
+            r = labelCellAsName(obj.class_name, r);
             if isstruct(r) && ~isempty(r) && (isfield(r, 'name') || isfield(r, 'node')) && ...
                     all(ismember(fieldnames(r), {'node', 'name'}))
                 t = reshape(ndi.term.fromStored(r), size(r));
@@ -364,6 +366,20 @@ classdef value
             end
         end
     end
+end
+
+function r = labelCellAsName(className, r)
+% a `label` cell read under either name ([three renames finished], Decided
+% by Jess Haley, 2026-12-28, did-schema did_v2_go_forward_class_audit.md:
+% label.name -> label.label): a cell {label} reads as the {name} cell it
+% was before the rename, so CANONICAL and TERMS give the same either way
+if ~strcmp(className, 'label') || ~isstruct(r) || isempty(r) ...
+        || ~isfield(r, 'label') || isfield(r, 'name')
+    return;
+end
+names = fieldnames(r);
+names{strcmp(names, 'label')} = 'name';
+r = reshape(cell2struct(struct2cell(r(:)), names, 1), size(r));
 end
 
 function v = firstOr(x, default)

@@ -603,6 +603,10 @@ function out = fixedList(reg, field)
 % ndi.v2.writer.resolveStagedBindings ([adding a value to a fixed list is a
 % widening], Jess Haley, 2026-12-21). FOUND false for any other field (not
 % measured: no registry list is known for it).
+% Each value also carries `handle`: the row's `handle` column (Decided by
+% Jess Haley, 2026-12-27 [one consistency batch], the 2026-12-27 v2 schema
+% review's D1), '' where the row has none. Values are still compared by
+% node (ndi.v2.writer.bindingAdmitted); the handle names the row.
 out = struct('found', false, 'values', {{}});
 switch char(field)
     case 'relation'
@@ -611,7 +615,8 @@ switch char(field)
         for k = 1:numel(rows)
             r = rows{k};
             if isfield(r, 'relation') && isstruct(r.relation)
-                out.values{end+1} = struct('node', char(r.relation.node), 'name', char(r.relation.name));
+                out.values{end+1} = struct('node', char(r.relation.node), 'name', char(r.relation.name), ...
+                    'handle', rowHandle(r));
             end
         end
     case 'entity_type'
@@ -624,9 +629,17 @@ switch char(field)
                 if isfield(r, 'type')
                     nm = char(r.type);
                 end
-                out.values{end+1} = struct('node', char(r.node), 'name', nm);
+                out.values{end+1} = struct('node', char(r.node), 'name', nm, 'handle', rowHandle(r));
             end
         end
+end
+end
+
+function h = rowHandle(r)
+% a binding row's `handle` column ('' where it has none: D1)
+h = '';
+if isstruct(r) && isfield(r, 'handle') && (ischar(r.handle) || (isstring(r.handle) && isscalar(r.handle)))
+    h = strtrim(char(r.handle));
 end
 end
 
