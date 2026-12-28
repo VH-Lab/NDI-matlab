@@ -52,6 +52,7 @@ try
             continue;   % a DID-matlab without the derived-row store (a static method: methods() sees it)
         end
         db.derivedClear('ndi.epochs.navigator');
+        db.derivedClear('ndi.epochs.entity');   % held epochs' probe maps (ingestedEpochs)
         db.derivedClear('ndi.epochs.reader');
         db.derivedClear('ndi.elements');
         % a stated rig is its device and its "epoch file format"
@@ -138,6 +139,7 @@ for i = 1:numel(sids)
 end
 if ~isempty(S0)
     report.rows = S0.database_derived('count', 'ndi.epochs.navigator') + ...
+        S0.database_derived('count', 'ndi.epochs.entity') + ...
         S0.database_derived('count', 'ndi.epochs.reader') + S0.database_derived('count', 'ndi.elements');
 end
 report.built = true;

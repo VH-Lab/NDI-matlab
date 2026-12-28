@@ -18,6 +18,24 @@ function R = epochIndexEquivalence(migratedNdiDir, label)
 %   the probe, the system, its reader and its epoch file pattern. The index
 %   is read twice each time (a second read answers from the stored rows).
 %
+%   THE HELD EPOCHS' PROBE MAPS (did-schema#655 build step 1): for a rig
+%   stated by its device, every epoch the database holds for it
+%   (ndi.vintage.heldEpochs, none left out, so the epochs a manifest lists
+%   are walked too, as they will be once the manifest retires), with their
+%   probe maps read from the index (namespace ndi.epochs.entity), against
+%   the same with 'UseIndex', false; as stored, and after removing and
+%   re-adding a statement, a wiring relation, the probe and the system (the
+%   documents a probe-map row is read from). The staging counts are left
+%   out of the comparison (a second read reuses the entries the first
+%   made); the files are compared.
+%
+%   Each change is printed as it is made ("removing the system <id>"), so
+%   a warning a reader raises on the changed documents is attributed to
+%   its change: removing the system leaves every row of every epoch with no
+%   devicestring, and ndi.vintage.ingestedEpochs warns "N of N probe-map
+%   row(s) inspected were left out" for that change (both sides, as
+%   designed), not for the stored data.
+%
 %   R.checks lists every comparison (denominator first in the printout);
 %   R.mismatches the ones that differ. Jess Haley, 2026-11-09: "Build the
 %   derived index".
@@ -82,6 +100,7 @@ for i = 1:numel(sids)
             'rig', char(dev.filenavigator.acquisitionSystemId()), ...
             'cls', char(dev.filenavigator.epochprobemap_class), 'reader', char(dev.daqreader.id()));
         R = compareOnce(R, S, sys, 'as stored');
+        R = compareHeld(R, S, sys, 'as stored');
         targets = pickTargets(S, sys, raw);
         names = fieldnames(targets);
         for t = 1:numel(names)
@@ -90,12 +109,21 @@ for i = 1:numel(sids)
                 R.checks{end+1} = sprintf('%s: no %s to change (not measured)', sys.id, names{t});
                 continue;
             end
+            heldToo = any(strcmp(names{t}, HELD_CHANGES));
             db = raw;
             d = db.get(id);
+            fprintf('    %s: removing the %s %s\n', sys.id, names{t}, id);
             db.remove(id);
             R = compareOnce(R, S, sys, sprintf('after removing the %s %s', names{t}, id));
+            if heldToo
+                R = compareHeld(R, S, sys, sprintf('after removing the %s %s', names{t}, id));
+            end
+            fprintf('    %s: re-adding the %s %s\n', sys.id, names{t}, id);
             db.add({d}, 'Validate', false);
             R = compareOnce(R, S, sys, sprintf('after re-adding the %s %s', names{t}, id));
+            if heldToo
+                R = compareHeld(R, S, sys, sprintf('after re-adding the %s %s', names{t}, id));
+            end
         end
     end
 end
@@ -127,6 +155,51 @@ for pass = 1:2
     ok = isequal(e0, e1) && (~isempty(e0) || sameClocks(A0, A1));
     n = 0; if isempty(e0); n = A0.Count; end
     R = record(R, ok, sprintf('%s reader %s, read %d (%d epochs%s)', sys.id, when, pass, n, errNote(e0)));
+end
+end
+
+function c = HELD_CHANGES()
+% the changes after which the held epochs are compared too (THE HELD
+% EPOCHS' PROBE MAPS, in the header): the documents a probe-map row is read from
+c = {'statement', 'wiring', 'probe', 'system'};
+end
+
+function R = compareHeld(R, S, sys, when)
+% the rig's held epochs, their probe maps from the index (read twice)
+% against the walk and probe maps built with 'UseIndex', false
+if isempty(sys.rig)
+    return;   % not a stated rig: nothing is held
+end
+stage = tempname();
+cleanStage = onCleanup(@() removeFolder(stage)); %#ok<NASGU>
+[fresh, e0] = attempt(@() withoutStaging(ndi.vintage.heldEpochs(S, sys.rig, sys.cls, ...
+    'UseIndex', false, 'StageRoot', stage)));
+n = 0; rows = 0; withPm = 0;
+if isempty(e0)
+    n = numel(fresh);
+    rows = sum(arrayfun(@(h) numel(h.probemap), fresh));
+    withPm = nnz(arrayfun(@(h) ~isempty(h.probemap), fresh));
+end
+for pass = 1:2
+    [viaIndex, e1] = attempt(@() withoutStaging(ndi.vintage.heldEpochs(S, sys.rig, sys.cls, ...
+        'StageRoot', stage)));
+    R = record(R, isequal(fresh, viaIndex) && isequal(e0, e1), ...
+        sprintf('%s held epochs %s, read %d (%d epochs, %d with a probe map, %d rows%s)', ...
+        sys.id, when, pass, n, withPm, rows, errNote(e0)));
+end
+end
+
+function H = withoutStaging(H)
+% heldEpochs' answer without its staging counts (a later read reuses what
+% an earlier one made)
+if isstruct(H) && isfield(H, 'staging')
+    H = rmfield(H, 'staging');
+end
+end
+
+function removeFolder(d)
+if isfolder(d)
+    rmdir(d, 's');
 end
 end
 

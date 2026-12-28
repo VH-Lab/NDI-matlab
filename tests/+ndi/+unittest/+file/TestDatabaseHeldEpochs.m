@@ -375,6 +375,88 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
         end
     end
 
+        function testAHeldEpochsProbeMapIsReadFromItsIndexEntry(testCase)
+            % did-schema#655 build step 1: each held epoch's probe map is an
+            % entry of the epoch-table index (namespace ndi.epochs.entity,
+            % key '<epoch entity id>|<rig device id>'), kept by the first
+            % read and read back by the next instead of being rebuilt from
+            % the statements. The entry for e1 is then replaced by one
+            % holding a row no statement gives: a read with the index
+            % returns that row (so it was read from the entry), a read with
+            % 'UseIndex', false the probe map built from the statements.
+            S = testCase.write({ ...
+                testCase.heldEpoch('e1', {'a_e1.txt'}), ...
+                testCase.heldEpoch('e2', {'a_e2.txt'})});
+            testCase.assumeTrue(ndi.vintage.epochIndex('available', S), ...
+                'this database keeps no derived rows (did2 derivedRowsAvailable)');
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            ns = 'ndi.epochs.entity';
+            before = S.database_derived('count', ns);
+            first = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            after = S.database_derived('count', ns);
+            again = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            afterAgain = S.database_derived('count', ns);
+            fprintf(['  DENOMINATOR: 2 epochs written; %d held; probe-map entries %d -> %d ' ...
+                '-> %d (second read)\n'], numel(first), before, after, afterAgain);
+            testCase.assertEqual({first.epoch_id}, {'e1', 'e2'});
+            testCase.verifyEqual(after, before + 2, 'not one probe-map entry per held epoch');
+            testCase.verifyEqual(afterAgain, after, 'the second read kept more entries: it rebuilt them');
+            testCase.verifyEqual({again.probemap}, {first.probemap});
+            key = ['epoch_entity_e1|' testCase.DeviceId];
+            m = ndi.vintage.epochIndex('get', S, ns, cls, {key});
+            testCase.assertTrue(isKey(m, key), 'no index entry for e1 under its entity and rig');
+            v = m(key);
+            testCase.verifyEqual(char(v.epoch_id), 'e1');
+            v.has_pm = true;
+            v.n = {'planted'}; v.r = 1; v.t = {'n-trode'}; v.d = {'vhspike2:ai1-4'}; v.s = {'subj'};
+            ndi.vintage.epochIndex('put', S, ns, cls, {key}, {v}, {{'epoch_entity_e1'}});
+            viaIndex = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            built = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'UseIndex', false);
+            testCase.assertNumElements(viaIndex, 2);
+            testCase.assertNumElements(viaIndex(1).probemap, 1, ...
+                'e1''s probe map was not read from its index entry');
+            testCase.verifyEqual(viaIndex(1).probemap(1).name, 'planted');
+            testCase.verifyEqual(built(1).probemap, first(1).probemap, ...
+                'with ''UseIndex'', false the probe map was not built from the statements');
+            testCase.verifyEqual(viaIndex(2).probemap, first(2).probemap, 'e2''s entry changed');
+        end
+
+        function testAKeptV1IngestedEpochReadsItsProbeMapFromTheKeptDocument(testCase)
+            % Dab's 25 epochs whose probe-map rows have no v2 home are kept
+            % whole as v1 `epochfiles_ingested` documents (carry-170) and
+            % have no ingestion_manifest; their bodies (an ingested archive)
+            % make them epochs the walk holds too, and the walk builds them
+            % no probe map. The navigator reads the kept document first and
+            % leaves the epoch out of the walk, so the probe map is the kept
+            % document's. That order must survive the manifest branch's
+            % removal (did-schema#655): this epoch has no manifest at all.
+            % The control: the walk alone holds k1 with no probe map.
+            spec = testCase.heldEpoch('k1', {'r_k1.dat'});
+            spec.ingestedFiles = {'channel_list.bin'};
+            spec.v1ProbeMap = sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+                'bath_k1\t1\tpatch-Vm\tvhspike2:ai1\tanimal_k1@lab.org\n']);
+            S = testCase.write({spec});
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            walked = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'UseIndex', false);
+            nav = testCase.navigator(S);
+            et = nav.epochtable();
+            fprintf('  DENOMINATOR: 1 epoch written; walk holds %d (probe map rows %d); epochs read: %s\n', ...
+                numel(walked), sum(arrayfun(@(h) numel(h.probemap), walked)), strjoin({et.epoch_id}, ', '));
+            testCase.assertEqual({walked.epoch_id}, {'k1'}, 'the control: the walk does not hold k1');
+            testCase.assertTrue(walked(1).ingested, 'the control: k1''s archive body is not seen');
+            testCase.verifyEmpty(walked(1).probemap, 'the control: the walk built k1 a probe map');
+            testCase.assertEqual({et.epoch_id}, {'k1'});
+            want = feval(cls, spec.v1ProbeMap);
+            got = et(1).epochprobemap;
+            testCase.assertNumElements(got, numel(want), ...
+                'k1''s probe map is not the kept v1 document''s (the walk''s empty answer was read)');
+            testCase.verifyEqual({got.name, got.devicestring, got.subjectstring}, ...
+                {want.name, want.devicestring, want.subjectstring});
+            testCase.verifyEqual(et(1).underlying_epochs.underlying, {'epochid://k1'}, ...
+                'k1''s files are not the kept document''s');
+        end
+    end
+
     methods (Access = private)
         function spec = heldEpoch(testCase, lid, names)
             % an epoch the database will hold: its files are written in
@@ -382,10 +464,12 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             % statementClass: the class of the statement that owns the
             % bodies ('observation', a recording; 'manipulation', a stimulus
             % presentation); namesRig: it names the rig by
-            % `acquisition_system_id`
+            % `acquisition_system_id`; v1ProbeMap: when not empty, the epoch
+            % also has a v1 `epochfiles_ingested` kept whole, holding this
+            % probe map text (no ingestion_manifest)
             spec = struct('lid', lid, 'files', {testCase.dataFiles(lid, names)}, ...
                 'extraObservationFiles', {{}}, 'manifestPaths', {{}}, 'ingestedFiles', {{}}, ...
-                'statementClass', 'observation', 'namesRig', true);
+                'statementClass', 'observation', 'namesRig', true, 'v1ProbeMap', '');
             for k = 1:numel(spec.files)
                 testCase.touch(spec.files{k});
             end
@@ -403,6 +487,28 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             for k = 1:numel(files)
                 testCase.touch(files{k});
             end
+        end
+
+        function v1 = keptV1Ingested(testCase, lid, probemapText)
+            % a v1 `epochfiles_ingested` carried whole (as migration keeps
+            % Dab's 25, carry-170), in the shape NDI's ingest writes it
+            % (ndi.unittest.vintage.TestTiedRigExtent ingestedRaw). It names
+            % the rig's device by `acquisition_system_id`, which
+            % ndi.vintage.ingestedQuery finds as it finds the navigator id
+            % a kept Dab document names by `filenavigator_id`.
+            v1 = struct();
+            v1.document_class = struct( ...
+                'definition',         '$NDIDOCUMENTPATH/ingestion/epochfiles_ingested.json', ...
+                'validation',         '$NDISCHEMAPATH/ingestion/epochfiles_ingested_schema.json', ...
+                'class_name',         'epochfiles_ingested', ...
+                'property_list_name', 'epochfiles_ingested', ...
+                'class_version',      1, ...
+                'superclasses',       struct('definition', '$NDIDOCUMENTPATH/base.json'));
+            v1.depends_on = struct('name', 'acquisition_system_id', 'value', testCase.DeviceId);
+            v1.base = struct('id', char(ndi.ido.unique_id()), 'session_id', testCase.Sid, ...
+                'name', '', 'datestamp', '2024-03-23T13:47:40.237Z');
+            v1.epochfiles_ingested = struct('epoch_id', lid, ...
+                'files', {{['epochid://' lid]}}, 'epochprobemap', probemapText);
         end
 
         function nav = navigator(testCase, S)
@@ -470,6 +576,9 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                         struct(ndi.v2.flatFieldName('ingestion_manifest', 'file_paths'), {sp.manifestPaths}), ...
                         'Edges', struct('epoch_id', epochDocId, 'acquisition_system_id', testCase.DeviceId), ...
                         O{:}); %#ok<AGROW>
+                end
+                if ~isempty(sp.v1ProbeMap)
+                    docs{end+1} = testCase.keptV1Ingested(sp.lid, sp.v1ProbeMap); %#ok<AGROW>
                 end
             end
             S = ndi.setup.V2.createSession(testCase.SessionDir, 'held epochs', ...
