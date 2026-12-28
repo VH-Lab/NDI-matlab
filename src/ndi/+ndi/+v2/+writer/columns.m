@@ -91,7 +91,19 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %   target is in the main sheet and more go on a list sheet named by the
 %   edge; a union's leaves are `<path>.<leaf>` for every leaf of every
 %   alternative, a leaf two alternatives declare being one column; a list
-%   of plain values has one column, `value`.
+%   of plain values has one column, `value`, except numbers in an entry of
+%   a list inside the value cell (a statistics entry's `count`, one per
+%   position of a series value): one column of type '<type> array', a JSON
+%   array or a single number in one cell (ndi.v2.writer.parseCell).
+%
+%   A quantity value cell's `aggregate` (a term: what the value is, mean,
+%   median, maximum, ...) is two main columns, `<cell>.aggregate.node` and
+%   `.name`, its closed list the class file's; its `statistics` (what is
+%   reported alongside the value: standard deviation, sample size, ...) is
+%   the list sheet `<cell>.statistics`, one row per entry ([a value carries
+%   its statistics], Jess Haley, 2026-12-27). Both come from the class
+%   files: a value kind that does not declare them (`time`, `count`) has
+%   neither, and a row giving them is refused as an unknown column.
 %
 %   See also ndi.v2.writer.kindSpec, ndi.v2.writer.parseCell.
 
@@ -214,6 +226,18 @@ for k = 1:numel(defs)
         cols = [cols, inner]; %#ok<AGROW>
         continue;
     end
+    if ~scalar && ~strcmp(typ, 'matrix') && inValueCellList(listPath, opts) ...
+            && any(strcmp(typ, {'integer', 'double', 'number'}))
+        % numbers of an entry of a list inside the value cell (a statistics
+        % entry's `count`, [a value carries its statistics], Jess Haley,
+        % 2026-12-27): one per position of a series value, so one cell
+        % holding a JSON array or a single number, as `numeric` beside it
+        % (a matrix) is, not a list sheet inside a list sheet
+        r = record(path, 'field', [typ ' array'], req, doc);
+        r.minimum = minimumOf(d);
+        cols(end+1) = r; %#ok<AGROW>
+        continue;
+    end
     if ~scalar && ~strcmp(typ, 'matrix')
         % a list of plain values (global_identifiers)
         lists = addList(lists, full, sheet, record('value', 'field', typ, true, doc));
@@ -223,6 +247,13 @@ for k = 1:numel(defs)
     r.minimum = minimumOf(d);
     cols(end+1) = r; %#ok<AGROW>
 end
+end
+
+function tf = inValueCellList(listPath, opts)
+% LISTPATH is the full path of a list entry inside the statement's own value
+% cell (mass.statistics)
+tf = ~isempty(listPath) && ~isempty(opts.valueCell) ...
+    && strncmp(listPath, [opts.valueCell '.'], numel(opts.valueCell) + 1);
 end
 
 function cols = termCols(path, d, req, doc)
