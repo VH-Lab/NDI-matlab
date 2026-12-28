@@ -125,14 +125,15 @@ classdef TestLightsheetVintage < matlab.unittest.TestCase
             % [one term for maximum] (Decided by Jess Haley, 2026-12-27;
             % the read-both step of VH-Lab/NDI-matlab#1502): maximum moves
             % from NCIT:C25564 'Maximum' to STATO:0000151 'maximum observed
-            % value'. A level labelled with either term reads the same,
-            % before any writer writes STATO.
+            % value'. A level labelled with either term reads the same
+            % (this fixture carries NCIT:C25564, as levels migrated before
+            % the writers switched do).
             F = ndi.unittest.vintage.LightsheetFixtures;
             s = F.level('lvl_max3', 'pyr_ls_1', 2, 'max', {});
             c = ndi.v2.blockOf(s, 'data_body', 'conditions');
             c.variable = struct('node', 'STATO:0000039', 'name', 'statistic');
             s = ndi.v2.setBlockField(s, 'data_body', 'conditions', c);   % either layout
-            testCase.verifyEqual(c.term.node, 'NCIT:C25564', 'the fixture is NCIT, as migrated today');
+            testCase.verifyEqual(c.term.node, 'NCIT:C25564', 'the fixture is NCIT, as migrated before the writer switch');
             ref = ndi.vintage.lightsheetLevel(ndi.document(s));
             testCase.verifyEqual(ref.reduction_function, 'max');
             terms = {'STATO:0000151', 'maximum observed value', 'by node and name'; ...

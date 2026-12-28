@@ -2,12 +2,12 @@ classdef TestPyramidStatisticTerms < matlab.unittest.TestCase
 %TESTPYRAMIDSTATISTICTERMS The terms ndi.v2.writer.pyramidLevels reads a level's statistic by.
 %
 %   [one term for maximum] (Decided by Jess Haley, 2026-12-27, did-schema
-%   docs/plans/did_v2_go_forward_class_audit.md; the read-both step of
-%   VH-Lab/NDI-matlab#1502): maximum moves from NCIT:C25564 'Maximum' to
-%   STATO:0000151 'maximum observed value', and minimum is STATO:0000150
-%   'minimum observed value'. Code reads both maximum terms before any
-%   writer switches: a level given either term is the same level, and it is
-%   still written with NCIT:C25564 until the writer switches.
+%   docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1502):
+%   maximum moves from NCIT:C25564 'Maximum' to STATO:0000151 'maximum
+%   observed value', and minimum is STATO:0000150 'minimum observed value'.
+%   Code reads both maximum terms (the read-both step): a level given either
+%   term is the same level. It is written with STATO:0000151 (the writer
+%   step).
 %
 %   ndi.v2.writer.pyramidLevels is plain code (no schema, database or
 %   toolbox), so these tests call it directly.
@@ -17,10 +17,10 @@ classdef TestPyramidStatisticTerms < matlab.unittest.TestCase
             v = [4 8 1 1 2 9 3]';
             ref = level(testCase, v, 'max');
             testCase.verifyEqual(ref.values, [8; 9; 3], 'the maximum of each block of 3');
-            testCase.verifyEqual(ref.statistic, term('NCIT:C25564', 'Maximum'), ...
-                'still written with NCIT:C25564 (the writer switches later)');
+            testCase.verifyEqual(ref.statistic, term('STATO:0000151', 'maximum observed value'), ...
+                'written with STATO:0000151 ([one term for maximum], the writer step of #1502)');
             given = {'maximum', 'NCIT:C25564', 'STATO:0000151', 'stato:0000151', ...
-                'maximum observed value', term('NCIT:C25564', 'Maximum'), ...
+                'maximum observed value', 'Maximum', term('NCIT:C25564', 'Maximum'), term('NCIT:C25564', ''), ...
                 term('STATO:0000151', 'maximum observed value'), term('STATO:0000151', '')};
             for k = 1:numel(given)
                 lv = level(testCase, v, given{k});
