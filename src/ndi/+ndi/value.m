@@ -75,7 +75,8 @@ classdef value
             obj.dimensions = options.Dimensions;
             obj.covariate_list = options.Covariates;
             obj.datum_type = options.DatumType;
-            obj.canonical_field = ndi.value.canonicalField(className, raw);
+            obj.canonical_field = canonicalUnderEitherName(className, ...
+                ndi.value.canonicalField(className, raw), raw);
             if isempty(options.Data) && isempty(options.Files)
                 ndi.value.refuseOldShape(className, raw);
             end
@@ -366,6 +367,30 @@ classdef value
             end
         end
     end
+end
+
+function f = canonicalUnderEitherName(className, f, raw)
+% the canonical field F the schema declares, or, when the stored cells RAW
+% hold it under the other name of a rename (did2.schema.slotRenames:
+% [abbreviations spelled out], Decided by Jess Haley, 2026-12-28, did-schema
+% did_v2_go_forward_class_audit.md, pressure's mmhg -> millimeters_of_mercury),
+% that name: a value written before or after the rename reads the same
+if iscell(raw) && ~isempty(raw) && all(cellfun(@isstruct, raw))
+    try raw = [raw{:}]; catch, raw = []; end
+end
+if isempty(f) || ~isstruct(raw) || isempty(raw) || isfield(raw, f) ...
+        || isempty(which('did2.schema.slotRenames'))
+    return;
+end
+t = did2.schema.slotRenames();
+hit = find(strcmp({t.class}, className) & (strcmp({t.old}, f) | strcmp({t.new}, f)), 1);
+if isempty(hit)
+    return;
+end
+other = setdiff({t(hit).old, t(hit).new}, {f});
+if isfield(raw, other{1})
+    f = other{1};
+end
 end
 
 function r = labelCellAsName(className, r)
