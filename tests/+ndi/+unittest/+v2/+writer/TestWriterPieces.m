@@ -23,6 +23,83 @@ classdef TestWriterPieces < matlab.unittest.TestCase
 %   Builds part of Jess Haley's [v2 writer design] (2026-12-18).
 
     methods (Test)
+        function testAWritesInputFilesAreListedWithTheirHashes(testCase)
+            % ndi.v2.writer.inputList ([files belong to the data they hold],
+            % [mapping tables travel with the dataset], Jess Haley,
+            % 2026-12-27; VH-Lab/NDI-matlab#1499): name, SHA-256, original
+            % path and copy for every input, InputFile first
+            d = tempname;
+            mkdir(d);
+            testCase.addTeardown(@() rmdir(d, 's'));
+            f = {fullfile(d, 'mice.csv'), fullfile(d, 'probe_map.tsv'), fullfile(d, 'reshape.json')};
+            txt = {'local_identifier\nmouse_0001\n', 'probe\tchannel\n', '{"lab":"x"}'};
+            for k = 1:3
+                fid = fopen(f{k}, 'w'); fprintf(fid, txt{k}); fclose(fid);
+            end
+            L = ndi.v2.writer.inputList(f{1}, ...
+                struct('path', f(2:3), 'copy', {true, true}));
+            testCase.verifyEqual({L.name}, {'mice.csv', 'probe_map.tsv', 'reshape.json'});
+            testCase.verifyEqual({L.path}, f);
+            testCase.verifyEqual({L.sha256}, cellfun(@(x) ndi.v2.writer.sha256hex(x, true), f, ...
+                'UniformOutput', false));
+            testCase.verifyEqual([L.copy], [false true true]);
+            % a list of paths; the same file twice is listed once
+            L = ndi.v2.writer.inputList('', [f, f(1)]);
+            testCase.verifyNumElements(L, 3);
+            L = ndi.v2.writer.inputList(f{1}, struct('path', f{1}, 'copy', true));
+            testCase.verifyNumElements(L, 1);
+            testCase.verifyTrue(L.copy, 'copy is kept when either asks');
+            % the one-file form alone
+            L = ndi.v2.writer.inputList(f{1}, []);
+            testCase.verifyEqual(L.name, 'mice.csv');
+            testCase.verifyEmpty(ndi.v2.writer.inputList('', []));
+            % a wrong hash is never recorded
+            h = ndi.v2.writer.sha256hex(f{2}, true);
+            wrong = h;
+            wrong(1) = char('0' + ('0' == h(1)));
+            testCase.verifyError(@() ndi.v2.writer.inputList('', struct('path', f{2}, 'sha256', wrong)), ...
+                'ndi:v2:writer:inputHashDiffers');
+            L = ndi.v2.writer.inputList('', struct('path', f{2}, 'sha256', upper(h)));
+            testCase.verifyEqual(L.sha256, h, 'the right hash, in any case');
+            % a file not here: recorded by the hash given, never by none,
+            % and never kept
+            gone = fullfile(d, 'gone.csv');
+            L = ndi.v2.writer.inputList('', struct('path', gone, 'sha256', h));
+            testCase.verifyEqual(L.path, gone);
+            testCase.verifyEqual(L.name, 'gone.csv');
+            testCase.verifyError(@() ndi.v2.writer.inputList('', gone), 'ndi:v2:writer:noInputFile');
+            testCase.verifyError(@() ndi.v2.writer.inputList('', ...
+                struct('path', gone, 'sha256', h, 'copy', true)), 'ndi:v2:writer:noInputFile');
+            testCase.verifyError(@() ndi.v2.writer.inputList('', struct('name', 'x.csv', 'sha256', 'abc')), ...
+                'ndi:v2:writer:badInput');
+            testCase.verifyError(@() ndi.v2.writer.inputList('', struct('path', f{1}, 'role', 'map')), ...
+                'ndi:v2:writer:badInput');
+            testCase.verifyError(@() ndi.v2.writer.inputList(f, []), 'ndi:v2:writer:badInput', ...
+                'InputFile is one path');
+        end
+
+        function testACommitsInputsAreReadInEveryShape(testCase)
+            % ndi.v2.writer.commitInputs reads the input list a commit log
+            % row holds (VH-Lab/DID-matlab#753) and the one-file form; it
+            % never reads data from `notes`, which is prose for people
+            a = repmat('a', 1, 64);
+            b = repmat('b', 1, 64);
+            row = struct('input_name', 'mice.csv', 'input_sha256', a, 'notes', '');
+            L = ndi.v2.writer.commitInputs(row);
+            testCase.verifyEqual(L, struct('name', 'mice.csv', 'sha256', a, 'path', '', 'copy', false));
+            row.inputs = struct('name', {'one', 'two', 'three'}, 'sha256', {a, b, a}, ...
+                'path', {'/p/1', '/p/2', '/p/3'}, 'copy', {false, false, true});
+            L = ndi.v2.writer.commitInputs(row);
+            testCase.verifyEqual({L.name}, {'one', 'two', 'three'}, 'a kept list wins');
+            testCase.verifyEqual({L.sha256}, {a, b, a});
+            testCase.verifyEqual({L.path}, {'/p/1', '/p/2', '/p/3'});
+            testCase.verifyEqual([L.copy], [false false true]);
+            row = struct('input_name', '', 'input_sha256', '', 'notes', ...
+                ['{"inputs":[{"name":"map.tsv","sha256":"' b '","path":"/x/map.tsv","copy":false}]}']);
+            testCase.verifyEmpty(ndi.v2.writer.commitInputs(row), ...
+                'notes are never read as data, even when they look like an input list');
+        end
+
         function testAGivenCanonicalNumberMustAgreeWithItsSource(testCase)
             % ndi.v2.writer.canonicalAgreement: relative 1e-9, two NaNs
             % agree, another column or another size disagrees

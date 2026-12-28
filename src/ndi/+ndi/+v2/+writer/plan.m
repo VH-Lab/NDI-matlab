@@ -282,7 +282,7 @@ end
 function r = blankRow()
 % one row of the plan, every field present
 r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
-    'reason', '', 'file', '', 'format', '', 'formatTerm', [], 'data', [], 'levels', [], ...
+    'reason', '', 'file', '', 'fileColumn', '', 'format', '', 'formatTerm', [], 'data', [], 'levels', [], ...
     'givenId', '', 'refused', false, ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
@@ -395,6 +395,7 @@ for r = 1:n
     st.R(i).refused = false;
     st.R(i).reason = '';
     st.R(i).file = '';
+    st.R(i).fileColumn = '';
     st.R(i).format = '';
     st.R(i).formatTerm = [];
     st.R(i).data = [];
@@ -425,8 +426,19 @@ for r = 1:n
                 st.R(i).label = v;
             case '@reason'
                 st.R(i).reason = v;
-            case '@file'
+            case {'@file', '@location'}
+                % @location: the file is recorded where it is, not copied
+                % ([a file row can leave the file in place], Jess Haley,
+                % 2026-12-27); a row gives one of the two
+                if ~isempty(st.R(i).fileColumn)
+                    st = refuse(st, i, 'main', col.path, v, 'file and location', ...
+                        ['This row gives both @file and @location; a row attaches its file ' ...
+                         'one way: copied into the database (@file) or recorded where it is ' ...
+                         '(@location).']);
+                    continue;
+                end
                 st.R(i).file = v;
+                st.R(i).fileColumn = col.path;
             case '@format'
                 st.R(i).format = v;
             case '@data'
@@ -627,7 +639,8 @@ end
 [fields, st] = deriveCanonical(st, i, spec, fields);
 if ~isempty(st.R(i).file)
     % the row's value is in the attached file ([a row attaches a file with
-    % an @file column]): checked, and `external` set, before the build
+    % an @file column]; by location with @location, [a file row can leave
+    % the file in place]): checked, and `external` set, before the build
     [st, fields] = fileValue(st, i, spec, fields);
     if st.R(i).refused
         return;
@@ -1566,8 +1579,9 @@ end
 
 function [st, fields] = fileValue(st, i, spec, fields)
 f = st.R(i).file;
+fc = st.R(i).fileColumn;   % '@file' or '@location'
 if ~strcmp(spec.kind, 'statement')
-    st = refuse(st, i, 'main', '@file', f, 'wrong kind', ...
+    st = refuse(st, i, 'main', fc, f, 'wrong kind', ...
         'Only a statement row attaches a file (its data body).');
     return;
 end
@@ -1579,10 +1593,15 @@ if strcmp(st.opts.Mode, 'retract')
     return;
 end
 if exist(f, 'file') ~= 2
-    st = refuse(st, i, 'main', '@file', f, 'missing file', sprintf( ...
+    st = refuse(st, i, 'main', fc, f, 'missing file', sprintf( ...
         ['There is no file %s. The attached file must exist when the call runs; ' ...
          'nothing is committed.'], f));
     return;
+end
+if strcmp(fc, '@location')
+    % recorded where it is, so the body holds the full path: a relative
+    % path is taken from the current folder (Builder's choice)
+    st.R(i).file = absolutePath(f);
 end
 if isempty(strtrim(char(st.R(i).format)))
     st = refuse(st, i, 'main', '@format', '', 'missing format', ...
@@ -1606,7 +1625,7 @@ if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fi
     st = refuse(st, i, 'main', spec.valueCell, fields.(spec.valueCell), 'value and file', sprintf( ...
         ['This row gives its value inline (%s) and attaches a file. A value in a data ' ...
          'body writes no value cell (rules value_inline_or_body and one_kind_cell): ' ...
-         'leave the %s columns blank, or drop @file.'], spec.valueCell, spec.valueCell));
+         'leave the %s columns blank, or drop %s.'], spec.valueCell, spec.valueCell, fc));
     return;
 end
 fields.external = true;
@@ -1614,6 +1633,14 @@ end
 
 function tf = blankValue(v)
 tf = isempty(v) || (isstruct(v) && all(cellfun(@(f) blankValue(v.(f)), fieldnames(v))));
+end
+
+function p = absolutePath(p)
+% P as a full path: unchanged when it is one already, else under pwd
+p = char(p);
+if isempty(regexp(p, '^([\\/]|[A-Za-z]:[\\/])', 'once'))
+    p = fullfile(pwd, p);
+end
 end
 
 function st = attachFileBody(st, i, spec, body)
@@ -1626,11 +1653,11 @@ for k = 1:numel(plans)
     bodyId = ndi.v2.writer.mintId(pl.class, ndi.v2.writer.canonicalJson( ...
         struct('owner', body.id, 'role', pl.role)));
     opt = struct('class', pl.class, 'file', pl.file, 'format', pl.format, ...
-        'uid', st.ctx.fileUid(pl.file), 'owner', body.id);
+        'uid', st.ctx.fileUid(pl.file), 'owner', body.id, 'ingest', pl.ingest);
     [b, code, msg] = st.ctx.build(spec, struct(), cell(0, 3), bodyId, st.ctx.now, opt, ...
         ndi.v2.writer.stagedBindings('scope', st));
     if ~isempty(code)
-        st = refuse(st, i, 'main', '@file', pl.file, 'invalid', msg);
+        st = refuse(st, i, 'main', st.R(i).fileColumn, pl.file, 'invalid', msg);
         return;
     end
     stored = [];
@@ -1640,21 +1667,26 @@ for k = 1:numel(plans)
             'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
     end
     st.R(i).extra{end+1} = struct('id', bodyId, 'body', b, 'stored', stored, 'class', pl.class, ...
-        'path', '@file', 'value', st.R(i).file);
+        'path', st.R(i).fileColumn, 'value', st.R(i).file);
 end
 end
 
 function plans = fileBodyPlans(st, i)
 % The bodies a row's @file writes: one struct per body (`role`, `class`,
-% `file`, `format`); the role is part of the body's minted id.
+% `file`, `format`, `ingest`); the role is part of the body's minted id.
 %
-% One opaque_body, role 'body', holding the file as given. A pyramid
+% One opaque_body, role 'body', holding the file as given: copied into the
+% database (`ingest` true, @file) or recorded where it is (`ingest` false,
+% @location: [a file row can leave the file in place], Jess Haley,
+% 2026-12-27, as ndi.setup.V2.attachFile 'Ingest', false). The role, and so
+% the body's id, is the same either way: moving a file between the two
+% columns is a new version of the same body. A pyramid
 % ([pyramids are a data-body option], Jess Haley, 2026-12-21) is a set of
 % sampled bodies, and an @file is never sampled ([an @file column writes an
 % opaque body], Jess Haley, 2026-12-22), so the pyramid option is on the
 % sampled body an @data array writes (attachDataBodies, below).
 plans = struct('role', 'body', 'class', 'opaque_body', 'file', st.R(i).file, ...
-    'format', st.R(i).formatTerm);
+    'format', st.R(i).formatTerm, 'ingest', ~strcmp(st.R(i).fileColumn, '@location'));
 end
 
 % ---- @data and its pyramid ---------------------------------------------
@@ -1698,7 +1730,8 @@ if ~strcmp(spec.kind, 'statement')
 end
 if ~isempty(st.R(i).file)
     st = refuse(st, i, 'main', '@data', '', 'file and data', ...
-        'This row gives both @file and @data; a statement''s value is one or the other.');
+        sprintf('This row gives both %s and @data; a statement''s value is one or the other.', ...
+        st.R(i).fileColumn));
     return;
 end
 if strcmp(st.opts.Mode, 'retract')
@@ -2658,7 +2691,16 @@ if isfield(x, 'files') && isstruct(x.files) && isfield(x.files, 'file_info')
         end
         if isfield(e, 'locations')
             L = e.locations;
-            for drop = {'location', 'delete_original', 'parameters'}
+            % where an INGESTED file was copied from is not content (the
+            % bytes are, by uid); where a file recorded by location is,
+            % is: it is where the database reads it ([a file row can leave
+            % the file in place]), so a moved file is a new version
+            drops = {'location', 'delete_original', 'parameters'};
+            if isstruct(L) && isscalar(L) && isfield(L, 'ingest') && ~isempty(L.ingest) ...
+                    && ~logical(L.ingest(1))
+                drops = {'delete_original', 'parameters'};
+            end
+            for drop = drops
                 if isstruct(L) && isfield(L, drop{1})
                     L = rmfield(L, drop{1});
                 end
@@ -2851,7 +2893,7 @@ for i = 1:numel(st.R)
             docCounts = countDoc(docCounts, spec.className);
         case 'new version'
             if ~isempty(r.body) && ~(isfield(r, 'changed') && ~isempty(r.changed) && ...
-                    all(ismember({r.changed.path}, {'@file', '@data', '@participation', '@placement'})))
+                    all(ismember({r.changed.path}, {'@file', '@location', '@data', '@participation', '@placement'})))
                 writes.updates(end+1) = struct('doc', r.body, 'BasedOn', r.basedOn, ...
                     'Reason', r.reason, 'By', by);
                 docs{end+1} = r.id; %#ok<AGROW>

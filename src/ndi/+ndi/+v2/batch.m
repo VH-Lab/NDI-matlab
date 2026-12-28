@@ -17,7 +17,8 @@ function report = batch(where, rows, varargin)
 %   local_identifier (an organism and its species assertion together).
 %
 %   Options: 'Mode', 'Reason', 'By', 'StagedTerms', 'KeepDependents',
-%   'Preview', 'InputFile', as ndi.v2.writer.run.
+%   'Preview', 'InputFile', 'Inputs' (every input file of the write: its
+%   provenance), as ndi.v2.writer.run.
 %
 %   REPORT (data; its look is mockups to Jess Haley): denominators first,
 %   then outcomes, per_row, refusals, staged_terms, documents, committed.

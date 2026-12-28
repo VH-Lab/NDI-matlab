@@ -923,7 +923,7 @@ classdef entity
             % `session` column writes its isPartOf that session), all or
             % nothing.
             % 'Mode' update (default), create or retract; 'Reason', 'By',
-            % 'StagedTerms', 'Sheets', 'Type', 'InputFile': see
+            % 'StagedTerms', 'Sheets', 'Type', 'InputFile', 'Inputs': see
             % ndi.v2.writer.run and ndi.v2.writer.part. REPORT: see
             % ndi.v2.writer.plan.
             report = ndi.v2.writer.call('entity', 'create', where, rows, varargin{:});
