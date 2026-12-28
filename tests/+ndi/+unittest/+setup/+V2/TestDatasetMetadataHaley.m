@@ -212,8 +212,8 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             ing = kp.depends_on(strcmp({kp.depends_on.name}, 'ingredient_id'));
             testCase.verifyEqual(sort({ing.document_id}), sort({ids('kh2po4_1m'), ids('k2hpo4_1m')}), ...
                 'the buffer is the 1 M dibasic titrated into the 1 M monobasic');
-            testCase.verifyEqual(ndi.v2.valueCell(sc, 'formulation').type.node, 'EMPTY:0000266');
-            testCase.verifyEqual(ndi.v2.valueCell(sc, 'formulation').type.name, 'S medium');
+            testCase.verifyEqual(formulationType(testCase, sc).node, 'EMPTY:0000266');
+            testCase.verifyEqual(formulationType(testCase, sc).name, 'S medium');
         end
 
         function testChemicalsAndFormulationTypesCarryTheirNodes(testCase)
@@ -233,11 +233,11 @@ classdef TestDatasetMetadataHaley < matlab.unittest.TestCase
             form = docs(strcmp(classes, 'formulation'));
             testCase.verifyNumElements(form, numel(testCase.Spec.formulations));
             for k = 1:numel(form)
-                t = ndi.v2.valueCell(form{k}, 'formulation').type;
+                t = formulationType(testCase, form{k});
                 testCase.verifyNotEmpty(t.node, sprintf('formulation type %s has no node', t.name));
             end
             lb = byId(testCase.Result.ids('lb'));
-            testCase.verifyEqual(ndi.v2.valueCell(lb, 'formulation').type.node, 'MCO:0000030');
+            testCase.verifyEqual(formulationType(testCase, lb).node, 'MCO:0000030');
         end
 
         function testEveryAuthorRoleHasItsCreditNode(testCase)
@@ -456,4 +456,16 @@ arguments
     r (1,1) struct
 end
 id = r.depends_on(strcmp({r.depends_on.name}, 'parent_id')).document_id;
+end
+
+function t = formulationType(testCase, d)
+% a formulation's type under either name: `type`, or `formulation_type` once
+% did-schema renames it ([three renames finished], Decided by Jess Haley,
+% 2026-12-28, did-schema did_v2_go_forward_class_audit.md); it must be there
+% under one of them, and under the one the loaded schema declares
+c = ndi.v2.valueCell(d, 'formulation');
+[t, name] = did2.schema.slotOf(c, 'formulation', 'type');
+testCase.assertNotEmpty(name, 'the formulation has no type under either name');
+testCase.verifyEqual(name, did2.schema.slotName('formulation', 'type', ...
+    did2.build.cellSlotNames('formulation')), 'written under the name the schema declares');
 end

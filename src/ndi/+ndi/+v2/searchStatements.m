@@ -397,8 +397,11 @@ ents = ndi.entity.fetchMany(container, ids);
 for i = 1:numel(ents)
     e = ents{i};
     t = ndi.v2.valueCell(e.document_properties(), 'formulation', struct());
+    % the formulation's type under either name: `formulation_type`, else
+    % `type` (Decided by Jess Haley, 2026-12-28 [three renames finished],
+    % did-schema did_v2_go_forward_class_audit.md; did2.schema.slotOf)
     ty = [];
-    if isstruct(t) && isfield(t, 'type'), ty = t.type; end
+    if isstruct(t), ty = did2.schema.slotOf(t, 'formulation', 'type', []); end
     forms(e.document_id) = any(cellfun(@(p) ischar(p) && ...
         (ndi.v2.matchTerm(struct('name', e.name, 'node', ''), p) || ndi.v2.matchTerm(ty, p)), patterns));
 end

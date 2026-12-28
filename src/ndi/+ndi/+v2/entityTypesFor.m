@@ -13,8 +13,12 @@ function types = entityTypesFor(className, schemaPath)
 %   the schema retires (web_resource, did-schema #88) or adds is followed
 %   without a change here: a `subject` is every registered type that is not
 %   one of the class names above (nor protocol), and any other class maps to
-%   its own name only when that name is registered. A schema whose registry
-%   has no `entity_type_bindings` uses the list NDI hard-coded until then:
+%   its own name only when that name is registered. Each row is named by
+%   NDI's handle for its node, else by its `handle` column (Decided by Jess
+%   Haley, 2026-12-27 [one consistency batch], the 2026-12-27 v2 schema
+%   review's D1; ndi.v2.bindingRowHandle), else by its stored `type`. A
+%   schema whose registry has no `entity_type_bindings` uses the list NDI
+%   hard-coded until then:
 %   organism, culture, tissue, cell, group, device, material for a subject,
 %   and the class names above plus protocol. Read once per file (path, date
 %   and size); `clear ndi.v2.entityTypesFor` drops it.
@@ -88,14 +92,17 @@ try
         if isstruct(rows), rows = num2cell(rows); end
         for k = 1:numel(rows)
             r = rows{k};
-            if isstruct(r) && isfield(r, 'type') && (ischar(r.type) || isstring(r.type))
+            hasType = isstruct(r) && isfield(r, 'type') && (ischar(r.type) || isstring(r.type));
+            hasHandle = isstruct(r) && isfield(r, 'handle') && (ischar(r.handle) || isstring(r.handle)) ...
+                && ~isempty(strtrim(char(r.handle)));
+            if hasType || hasHandle
                 % NDI's handle, by the row's node (Jess Haley 2026-10-22
                 % [vocabulary nodes] L2): 'dataset' even once the registry
-                % stores the ontology label
-                node = '';
-                if isfield(r, 'node') && (ischar(r.node) || isstring(r.node)), node = char(r.node); end
-                types{end+1} = char(ndi.v2.vocabHandle('entity_type', ...
-                    struct('node', node, 'name', char(r.type)), schemaPath)); %#ok<AGROW>
+                % stores the ontology label; else by the row's `handle`
+                % column where it has one ([one consistency batch] D1,
+                % Jess Haley 2026-12-27), else by its stored name
+                % (ndi.v2.bindingRowHandle)
+                types{end+1} = ndi.v2.bindingRowHandle('entity_type', r, schemaPath); %#ok<AGROW>
             end
         end
     end

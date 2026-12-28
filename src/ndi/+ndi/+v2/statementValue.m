@@ -56,6 +56,12 @@ if iscell(raw)
     raw = raw{1};
 end
 if isstruct(raw) && numel(raw) ~= 1, return; end
+if strcmp(c, 'label') && isstruct(raw) && isfield(raw, 'label') && ~isfield(raw, 'name')
+    % a label cell under its new name ([three renames finished], Decided by
+    % Jess Haley, 2026-12-28: label.name -> label.label) reads as the
+    % {name} cell it was before
+    raw = struct('name', did2.schema.slotOf(raw, 'label', 'name', ''));
+end
 if any(strcmp(c, {'datetime', 'date'})) && isstruct(raw) ...
         && (isfield(raw, 'datetime') || isfield(raw, 'instant'))
     % either date leaf ([the date leaf becomes datetime], Jess Haley,

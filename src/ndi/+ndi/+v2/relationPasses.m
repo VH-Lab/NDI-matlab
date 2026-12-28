@@ -69,8 +69,10 @@ try
         end
         % NDI's handle for the row's relation, by its node (Jess Haley
         % 2026-10-22 [vocabulary nodes] L1), so P names 'part_of' whether the
-        % registry stores 'part_of' or the ontology label 'part of'
-        names{end+1} = char(ndi.v2.vocabHandle('relation', r.relation, schemaPath)); %#ok<AGROW>
+        % registry stores 'part_of' or the ontology label 'part of'; else by
+        % the row's `handle` column where it has one ([one consistency
+        % batch] D1, Jess Haley 2026-12-27; ndi.v2.bindingRowHandle)
+        names{end+1} = ndi.v2.bindingRowHandle('relation', r, schemaPath); %#ok<AGROW>
         v = '';
         if isfield(r, 'passes') && (ischar(r.passes) || isstring(r.passes))
             v = char(r.passes);

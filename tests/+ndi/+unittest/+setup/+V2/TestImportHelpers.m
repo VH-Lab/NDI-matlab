@@ -160,8 +160,15 @@ classdef TestImportHelpers < matlab.unittest.TestCase
                 v = ndi.v2.blockStruct(d, 'time_reference').value;
                 testCase.verifyEqual(v.start.datetime, '2026-01-05T10:00', ...
                     'a source text that is not ISO: the reading is T0 in Format');
-                testCase.verifyEqual(v.start.source_value, '5 Jan 2026 10:00', ...
-                    'and the source text is kept beside it');
+                % the source text is `source_value`, or `source_text` once
+                % did-schema renames it ([three renames finished], Jess
+                % Haley, 2026-12-28): read under either name, and written
+                % under the name the loaded schema declares
+                testCase.verifyEqual(did2.schema.slotOf(v.start, 'datetime', 'source_value'), ...
+                    '5 Jan 2026 10:00', 'and the source text is kept beside it');
+                testCase.verifyTrue(isfield(v.start, did2.schema.slotName('datetime', 'source_value', ...
+                    did2.build.timeSlots('datetime'))), ...
+                    'the source text is written under the name the schema declares');
                 return;
             end
             j = jsonencode(d);
