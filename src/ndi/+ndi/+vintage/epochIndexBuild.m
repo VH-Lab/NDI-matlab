@@ -11,8 +11,9 @@ function report = epochIndexBuild(root)
 %   ndi.daq.system/buildepochtable reads of them, without opening any
 %   epoch on disk), and they store the rows they compute; a stated rig's
 %   navigator also walks for the epochs the database holds besides those
-%   its manifests list (ndi.file.navigator/databaseHeldEpochs,
-%   ndi.vintage.heldEpochs), whose answer is a row too. Dropping and rebuilding gives the same rows: they
+%   its manifests list (ndi.vintage.heldEpochs with 'PlanOnly', the walk
+%   ndi.file.navigator/databaseHeldEpochs asks for), whose answer is a row
+%   too; no file is read and no probe map is built for it here. Dropping and rebuilding gives the same rows: they
 %   are computed only from the documents. REPORT says what was done,
 %   denominator first (sessions, systems, epochs, rows).
 %
@@ -98,14 +99,16 @@ for i = 1:numel(sids)
         E = ndi.vintage.ingestedEpochs(S, docs, cls);
         % a stated rig's navigator: the epochs the database holds besides
         % those the manifests list, the walk ndi.file.navigator/
-        % selectfilegroups asks for with the same ids left out
-        % (ndi.vintage.heldEpochs keeps its answer in the index)
-        if isa(nav, 'ndi.file.navigator')
+        % selectfilegroups asks for with the same ids left out. Only the
+        % walk's answer is kept here ('PlanOnly'): no file is read or
+        % staged and no probe map is built until a navigator asks.
+        if isa(nav, 'ndi.file.navigator') && ~isempty(nav.acquisitionSystemId())
             ingestedIds = {};
             if ~isempty(E)
                 ingestedIds = {E.epoch_id};
             end
-            nav.databaseHeldEpochs(ingestedIds);
+            ndi.vintage.heldEpochs(S, nav.acquisitionSystemId(), cls, ...
+                'ExcludeEpochIds', ingestedIds, 'PlanOnly', true);
         end
         if isa(dev, 'ndi.daq.system.mfdaq') || isa(dev, 'ndi.daq.system.image')
             ids = {};

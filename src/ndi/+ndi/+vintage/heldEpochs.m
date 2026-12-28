@@ -95,6 +95,13 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %   keeps for DEVICEID and these EXCLUDEEPOCHIDS is read instead of the
 %   walk, and a walk's answer is kept (see THE WALK'S ANSWER IS KEPT below).
 %
+%   H = ndi.vintage.heldEpochs(..., 'PlanOnly', true) only walks (or reads
+%   the kept answer) and keeps the answer in the index; it reads no file,
+%   stages nothing, builds no probe map, and H is empty.
+%   ndi.vintage.epochIndexBuild calls it so after migration or import: the
+%   index keeps which epochs are held, and the files and probe maps are
+%   read when a navigator asks for them.
+%
 %   On a session that is not on a v2 database, or with DEVICEID '', H is
 %   empty.
 %
@@ -108,6 +115,7 @@ arguments
     options.ExcludeEpochIds = {}
     options.StageRoot (1,:) char = defaultStageRoot()
     options.UseIndex (1,1) logical = true
+    options.PlanOnly (1,1) logical = false
 end
 
 H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, 'probemap', {}, ...
@@ -154,7 +162,7 @@ if ~isa(docs, 'containers.Map')
             {struct('iv', ROW_VERSION, 'epochs', plan)}, {deps});
     end
 end
-if isempty(plan)
+if isempty(plan) || options.PlanOnly
     return;
 end
 
