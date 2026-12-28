@@ -2181,9 +2181,13 @@ t = struct('node', 'STATO:0000039', 'name', 'statistic');
 end
 
 function t = envelopeTerms()
-% [the pyramid reduction terms]: "the envelope keeps minimum from STATO and
-% maximum from NCIT"; position 0 is the minimum, 1 the maximum
-t = struct('node', {'STATO:0000150', 'NCIT:C25564'}, 'name', {'minimum observed value', 'Maximum'});
+% position 0 is the minimum, 1 the maximum. [one term for maximum]
+% (Decided by Jess Haley, 2026-12-27, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1502):
+% both from STATO, minimum observed value and maximum observed value (it
+% revisits [the pyramid reduction terms], "the envelope keeps minimum from
+% STATO and maximum from NCIT", which wrote NCIT:C25564 'Maximum')
+t = struct('node', {'STATO:0000150', 'STATO:0000151'}, 'name', {'minimum observed value', 'maximum observed value'});
 end
 
 function [dims, covs, why] = levelAxes(d, lv)
