@@ -1943,7 +1943,11 @@ function body = makeStimulatorElement(stimId, subjId)
 body = struct();
 body.document_class = struct('class_name', 'element', 'class_version', '1.0.0', ...
     'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
-body.depends_on = struct('name', {'subject_id'}, 'value', {subjId});
+% depends_on as ndi.element/newdocument writes it, in NDI's element.json
+% template order: underlying_element_id ('' for a direct element or probe),
+% then subject_id. ndi.element opens a document only with both (it reads
+% dependency_value('underlying_element_id')).
+body.depends_on = struct('name', {'underlying_element_id', 'subject_id'}, 'value', {'', subjId});
 body.base = struct('id', stimId, 'session_id', session(), ...
     'name', '', 'datestamp', datestamp());
 body.element = struct('ndi_element_class', 'ndi.probe.timeseries.stimulator', 'name', 'stim', ...
@@ -1996,7 +2000,11 @@ function body = makeRecordingElement(elemId, subjId)
 body = struct();
 body.document_class = struct('class_name', 'element', 'class_version', '1.0.0', ...
     'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
-body.depends_on = struct('name', {'subject_id'}, 'value', {subjId});
+% depends_on as ndi.element/newdocument writes it, in NDI's element.json
+% template order: underlying_element_id ('' for a direct element or probe),
+% then subject_id. ndi.element opens a document only with both (it reads
+% dependency_value('underlying_element_id')).
+body.depends_on = struct('name', {'underlying_element_id', 'subject_id'}, 'value', {'', subjId});
 body.base = struct('id', elemId, 'session_id', session(), ...
     'name', '', 'datestamp', datestamp());
 body.element = struct('ndi_element_class', 'ndi.element', 'name', 'ctx', ...
