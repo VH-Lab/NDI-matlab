@@ -1732,6 +1732,10 @@
    "local_identifier": "camera1",
    "name": "Camera 1",
    "product": "camera",
+   "device_kind": {
+    "node": "OBI:0001048",
+    "name": "digital camera"
+   },
    "description": "Behaviour camera (1 of 2; experimentInfo `camera`)."
   },
   {
@@ -1739,6 +1743,10 @@
    "local_identifier": "camera2",
    "name": "Camera 2",
    "product": "camera",
+   "device_kind": {
+    "node": "OBI:0001048",
+    "name": "digital camera"
+   },
    "description": "Behaviour camera (2 of 2; experimentInfo `camera`)."
   },
   {
@@ -1746,6 +1754,10 @@
    "local_identifier": "axiozoom1",
    "name": "Axio Zoom.V16",
    "product": "axio_zoom",
+   "device_kind": {
+    "node": "OBI:0400169",
+    "name": "microscope"
+   },
    "description": "Fluorescence stereo microscope used for the E. coli lawn imaging."
   },
   {

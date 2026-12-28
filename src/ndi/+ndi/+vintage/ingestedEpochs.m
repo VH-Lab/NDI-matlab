@@ -147,14 +147,15 @@ function [E, report] = ingestedEpochs(ndi_session_obj, docs, probemapClass, opti
 %   A ROW WHOSE ELEMENT HAS NO TYPE IS TYPED BY ITS STATEMENT'S METHOD, OR
 %   LEFT OUT AND REPORTED. A row's type is the element's own
 %   (ndi.vintage.elementFields: its `element type` assertion, or its device
-%   kind and recording mode). An element that states neither -- the Haley
-%   v2 import's cameras and microscope, dataset-level entities of type
-%   device that are each recording's instrument and rig device, with no
-%   device-kind assertion (VH-Lab/NDI-matlab#1521) -- takes the type the
-%   recording statement's `method` names (ndi.vintage.imagingProbeType),
-%   which is where that import keeps it (its decision #51: "the statement's
-%   `method` as the probe type") and where ndi.file.navigator.bodies reads
-%   it, so both give one recording the same type. A row with no type from
+%   kind and recording mode). An element they give no type -- one with no
+%   device kind (the Haley v2 import's instruments before its decision #161,
+%   VH-Lab/NDI-matlab#1521), or a shared kind whose recordings have more
+%   than one mode (the Haley microscope's fluorescence and brightfield
+%   images) -- takes the type its row's recording statement's `method`
+%   names (ndi.vintage.imagingProbeType), where the Haley import keeps it
+%   (its decision #51: "the statement's `method` as the probe type") and
+%   where ndi.file.navigator.bodies reads it, so both give one recording
+%   the same type. A row with no type from
 %   either (a wiring row has no statement) would be rejected by
 %   ndi.epoch.epochprobemap_daqsystem ("Error in type field"); it is not
 %   built, and is counted and reported as above, its reason 'no type'.

@@ -1395,7 +1395,10 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(sort({et.epoch_id}), ...
                 {'ecoli_image0001', 'ecoli_image0002', 'ecoli_image0003', 'ecoli_image0009'});
             e2 = et(strcmp({et.epoch_id}, 'ecoli_image0002'));
-            testCase.verifyEqual(e2.epochprobemap.type, 'wide-field-imaging');
+            % fluorescence microscopy (NCIT:C16856) is one-photon-imaging
+            % (decision #161, Jess Haley, 2026-12-28, "yes to both"; it was
+            % wide-field-imaging, #49)
+            testCase.verifyEqual(e2.epochprobemap.type, 'one-photon-imaging');
             % the brightfield image: the same microscope, its method brightfield
             % microscopy (decisions #97, #103), so NDI rebuilds it as a
             % brightfield probe
@@ -1977,15 +1980,18 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % VH-Lab/NDI-matlab#1521: with the instruments written (stage 2,
             % `metadata`) each recording's instrument and rig device is the
             % dataset-level camera or microscope, an entity of type device
-            % that states no element type and no device kind. The import
+            % that stated no element type and no device kind. The import
             % writes no ingestion manifest, so every epoch is database-held
             % (#1511), and reading its probe map (ndi.vintage.heldEpochs ->
             % ingestedEpochs) built a row with an empty type, which
             % ndi.epoch.epochprobemap_daqsystem rejects ("Error in type
-            % field"). The row's type is the one the recording statement's
-            % method names (decision #51), as ndi.file.navigator.bodies
-            % reads it: every held epoch of every rig reads one row, typed,
-            % and none is left out.
+            % field"). Each instrument now states its device kind (decision
+            % #161: the cameras digital cameras, the Axio Zoom a microscope),
+            % and NDI rebuilds the type from the kind and the recording's
+            % method; where the element's recordings leave it ambiguous (the
+            % microscope's two methods) the row takes the type its own
+            % statement's method names (decision #51). Every held epoch of
+            % every rig reads one row, typed, and none is left out.
             out = fullfile(testCase.Root, ['haley_V2_held_' char(ndi.ido.unique_id())]);
             result = ndi.setup.conv.haley.import_V2(testCase.Root, ...
                 'Stages', ["sessions", "subjects", "acquisition", "relations", "metadata", ...
@@ -1996,14 +2002,22 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             ds = ndi.dataset.dir(result.dataset.path);
             [refs, ids] = ds.session_list();
             testCase.assertEqual(sort(refs), {'concentration_0001', 'ecoli_0001'});
+            % each imaging instrument's device kind (decision #161): an
+            % "Equipment Type" assertion, two digital cameras and a microscope
+            kinds = ds.database_search(ndi.v2.statementQuery('assertion', 'term') & ...
+                ndi.v2.fieldQuery({'statement', 'variable.node'}, 'exact_string', 'NCIT:C178920'));
+            kindNodes = sort(cellfun(@(d) char(ndi.v2.valueCell(d.document_properties, 'term').node), kinds, ...
+                'UniformOutput', false));
+            testCase.verifyEqual(reshape(kindNodes, 1, []), {'OBI:0001048', 'OBI:0001048', 'OBI:0400169'});
             % the probe types, written out from the import's decisions: the
             % cameras' videos are brightfield imaging or oblique
             % illumination imaging (#108), both NDI's brightfield-imaging;
-            % the microscope's fluorescence images are wide-field-imaging and
-            % its one brightfield microscopy image (#97, #103) brightfield-imaging
+            % the microscope's fluorescence images are one-photon-imaging
+            % (#161) and its one brightfield microscopy image (#97, #103)
+            % brightfield-imaging
             expected = struct( ...
                 'concentration_0001', struct('epochs', 6, 'types', {{'brightfield-imaging'}}), ...
-                'ecoli_0001', struct('epochs', 4, 'types', {{'brightfield-imaging', 'wide-field-imaging'}}));
+                'ecoli_0001', struct('epochs', 4, 'types', {{'brightfield-imaging', 'one-photon-imaging'}}));
             stage = fullfile(testCase.Root, ['held_stage_' char(ndi.ido.unique_id())]);
             for s = 1:numel(refs)
                 S = ds.open_session(ids{s});

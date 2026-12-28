@@ -25,6 +25,14 @@ function elementType = elementTypeOfKindAndMode(kindNode, modeNode)
 %     NCIT fluorescence microscopy], [element types batch 2]: the imaging
 %     modes below.
 %
+%   The Haley v2 import's instruments (ndi.setup.conv.haley
+%   import_V2_decisions.md #161, Jess Haley, 2026-12-28, "yes to both"): a
+%   camera (OBI:0001048 "digital camera") filming brightfield imaging
+%   (EMPTY:0000300) or oblique illumination imaging (EMPTY:0000348), and a
+%   microscope taking a brightfield microscopy image (NCIT:C19827), are
+%   brightfield-imaging; the microscope's fluorescence microscopy
+%   (NCIT:C16856) is one-photon-imaging, as above.
+%
 %   Each (kind, mode) pair names exactly one type of NDI's
 %   probetype2object.json: a sharp electrode in voltage clamp is `sharp-Im`,
 %   the one registered sharp voltage-clamp type (DID-matlab also writes
@@ -57,7 +65,10 @@ types = {
     'wide-field-imaging',  'OBI:0400169',    'OBI:0002437'    % widefield microscopy assay
     'two-photon-imaging',  'OBI:0400169',    'FBbi:00000254'  % two-photon laser scanning microscopy
     'one-photon-imaging',  'OBI:0400169',    'NCIT:C16856'    % Fluorescence Microscopy
-    'brightfield-imaging', 'OBI:0400169',    'EMPTY:0000300'};% brightfield imaging
+    'brightfield-imaging', 'OBI:0400169',    'EMPTY:0000300'  % brightfield imaging
+    'brightfield-imaging', 'OBI:0400169',    'NCIT:C19827'    % Brightfield Microscopy
+    'brightfield-imaging', 'OBI:0001048',    'EMPTY:0000300'  % digital camera: brightfield imaging
+    'brightfield-imaging', 'OBI:0001048',    'EMPTY:0000348'};% digital camera: oblique illumination imaging
 hit = false(size(types, 1), 1);
 for k = 1:size(types, 1)
     hit(k) = sameCurie(types{k, 2}, kind) && sameCurie(types{k, 3}, mode);

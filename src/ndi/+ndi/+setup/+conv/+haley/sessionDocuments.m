@@ -51,7 +51,7 @@ function out = sessionDocuments(dataParentDir, session, S, R, options)
 %                             the term registry names it; the navigator maps
 %                             the node to the NDI probe type it rebuilds the
 %                             probe from (brightfield-imaging /
-%                             wide-field-imaging); a microscope image
+%                             one-photon-imaging, #161); a microscope image
 %                             whose R.contrast is `brightfield` is brightfield
 %                             imaging (decision #97); dimensions
 %                             Y-coordinate (NCIT:C44478) x X-coordinate
@@ -329,7 +329,7 @@ end
 function t = probeType(sys, contrast, kind)
 % The imaging method, its registered term (tenet T19, decision #102);
 % ndi.file.navigator.bodies maps its node to the NDI probe type
-% (brightfield-imaging / wide-field-imaging, ndi_common/probe/
+% (brightfield-imaging / one-photon-imaging, #161; ndi_common/probe/
 % probetype2object.json, both ndi.probe.image). A microscope image is
 % fluorescence microscopy unless its CONTRAST is `brightfield` (decision #97:
 % the E. coli brightfield images, beside the fluorescence images in
