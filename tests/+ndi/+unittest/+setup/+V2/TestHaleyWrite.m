@@ -1395,7 +1395,10 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(sort({et.epoch_id}), ...
                 {'ecoli_image0001', 'ecoli_image0002', 'ecoli_image0003', 'ecoli_image0009'});
             e2 = et(strcmp({et.epoch_id}, 'ecoli_image0002'));
-            testCase.verifyEqual(e2.epochprobemap.type, 'wide-field-imaging');
+            % fluorescence microscopy (NCIT:C16856) is one-photon-imaging
+            % (decision #161, Jess Haley, 2026-12-28, "yes to both"; it was
+            % wide-field-imaging, #49)
+            testCase.verifyEqual(e2.epochprobemap.type, 'one-photon-imaging');
             % the brightfield image: the same microscope, its method brightfield
             % microscopy (decisions #97, #103), so NDI rebuilds it as a
             % brightfield probe
@@ -1971,6 +1974,99 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 & T.node == "NCIT:C221750"), 'the recordings'' variable carries its node');
             testCase.verifyTrue(any(T.kind == "ontology"), 'species carry ontology nodes');
             testCase.verifyEqual(sum(T.kind == "ontology" & T.node == ""), 0);
+        end
+
+        function testEveryHeldEpochReadsItsProbeMap(testCase)
+            % VH-Lab/NDI-matlab#1521: with the instruments written (stage 2,
+            % `metadata`) each recording's instrument and rig device is the
+            % dataset-level camera or microscope, an entity of type device
+            % that stated no element type and no device kind. The import
+            % writes no ingestion manifest, so every epoch is database-held
+            % (#1511), and reading its probe map (ndi.vintage.heldEpochs ->
+            % ingestedEpochs) built a row with an empty type, which
+            % ndi.epoch.epochprobemap_daqsystem rejects ("Error in type
+            % field"). Each instrument now states its device kind (decision
+            % #161: the cameras digital cameras, the Axio Zoom a microscope),
+            % and NDI rebuilds the type from the kind and the recording's
+            % method; where the element's recordings leave it ambiguous (the
+            % microscope's two methods) the row takes the type its own
+            % statement's method names (decision #51). Every held epoch of
+            % every rig reads one row, typed, and none is left out.
+            out = fullfile(testCase.Root, ['haley_V2_held_' char(ndi.ido.unique_id())]);
+            result = ndi.setup.conv.haley.import_V2(testCase.Root, ...
+                'Stages', ["sessions", "subjects", "acquisition", "relations", "metadata", ...
+                "assertions", "dataset"], ...
+                'Sessions', ["concentration_0001", "ecoli_0001"], ...
+                'OutputRoot', out, 'Write', true, 'Overwrite', true, ...
+                'ReadVideos', false, 'SessionFolders', false);
+            ds = ndi.dataset.dir(result.dataset.path);
+            [refs, ids] = ds.session_list();
+            testCase.assertEqual(sort(refs), {'concentration_0001', 'ecoli_0001'});
+            % each imaging instrument's device kind (decision #161): an
+            % "Equipment Type" assertion, two digital cameras and a microscope
+            kinds = ds.database_search(ndi.v2.statementQuery('assertion', 'term') & ...
+                ndi.v2.fieldQuery({'statement', 'variable.node'}, 'exact_string', 'NCIT:C178920'));
+            kindNodes = sort(cellfun(@(d) char(ndi.v2.valueCell(d.document_properties, 'term').node), kinds, ...
+                'UniformOutput', false));
+            testCase.verifyEqual(reshape(kindNodes, 1, []), {'OBI:0001048', 'OBI:0001048', 'OBI:0400169'});
+            % the probe types, written out from the import's decisions: the
+            % cameras' videos are brightfield imaging or oblique
+            % illumination imaging (#108), both NDI's brightfield-imaging;
+            % the microscope's fluorescence images are one-photon-imaging
+            % (#161) and its one brightfield microscopy image (#97, #103)
+            % brightfield-imaging
+            expected = struct( ...
+                'concentration_0001', struct('epochs', 6, 'types', {{'brightfield-imaging'}}), ...
+                'ecoli_0001', struct('epochs', 4, 'types', {{'brightfield-imaging', 'one-photon-imaging'}}));
+            stage = fullfile(testCase.Root, ['held_stage_' char(ndi.ido.unique_id())]);
+            for s = 1:numel(refs)
+                S = ds.open_session(ids{s});
+                % the rig devices, as the recordings name them
+                obs = S.database_search(ndi.v2.isaQuery('observation'));
+                devices = {};
+                for k = 1:numel(obs)
+                    devices = [devices, ndi.v2.edgeIds(obs{k}.document_properties, ...
+                        'acquisition_system_id')]; %#ok<AGROW>
+                end
+                devices = unique(devices);
+                testCase.assertNotEmpty(devices, [refs{s} ': the recordings name their rig devices']);
+                epochIds = {};
+                types = {};
+                for d = 1:numel(devices)
+                    H = ndi.vintage.heldEpochs(S, devices{d}, 'ndi.epoch.epochprobemap_daqsystem', ...
+                        'StageRoot', stage);
+                    testCase.verifyNotEmpty(H, sprintf('%s: rig %s holds its epochs', refs{s}, devices{d}));
+                    for k = 1:numel(H)
+                        testCase.verifyNumElements(H(k).probemap, 1, ...
+                            sprintf('%s %s: one probe-map row (its recording)', refs{s}, H(k).epoch_id));
+                        if ~isempty(H(k).probemap)
+                            testCase.verifyNotEmpty(H(k).probemap(1).type, H(k).epoch_id);
+                            % the rig is named by its instrument's local
+                            % identifier, an NDI name: its `name` ('Camera 1')
+                            % has whitespace, which no devicestring may hold
+                            % (ndi.vintage.deviceName)
+                            testCase.verifyTrue(any(strcmp(H(k).probemap(1).devicestring, ...
+                                {'camera1', 'camera2', 'axiozoom1'})), ...
+                                sprintf('%s: devicestring %s', H(k).epoch_id, H(k).probemap(1).devicestring));
+                            types{end+1} = H(k).probemap(1).type; %#ok<AGROW>
+                        end
+                    end
+                    epochIds = [epochIds, {H.epoch_id}]; %#ok<AGROW>
+                    % the denominator and the rows left out, from the same read
+                    epochDocs = cellfun(@(x) oneDoc(S, x), {H.epoch_doc_id}, 'UniformOutput', false);
+                    [E, rep] = ndi.vintage.ingestedEpochs(S, epochDocs, 'ndi.epoch.epochprobemap_daqsystem', ...
+                        'PatternId', devices{d}, 'UseIndex', false);
+                    testCase.verifyNumElements(E, numel(H));
+                    testCase.verifyEqual(rep.rows_inspected, numel(H), ...
+                        sprintf('%s: one row inspected per held epoch of rig %s', refs{s}, devices{d}));
+                    testCase.verifyEqual(rep.rows_unplaced, 0, ...
+                        sprintf('%s: no row of rig %s left out', refs{s}, devices{d}));
+                end
+                want = expected.(refs{s});
+                testCase.verifyNumElements(unique(epochIds), want.epochs, ...
+                    [refs{s} ': every recording''s epoch is held']);
+                testCase.verifyEqual(unique(types), want.types, refs{s});
+            end
         end
 
         function testOccupiedFolderStopsTheRunFirst(testCase)
@@ -2584,4 +2680,11 @@ pc = docs(cellfun(@(d) ismember(d.document_class.class_name, ...
     {'position_calculation', 'length_calculation', 'score_calculation'}) ...
     && ismember(edge(d, 'entity_id'), patches) ...
     && ismember(ndi.v2.blockOf(d, 'statement', 'variable').name, {'position', 'radius', 'circularity'}), docs));
+end
+
+function d = oneDoc(S, id)
+% the one document of SESSION S with the id ID
+found = S.database_search(ndi.v2.idQuery('exact_string', id, ''));
+assert(isscalar(found), 'expected one document with id %s, found %d', id, numel(found));
+d = found{1};
 end

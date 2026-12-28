@@ -292,7 +292,7 @@ classdef bodies < ndi.file.navigator
             if isstruct(m) && isfield(m, 'node') && ~isempty(m.node)
                 % the method's term names the imaging method by its ontology
                 % label (tenet T19), so the NDI probe type comes from its node
-                type = probeTypeOfNode(char(m.node));
+                type = ndi.vintage.imagingProbeType(char(m.node));
             end
             if isempty(type) && isstruct(m) && isfield(m, 'name')
                 % a method with no known node names the probe type itself
@@ -309,22 +309,4 @@ classdef bodies < ndi.file.navigator
             pm = ndi.epoch.epochprobemap_daqsystem(sysName, 1, type, [sysName ':image1'], subject);
         end
     end
-end
-
-function type = probeTypeOfNode(node)
-% the NDI probe type (ndi_common/probe/probetype2object.json) of an imaging
-% method's node, '' when the node is not an imaging method this reader knows
-arguments
-    node (1,:) char
-end
-known = struct('key', {'empty:0000300', 'empty:0000348', 'ncit:C19827', 'ncit:C16856'}, ...
-    'type', {'brightfield-imaging', 'brightfield-imaging', 'brightfield-imaging', 'wide-field-imaging'});
-    % brightfield imaging; oblique illumination imaging (a camera image, as
-    % brightfield's); brightfield microscopy; fluorescence microscopy
-type = '';
-k = ndi.v2.curieKey(node);
-hit = strcmp({known.key}, k);
-if any(hit)
-    type = known(find(hit, 1)).type;
-end
 end

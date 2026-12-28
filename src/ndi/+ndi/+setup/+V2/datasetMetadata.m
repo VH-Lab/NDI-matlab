@@ -290,12 +290,16 @@ if ~strcmp(options.Studies, 'only')
 
     for e = entries(spec, 'instruments')
         i = e{1};
-        state = checkKnown(state, 'subject', i, {'local_identifier', 'name', 'description', 'product'});
+        state = checkKnown(state, 'subject', i, {'local_identifier', 'name', 'description', 'product', ...
+            'device_kind'});
         f = putIf(struct('local_identifier', i.local_identifier), 'notes', i, 'description');
         f = putIf(f, 'name', i, 'name');
         state = add(state, 'subject', i.key, f, struct(), '', 'device');
         if isfield(i, 'product')
             state = relate(state, i.key, i.product, 'instance_of', {'subject'}, {'product'});
+        end
+        if isfield(i, 'device_kind')
+            state = deviceKind(state, i.key, i.device_kind);
         end
     end
 
@@ -603,6 +607,31 @@ end
 state.docs = [state.docs, docs];
 state.ids(key) = did2.document.idOf(docs{1});
 state.kinds(key) = className;
+end
+
+function state = deviceKind(state, key, kind)
+% The instrument KEY's device kind: a term assertion about it, variable
+% NCIT:C178920 "Equipment Type" (ndi.vintage.equipmentTypeVariable), its
+% value KIND ({node, name}, a registered device kind), as DID-matlab's
+% did2.convert.elementDeviceKind writes it for a migrated probe and as
+% ndi.vintage.elementTypeOf reads it back: with the imaging method of the
+% instrument's recordings it rebuilds the NDI probe type
+% (ndi.vintage.elementTypeOfKindAndMode). ndi.setup.conv.haley
+% import_V2_decisions.md #161 (Jess Haley, 2026-12-28, "yes to both"): the
+% cameras are cameras, the Axio Zoom a microscope; did-schema
+% did_v2_go_forward_class_audit.md [element type is a device kind term],
+% [imaging probes are microscopes or carried], [equipment type is the
+% device kind list].
+arguments
+    state (1,1) struct
+    key
+    kind (1,1) struct
+end
+v = ndi.vintage.equipmentTypeVariable();
+variable = ndi.setup.V2.registeredTerm(v.node, v.name);
+value = ndi.setup.V2.registeredTerm(char(kind.node), char(getOr(kind, 'name', '')));
+state.docs{end+1} = did2.build.statement('assertion', state.ids(key), variable, value, ...
+    'ValueKind', 'term', 'SessionId', state.sid, 'Validate', state.validate);
 end
 
 function ids = storedIdentifiers(w)

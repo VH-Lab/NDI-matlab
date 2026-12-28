@@ -230,6 +230,42 @@ classdef TestElementTypeFromKind < matlab.unittest.TestCase
                 'wikidata:Q1952355', 'OBI:0002185'), '');
         end
 
+        function testHaleyInstrumentKindsAndModes(testCase)
+            % ndi.setup.conv.haley import_V2_decisions.md #161 (Jess Haley,
+            % 2026-12-28, "yes to both"): a camera's brightfield or oblique
+            % illumination video and a microscope's brightfield image are
+            % brightfield-imaging; the microscope's fluorescence image is
+            % one-photon-imaging
+            rows = {
+                'OBI:0001048', 'EMPTY:0000300', 'brightfield-imaging'
+                'OBI:0001048', 'EMPTY:0000348', 'brightfield-imaging'
+                'OBI:0400169', 'NCIT:C19827',   'brightfield-imaging'
+                'OBI:0400169', 'NCIT:C16856',   'one-photon-imaging'};
+            testCase.log(sprintf('DENOMINATOR: %d (kind, mode) pair(s)', size(rows, 1)));
+            for k = 1:size(rows, 1)
+                testCase.verifyEqual(ndi.vintage.elementTypeOfKindAndMode( ...
+                    rows{k, 1}, rows{k, 2}), rows{k, 3}, [rows{k, 1} ' + ' rows{k, 2}]);
+            end
+            % a camera's mode is no microscope's, and the reverse
+            testCase.verifyEqual(ndi.vintage.elementTypeOfKindAndMode('OBI:0001048', 'NCIT:C16856'), '');
+            testCase.verifyEqual(ndi.vintage.elementTypeOfKindAndMode('OBI:0400169', 'EMPTY:0000348'), '');
+            % one camera filming both kinds of video reads one type
+            cam = kindAssertion('el_c', 'OBI:0001048');
+            [t, how] = ndi.vintage.elementTypeOf({cam}, '', {'EMPTY:0000300', 'EMPTY:0000348'});
+            testCase.verifyEqual(t, 'brightfield-imaging');
+            testCase.verifyEqual(how, 'device kind and mode');
+            % a microscope with fluorescence and brightfield images has no one
+            % type (each row takes its own recording's: ndi.vintage.ingestedEpochs)
+            mic = kindAssertion('el_m', 'OBI:0400169');
+            testCase.verifyEqual(ndi.vintage.elementTypeOf({mic}, '', {'NCIT:C16856', 'NCIT:C19827'}), '');
+            testCase.verifyEqual(ndi.vintage.elementTypeOf({mic}, '', {'NCIT:C16856'}), 'one-photon-imaging');
+            % the method alone reads the same (ndi.vintage.imagingProbeType)
+            for k = 1:size(rows, 1)
+                testCase.verifyEqual(ndi.vintage.imagingProbeType(rows{k, 2}), rows{k, 3}, rows{k, 2});
+            end
+            testCase.verifyEqual(ndi.vintage.imagingProbeType('OBI:0002185'), '', 'not an imaging method');
+        end
+
         function testKindAndModeTypesAreRegisteredProbeTypes(testCase)
             % every type the table reads back is a type NDI can build
             % (probetype2object.json), and has the kind DID-matlab gives it
