@@ -12,7 +12,11 @@ classdef stems < ndi.file.navigator
     %   ndi.daq.rigClasses); either may be ''. OBJ = ndi.file.navigator.stems(
     %   ..., FORMATS) also keeps each kind's format term (a cell array in
     %   pattern order), which ndi.daq.system/statedDocuments writes as the rig
-    %   device's epoch file format assertions.
+    %   device's epoch file format assertions. OBJ = ndi.file.navigator.stems(
+    %   ..., FORMATS, ROLES) also keeps each kind's stated epoch file role
+    %   (EMPTY:0000600; [] where a kind states none), as ndi.daq.statedRigs
+    %   read it (did-schema did_v2_go_forward_class_audit.md, Decided by Jess
+    %   Haley, 2026-12-27 [rig file kinds state their role]).
     %
     %   This is the navigator NDI builds in code from a rig's epoch file
     %   format statements (did-schema did_v2_go_forward_class_audit.md,
@@ -34,11 +38,12 @@ classdef stems < ndi.file.navigator
     properties (SetAccess = protected)
         probemap_pattern = ''   % the I-Regexp of the probe-map file kind
         formats = {}            % each file kind's format term, in pattern order
+        roles = {}              % each file kind's stated epoch file role, in pattern order ({} when none is stated)
         device_id = ''          % the rig device whose epoch files these are (ndi.daq.rigFromFormats)
     end
 
     methods
-        function obj = stems(session_, patterns, probemapClass, probemapPattern, formats)
+        function obj = stems(session_, patterns, probemapClass, probemapPattern, formats, roles)
             if nargin < 3 || isempty(probemapClass)
                 probemapClass = 'ndi.epoch.epochprobemap_daqsystem';
             end
@@ -48,9 +53,13 @@ classdef stems < ndi.file.navigator
             if nargin < 5
                 formats = {};
             end
+            if nargin < 6
+                roles = {};
+            end
             obj = obj@ndi.file.navigator(session_, cellstr(patterns), probemapClass, {});
             obj.probemap_pattern = char(probemapPattern);
             obj.formats = formats;
+            obj.roles = roles;
         end
 
         function id = acquisitionSystemId(obj)

@@ -1,4 +1,4 @@
-function [sys, C] = rigFromFormats(session, name, formats, patterns, markers, ids)
+function [sys, C] = rigFromFormats(session, name, formats, patterns, markers, ids, options)
 %RIGFROMFORMATS Build a rig's NDI objects in code from its epoch file formats and patterns.
 %
 %   [SYS, C] = ndi.daq.rigFromFormats(SESSION, NAME, FORMATS, PATTERNS)
@@ -38,6 +38,15 @@ function [sys, C] = rigFromFormats(session, name, formats, patterns, markers, id
 %   ndi.daq.rigFromFormats(..., MARKERS) passes the rig's stimulus marker
 %   signal values to ndi.daq.rigClasses ([stimulus marker signal terms]).
 %
+%   ndi.daq.rigFromFormats(..., 'Roles', ROLES) passes each file kind's
+%   "epoch file role" term (a cell of the same size as FORMATS, [] where a
+%   kind states none) to ndi.daq.rigClasses, which then chooses the classes
+%   from the roles (Decided by Jess Haley, 2026-12-27 [rig file kinds state
+%   their role]); with no role stated, as before. When the rig states roles,
+%   the reader takes the id of its first recorded-signals kind (the
+%   recorded-data kind above, now stated rather than listed by format); the
+%   navigator keeps the roles beside the formats.
+%
 %   It is an error when no format names a reader (C.reader is ''), e.g. a
 %   format with no row in ndi.daq.rigFormats.
 %
@@ -50,12 +59,13 @@ arguments
     patterns cell
     markers cell = {}
     ids = struct()
+    options.Roles cell = {}
 end
 
 if numel(formats) ~= numel(patterns)
     error('ndi:daq:rigFromFormats:sizes', '%d formats but %d patterns.', numel(formats), numel(patterns));
 end
-C = ndi.daq.rigClasses(formats, markers);
+C = ndi.daq.rigClasses(formats, markers, 'Roles', options.Roles);
 if isempty(C.reader)
     error('ndi:daq:rigFromFormats:noReader', ...
         'No format of rig %s names a reader in ndi.daq.rigFormats (unknown formats: %s).', ...
@@ -72,7 +82,7 @@ if strcmp(C.navigator, 'ndi.file.navigator.bodies')
     if isempty(pmClass); pmClass = 'ndi.epoch.epochprobemap_daqsystem'; end
     nav = ndi.file.navigator.bodies(session, patterns, pmClass);
 else
-    nav = ndi.file.navigator.stems(session, patterns, C.probeMap, probemapPattern, formats);
+    nav = ndi.file.navigator.stems(session, patterns, C.probeMap, probemapPattern, formats, options.Roles);
 end
 if ~isempty(C.ndrReader)
     reader = feval(C.reader, C.ndrReader);
@@ -92,7 +102,11 @@ if isfield(ids, 'assertions') && numel(ids.assertions) == numel(formats)
     if ~isempty(C.probeMapFormat) && ~isempty(a{C.probeMapFormat})
         nav = nav.withIdentifier(a{C.probeMapFormat});
     end
-    k = recordedData(formats);
+    if C.byRole
+        k = recordedSignals(options.Roles);
+    else
+        k = recordedData(formats);
+    end
     if isempty(k); k = C.readerFormat; end
     if ~isempty(k) && ~isempty(a{k})
         reader = reader.withIdentifier(a{k});
@@ -118,6 +132,18 @@ rec = {'EMPTY:0000549', 'openminds:contentTypes/application_vnd.spike2.sonpy.son
 for j = 1:numel(formats)
     f = formats{j};
     if isstruct(f) && isfield(f, 'node') && any(strcmp(char(f.node), rec))
+        k = j;
+        return;
+    end
+end
+end
+
+function k = recordedSignals(roles)
+% the first file kind whose stated role is recorded signals ([] when none)
+k = [];
+for j = 1:numel(roles)
+    r = roles{j};
+    if isstruct(r) && isfield(r, 'node') && strcmp(char(r.node), 'EMPTY:0000601')
         k = j;
         return;
     end
