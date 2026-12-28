@@ -46,8 +46,13 @@ function [sys, C] = rigFromFormats(session, name, formats, patterns, markers, id
 %   from the roles (Decided by Jess Haley, 2026-12-27 [rig file kinds state
 %   their role]); with no role stated, as before. When the rig states roles,
 %   the reader takes the id of its first recorded-signals kind (the
-%   recorded-data kind above, now stated rather than listed by format); the
-%   navigator keeps the roles beside the formats.
+%   recorded-data kind above, now stated rather than listed by format), the
+%   navigator the id of the one kind in a channel grouping, NDI epoch probe
+%   map or stimulus trigger times format, else of the one reference list
+%   kind (by format: a role does not single it out, [a file's role is what
+%   it holds], Jess Haley, 2026-12-28; VH-Lab/DID-matlab PR #757); the
+%   navigator keeps the roles beside the formats, and reads its probe map
+%   from ndi.daq.rigClasses' probeMapFile.
 %
 %   It is an error when no format names a reader (C.reader is ''), e.g. a
 %   format with no row in ndi.daq.rigFormats.
@@ -74,8 +79,10 @@ if isempty(C.reader)
         char(name), mat2str(C.unknown));
 end
 probemapPattern = '';
-if ~isempty(C.probeMapFormat)
-    probemapPattern = patterns{C.probeMapFormat};
+if ~isempty(C.probeMapFile)
+    % the one probe-map kind whose file the probe-map class opens
+    % (ndi.daq.rigClasses' probeMapFile)
+    probemapPattern = patterns{C.probeMapFile};
 end
 if strcmp(C.navigator, 'ndi.file.navigator.bodies')
     % the rig's epochs are its recording statements' data bodies
@@ -101,8 +108,15 @@ if isfield(ids, 'system') && ~isempty(ids.system)
 end
 if isfield(ids, 'assertions') && numel(ids.assertions) == numel(formats)
     a = ids.assertions;
-    if ~isempty(C.probeMapFormat) && ~isempty(a{C.probeMapFormat})
-        nav = nav.withIdentifier(a{C.probeMapFormat});
+    if C.byRole
+        % the navigator's id is on the kind of its own probe-map file, found
+        % by format, not by role (VH-Lab/DID-matlab PR #757, rigNavigatorOf)
+        n = navigatorKind(formats);
+    else
+        n = C.probeMapFile;
+    end
+    if ~isempty(n) && ~isempty(a{n})
+        nav = nav.withIdentifier(a{n});
     end
     if C.byRole
         k = recordedSignals(options.Roles);
@@ -137,6 +151,32 @@ for j = 1:numel(formats)
         k = j;
         return;
     end
+end
+end
+
+function k = navigatorKind(formats)
+% the kind whose assertion holds the navigator's id, by format: the one kind
+% in a channel grouping, NDI epoch probe map or stimulus trigger times format,
+% else the one kind in the VH-Lab reference list format; [] when there is no
+% single one. As DID-matlab's rigNavigatorOf (VH-Lab/DID-matlab PR #757):
+% since [a file's role is what it holds] (Jess Haley, 2026-12-28) a rig may
+% hold several probe-map kinds, and the visual stimulus rig's navigator id
+% is on stimtimes.txt, whose role is stimulus events. Proposed (not
+% decided): this order.
+nodes = cell(1, numel(formats));
+for j = 1:numel(formats)
+    nodes{j} = '';
+    f = formats{j};
+    if isstruct(f) && isfield(f, 'node')
+        nodes{j} = char(f.node);
+    end
+end
+k = find(ismember(nodes, {'EMPTY:0000551', 'EMPTY:0000552', 'EMPTY:0000553'}));
+if isempty(k)
+    k = find(strcmp(nodes, 'EMPTY:0000550'));
+end
+if ~isscalar(k)
+    k = [];
 end
 end
 

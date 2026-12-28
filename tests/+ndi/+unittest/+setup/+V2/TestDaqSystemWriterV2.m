@@ -93,8 +93,9 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
         function testAFreshV1StyleRigStatesTheDerivedRoles(testCase)
             % a rig NDI writes from v1-style parts, no role known: each
             % kind's role is the one DID-matlab's migration gives it
-            % (ndi.daq.rigDerivedRoles; VH-Lab/DID-matlab PR #757): the
-            % reader's kind recorded signals, the navigator's probe map
+            % (ndi.daq.rigDerivedRoles; VH-Lab/DID-matlab PR #757): what its
+            % file holds ([a file's role is what it holds], 2026-12-28): the
+            % RHD files recorded signals, the epoch probe map file probe map
             S = ndi.setup.V2.createSession(testCase.Dir, 'd1');
             nav = ndi.file.navigator(S, {'#.rhd', '#.epochprobemap.ndi'}, ...
                 'ndi.epoch.epochprobemap_daqsystem', {'(.*)epochprobemap.ndi'});
@@ -112,9 +113,10 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
 
         function testAFreshRigBuiltFromFormatsStatesTheDerivedRoles(testCase)
             % the VH-Lab visual stimulus rig built in code from its formats,
-            % no role known. Its navigator reads stimtimes.txt as the probe
-            % map, so that kind is probe map (as DID-matlab's rigPlan gives
-            % it the navigator's role), not its format's own stimulus events
+            % no role known. Each kind states what its file holds ([a file's
+            % role is what it holds], Jess Haley, 2026-12-28; PR #757 head
+            % cc171ef1): reference.txt probe map, stimtimes.txt stimulus
+            % events though v1's navigator reads it
             S = ndi.setup.V2.createSession(testCase.Dir, 'd1');
             [f, p] = stimulusRig();
             sys = ndi.daq.rigFromFormats(S, 'vhvis_spike2', f, p);
@@ -125,25 +127,30 @@ classdef TestDaqSystemWriterV2 < matlab.unittest.TestCase
             fprintf('  DENOMINATOR: %d file kinds written; %d epoch file format assertion(s) read\n', ...
                 numel(f), numel(rows));
             testCase.assertNumElements(rows, numel(f));
-            want = {'NCIT:C17649', 'EMPTY:0000602', 'EMPTY:0000604', 'EMPTY:0000603', 'EMPTY:0000601'};
+            want = {'EMPTY:0000602', 'EMPTY:0000604', 'EMPTY:0000604', 'EMPTY:0000603', 'EMPTY:0000601'};
             for k = 1:numel(p)
                 testCase.verifyEqual(roleOfPattern(rows, p{k}), want{k}, ...
                     sprintf('file kind %s does not state its derived role', p{k}));
             end
-            % read by role, it is the rig v1 stored
+            % read by role, it is the rig v1 stored: its probe map is still
+            % read from stimtimes.txt (ndi.daq.rigClasses' probeMapFile), and
+            % the navigator's id is on that kind
             got = ndi.session.dir(S.getpath()).daqsystem_load('name', 'vhvis_spike2');
             testCase.assertTrue(isa(got, 'ndi.daq.system'), 'the stated rig does not load');
             testCase.verifyClass(got.daqreader, ?ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2);
             testCase.verifyEqual(got.filenavigator.probemap_pattern, p{2});
+            testCase.verifyEqual(got.filenavigator.id(), ...
+                rows(strcmp({rows.pattern}, p{2})).assertion_id, ...
+                'the navigator''s id is not on the stimtimes.txt kind');
             testCase.verifyNumElements(got.daqmetadatareader, 1);
         end
 
         function testARigWrittenThenRewrittenKeepsItsRoles(testCase)
             % a rig whose roles are stated keeps them when it is written
             % again: statedDocuments passes the roles its navigator holds,
-            % never re-derives them. The clock alignment file is stated
-            % Other here, where derivation would give clock synchronization,
-            % so a re-derived role would show.
+            % never re-derives them. reference.txt and the clock alignment
+            % file are stated Other here, where derivation would give probe
+            % map and clock synchronization, so a re-derived role would show.
             S = ndi.setup.V2.createSession(fullfile(testCase.Dir, 'first'), 'd1');
             f = { ...
                 struct('node', 'EMPTY:0000550', 'name', 'VH-Lab reference list format'), ...

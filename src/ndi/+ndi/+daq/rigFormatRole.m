@@ -11,15 +11,15 @@ function [role, T] = rigFormatRole(format)
 %   array with fields `format_node`, `format_name` and `role` (a {node, name}
 %   struct). [~, T] = ndi.daq.rigFormatRole() returns the table alone.
 %
-%   This is the role a kind has on its own, from what its files hold. NDI
+%   The role is what the kind's files hold, the same on every rig (Decided
+%   by Jess Haley, 2026-12-28 [a file's role is what it holds]: a file
+%   kind's role names what the file holds, not which v1 part opens it). NDI
 %   writes it when it states a rig whose roles nobody stated
 %   (ndi.daq.rigDerivedRoles, used by ndi.daq.system/statedDocuments), the
-%   way DID-matlab's migration does for a v1 rig: VH-Lab/DID-matlab PR #757,
-%   did2.convert.rigFileFormat, which returns a role per v1 file kind, and
-%   did2.convert.rigPlan, which then gives the kind whose assertion keeps a
-%   v1 document's id that document's role (ndi.daq.rigDerivedRoles does the
-%   same). DID's table is keyed by v1 file pattern; every pattern there of
-%   one format has the same role, so NDI keys it by format. The two must
+%   way DID-matlab's migration does for a v1 rig: VH-Lab/DID-matlab PR #757
+%   (head cc171ef1), did2.convert.rigFileFormat, which returns a role per v1
+%   file kind. DID's table is keyed by v1 file pattern; every pattern there
+%   of one format has the same role, so NDI keys it by format. The two must
 %   stay equal: ndi.unittest.daq.TestRigFileRoleDerivation pins this table
 %   to DID's rows, written out there.
 %
@@ -28,11 +28,9 @@ function [role, T] = rigFormatRole(format)
 %   format assertion of a rig gets a second condition, an 'epoch file role'
 %   variable (a new EMPTY term) with one term from a closed list: recorded
 %   signals, probe map, stimulus parameters, stimulus events, clock
-%   synchronization, other." Which role each format below has is Proposed
-%   (not decided) where no v1 document owns the kind, as DID-matlab's
-%   rigFileFormat says: reference list Other, linear clock mapping clock
-%   synchronization, stimulus trigger times and vertical blanking times
-%   stimulus events, NewStim stimulus parameters. The image formats
+%   synchronization, other." Proposed (not decided), as PR #757 lists them:
+%   NewStim stimulus parameters, and the recorded-signals and probe-map
+%   rows (what each file holds; no decision line names them). The image formats
 %   (MPEG-4, TIFF; ndi.daq.rigFormats) have no row: DID-matlab's table has
 %   none, so no role is guessed for them.
 %
@@ -49,7 +47,6 @@ probeMap = r('EMPTY:0000602');
 stimulusParameters = r('EMPTY:0000603');
 stimulusEvents = r('EMPTY:0000604');
 clock = r('EMPTY:0000605');
-other = r('NCIT:C17649');
 row = @(node, name, role) struct('format_node', node, 'format_name', name, 'role', role);
 T = [ ...
     row('EMPTY:0000549', 'Intan RHD format', recorded), ...
@@ -62,7 +59,7 @@ T = [ ...
     row('EMPTY:0000553', 'VH-Lab stimulus trigger times format', stimulusEvents), ...
     row('EMPTY:0000554', 'VH-Lab vertical blanking times format', stimulusEvents), ...
     row('EMPTY:0000555', 'linear clock mapping text format', clock), ...
-    row('EMPTY:0000550', 'VH-Lab reference list format', other) ...
+    row('EMPTY:0000550', 'VH-Lab reference list format', probeMap) ...
     ];
 
 role = [];
