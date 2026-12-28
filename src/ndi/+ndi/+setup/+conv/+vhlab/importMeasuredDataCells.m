@@ -1,19 +1,38 @@
-function b = importMeasuredDataCells(S)
+function b = importMeasuredDataCells(S, options)
 % importMeasuredDataCells - import VH-lab style extracellular cells into NDI
 %
-% B = IMPORTMEASUREDDATACELL(S)
+% B = IMPORTMEASUREDDATACELL(S, ...)
 %
 % S - an ndi.session object that is at the path of an old-school VH lab experiment
 % that can also be managed by dirstruct.
 %
+% This function also takes name/value pairs:
+% |---------------------------|--------------------------------------------------|
+% | CellNames ([])            | The names of the cells to import (as in the      |
+% |                           |   experiment file, e.g.                          |
+% |                           |   "cell_extra_t3_001_252_2019_02_01"). Empty     |
+% |                           |   imports every cell.                            |
+% |---------------------------|--------------------------------------------------|
+%
 
 arguments
 	S (1,1) ndi.session.dir
+	options.CellNames string = string.empty
 end
 
 ds = dirstruct(S.getpath);
 
 [cells,cellnames] = load2celllist(getexperimentfile(ds),'cell*','-mat');
+if ~isempty(options.CellNames)
+    missing = setdiff(options.CellNames, string(cellnames));
+    if ~isempty(missing)
+        warning('ndi:setup:conv:vhlab:importMeasuredDataCells:MissingCells', ...
+            'Not in the experiment file: %s', strjoin(missing, ', '));
+    end
+    keep = ismember(string(cellnames), options.CellNames);
+    cells = cells(keep);
+    cellnames = cellnames(keep);
+end
 
 for i=1:numel(cells)
     disp(['Working on cell ' int2str(i) ' of ' int2str(numel(cells)) ': ' cellnames{i}]);

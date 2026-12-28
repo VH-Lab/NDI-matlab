@@ -1,0 +1,48 @@
+{
+	"classname": "stimulus_response_scalar_parameters_window",
+	"superclasses":  [ "base", "stimulus_response_scalar_parameters" ],
+	"depends_on": [
+	],
+	"stimulus_response_scalar_parameters_window": [
+		{
+			"name": "window_function",
+			"type": "string",
+			"default_value": "",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "The function that computes the time window of each stimulus presentation in which the response is measured (for example, ndi.setup.conv.vhlab.wang2026ResponseWindows)."
+		},
+		{
+			"name": "window_options",
+			"type": "structure",
+			"default_value": "",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "The options that were passed to window_function, one field per option."
+		},
+		{
+			"name": "response_measure",
+			"type": "string",
+			"default_value": "spike rate",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "What is measured in each window (for example, 'spike rate': the number of spikes in the window divided by its duration)."
+		},
+		{
+			"name": "response_units",
+			"type": "string",
+			"default_value": "spikes/s",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "The units of the responses."
+		},
+		{
+			"name": "description",
+			"type": "string",
+			"default_value": "",
+			"parameters": "",
+			"queryable": 1,
+			"documentation": "A description of the windows in words."
+		}
+	]
+}
