@@ -137,16 +137,33 @@ function [E, report] = ingestedEpochs(ndi_session_obj, docs, probemapClass, opti
 %       rows_inspected   the probe-map rows considered (statements and
 %                        wiring relations of the documents' own systems
 %                        whose probe was read), computed this call
-%       rows_unplaced    how many of them were left out for no devicestring
+%       rows_unplaced    how many of them were left out (for no
+%                        devicestring, or for no type: below)
 %       unplaced         a struct array: probe_id (the element entity),
 %                        system_id, epoch_entity_id, source ('statement' or
-%                        'wiring') and source_id (that document's id)
+%                        'wiring'), source_id (that document's id) and
+%                        reason ('no devicestring', or 'no type': below)
 %
-%   and, when any row was left out, warns once per call
-%   (NDI:vintage:ingestedEpochs:rowNotPlaced) with the count and the probe
-%   ids. A manifest with a row left out is not stored in the derived index,
-%   so it is computed (and reported) again on every read until its system
-%   can be read. Index entries answered from the index were computed with
+%   A ROW WHOSE ELEMENT HAS NO TYPE IS TYPED BY ITS STATEMENT'S METHOD, OR
+%   LEFT OUT AND REPORTED. A row's type is the element's own
+%   (ndi.vintage.elementFields: its `element type` assertion, or its device
+%   kind and recording mode). An element that states neither -- the Haley
+%   v2 import's cameras and microscope, dataset-level entities of type
+%   device that are each recording's instrument and rig device, with no
+%   device-kind assertion (VH-Lab/NDI-matlab#1521) -- takes the type the
+%   recording statement's `method` names (ndi.vintage.imagingProbeType),
+%   which is where that import keeps it (its decision #51: "the statement's
+%   `method` as the probe type") and where ndi.file.navigator.bodies reads
+%   it, so both give one recording the same type. A row with no type from
+%   either (a wiring row has no statement) would be rejected by
+%   ndi.epoch.epochprobemap_daqsystem ("Error in type field"); it is not
+%   built, and is counted and reported as above, its reason 'no type'.
+%
+%   When any row was left out, ingestedEpochs warns once per call
+%   (NDI:vintage:ingestedEpochs:rowNotPlaced) with the count of each reason
+%   and the probe ids. A manifest with a row left out is not stored in the
+%   derived index, so it is computed (and reported) again on every read
+%   until its row can be placed. Index entries answered from the index were computed with
 %   every row placed, so they add nothing to the report.
 %
 %   AN EPOCH WITH NO MANIFEST, READ FROM ITS BODIES. `ingestion_manifest`
@@ -172,7 +189,8 @@ end
 
 E = struct('epoch_id', {}, 'files', {}, 'probemap', {}, 'vintage', {});
 report = struct('rows_inspected', 0, 'rows_unplaced', 0, 'unplaced', ...
-    struct('probe_id', {}, 'system_id', {}, 'epoch_entity_id', {}, 'source', {}, 'source_id', {}));
+    struct('probe_id', {}, 'system_id', {}, 'epoch_entity_id', {}, 'source', {}, 'source_id', {}, ...
+    'reason', {}));
 % statements: epoch entity id -> the statements timed onto it, read ahead
 % (Batch); relations: the wiring relations read ahead, [] when not read
 cache = struct('doc', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
@@ -280,13 +298,17 @@ if useIndex && ~isempty(newKeys)
         newKeys, newValues, newDeps);
 end
 if report.rows_unplaced > 0
+    reasons = {report.unplaced.reason};
+    noDevice = report.unplaced(strcmp(reasons, 'no devicestring'));
+    noType = report.unplaced(strcmp(reasons, 'no type'));
     probes = unique({report.unplaced.probe_id}, 'stable');
     warning('NDI:vintage:ingestedEpochs:rowNotPlaced', ...
-        ['%d of %d probe-map row(s) inspected were left out: no devicestring could be ' ...
-        'derived (the acquisition system the row names could not be read, so no wiring ' ...
-        'relation or channel record places the probe). v1 never wrote such a row. ' ...
-        'Probe id(s) (%d): %s'], report.rows_unplaced, report.rows_inspected, ...
-        numel(probes), strjoin(probes, ', '));
+        ['%d of %d probe-map row(s) inspected were left out: %d with no devicestring ' ...
+        '(the acquisition system the row names could not be read, so no wiring ' ...
+        'relation or channel record places the probe), %d with no type (the element ' ...
+        'states none, and no recording statement''s method names one). v1 never wrote ' ...
+        'such a row. Probe id(s) (%d): %s'], report.rows_unplaced, report.rows_inspected, ...
+        numel(noDevice), numel(noType), numel(probes), strjoin(probes, ', '));
 end
 end
 
@@ -297,11 +319,12 @@ report.rows_unplaced = report.rows_unplaced + numel(r.unplaced);
 report.unplaced = [report.unplaced, r.unplaced];
 end
 
-function r = noteUnplaced(r, probeId, sysId, epochDocId, source, sourceId)
-% one row left out for no devicestring (A ROW WHOSE DEVICE STRING CANNOT BE
-% DERIVED, in the header)
+function r = noteUnplaced(r, probeId, sysId, epochDocId, source, sourceId, reason)
+% one row left out, REASON 'no devicestring' or 'no type' (A ROW WHOSE DEVICE
+% STRING CANNOT BE DERIVED and A ROW WHOSE ELEMENT HAS NO TYPE, in the header)
 r.unplaced(end+1) = struct('probe_id', char(probeId), 'system_id', char(sysId), ...
-    'epoch_entity_id', char(epochDocId), 'source', source, 'source_id', char(sourceId));
+    'epoch_entity_id', char(epochDocId), 'source', source, 'source_id', char(sourceId), ...
+    'reason', char(reason));
 end
 
 function ids = manifestIds(docs)
@@ -391,10 +414,12 @@ end
 
 function [pm, cache, rows, wiringDeps, rep] = probemapOf(S, epochDocId, probemapClass, cache, patternId)
 pm = [];
-% the rows inspected and those left out for no devicestring (the header's
-% A ROW WHOSE DEVICE STRING CANNOT BE DERIVED)
+% the rows inspected and those left out for no devicestring or no type (the
+% header's A ROW WHOSE DEVICE STRING CANNOT BE DERIVED, A ROW WHOSE ELEMENT
+% HAS NO TYPE)
 rep = struct('rows_inspected', 0, 'unplaced', ...
-    struct('probe_id', {}, 'system_id', {}, 'epoch_entity_id', {}, 'source', {}, 'source_id', {}));
+    struct('probe_id', {}, 'system_id', {}, 'epoch_entity_id', {}, 'source', {}, 'source_id', {}, ...
+    'reason', {}));
 rows = struct('n', {{}}, 'r', [], 't', {{}}, 'd', {{}}, 's', {{}});   % the rows made, for the index
 wiringDeps = {};   % the ids the rows from wiring alone were read from (the index's deps)
 if isempty(epochDocId)
@@ -478,16 +503,29 @@ for i = 1:numel(statements)
         rowSys = sysId;
         if isempty(rowSys), rowSys = acId; end
         rep = noteUnplaced(rep, elId, rowSys, epochDocId, 'statement', ...
-            char(statements{i}.id()));
+            char(statements{i}.id()), 'no devicestring');
         continue;
     end
-    key = strjoin({el.name, num2str(el.reference), el.type, devicestring, subjectString}, char(0));
+    % the row's type: the element's own (ndi.vintage.elementFields), else
+    % the one the statement's method names (A ROW WHOSE ELEMENT HAS NO TYPE)
+    rowType = el.type;
+    if isempty(strtrim(rowType))
+        [rowType, cache] = methodProbeType(S, statements{i}, cache);
+    end
+    if isempty(strtrim(rowType))
+        rowSys = sysId;
+        if isempty(rowSys), rowSys = acId; end
+        rep = noteUnplaced(rep, elId, rowSys, epochDocId, 'statement', ...
+            char(statements{i}.id()), 'no type');
+        continue;
+    end
+    key = strjoin({el.name, num2str(el.reference), rowType, devicestring, subjectString}, char(0));
     if any(strcmp(seen, key))
         continue;
     end
     seen{end+1} = key; %#ok<AGROW>
-    row = feval(probemapClass, el.name, el.reference, el.type, devicestring, subjectString);
-    rows.n{end+1} = el.name; rows.r(end+1) = double(el.reference); rows.t{end+1} = el.type;
+    row = feval(probemapClass, el.name, el.reference, rowType, devicestring, subjectString);
+    rows.n{end+1} = el.name; rows.r(end+1) = double(el.reference); rows.t{end+1} = rowType;
     rows.d{end+1} = devicestring; rows.s{end+1} = subjectString;
     if isempty(pm)
         pm = row;
@@ -543,7 +581,14 @@ for w = 1:numel(wirings)
     rep.rows_inspected = rep.rows_inspected + 1;
     if isempty(strtrim(char(devicestring)))
         % the wiring's system could not be read: no devicestring (as above)
-        rep = noteUnplaced(rep, elId, sysId, epochDocId, 'wiring', char(rel.id()));
+        rep = noteUnplaced(rep, elId, sysId, epochDocId, 'wiring', char(rel.id()), ...
+            'no devicestring');
+        continue;
+    end
+    if isempty(strtrim(el.type))
+        % no statement names a method for this row: nothing gives it a type
+        % (A ROW WHOSE ELEMENT HAS NO TYPE)
+        rep = noteUnplaced(rep, elId, sysId, epochDocId, 'wiring', char(rel.id()), 'no type');
         continue;
     end
     key = strjoin({el.name, num2str(el.reference), el.type, devicestring, subjectString}, char(0));
@@ -764,6 +809,46 @@ while i <= numel(n)
     i = j + 1;
 end
 t = strjoin(parts, ',');
+end
+
+function [t, cache] = methodProbeType(S, st, cache)
+% The NDI probe type the recording statement ST's method names
+% (ndi.vintage.imagingProbeType of `interaction.method.term.node`), or ''
+% (A ROW WHOSE ELEMENT HAS NO TYPE). A light statement (ndi.vintage.epochReads
+% holds only its edges) is read whole, once per statement per call.
+t = '';
+id = char(st.id());
+if ~isfield(cache, 'methodType')
+    cache.methodType = containers.Map('KeyType', 'char', 'ValueType', 'char');
+end
+if isKey(cache.methodType, id)
+    t = cache.methodType(id);
+    return;
+end
+node = methodNode(st.document_properties);
+if isempty(node)
+    whole = S.database_search(ndi.v2.idQuery('exact_string', id, ''));
+    if isscalar(whole)
+        node = methodNode(whole{1}.document_properties);
+    end
+end
+if ~isempty(node)
+    t = ndi.vintage.imagingProbeType(node);
+end
+cache.methodType(id) = char(t);
+end
+
+function node = methodNode(p)
+% the node of a statement's `interaction.method.term` (did-schema #88), or ''
+node = '';
+m = ndi.v2.blockOf(p, 'interaction', 'method', []);
+if ~isstruct(m) || isempty(m) || ~isfield(m, 'term')
+    return;
+end
+term = m(1).term;
+if isstruct(term) && ~isempty(term) && isfield(term, 'node') && ~isempty(term(1).node)
+    node = char(term(1).node);
+end
 end
 
 function [el, cache] = elementOf(S, id, cache)
