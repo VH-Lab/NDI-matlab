@@ -17,9 +17,15 @@ classdef relation
     %              content changed
     %   preview  - what create would do, with nothing written
     %   retract  - withdraw relations, with a reason
+    %   time     - when a stored relation holds: its shared or inline time
     %
-    % THE KEY (spec section 4): child + relation + parent, + the time
-    % (time_reference_id). `order` is never part of the key: no relation
+    % THE KEY (spec section 4): child + relation + parent, + the time: its
+    % shared time_reference_id, or its own inline time (the time_reference.*
+    % columns with frame / frame_id, origin_id, clock_owner_id, as a
+    % statement's inline time; [a relation carries its own time], Jess
+    % Haley, 2026-12-27), so the same child, relation and parent at two
+    % times (neuron 7 in ensemble E in epochs 1 and 3, each a time framed
+    % by its epoch) are two relations. `order` is never part of the key: no relation
     % lets the same child appear twice under one parent, so changing the
     % order (a position in `member of`, a rank in "alternative for") writes
     % a new version of the same relation ([order is never part of a
@@ -59,6 +65,31 @@ classdef relation
         function report = retract(where, rows, varargin)
             % RETRACT - withdraw relations, with a reason; they are not deleted
             report = ndi.v2.writer.call('relation', 'retract', where, rows, varargin{:});
+        end
+
+        function t = time(container, doc)
+            % TIME - when a relation holds, as ndi.interaction/time reads a statement's
+            %
+            % T = ndi.relation.time(CONTAINER, DOC): DOC is a directed
+            % relation (ndi.document, did2 document or properties). T is the
+            % struct ndi.v2.timeOf gives for its shared time
+            % (time_reference_id, read from CONTAINER), or for its own
+            % inline time, read as a time_reference document would be
+            % (ndi.v2.inlineTime; [a relation carries its own time], Jess
+            % Haley, 2026-12-27). Empty when the relation has no time.
+            t = [];
+            p = ndi.v2.props(doc);
+            ids = ndi.v2.edgeIds(p, 'time_reference_id');
+            for i = 1:numel(ids)
+                d = ndi.v2.getDocument(container, ids{i});
+                if isempty(d), continue; end
+                r = ndi.v2.timeOf(container, d);
+                if isempty(t), t = r; else, t(end+1) = r; end %#ok<AGROW>
+            end
+            d = ndi.v2.inlineTime(p);
+            if isempty(ids) && ~isempty(d)
+                t = ndi.v2.timeOf(container, d);
+            end
         end
     end
 

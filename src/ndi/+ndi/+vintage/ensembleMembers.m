@@ -13,8 +13,11 @@ function ids = ensembleMembers(relations, docById, epochString)
 %   Decided by Jess Haley, 2026-10-22 [ensemble retired] (D2,
 %   V_eta_ensemble_plan.md): the v1 per-epoch MAP document dissolves into
 %   epoch-scoped `member_of` edges, child = the neuron, parent = the
-%   ensemble, `order` = its column, `epoch_id` = the minted epoch entity
-%   (ndi.migrate.internal.ensembleMembership). A relation is recognised as
+%   ensemble, `order` = its column, the epoch = the minted epoch entity
+%   (ndi.migrate.internal.ensembleMembership). The epoch is the frame of the
+%   edge's own time ([the epoch of a relation is its time's frame], Jess
+%   Haley, 2026-12-27), or, on an edge migrated before that decision, its
+%   `epoch_id`: both shapes are read (ndi.v2.relationEpoch). A relation is recognised as
 %   `member_of` by its node RO:0002350 or its name ('member_of', or the
 %   ontology label 'member of' of decision L1).
 %
@@ -37,7 +40,7 @@ for i = 1:numel(relations)
     r = ndi.v2.blockStruct(p, 'directed_relation');   % either layout
     if ~isstruct(r) || isempty(r); continue; end
     if ~isMemberOf(r); continue; end
-    epochId = firstEdge(p, 'epoch_id');
+    epochId = ndi.v2.relationEpoch(p);   % its time's frame, else epoch_id
     if isempty(epochId); continue; end
     ep = docById(epochId);
     epLid = [];

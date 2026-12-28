@@ -65,7 +65,9 @@ function r = timeClock(p, handles)
 %   `frame_id`), so a reader that finds a document's frame (an epoch's
 %   statements, a series' epoch) reads an inline frame as it reads a shared
 %   time's. An interaction with a shared time (`time_reference_id`) is not
-%   a time: read the time document it names.
+%   a time: read the time document it names. A DIRECTED RELATION's inline
+%   time is read the same way ([a relation carries its own time], Jess
+%   Haley, 2026-12-27; ndi.v2.inlineTime).
 %
 %   R = ndi.v2.timeClock(P, HANDLES), HANDLES a containers.Map, keeps each
 %   stored clock term's handle (today's shape), so many references on few
@@ -124,17 +126,9 @@ end
 end
 
 function blk = inlineTime(p)
-% an interaction's own `time_reference` block, when its time is inline (no
-% shared time named), else []
-blk = [];
-if ~any(strcmp(ndi.v2.classChain(p), 'interaction')) ...
-        || ~isempty(ndi.v2.edgeIds(p, 'time_reference_id'))
-    return;
-end
-b = ndi.v2.blockOf(p, 'interaction', 'time_reference', []);   % either layout
-if isstruct(b) && ~isempty(b)
-    blk = b(1);
-end
+% an interaction's or a directed relation's own `time_reference` block,
+% when its time is inline (no shared time named), else [] (ndi.v2.inlineTime)
+[~, blk] = ndi.v2.inlineTime(p);
 end
 
 function r = readOld(r, blk, handles)

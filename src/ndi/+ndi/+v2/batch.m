@@ -1,5 +1,5 @@
 function report = batch(where, rows, varargin)
-%BATCH Write rows of several kinds (entities, statements, relations) in one transaction.
+%BATCH Write rows of several kinds (entities, statements, relations, times) in one transaction.
 %
 %   REPORT = ndi.v2.batch(WHERE, ROWS, 'Name', value, ...) writes, with the
 %   v2 batch writer, every row of ROWS into the v2 database of WHERE (an
@@ -9,12 +9,19 @@ function report = batch(where, rows, varargin)
 %   one transaction"; did-schema docs/plans/did_v2_writer_spec.md).
 %
 %   ROWS is a struct with any of the fields `entities`, `statements`,
-%   `relations`. Each is a filled-in template table (ndi.entity.template,
-%   ndi.statement.template, ndi.relation.template), a cell array of them
+%   `relations`, `time_references`. Each is a filled-in template table (ndi.entity.template,
+%   ndi.statement.template, ndi.relation.template; for times
+%   ndi.v2.writer.template(ndi.v2.writer.kindSpec('time_reference'))), a cell array of them
 %   (one per template: statements of several value kinds), or a struct
 %   with `rows`, and optionally `sheets` (the list sheets) and `spec`. A row
 %   may point at an entity another row of the same call creates, by its
 %   local_identifier (an organism and its species assertion together).
+%   `time_references` rows write standalone time_reference documents, a
+%   moment many records share, keyed by frame, origin, origin_relation and
+%   reading ([a relation carries its own time], Jess Haley, 2026-12-27); a
+%   relation or statement row names one by its `time_reference_id`, the
+%   id the report (or a preview) gives the time row: an id minted from its
+%   key, so the same time has the same id on every run.
 %
 %   Options: 'Mode', 'Reason', 'By', 'StagedTerms', 'KeepDependents',
 %   'Preview', 'InputFile', 'Inputs' (every input file of the write: its
@@ -34,13 +41,14 @@ function report = batch(where, rows, varargin)
 %   See also ndi.entity.create, ndi.statement.create, ndi.relation.create,
 %   ndi.v2.writer.run.
 
-kinds = {'entities', 'entity'; 'statements', 'statement'; 'relations', 'relation'};
+kinds = {'entities', 'entity'; 'statements', 'statement'; 'relations', 'relation'; ...
+    'time_references', 'time_reference'};
 parts = [];
 f = fieldnames(rows);
 for k = 1:numel(f)
     at = find(strcmp(kinds(:, 1), f{k}), 1);
     if isempty(at)
-        error('ndi:v2:batch:badRows', 'ROWS has a field "%s"; it takes entities, statements, relations.', f{k});
+        error('ndi:v2:batch:badRows', 'ROWS has a field "%s"; it takes entities, statements, relations, time_references.', f{k});
     end
     items = rows.(f{k});
     if ~iscell(items)
@@ -67,7 +75,7 @@ for k = 1:numel(f)
     end
 end
 if isempty(parts)
-    error('ndi:v2:batch:noRows', 'ROWS holds no entities, statements or relations.');
+    error('ndi:v2:batch:noRows', 'ROWS holds no entities, statements, relations or time_references.');
 end
 report = ndi.v2.writer.run(where, parts, 'Call', 'ndi.v2.batch', varargin{:});
 end

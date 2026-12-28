@@ -184,7 +184,8 @@ classdef ensemble < ndi.element.timeseries
         function [et_added, epochdocs] = loadaddedepochs(obj)
             % LOADADDEDEPOCHS - as ndi.element; in a MIGRATED session, where
             % the combined binary is not stored ([no ensemble cache]), the
-            % ensemble's epochs are the epochs of its member_of edges, each
+            % ensemble's epochs are the epochs of its member_of edges (the
+            % frame of each edge's time, or its older epoch_id), each
             % timed as its first member neuron's same epoch.
             [et_added, epochdocs] = loadaddedepochs@ndi.element(obj);
             if ~isempty(et_added)
@@ -197,7 +198,11 @@ classdef ensemble < ndi.element.timeseries
             for i = 1:numel(rels)
                 p = rels{i}.document_properties;
                 try
-                    epochDocId = rels{i}.dependency_value('epoch_id', 'ErrorIfNotFound', 0);
+                    % the epoch is the frame of the relation's time ([the
+                    % epoch of a relation is its time's frame], Jess Haley,
+                    % 2026-12-27), or, migrated before that, its epoch_id:
+                    % both shapes (ndi.v2.relationEpoch)
+                    epochDocId = ndi.v2.relationEpoch(p);
                     childId = rels{i}.dependency_value('child_id', 'ErrorIfNotFound', 0);
                 catch
                     continue;
