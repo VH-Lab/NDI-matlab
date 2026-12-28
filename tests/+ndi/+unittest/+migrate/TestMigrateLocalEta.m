@@ -1426,6 +1426,40 @@ classdef TestMigrateLocalEta < matlab.unittest.TestCase
             verifyEpochTime(testCase, ref, ndi.document.idOf(epochDoc), 'dev_local_time', result);
         end
 
+        function testAMigratedPresentationNamesItsRig(testCase)
+            % VH-Lab/DID-matlab#741 ("presentations' `acquisition_system_id`
+            % ... NDI's second pass (`stimulusPresentationToItem`) builds
+            % them, so the edge is set there"): the presentation's
+            % manipulation names, by `acquisition_system_id`, the rig that
+            % recorded its stimulus log: its epoch's daq system whose probe
+            % map names the stimulator (the fixture's stim_daq, ingested),
+            % whose id is its rig's device entity's ([rig v1 ids go to their
+            % assertions]).
+            [result, presId, sysId] = runIngestedClockPresentation(testCase);
+            r = result.secondPass.stimulusSequence;
+            % denominators first
+            verifyEqual(testCase, r.presentations_read, 1, resultDiag(result));
+            verifyEqual(testCase, r.presentations_decomposed, 1, resultDiag(result));
+            rig = findById(result.destination, sysId);
+            verifyNotEmpty(testCase, rig, ['the fixture''s daq system is not in the ' ...
+                'destination. ' resultDiag(result)]);
+            if isempty(rig); return; end
+            verifyEqual(testCase, rig.document_class.class_name, 'entity', ['the fixture''s ' ...
+                'daq system is not stated as its rig''s device entity. ' resultDiag(result)]);
+            manip = findById(result.destination, presId);
+            verifyNotEmpty(testCase, manip, resultDiag(result));
+            if isempty(manip); return; end
+            verifyEqual(testCase, manip.document_class.class_name, 'manipulation', ...
+                resultDiag(result));
+            verifyEqual(testCase, depValue(manip, 'acquisition_system_id'), sysId, ...
+                ['the presentation does not name the rig that recorded its stimulus log. ' ...
+                 resultDiag(result)]);
+            verifyEqual(testCase, r.presentations_naming_rig, 1, resultDiag(result));
+            verifyEqual(testCase, r.presentations_rig_not_named, 0, resultDiag(result));
+            verifyEqual(testCase, result.references.orphan_count, 0, ...
+                ['the graph does not close. ' resultDiag(result)]);
+        end
+
         function testTheSecondPassKeepsTheBatchsRigIndex(testCase)
             % ndi.migrate.local's second pass is a batch pass of the
             % migration (did2.convert.sessionLedger 'pass'), so the sub-batch

@@ -425,6 +425,43 @@ classdef TestRigClasses < matlab.unittest.TestCase
             testCase.verifyEqual(rigs.reader, 'ndi.daq.reader.mfdaq.intan');
         end
 
+        function testTheWriterStatesTheRoleBesideThePattern(testCase)
+            % ndi.setup.V2.rigFileFormatAssertions 'Roles': a kind with a
+            % role gets the "epoch file role" condition beside its pattern
+            % condition, and ndi.daq.rigFileFormats reads it back; a kind
+            % with [] states none; a role outside the closed list is refused
+            testCase.assumeTrue(~isempty(which('did2.build.statement')), ...
+                'did2.build (DID-matlab V2) is not on the path');
+            schemaPath = getenv('DID_SCHEMA_PATH');
+            testCase.assumeTrue(~isempty(schemaPath) && ...
+                isfile(ndi.v2.schemaFile(schemaPath, 'assertion.json')), ...
+                'DID_SCHEMA_PATH does not hold a v2 schema with `assertion`');
+            f = names('VH-Lab reference list format', 'Intan RHD format');
+            p = {'([^/]+)/reference\.txt', '([^/]+)/[^/]*\.rhd'};
+            docs = ndi.setup.V2.rigFileFormatAssertions('dev_1', f, p, 'session_1', ...
+                'Roles', {[], role('recorded signals')});
+            testCase.verifyNumElements(docs, 2);
+            S = struct('database_search', @(q) cellfun(@(d) struct('document_properties', props(d)), ...
+                docs, 'UniformOutput', false));
+            rows = ndi.daq.rigFileFormats(S);
+            fprintf('  DENOMINATOR: %d assertion(s) written; %d row(s) read\n', numel(docs), numel(rows));
+            testCase.assertNumElements(rows, 2);
+            a = rows(strcmp({rows.pattern}, p{1}));
+            b = rows(strcmp({rows.pattern}, p{2}));
+            testCase.assertNumElements(a, 1);
+            testCase.assertNumElements(b, 1);
+            testCase.verifyEmpty(a.role, 'a kind given no role states one');
+            testCase.verifyEqual(b.role.node, 'EMPTY:0000601');
+            t = jsonencode(props(docs{2}));
+            testCase.verifyTrue(contains(t, '"epoch file role"'));
+            testCase.verifyTrue(contains(t, '"Regular expression"'), 'the pattern condition is still there');
+            testCase.verifyError(@() ndi.setup.V2.rigFileFormatAssertions('dev_1', f, p, 'session_1', ...
+                'Roles', {[], struct('node', 'EMPTY:0000999', 'name', 'recorded data')}), ...
+                'ndi:setup:V2:rigFileFormatAssertions:badRole');
+            testCase.verifyError(@() ndi.setup.V2.rigFileFormatAssertions('dev_1', f, p, 'session_1', ...
+                'Roles', {role('Other')}), 'ndi:setup:V2:rigFileFormatAssertions:sizes');
+        end
+
         % ---- [formats are matched by node] ------------------------------
 
         function testAFormatIsMatchedByNodeWhenItsNameDiffers(testCase)

@@ -154,21 +154,81 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
 
         function testAManifestShapedAndABodyShapedEpochBothRead(testCase)
             % e4 has an ingestion_manifest (the shape migration writes
-            % today) and also a body: it is read from the manifest, as
-            % before. e1 has no manifest: it is read from its bodies.
+            % today) and also a body owned by a statement naming the rig:
+            % it is read from its bodies, the edge first. e6 has a manifest
+            % and a statement of the rig that owns no body: the database
+            % holds no file of it through the edge, so it is read from the
+            % manifest. e1 has no manifest: it is read from its bodies.
+            % INVERTED 2026-12-28 (VH-Lab/NDI-matlab#1497, VH-Lab/DID-matlab#741:
+            % presentations name their rig, so their stimulus logs are
+            % found through the edge before the manifest): until then e4
+            % was read from its manifest.
             testCase.assumeTrue(did2.schema.cache.shared().hasClass('ingestion_manifest'), ...
                 'the loaded v2 schema has no ingestion_manifest (retired): nothing to read');
             m = testCase.heldEpoch('e4', {'z_e4.dat'});
             m.manifestPaths = {'/original/place/e4/m_e4.dat'};
-            S = testCase.write({testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'}), m});
+            onlyManifest = testCase.heldEpoch('e6', {});
+            onlyManifest.manifestPaths = {'/original/place/e6/m_e6.dat'};
+            S = testCase.write({testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'}), m, onlyManifest});
             nav = testCase.navigator(S);
             et = nav.epochtable();
-            fprintf('  epochs read: %s\n', strjoin({et.epoch_id}, ', '));
-            testCase.verifyEqual(sort({et.epoch_id}), {'e1', 'e4'});
-            testCase.verifyEqual(nav.getepochfiles('e4'), {'epochid://e4'; '/original/place/e4/m_e4.dat'}, ...
-                'the manifest-shaped epoch was not read from its manifest');
+            fprintf('  DENOMINATOR: 3 epochs written (2 with a manifest, 2 with bodies); read: %s\n', ...
+                strjoin({et.epoch_id}, ', '));
+            testCase.verifyEqual(sort({et.epoch_id}), {'e1', 'e4', 'e6'});
+            testCase.verifyEqual(nav.getepochfiles('e4'), testCase.dataFiles('e4', {'z_e4.dat'}), ...
+                'the epoch held through the edge was not read from its bodies before its manifest');
+            testCase.verifyEqual(nav.getepochfiles('e6'), {'epochid://e6'; '/original/place/e6/m_e6.dat'}, ...
+                'the epoch only a manifest lists was not read from its manifest');
             testCase.verifyEqual(nav.getepochfiles('e1'), testCase.dataFiles('e1', {'a_e1.txt', 'b_e1.dat'}), ...
                 'the body-shaped epoch was not read from its bodies');
+        end
+
+        function testAStimulusLogIsFoundThroughItsPresentationsEdge(testCase)
+            % A stimulus presentation names the rig that recorded its
+            % stimulus log by `acquisition_system_id` (VH-Lab/DID-matlab#741;
+            % NDI's second pass, stimulusPresentationToItem), and owns the
+            % log's bodies ([stimulus log owned by its presentation]): the
+            % ingested archive `channel_list.bin` and a file by location.
+            % The rig's epoch is found through that edge and read from the
+            % bodies ([an epoch's files are read from the database]), before
+            % the ingestion_manifest that also lists it. The same
+            % presentation naming no rig holds nothing for the rig, and the
+            % epoch is read from its manifest (the fallback).
+            testCase.assumeTrue(did2.schema.cache.shared().hasClass('ingestion_manifest'), ...
+                'the loaded v2 schema has no ingestion_manifest (retired): no fallback to compare');
+            for namesRig = [true false]
+                spec = testCase.heldEpoch('s1', {'stimtimes.txt'});
+                spec.ingestedFiles = {'channel_list.bin'};
+                spec.manifestPaths = {'/original/place/s1/stimtimes.txt'};
+                spec.statementClass = 'manipulation';
+                spec.namesRig = namesRig;
+                % a session of its own for each case
+                testCase.Sid = char(ndi.ido.unique_id());
+                staged = fullfile(ndi.common.PathConstants.TempFolder, 'epoch_files', ...
+                    regexprep(testCase.Sid, '[^A-Za-z0-9._-]', '_'));
+                testCase.addTeardown(@() ndi.unittest.file.TestDatabaseHeldEpochs.removeIf(staged));
+                testCase.SessionDir = fullfile(testCase.Dir, ['session_' char(string(namesRig))]);
+                mkdir(testCase.SessionDir);
+                S = testCase.write({spec});
+                nav = testCase.navigator(S);
+                H = nav.databaseHeldEpochs({});
+                et = nav.epochtable();
+                fprintf('  names its rig %d: DENOMINATOR: 1 epoch written; %d held through the edge; read: %s\n', ...
+                    namesRig, numel(H), strjoin({et.epoch_id}, ', '));
+                testCase.verifyEqual({et.epoch_id}, {'s1'});
+                files = nav.getepochfiles('s1');
+                if namesRig
+                    testCase.verifyEqual({H.epoch_id}, {'s1'}, ...
+                        'the presentation naming the rig does not hold the rig''s epoch');
+                    testCase.verifyTrue(H(1).ingested, 'the stimulus log''s archive body is not seen');
+                    testCase.verifyEqual(files, [{'epochid://s1'}; testCase.dataFiles('s1', {'stimtimes.txt'})], ...
+                        'the stimulus log was not read from the presentation''s bodies through the edge');
+                else
+                    testCase.verifyEmpty(H, 'a presentation naming no rig holds the rig''s epoch');
+                    testCase.verifyEqual(files, {'epochid://s1'; '/original/place/s1/stimtimes.txt'}, ...
+                        'with no edge the epoch was not read from its manifest');
+                end
+            end
         end
 
         function testAMetadataReaderFindsItsFileInTheDatabaseList(testCase)
@@ -254,8 +314,13 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
         function spec = heldEpoch(testCase, lid, names)
             % an epoch the database will hold: its files are written in
             % the data folder, in the order given
+            % statementClass: the class of the statement that owns the
+            % bodies ('observation', a recording; 'manipulation', a stimulus
+            % presentation); namesRig: it names the rig by
+            % `acquisition_system_id`
             spec = struct('lid', lid, 'files', {testCase.dataFiles(lid, names)}, ...
-                'extraObservationFiles', {{}}, 'manifestPaths', {{}}, 'ingestedFiles', {{}});
+                'extraObservationFiles', {{}}, 'manifestPaths', {{}}, 'ingestedFiles', {{}}, ...
+                'statementClass', 'observation', 'namesRig', true);
             for k = 1:numel(spec.files)
                 testCase.touch(spec.files{k});
             end
@@ -306,9 +371,22 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                     end
                 end
                 for g = 1:numel(groups)
-                    obs = did2.build.statement('observation', 'subject_test', T('PATO:0000008'), [], ...
-                        'DataBody', true, 'AcquisitionSystemId', testCase.DeviceId, ...
-                        'TimeReferenceIds', {ndi.document.idOf(anchor)}, O{:}, 'ValueKind', 'velocity');
+                    rigOpt = {};
+                    if sp.namesRig
+                        rigOpt = {'AcquisitionSystemId', testCase.DeviceId};
+                    end
+                    if strcmp(sp.statementClass, 'manipulation')
+                        % a stimulus presentation: NCIT:C41210 "Stimulus",
+                        % method OBI:0000807 "presentation of stimulus", as
+                        % stimulusPresentationToItem writes it
+                        obs = did2.build.statement('manipulation', 'subject_test', T('NCIT:C41210'), [], ...
+                            'DataBody', true, 'Method', T('OBI:0000807'), rigOpt{:}, ...
+                            'TimeReferenceIds', {ndi.document.idOf(anchor)}, O{:}, 'ValueKind', 'velocity');
+                    else
+                        obs = did2.build.statement('observation', 'subject_test', T('PATO:0000008'), [], ...
+                            'DataBody', true, rigOpt{:}, ...
+                            'TimeReferenceIds', {ndi.document.idOf(anchor)}, O{:}, 'ValueKind', 'velocity');
+                    end
                     docs{end+1} = obs; %#ok<AGROW>
                     obsId = char(ndi.document.idOf(obs));
                     for k = 1:numel(groups{g})

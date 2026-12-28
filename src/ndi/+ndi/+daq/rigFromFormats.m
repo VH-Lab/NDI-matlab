@@ -19,7 +19,9 @@ function [sys, C] = rigFromFormats(session, name, formats, patterns, markers, id
 %   each metadata reader from its format's file kind. Nothing is written to
 %   the database; when the rig is added to a session, ndi.daq.system's
 %   statedDocuments writes the formats and patterns as the rig device's epoch
-%   file format assertions (ndi.setup.V2.rigFileFormatAssertions). The
+%   file format assertions (ndi.setup.V2.rigFileFormatAssertions), with the
+%   roles the navigator keeps (below), or, when it keeps none, the roles
+%   ndi.daq.rigDerivedRoles gives the rig's kinds. The
 %   objects take new identifiers, unless IDS says otherwise (below).
 %
 %   ndi.daq.rigFromFormats(..., MARKERS, IDS) gives the objects the ids of

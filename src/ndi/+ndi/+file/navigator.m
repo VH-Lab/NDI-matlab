@@ -674,9 +674,16 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
 
             % Step 3: the epochs the database holds, their files read from
             % the database (DATABASEHELDEPOCHS; [an epoch's files are read
-            % from the database], Jess Haley, 2026-12-27). An epoch an
-            % ingestion_manifest lists is read from the manifest, as before.
-            held = ndi_filenavigator_obj.databaseHeldEpochs(epoch_id_ingested);
+            % from the database], Jess Haley, 2026-12-27): the bodies of the
+            % statements that name this rig by `acquisition_system_id`. THE
+            % EDGE FIRST: an epoch the database holds that way is read from
+            % its bodies even when an ingestion_manifest also lists it; the
+            % manifest is read only for an epoch no statement of this rig
+            % holds (a statement written before its edge, e.g. a stimulus
+            % presentation migrated before it named the rig that recorded
+            % its stimulus log, VH-Lab/DID-matlab#741). Until 2026-12-28 a
+            % manifest-listed epoch was read from the manifest.
+            held = ndi_filenavigator_obj.databaseHeldEpochs({});
             if ~isempty(held)
                 [epochfiles, epochprobemaps] = ndi_filenavigator_obj.withHeldEpochs( ...
                     held, ingested, epochfiles_disk);
@@ -732,8 +739,9 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % unchanged).
             %
             % H is ndi.vintage.heldEpochs for this navigator's rig device
-            % (ACQUISITIONSYSTEMID), leaving out the epochs EXCLUDEEPOCHIDS
-            % (those an ingestion_manifest lists, read from it as before).
+            % (ACQUISITIONSYSTEMID), leaving out the epochs EXCLUDEEPOCHIDS.
+            % SELECTFILEGROUPS excludes none: an epoch held through the edge
+            % is read from the database before any ingestion_manifest.
             % A navigator that names no rig device (a v1 navigator, or one
             % built from a v1 `filenavigator` document) holds none: its
             % epochs are read as before. Each answer is kept for the life of
@@ -1062,21 +1070,22 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % EPOCHFILES_DISK found in the folder only when the database
             % holds no epoch of that id: [an epoch's files are read from the
             % database] keeps the folder scan for the epochs the database
-            % does not hold. Each id once (ingested first, then held, then
-            % disk), ordered by EPOCHSORTKEY.
+            % does not hold. Each id once (held first, through the rig's
+            % `acquisition_system_id` edge, then ingested, then disk),
+            % ordered by EPOCHSORTKEY.
             heldIds = {held.epoch_id};
             ingestedIds = {ingested.epoch_id};
             entries = struct('files', {}, 'probemap', {}, 'epoch_id', {});
-            for k = 1:numel(ingested)
-                entries(end+1) = struct('files', {ingested(k).files}, ...
-                    'probemap', {ingested(k).probemap}, 'epoch_id', ingested(k).epoch_id); %#ok<AGROW>
-            end
             for k = 1:numel(held)
-                if any(strcmp(ingestedIds, held(k).epoch_id))
-                    continue;
-                end
                 entries(end+1) = struct('files', {held(k).files}, ...
                     'probemap', {held(k).probemap}, 'epoch_id', held(k).epoch_id); %#ok<AGROW>
+            end
+            for k = 1:numel(ingested)
+                if any(strcmp(heldIds, ingested(k).epoch_id))
+                    continue;   % held through the edge: read from its bodies
+                end
+                entries(end+1) = struct('files', {ingested(k).files}, ...
+                    'probemap', {ingested(k).probemap}, 'epoch_id', ingested(k).epoch_id); %#ok<AGROW>
             end
             % the folder's groups: the database's answer for each (a
             % migrated folder epoch is found by its files' bodies,
