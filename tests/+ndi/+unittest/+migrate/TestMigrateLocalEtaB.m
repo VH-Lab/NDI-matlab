@@ -671,7 +671,12 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
                 verifyEqual(testCase, inTable, numel(found), sprintf( ...
                     '%s: an ingested epoch is missing from the epoch table', devs{k}.name));
                 totalFound = totalFound + numel(found);
-                for r = find(ismember(retiredEpochs, {et.epoch_id}))
+                % a ROW of positions: retiredEpochs is a column (the corpus
+                % bodies are), and `for` over a column runs once with the
+                % whole column, or, when no retired epoch is in this table,
+                % once with an empty one (run 52571957907 [run a]: vhintan
+                % holds no epoch of this session)
+                for r = reshape(find(ismember(retiredEpochs, {et.epoch_id})), 1, [])
                     retiredListed(r) = retiredListed(r) + 1;
                     v1Files = cellstr(retiredHere{r}.epochfiles_ingested.files);
                     v1Paths = v1Files(~startsWith(v1Files, 'epochid://'));
