@@ -373,7 +373,6 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             testCase.assertNumElements(later, 1);
             testCase.verifyEqual(later.files, testCase.dataFiles('e1', {'a_e1.txt'}));
         end
-    end
 
         function testAHeldEpochsProbeMapIsReadFromItsIndexEntry(testCase)
             % did-schema#655 build step 1: each held epoch's probe map is an
