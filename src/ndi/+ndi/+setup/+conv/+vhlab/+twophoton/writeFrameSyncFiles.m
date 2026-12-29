@@ -164,13 +164,25 @@ function report = writeFrameSyncFiles(dirname, options)
                 methodHere = "one trigger per frame";
             elseif numel(tTrigger) > numel(tImage) && numel(tImage) >= 2
                 % Fewer frames than triggers (for example, image files are
-                % missing). If the first triggers line up with the frames that
-                % are there to within 10 ms, they are one trigger per frame.
-                tTry = tTrigger(1:numel(tImage));
-                pTry = polyfit(tImage(:), tTry(:), 1);
-                if max(abs(polyval(pTry, tImage(:)) - tTry(:))) < 0.010
+                % missing, or an extra trigger was recorded before the
+                % acquisition). If a run of consecutive triggers lines up with
+                % the frames that are there to within 10 ms, it is one trigger
+                % per frame; the run that fits best is used.
+                numExtra = numel(tTrigger) - numel(tImage);
+                bestResidual = Inf; bestSkip = NaN;
+                for skip = 0:numExtra
+                    tTry = tTrigger(skip + (1:numel(tImage)));
+                    pTry = polyfit(tImage(:), tTry(:), 1);
+                    residualTry = max(abs(polyval(pTry, tImage(:)) - tTry(:)));
+                    if residualTry < bestResidual
+                        bestResidual = residualTry; bestSkip = skip;
+                    end
+                end
+                if bestResidual < 0.010
+                    tTry = tTrigger(bestSkip + (1:numel(tImage)));
                     tStim = tTry(:);
-                    methodHere = "one trigger per frame (first " + numel(tImage) + " of " + numel(tTrigger) + " triggers)";
+                    methodHere = "one trigger per frame (triggers " + (bestSkip+1) + " to " + ...
+                        (bestSkip+numel(tImage)) + " of " + numel(tTrigger) + ")";
                 end
             end
             if isempty(tStim)

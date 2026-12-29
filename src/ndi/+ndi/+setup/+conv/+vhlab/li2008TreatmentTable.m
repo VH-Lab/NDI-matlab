@@ -40,7 +40,20 @@ function T = li2008TreatmentTable(S, row)
 %      term is not in the EMPTY ontology, because the imported tuning is
 %      given relative to the animal and needs this value.
 %
-% See also: ndi.setup.conv.vhlab.li2008ExperimentTable, ndi.setup.conv.vhlab.treatmentTable
+% ROW can also be a row of ndi.setup.conv.vhlab.vanHooser2012ExperimentTable.
+% That table has three more variables, which change the rows as follows:
+%
+%   - 'trainingHours': the numeric value of the training row is the hours
+%     of training, not NaN.
+%   - 'trainingDirection' can hold a single direction (training with a
+%     grating that drifted in one direction); there is then one direction
+%     row, not two.
+%   - 'rearing': if it is "dark", there is a row for the dark rearing, whose
+%     string value is 'rearingNote'. It is an error if the term is not in
+%     the EMPTY ontology.
+%
+% See also: ndi.setup.conv.vhlab.li2008ExperimentTable,
+%   ndi.setup.conv.vhlab.vanHooser2012ExperimentTable, ndi.setup.conv.vhlab.treatmentTable
 
     arguments
         S (1,1) ndi.session.dir
@@ -48,9 +61,28 @@ function T = li2008TreatmentTable(S, row)
     end
 
     rows = cell(0, 4);
+    variableNames = row.Properties.VariableNames;
+    trainingHours = NaN;
+    if ismember('trainingHours', variableNames)
+        trainingHours = row.trainingHours;
+    end
+    if ismember('rearing', variableNames) && row.rearing == "dark"
+        darkRearingTerm = 'EMPTY:Treatment: Dark rearing';
+        if ~haveTerm(darkRearingTerm)
+            error('ndi:setup:conv:vhlab:li2008TreatmentTable:NoDarkRearingTerm', ...
+                ['The ontology term ''%s'' was not found, so the dark rearing of %s cannot be ' ...
+                'recorded. It must be in the main or development branch of the EMPTY ontology ' ...
+                '(Waltham-Data-Science/empty-ontology).'], darkRearingTerm, row.subjectIdentifier);
+        end
+        rearingNote = "";
+        if ismember('rearingNote', variableNames)
+            rearingNote = row.rearingNote;
+        end
+        rows(end+1,:) = {'treatment', darkRearingTerm, rearingNote, NaN};
+    end
     if row.trainingType == "motion"
         rows(end+1,:) = {'treatment', 'EMPTY:Treatment: Grating direction-of-motion visual stimulation', ...
-            "", NaN};
+            "", trainingHours};
         % the directions of motion, relative to the animal: the direction on
         % the monitor minus the roll of the head
         directionTerm = 'EMPTY:Treatment: Visual stimulation direction of motion';
