@@ -569,8 +569,18 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             %
             % DENOMINATORS FIRST, corpus-wide: B carries 2,484 v1
             % epochfiles_ingested documents; after migration each is an
-            % ingestion_manifest or (a row with no home) a passthrough
-            % epochfiles_ingested. Then, in the session this test opens: for
+            % ingestion_manifest, a passthrough epochfiles_ingested (kept
+            % whole), or RETIRED. Since [ingested epochs keep their source
+            % files] (Jess Haley, 2026-12-29, did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#741)
+            % DID-matlab writes no manifest: a retired source's original
+            % files are by-location bodies of its epoch, and the navigator
+            % lists the epoch from the database (ndi.vintage.heldEpochs):
+            % 'epochid://<epoch id>' and then those files, as v1's list
+            % was. Every retired source of this session must be in its
+            % navigator's epoch table with exactly the files v1 listed
+            % (compared by file name: a file found on this computer may be
+            % presented in a per-epoch folder). Then, in the session this test opens: for
             % each acquisition system's navigator, the documents the vintage
             % query finds must be exactly that session's documents pointing at
             % the navigator, and every one must give an epoch id and appear in
@@ -583,14 +593,23 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             migrated = destinationBodies(testCase.Result.destination);
             manifests = findAllByClass(migrated, 'ingestion_manifest');
             passthrough = findAllByClass(migrated, 'epochfiles_ingested');
+            % the retired sources: v1 ids no migrated manifest or
+            % passthrough keeps (a manifest kept its source's id)
+            srcV1 = cellfun(@(x) jsondecode(char(x)), src, 'UniformOutput', false);
+            srcIds = cellfun(@(b) char(b.base.id), srcV1, 'UniformOutput', false);
+            keptIds = cellfun(@(b) char(ndi.document.idOf(b)), [manifests, passthrough], ...
+                'UniformOutput', false);
+            retired = srcV1(~ismember(srcIds, keptIds));
             fprintf(['\n  INGESTED EPOCHS (B1)\n' ...
                      '    DENOMINATOR: %d source epochfiles_ingested; migrated to %d ' ...
-                     'ingestion_manifest + %d passthrough\n'], ...
-                numel(src), numel(manifests), numel(passthrough));
+                     'ingestion_manifest + %d passthrough + %d retired\n'], ...
+                numel(src), numel(manifests), numel(passthrough), numel(retired));
             verifyEqual(testCase, numel(src), 2484, ...
                 'B no longer carries 2,484 ingested epochs; the figures below are about a different corpus');
-            verifyEqual(testCase, numel(manifests) + numel(passthrough), numel(src), ...
-                'an ingested epoch neither became a manifest nor passed through');
+            verifyEqual(testCase, numel(manifests) + numel(passthrough) + numel(retired), numel(src), ...
+                'an ingested epoch neither became a manifest, passed through nor retired');
+            verifyEmpty(testCase, manifests, ['[ingested epochs keep their source files]: ' ...
+                'no ingestion_manifest is written']);
 
             [~, sessionId] = ndi.unittest.migrate.largestSessionRecord(migrated, testCase.Result.destination);
             vlt.file.str2text( ...
@@ -609,6 +628,17 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
                 isMine = @(b) manifestInSession(b, s.id(), memberDb);
             end
             totalFound = 0;
+            % this session's retired sources, by epoch id: each must be listed
+            % by exactly one navigator, with v1's files
+            retiredHere = retired(cellfun(@(b) strcmp(char(b.base.session_id), s.id()), retired));
+            retiredEpochs = cellfun(@(b) char(b.epochfiles_ingested.epoch_id), retiredHere, ...
+                'UniformOutput', false);
+            if ~isempty(retired)
+                verifyNotEmpty(testCase, retiredHere, ['no retired source is in the session ' ...
+                    'opened here; the retired epochs below would be checked on none']);
+            end
+            retiredListed = zeros(1, numel(retiredHere));
+            retiredFilesSame = false(1, numel(retiredHere));
             for k = 1:numel(devs)
                 nav = devs{k}.filenavigator;
                 navId = nav.id();
@@ -641,9 +671,26 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
                 verifyEqual(testCase, inTable, numel(found), sprintf( ...
                     '%s: an ingested epoch is missing from the epoch table', devs{k}.name));
                 totalFound = totalFound + numel(found);
+                for r = find(ismember(retiredEpochs, {et.epoch_id}))
+                    retiredListed(r) = retiredListed(r) + 1;
+                    v1Files = cellstr(retiredHere{r}.epochfiles_ingested.files);
+                    v1Paths = v1Files(~startsWith(v1Files, 'epochid://'));
+                    got = cellstr(nav.getepochfiles(retiredEpochs{r}));
+                    gotPaths = got(~startsWith(got, 'epochid://'));
+                    retiredFilesSame(r) = ~isempty(got) && ...
+                        strcmp(got{1}, ['epochid://' retiredEpochs{r}]) && ...
+                        isequal(sort(fileNamesOf(gotPaths)), sort(fileNamesOf(v1Paths)));
+                end
             end
             fprintf('    session %s: %d ingested epoch(s) found over %d system(s)\n', ...
                 s.id(), totalFound, numel(devs));
+            fprintf(['    RETIRED: %d of this session''s %d retired source(s) listed by ' ...
+                     'one navigator, %d with v1''s files (epochid:// first)\n'], ...
+                sum(retiredListed == 1), numel(retiredHere), sum(retiredFilesSame));
+            verifyEqual(testCase, retiredListed, ones(1, numel(retiredHere)), ...
+                'a retired ingested epoch is missing from (or doubled in) the epoch tables');
+            verifyTrue(testCase, all(retiredFilesSame), strjoin([{'a retired ingested epoch lists other files than v1:'}, ...
+                retiredEpochs(~retiredFilesSame)], ' '));
         end
 
         function testStimulusPresentationRefusalsByReason(testCase)
@@ -899,6 +946,17 @@ end
 sessions = cellstr(db.sessionsOf(char(ndi.document.idOf(b))));
 sessions = sessions(~cellfun(@isempty, sessions));
 tf = isempty(sessions) || any(strcmp(sessions, sid));
+end
+
+function n = fileNamesOf(paths)
+%FILENAMESOF The file name and extension of each path (either separator).
+n = cell(size(paths));
+for k = 1:numel(paths)
+    p = strrep(char(paths{k}), '\', '/');
+    slash = find(p == '/', 1, 'last');
+    if isempty(slash); n{k} = p; else; n{k} = p(slash+1:end); end
+end
+n = reshape(n, 1, []);
 end
 
 function bodies = destinationBodies(dstPath)

@@ -254,6 +254,17 @@ for k = 1:numel(docs)
     T.epoch = char(docs{k}.dependency_value('epoch_id', 'ErrorIfNotFound', 0));
     break;
 end
+% no manifest names an epoch of this system: since [ingested epochs keep
+% their source files] (Jess Haley, 2026-12-29, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md) migration writes no
+% ingestion_manifest (VH-Lab/DID-matlab#741), so the epoch to change is one
+% the database holds for the system's rig (ndi.vintage.heldEpochs); without
+% this every target below would read `not measured` on a corpus with no
+% manifest
+if isempty(T.epoch) && ~isempty(sys.rig)
+    H = ndi.vintage.heldEpochs(S, sys.rig, sys.cls, 'UseIndex', false);
+    if ~isempty(H); T.epoch = char(H(1).epoch_doc_id); end
+end
 if isempty(T.epoch); return; end
 a = db.searchIds(did2.query('', 'isa', 'relative_time_reference') & ...
     did2.query('', 'depends_on', 'referent_id', T.epoch));
