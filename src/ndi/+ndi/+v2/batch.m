@@ -25,7 +25,10 @@ function report = batch(where, rows, varargin)
 %   `undirected_relations`, `methods`, `coordinate_systems` and
 %   `clock_alignments` rows write those documents ([the writer's further
 %   kinds], Jess Haley, 2026-12-27; ndi.v2.writer.kindSpec says how each is
-%   keyed); a row names one by its id, as it names a time.
+%   keyed); a row names one by its id, as it names a time. `values` rows
+%   write standalone value documents (each item a template table, or a
+%   struct with `spec`: ndi.v2.writer.kindSpec('value', VALUEKIND)), keyed
+%   by their value kind and canonical value.
 %
 %   Options: 'Mode', 'Reason', 'By', 'StagedTerms', 'KeepDependents',
 %   'Preview', 'InputFile', 'Inputs' (every input file of the write: its
@@ -47,7 +50,8 @@ function report = batch(where, rows, varargin)
 
 kinds = {'entities', 'entity'; 'statements', 'statement'; 'relations', 'relation'; ...
     'time_references', 'time_reference'; 'undirected_relations', 'undirected_relation'; ...
-    'methods', 'method'; 'coordinate_systems', 'coordinate_system'; 'clock_alignments', 'clock_alignment'};
+    'methods', 'method'; 'coordinate_systems', 'coordinate_system'; 'clock_alignments', 'clock_alignment'; ...
+    'values', 'value'};
 parts = [];
 f = fieldnames(rows);
 for k = 1:numel(f)

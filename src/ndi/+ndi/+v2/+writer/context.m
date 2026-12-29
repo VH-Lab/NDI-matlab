@@ -333,6 +333,14 @@ switch kind
     case 'clock_alignment'
         edge = 'input_id';
 end
+if strcmp(kind, 'value')
+    % a standalone value: the documents whose class is the value kind ID
+    % itself (a statement of that kind has its direction's class)
+    docs = db.search(and(did2.query('', 'isa', id), ...
+        did2.query('document_class.class_name', 'exact_string', id)), 'IncludeRetracted', true);
+    c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
+    return;
+end
 if strcmp(kind, 'frameless_time')
     % a time_reference whose start or end datetime is ID (a date needs no
     % frame: [every time names its frame]); the caller keeps the frameless ones

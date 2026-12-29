@@ -229,6 +229,18 @@ switch kind
     case 'clock_alignment'
         name = 'input_id';
 end
+if strcmp(kind, 'value')
+    % a standalone value, by its class (the value kind): the documents of
+    % that class itself
+    ks = keys(store);
+    for k = 1:numel(ks)
+        b = store(ks{k});
+        if strcmp(b.document_class.class_name, id)
+            c{end+1} = b; %#ok<AGROW>
+        end
+    end
+    return;
+end
 if strcmp(kind, 'frameless_time')
     % a time_reference whose start or end datetime is ID (the plan keeps
     % the frameless ones)

@@ -9,6 +9,7 @@ function spec = kindSpec(kind, varargin)
 %   SPEC = ndi.v2.writer.kindSpec('method')
 %   SPEC = ndi.v2.writer.kindSpec('coordinate_system')
 %   SPEC = ndi.v2.writer.kindSpec('clock_alignment')
+%   SPEC = ndi.v2.writer.kindSpec('value', VALUEKIND)
 %
 %   reads the class chain from the did-schema class files DID-matlab's
 %   schema cache has loaded (DID_SCHEMA_PATH), so a template cannot drift
@@ -57,6 +58,25 @@ function spec = kindSpec(kind, varargin)
 %                  coefficients on the `polynomial.coefficients` sheet).
 %                  Builder's choice: its `relation` is fixed to the one
 %                  term its binding allows ("temporally aligned with").
+%     'value'      a standalone value document of the value kind VALUEKIND
+%                  ('score', 'mass', 'label', ...): a value that statements
+%                  and relations name by `value_id` (a gene list, the pairs
+%                  of a gene list mapping) or that covariates take their
+%                  positions from (`key_id`). Its value is the row's value
+%                  cell, as a statement's is; its dimensions and covariates
+%                  go on their list sheets. Builder's choice (the decision
+%                  leaves the key open; VH-Lab/NDI-matlab#1506): keyed by
+%                  its value kind and its canonical value, the value cell
+%                  as built without its source_* fields (canonical JSON:
+%                  24.1 gram and 24100 milligram are one value; a re-run
+%                  that writes it the other way is a new version of it),
+%                  with its dimensions, its
+%                  covariates and its key_id documents, in order (a
+%                  covariate's `key` is a position among them). The same
+%                  value given twice is one document; a changed number is a
+%                  new document, not a new version (a value has no identity
+%                  but its content). A value kind with a kind of its own
+%                  (clock_alignment) is refused here.
 %
 %   'Data', true (statements; default false) adds the `@data` control
 %   column: the row gives its value as an array, written as a sampled_body
@@ -109,7 +129,7 @@ c = did2.schema.cache.shared();
 textOrTerm = @(x) ischar(x) || isstring(x) || isstruct(x);
 p = inputParser;
 p.addRequired('kind', @(x) any(strcmp(char(x), {'entity', 'statement', 'relation', 'time_reference', ...
-    'undirected_relation', 'method', 'coordinate_system', 'clock_alignment'})));
+    'undirected_relation', 'method', 'coordinate_system', 'clock_alignment', 'value'})));
 switch char(kind)
     case 'entity'
         p.addOptional('type', '', textOrTerm);
@@ -119,6 +139,8 @@ switch char(kind)
         p.addParameter('Variable', '');
     case {'relation', 'undirected_relation'}
         p.addOptional('relation', '', textOrTerm);
+    case 'value'
+        p.addRequired('valueKind');
 end
 p.addParameter('File', true);
 p.addParameter('Data', false);
@@ -210,6 +232,26 @@ switch spec.kind
         only = onlyTerm(c, 'clock_alignment', 'relation');
         if ~isempty(only)
             spec.fixed(end+1) = struct('path', 'relation', 'value', only);
+        end
+    case 'value'
+        % a standalone value ([the writer's further kinds]); its class is
+        % its value kind
+        vk = char(a.valueKind);
+        if strcmp(vk, 'clock_alignment')
+            error('ndi:v2:writer:ownKind', 'A clock_alignment has its kind: kindSpec(''clock_alignment'').');
+        end
+        if ~c.hasClass(vk) || strcmp(vk, 'value') || ~any(strcmp(c.documentChain(vk, ''), 'value')) ...
+                || any(strcmp(c.documentChain(vk, ''), 'statement'))
+            error('ndi:v2:writer:notAValueKind', '"%s" is not a value kind (a class under `value`).', vk);
+        end
+        spec.className = vk;
+        [cellName, ~, cellKind] = c.valueCellField(vk, '');
+        spec.valueCell = char(cellName);
+        spec.valueCellKind = char(cellKind);
+        copts.valueCell = spec.valueCell;
+        derived = {'data_type', 'source_data_type', 'external'};
+        for k = 1:numel(derived)
+            spec.fixed(end+1) = struct('path', derived{k}, 'value', []);
         end
 end
 spec.chain = c.documentChain(spec.className, spec.valueKind);
