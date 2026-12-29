@@ -43,7 +43,12 @@ function [report, writes] = plan(parts, ctx, opts)
 %   `sheets` (ndi.v2.writer.readInput). Entity parts are keyed first, so a
 %   statement or relation row may point at an entity another row of the
 %   same call creates; then time_reference rows, so a statement or relation
-%   row may name a time of the same call by its id.
+%   row may name a time of the same call by its id; then method and
+%   coordinate_system rows (a statement's method_id and
+%   coordinate_system_id), then the other rows, and clock_alignment rows
+%   last (their times and their device alignment, a directed relation, may
+%   be rows of the same call) ([the writer's further kinds], Jess Haley,
+%   2026-12-27; VH-Lab/NDI-matlab#1506).
 %
 %   CTX is a struct of function handles and values (ndi.v2.writer.context
 %   makes it from a dataset or session):
@@ -60,6 +65,12 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             'statement' (those whose entity_id is ID),
 %                             'relation' (those whose child_id is ID) or
 %                             'time_reference' (those framed by ID),
+%                             'undirected_relation' (those with ID among
+%                             their relatum_id), 'coordinate_system'
+%                             (those whose referent_id is ID),
+%                             'clock_alignment' (those whose input_id is
+%                             ID) or 'method' (the method documents named
+%                             ID, every method document for ID ''),
 %                             retracted ones included
 %     dependents(ID)          ids of current, not retracted documents with
 %                             an edge to ID
@@ -181,7 +192,11 @@ order = [rowsWhere(st, @(r) isEntity(st, r) && ~needsSession(st, r)), ...
          rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && isEpochRow(st, r)), ...
          rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && ~isEpochRow(st, r)), ...
          rowsWhere(st, @(r) isTimeRow(st, r)), ...
-         rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r))];
+         rowsWhere(st, @(r) isKind(st, r, {'method'})), ...
+         rowsWhere(st, @(r) isKind(st, r, {'coordinate_system'})), ...
+         rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r) ...
+             && ~isKind(st, r, {'method', 'coordinate_system', 'clock_alignment'})), ...
+         rowsWhere(st, @(r) isKind(st, r, {'clock_alignment'}))];
 for i = order
     st = planRow(st, i);
 end
@@ -310,6 +325,11 @@ function tf = isTimeRow(st, i)
 % a time_reference row ([a relation carries its own time]): planned after
 % the entities it is framed by, before the rows that name it
 tf = strcmp(st.parts(st.R(i).part).spec.kind, 'time_reference');
+end
+
+function tf = isKind(st, i, kinds)
+% one of the further kinds ([the writer's further kinds]), by its plan order
+tf = any(strcmp(st.parts(st.R(i).part).spec.kind, kinds));
 end
 
 function tf = needsSession(st, i)
@@ -680,6 +700,12 @@ st = resolveEdges(st, i, spec);
 if st.R(i).refused
     return;
 end
+if strcmp(spec.kind, 'undirected_relation')
+    st = checkPair(st, i);
+    if st.R(i).refused
+        return;
+    end
+end
 placeholder = '0000000000000000_0000000000000000';
 [body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], ndi.v2.writer.stagedBindings('scope', st));
 if ~isempty(code)
@@ -706,6 +732,8 @@ elseif strcmp(spec.kind, 'time_reference')
         return;
     end
     cands = st.ctx.candidates('time_reference', frames{1});
+elseif isKind(st, i, {'undirected_relation', 'method', 'coordinate_system', 'clock_alignment'})
+    cands = st.ctx.candidates(spec.kind, candidateTarget(body, spec.kind));
 end
 for c = 1:numel(cands)
     if strcmp(ndi.v2.writer.canonicalJson(keyOf(cands{c}, spec)), st.R(i).keyText)
@@ -729,6 +757,39 @@ st.R(i).body = body;
 st.idIndex(id) = i;
 st = attachFileBody(st, i, spec, body);
 st = attachDataBodies(st, i, spec, body);
+end
+
+function st = checkPair(st, i)
+% an undirected relation has exactly two ends, and they are two documents
+% (Builder's choice: the same end twice is refused, a thing is not paired
+% with itself)
+ends = st.R(i).edges(strcmp(st.R(i).edges(:, 1), 'relatum_id'), 2);
+if numel(ends) ~= 2
+    st = refuse(st, i, 'main', 'relatum_id', numel(ends), 'not a pair', sprintf( ...
+        ['An undirected relation has two ends; this row gives %d. Give the first as relatum_id ' ...
+         '(or relatum), and the second on the relatum_id list sheet.'], numel(ends)));
+elseif strcmp(ends{1}, ends{2})
+    st = refuse(st, i, 'main', 'relatum_id', ends{1}, 'not a pair', ...
+        'The two ends of an undirected relation are the same document.');
+end
+end
+
+function id = candidateTarget(body, kind)
+% what CTX.candidates finds a stored document of a further kind by
+id = '';
+switch kind
+    case 'undirected_relation'
+        ends = sort(edgeTargets(body, 'relatum_id'));
+        if ~isempty(ends)
+            id = ends{1};
+        end
+    case 'coordinate_system'
+        id = edgeTarget(body, 'referent_id');
+    case 'clock_alignment'
+        id = edgeTarget(body, 'input_id');
+    case 'method'
+        id = strtrim(char(fieldOf(body, 'name')));
+end
 end
 
 function tf = isEdgeList(l)
@@ -1544,6 +1605,30 @@ switch spec.kind
         key.origin = edgeTarget(body, 'origin_id');
         key.origin_relation = termKey(fieldOf(body, 'origin_relation'));
         key.reading = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'value')));
+    % [the writer's further kinds] (Jess Haley, 2026-12-27; the keys of
+    % VH-Lab/NDI-matlab#1506)
+    case 'undirected_relation'
+        % its relation and its two ends, unordered
+        key.relation = termKey(fieldOf(body, 'relation'));
+        key.relata = sort(edgeTargets(body, 'relatum_id'));
+    case 'method'
+        % its name, term, canonical parameters (order-insensitive) and
+        % parent. Builder's choice: software_id, entity_id and epoch_id are
+        % content (a changed one is a new version of the same method)
+        key.name = strtrim(char(fieldOf(body, 'name')));
+        key.term = termKey(fieldOf(body, 'term'));
+        key.parameters = entryKeys(fieldOf(body, 'parameters'));
+        key.parent = edgeTarget(body, 'parent_id');
+    case 'coordinate_system'
+        % whose space it is and which point is zero; its axes are content
+        key.referent = edgeTarget(body, 'referent_id');
+        key.reference_point = termKey(fieldOf(body, 'reference_point'));
+    case 'clock_alignment'
+        % the two timelines and the device alignment it was computed
+        % under; its polynomial is content
+        key.input = edgeTarget(body, 'input_id');
+        key.output = edgeTarget(body, 'output_id');
+        key.device_alignment = edgeTarget(body, 'device_alignment_id');
 end
 end
 
@@ -1555,7 +1640,12 @@ m = fieldOf(body, 'method');
 if ~isstruct(m) || ~isscalar(m) || ~isfield(m, 'parameters') || isempty(m.parameters)
     return;
 end
-e = m.parameters;
+p = entryKeys(m.parameters);
+end
+
+function p = entryKeys(e)
+% list entries, each as canonical JSON, sorted (their order is not key)
+p = {};
 for k = 1:numel(e)
     if iscell(e)
         p{end+1} = ndi.v2.writer.canonicalJson(normal(e{k})); %#ok<AGROW>

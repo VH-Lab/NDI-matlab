@@ -41,9 +41,15 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   are split by measurement]): assertions of a term, and observations of
 %   a mass, read from a registry row by ndi.v2.writer.bindingShapes as
 %   ndi.v2.writer.context reads it.
+%   The terms the further kinds' cases name (paired with, sameAs,
+%   temporally aligned with, Spike sorting, the reference point and axis
+%   terms, intercept and slope) are registered, kept out of ctx.similar's
+%   list.
 %   The origin relation "happens during" (RO:0002092) is registered for
 %   the time rows, kept out of ctx.similar's list too. ctx.candidates finds
-%   a stored time_reference by its frame. Units'
+%   a stored time_reference by its frame, an undirected_relation by either
+%   end, a coordinate_system by its referent, a clock_alignment by its
+%   input and a method by its name (every method for ''). Units'
 %   canonical units: gram, milligram and kilogram convert to om:gram,
 %   second to itself, metre and micrometre to om:metre, pixel to itself;
 %   frame has none.
@@ -78,7 +84,8 @@ ctx.dependents = @(id) dependents(store, id);
 % statistics a pyramid level names]), what an @data body writes and the
 % dimension terms the tests name are registered too, but kept out of ctx.similar's list, so the similar-term
 % cases are unchanged
-ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms(); dataBodyTerms(); unitTerms(); timeTerms()], t);
+ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms(); dataBodyTerms(); unitTerms(); timeTerms(); ...
+    furtherKindTerms()], t);
 ctx.stagedTerms = @() staged;
 regTerms = struct('node', reg(:, 1)', 'name', reg(:, 2)', 'synonyms', {{}});
 regTerms(strcmp({regTerms.name}, 'Body Weight')).synonyms = {'body mass'};
@@ -208,18 +215,37 @@ end
 function c = candidates(store, kind, id)
 c = {};
 name = 'entity_id';
-if strcmp(kind, 'relation')
-    name = 'child_id';
-elseif strcmp(kind, 'time_reference')
-    name = 'frame_id';   % a shared time, by its frame
+switch kind
+    case 'relation'
+        name = 'child_id';
+    case 'time_reference'
+        name = 'frame_id';   % a shared time, by its frame
+    case 'undirected_relation'
+        name = 'relatum_id';
+    case 'coordinate_system'
+        name = 'referent_id';
+    case 'clock_alignment'
+        name = 'input_id';
 end
+% the classes found only as themselves (an inline time names its frame by
+% the same edge; a calculation names its inputs by input_id)
+own = {'time_reference', 'undirected_relation', 'coordinate_system', 'clock_alignment', 'method'};
 ks = keys(store);
 for k = 1:numel(ks)
     b = store(ks{k});
-    if strcmp(kind, 'time_reference') && ~strcmp(b.document_class.class_name, 'time_reference')
-        continue;   % an inline time names its frame by the same edge
+    if any(strcmp(kind, own)) && ~strcmp(b.document_class.class_name, kind)
+        continue;
     end
-    if any(strcmp(edges(b, name), id)) && ~isempty(id)
+    if strcmp(kind, 'method')
+        % a method by its name; every one for ''
+        nm = '';
+        if isfield(b, 'name')
+            nm = strtrim(char(b.name));
+        end
+        if isempty(id) || strcmp(nm, id)
+            c{end+1} = b; %#ok<AGROW>
+        end
+    elseif any(strcmp(edges(b, name), id)) && ~isempty(id)
         c{end+1} = b; %#ok<AGROW>
     end
 end
@@ -439,6 +465,17 @@ function r = timeTerms()
 % the origin relation a time row names ([a relation carries its own time]),
 % kept out of ctx.similar's list so the similar-term cases are unchanged
 r = {'RO:0002092', 'happens during'};
+end
+
+function r = furtherKindTerms()
+% the terms the further kinds' cases name ([the writer's further kinds];
+% did-schema main schemas/registry/did_v2_term_registry.json), kept out of
+% ctx.similar's list so the similar-term cases are unchanged
+r = {'EMPTY:0000380', 'paired with'; 'owl:sameAs', 'sameAs'; ...
+    'EMPTY:0000440', 'temporally aligned with'; 'wikidata:Q2003571', 'Spike sorting'; ...
+    'NCIT:C179711', 'Cannot Be Determined'; 'EMPTY:0000310', 'image upper-left corner'; ...
+    'STATO:0000006', 'x-axis'; 'STATO:0000008', 'y-axis'; 'EMPTY:0000311', 'image right'; ...
+    'EMPTY:0000312', 'image down'; 'STATO:0000657', 'intercept'; 'STATO:0000656', 'slope'};
 end
 
 function r = unitTerms()

@@ -5,6 +5,10 @@ function spec = kindSpec(kind, varargin)
 %   SPEC = ndi.v2.writer.kindSpec('statement', DIRECTION, VALUEKIND, 'Variable', V)
 %   SPEC = ndi.v2.writer.kindSpec('relation', RELATION)
 %   SPEC = ndi.v2.writer.kindSpec('time_reference')
+%   SPEC = ndi.v2.writer.kindSpec('undirected_relation', RELATION)
+%   SPEC = ndi.v2.writer.kindSpec('method')
+%   SPEC = ndi.v2.writer.kindSpec('coordinate_system')
+%   SPEC = ndi.v2.writer.kindSpec('clock_alignment')
 %
 %   reads the class chain from the did-schema class files DID-matlab's
 %   schema cache has loaded (DID_SCHEMA_PATH), so a template cannot drift
@@ -31,6 +35,28 @@ function spec = kindSpec(kind, varargin)
 %   moment many records share (an epoch's extent, the time a wiring holds
 %   from), keyed by its frame, origin, origin_relation and reading (the
 %   same decision).
+%
+%   The further kinds ([the writer's further kinds], Jess Haley,
+%   2026-12-27; VH-Lab/NDI-matlab#1506), each keyed as
+%   ndi.v2.writer.plan keyOf reads it:
+%     'undirected_relation'  an undirected_relation (sameAs, paired with,
+%                  ...): RELATION as for 'relation'. Its two ends are the
+%                  repeatable edge `relatum_id`: the first in the main
+%                  sheet (relatum_id, or relatum + relatum_session), the
+%                  second on the `relatum_id` list sheet, as every
+%                  repeatable edge is given. Keyed by its relation and the
+%                  unordered pair of ends.
+%     'method'     a standalone method document: keyed by its name, its
+%                  term, its canonical parameters (the `parameters` list
+%                  sheet, order-insensitive) and its parent_id.
+%     'coordinate_system'  keyed by its referent_id and its
+%                  reference_point; its axes go on the `axes` list sheet.
+%     'clock_alignment'  keyed by its input_id, output_id and
+%                  device_alignment_id; its polynomial is the row's value
+%                  cell (polynomial.degree on the main sheet, the
+%                  coefficients on the `polynomial.coefficients` sheet).
+%                  Builder's choice: its `relation` is fixed to the one
+%                  term its binding allows ("temporally aligned with").
 %
 %   'Data', true (statements; default false) adds the `@data` control
 %   column: the row gives its value as an array, written as a sampled_body
@@ -82,7 +108,8 @@ c = did2.schema.cache.shared();
 % ("'organism' ... does not match any parameter names").
 textOrTerm = @(x) ischar(x) || isstring(x) || isstruct(x);
 p = inputParser;
-p.addRequired('kind', @(x) any(strcmp(char(x), {'entity', 'statement', 'relation', 'time_reference'})));
+p.addRequired('kind', @(x) any(strcmp(char(x), {'entity', 'statement', 'relation', 'time_reference', ...
+    'undirected_relation', 'method', 'coordinate_system', 'clock_alignment'})));
 switch char(kind)
     case 'entity'
         p.addOptional('type', '', textOrTerm);
@@ -90,7 +117,7 @@ switch char(kind)
         p.addRequired('direction');
         p.addOptional('valueKind', '', textOrTerm);
         p.addParameter('Variable', '');
-    case 'relation'
+    case {'relation', 'undirected_relation'}
         p.addOptional('relation', '', textOrTerm);
 end
 p.addParameter('File', true);
@@ -152,6 +179,37 @@ switch spec.kind
         % the key's first part
         spec.className = 'time_reference';
         copts.keyFirst = {'frame_id', 'frame', 'frame_session', 'origin_id'};
+    case 'undirected_relation'
+        % [the writer's further kinds]: sameAs, paired with, ...
+        spec.className = 'undirected_relation';
+        copts.keyFirst = {'relatum_id', 'relatum', 'relatum_session'};
+        if ~isempty(a.relation)
+            spec.fixed(end+1) = struct('path', 'relation', ...
+                'value', boundTerm(c, 'undirected_relation', 'relation', a.relation));
+        end
+    case 'method'
+        spec.className = 'method';
+        copts.keyFirst = {'name', 'term.node', 'term.name', 'parent_id', 'parent', 'parent_session'};
+    case 'coordinate_system'
+        spec.className = 'coordinate_system';
+        copts.keyFirst = {'referent_id', 'referent', 'referent_session', ...
+            'reference_point.node', 'reference_point.name'};
+    case 'clock_alignment'
+        spec.className = 'clock_alignment';
+        copts.keyFirst = {'input_id', 'output_id', 'device_alignment_id'};
+        % its polynomial is one cell per row, as a statement's value is
+        [cellName, ~, cellKind] = c.valueCellField(spec.className, '');
+        spec.valueCell = char(cellName);
+        spec.valueCellKind = char(cellKind);
+        copts.valueCell = spec.valueCell;
+        derived = {'data_type', 'source_data_type', 'external'};
+        for k = 1:numel(derived)
+            spec.fixed(end+1) = struct('path', derived{k}, 'value', []);
+        end
+        only = onlyTerm(c, 'clock_alignment', 'relation');
+        if ~isempty(only)
+            spec.fixed(end+1) = struct('path', 'relation', 'value', only);
+        end
 end
 spec.chain = c.documentChain(spec.className, spec.valueKind);
 fields = {};
@@ -226,6 +284,27 @@ if isempty(hit)
         [node name], fieldName, className, strjoin({values.name}, ', '));
 end
 t = struct('node', char(values(hit).node), 'name', char(values(hit).name));
+end
+
+function t = onlyTerm(c, className, fieldName)
+% the one term a bound field's closed list holds ([] when it holds other
+% than one, and the field is then a column)
+t = [];
+s = c.getClass(className);
+own = asCell(fieldOr(s, 'fields'));
+for k = 1:numel(own)
+    if strcmp(char(own{k}.name), fieldName) && isfield(own{k}, 'constraints') ...
+            && isstruct(own{k}.constraints) && isfield(own{k}.constraints, 'binding') ...
+            && isfield(own{k}.constraints.binding, 'values')
+        v = own{k}.constraints.binding.values;
+        if iscell(v)
+            v = [v{:}];
+        end
+        if numel(v) == 1
+            t = struct('node', char(v.node), 'name', char(v.name));
+        end
+    end
+end
 end
 
 function t = registeredTerm(given)

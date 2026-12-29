@@ -277,7 +277,7 @@ end
 
 function c = candidates(db, kind, id)
 c = {};
-if isempty(id)
+if isempty(id) && ~strcmp(kind, 'method')
     return;
 end
 switch kind
@@ -288,12 +288,29 @@ switch kind
     case 'time_reference'
         % a shared time, by its frame ([a relation carries its own time])
         edge = 'frame_id';
+    % the further kinds ([the writer's further kinds], Jess Haley,
+    % 2026-12-27; VH-Lab/NDI-matlab#1506)
+    case 'undirected_relation'
+        edge = 'relatum_id';
+    case 'coordinate_system'
+        edge = 'referent_id';
+    case 'clock_alignment'
+        edge = 'input_id';
 end
-q = did2.query('', 'depends_on', edge, id);
-if strcmp(kind, 'time_reference')
-    % only the times: interactions and relations with an inline time name
-    % their frame by the same edge
-    q = and(did2.query('', 'isa', 'time_reference'), q);
+if strcmp(kind, 'method')
+    % a method document by its name (ID); every one when it has none
+    q = did2.query('', 'isa', 'method');
+    if ~isempty(id)
+        q = and(q, did2.query('name', 'exact_string', id));
+    end
+else
+    q = did2.query('', 'depends_on', edge, id);
+end
+if any(strcmp(kind, {'time_reference', 'undirected_relation', 'coordinate_system', 'clock_alignment'}))
+    % only that class: interactions and relations with an inline time name
+    % their frame by the same edge, and a calculation names its inputs by
+    % input_id
+    q = and(did2.query('', 'isa', kind), q);
 end
 docs = db.search(q, 'IncludeRetracted', true);
 c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
