@@ -67,7 +67,10 @@ function spec = kindSpec(kind, varargin)
 %                  go on their list sheets. Builder's choice (the decision
 %                  leaves the key open; VH-Lab/NDI-matlab#1506): keyed by
 %                  its value kind and its canonical value, the value cell
-%                  as built (canonical JSON), with its dimensions, its
+%                  as built without its source_* fields (canonical JSON:
+%                  24.1 gram and 24100 milligram are one value; a re-run
+%                  that writes it the other way is a new version of it),
+%                  with its dimensions, its
 %                  covariates and its key_id documents, in order (a
 %                  covariate's `key` is a position among them). The same
 %                  value given twice is one document; a changed number is a

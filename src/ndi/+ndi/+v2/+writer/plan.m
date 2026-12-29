@@ -1640,14 +1640,26 @@ switch spec.kind
     case 'value'
         % Builder's choice (VH-Lab/NDI-matlab#1506 leaves it open): a
         % standalone value is keyed by its value kind (in `classes`) and its
-        % canonical value: the value cell as built, its dimensions and
-        % covariates, and its key_id documents in order (a covariate's
-        % `key` is a position among them)
-        key.value = ndi.v2.writer.canonicalJson(normal(fieldOf(body, spec.valueCell)));
+        % canonical value: the value cell as built without its source_*
+        % fields (how the number was written: 24.1 gram and 24100
+        % milligram are one value), its dimensions and covariates, and its
+        % key_id documents in order (a covariate's `key` is a position
+        % among them)
+        key.value = ndi.v2.writer.canonicalJson(normal(withoutSource(fieldOf(body, spec.valueCell))));
         key.dimensions = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'dimensions')));
         key.covariates = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'covariates')));
         key.keys = edgeTargets(body, 'key_id');
 end
+end
+
+function v = withoutSource(v)
+% a value cell without the fields that record how it was written
+% (source_numeric, source_unit, ...): its canonical value
+if ~isstruct(v)
+    return;
+end
+f = fieldnames(v);
+v = rmfield(v, f(startsWith(f, 'source_')));
 end
 
 function p = methodParameters(body)

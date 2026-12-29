@@ -6,8 +6,9 @@ classdef TestWriterStandaloneValue < matlab.unittest.TestCase
 %   VH-Lab/NDI-matlab#1506) adds a standalone value kind: a value document
 %   (its class is its value kind: `mass`, `score`, `label`, ...) that
 %   statements and relations name by `value_id`. Builder's choice of key:
-%   its value kind and canonical value (the value cell as built), with its
-%   dimensions, covariates and key_id documents in order.
+%   its value kind and canonical value (the value cell as built, without
+%   the source_* fields that say how it was written), with its dimensions,
+%   covariates and key_id documents in order.
 %
 %   Templates are read from the loaded did-schema class files
 %   (ndi.v2.writer.kindSpec, DID_SCHEMA_PATH); rows are planned against
@@ -92,6 +93,72 @@ classdef TestWriterStandaloneValue < matlab.unittest.TestCase
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
             r = testCase.plan(part('values', v, rows));
             testCase.verifyEqual(r.outcomes.unchanged, 1, 'the statement is not found as a value');
+        end
+
+        function testTheSameValueWrittenTwoWaysIsOneDocument(testCase)
+            % the key is the canonical value: 24.1 gram and 24100 milligram
+            % differ only in how they were written (source_numeric,
+            % source_unit), so they match one document
+            v = ndi.v2.writer.kindSpec('value', 'mass');
+            cols = {'mass.source_numeric', 'mass.source_unit.name'};
+            [r, w] = testCase.plan(part('values', v, sheet('main', cols, {24.1, 'gram'})));
+            testCase.assertEmpty(r.refusals);
+            id = r.per_row(1).id;
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+            r = testCase.plan(part('values', v, sheet('main', cols, {24100, 'milligram'})), ...
+                'Reason', 'written in milligrams');
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyEqual(r.per_row(1).id, id, 'the same document');
+            testCase.verifyEqual(r.outcomes.create, 0, 'no second document');
+            % in one call, the two are one key
+            r = testCase.plan(part('values', v, sheet('main', cols, {24.1, 'gram'; 24100, 'milligram'})));
+            testCase.verifyEqual(r.outcomes.refused, 2);
+            % a different canonical value is another document
+            r = testCase.plan(part('values', v, sheet('main', cols, {24.2, 'gram'})));
+            testCase.verifyEqual(r.outcomes.create, 1);
+            testCase.verifyNotEqual(r.per_row(1).id, id);
+        end
+
+        function testDimensionsCovariatesAndKeysAreInTheKey(testCase)
+            % a stored value that differs from the row only in its
+            % dimensions, its covariates or its key_id documents is another
+            % document: the row does not find it, and creates its own
+            v = ndi.v2.writer.kindSpec('value', 'mass');
+            rows = sheet('main', {'mass.source_numeric', 'mass.source_unit.name'}, {24.1, 'gram'});
+            twinId = '0123456789abcdef_00000000000000aa';
+            changes = {'none', 'dimensions', 'covariates', 'key_id'};
+            for k = 1:numel(changes)
+                [testCase.Ctx, testCase.Store] = ndi.unittest.v2.writer.fakeContext();
+                [r, w] = testCase.plan(part('values', v, rows));
+                testCase.assertEmpty(r.refusals);
+                id = r.per_row(1).id;
+                ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
+                % the stored value, moved to another id and changed in one part
+                twin = testCase.Store(id);
+                twin.id = twinId;
+                switch changes{k}
+                    case 'dimensions'
+                        twin.dimensions = struct('term', struct('node', 'EMPTY:0000999', 'name', 'row'), 'n', 3);
+                    case 'covariates'
+                        twin.covariates = struct('variable', struct('node', 'NCIT:C16612', 'name', 'Gene'), ...
+                            'along', 1, 'key', 0);
+                    case 'key_id'
+                        twin.depends_on(end+1) = struct('name', 'key_id', ...
+                            'document_id', 'fedcba9876543210_00000000000000bb');
+                end
+                remove(testCase.Store, id);
+                testCase.Store(twinId) = twin;
+                r = testCase.plan(part('values', v, rows));
+                testCase.verifyEmpty(r.refusals, changes{k});
+                if strcmp(changes{k}, 'none')
+                    testCase.verifyEqual(r.per_row(1).id, twinId, ...
+                        'the stored value is found at its id (the control)');
+                    testCase.verifyEqual(r.outcomes.create, 0);
+                else
+                    testCase.verifyEqual(r.outcomes.create, 1, sprintf('different %s: a new document', changes{k}));
+                    testCase.verifyNotEqual(r.per_row(1).id, twinId, changes{k});
+                end
+            end
         end
 
         function testAStatementNamesAValueOfTheSameCall(testCase)
