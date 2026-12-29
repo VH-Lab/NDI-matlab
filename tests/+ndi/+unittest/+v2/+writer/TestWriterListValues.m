@@ -71,7 +71,9 @@ classdef TestWriterListValues < matlab.unittest.TestCase
             testCase.assumeTrue(ismember('stagedBindings', methods(db)), ...
                 'the database keeps no staged-binding list (DID-matlab claude/writer-staged-terms)');
             ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
-            spec = ndi.v2.writer.kindSpec('statement', 'observation', 'logical');
+            % an assertion: a statement that is no interaction needs no time
+            % (interaction_has_time), so the row is only about its booleans
+            spec = ndi.v2.writer.kindSpec('statement', 'assertion', 'logical');
             main = testCase.lightsRows();
             r = ndi.v2.batch(db, struct('statements', struct('rows', main(1), 'sheets', main(2), 'spec', spec)), ...
                 'StagedTerms', testCase.lightsTerm(), 'StagedBindings', testCase.lightsBinding(), 'By', 'tester');
