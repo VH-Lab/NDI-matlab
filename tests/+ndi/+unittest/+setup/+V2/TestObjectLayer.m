@@ -1215,15 +1215,21 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             % sessions]: an interaction whose time has no frame and is
             % calendar-dated, directly or by counting from a calendar-dated
             % time, belongs to every session of the entity it is about. The
-            % line's two Haley cases, both written by the import unchanged:
-            %   - a plate's nematode growth medium pour, known only to be
-            %     before its seeding: a time with an origin (the seeding
-            %     time), "precedes", no number and no frame
-            %     (+haley/manipulationDocuments.m, beforeTime);
-            %   - the readings of a plate filmed more than once (plate 11,
-            %     two videos): an unframed UTC window from the first video's
-            %     start to the last one's end (+haley/observationDocuments.m,
-            %     window).
+            % line's Haley case, written by the import unchanged: the
+            % readings of a plate filmed more than once (plate 11, two
+            % videos), an unframed UTC window from the first video's start to
+            % the last one's end (+haley/observationDocuments.m, window).
+            %   UPDATED 2026-12-29 ([an origin is not a frame], Jess Haley,
+            % applying [every time names its frame]; VH-Lab/NDI-matlab#1527):
+            % the line's other case, a plate's nematode growth medium pour
+            % known only to be before its seeding (+haley/manipulationDocuments.m,
+            % beforeTime), is no longer unframed. Its time keeps its origin
+            % (the seeding time) and "precedes", and now names the anchor's
+            % frame, or the session when the anchor (a date reading) names
+            % none. So the pours are checked in the decided shape: none is
+            % timed with an origin and no frame, each names that frame, and
+            % each is still in every session of its entity and in the
+            % session, through its time (VIA `time_reference`).
             % DID-matlab builds the rule (did2.database.deriveSessionMembership,
             % VIA bare_date_manipulation); this reads the written session's
             % session index for both, and checks that the session's own
@@ -1238,11 +1244,25 @@ classdef TestObjectLayer < matlab.unittest.TestCase
             rows = db.sessionMembership();
             inter = db.search(ndi.query('', 'isa', 'interaction', ''));   % unscoped
             pours = {};
+            pourTimes = {};
+            unframedPours = {};
             plate11 = {};
             nUnframed = 0;
             for k = 1:numel(inter)
                 p = inter{k}.document_properties;
                 [unframed, t] = unframedTime(db, p);
+                if ~isempty(t) && ~isempty(ndi.v2.edgeIds(t, 'origin_id'))
+                    st = ndi.statement.fromDocument(S, inter{k});
+                    if strcmp(lower(char(st.variable_name())), 'nematode growth medium')
+                        % a pour timed only as before its seeding (beforeTime)
+                        if unframed
+                            unframedPours{end+1} = char(inter{k}.id()); %#ok<AGROW>
+                        else
+                            pours{end+1} = inter{k}; %#ok<AGROW>
+                            pourTimes{end+1} = t; %#ok<AGROW>
+                        end
+                    end
+                end
                 if ~unframed
                     continue;
                 end
@@ -1256,22 +1276,52 @@ classdef TestObjectLayer < matlab.unittest.TestCase
                     end
                 end
                 st = ndi.statement.fromDocument(S, inter{k});
-                var = lower(char(st.variable_name()));
-                if strcmp(var, 'nematode growth medium') && ~isempty(ndi.v2.edgeIds(t, 'origin_id'))
-                    pours{end+1} = inter{k}; %#ok<AGROW>
-                elseif strcmp(lid, 'concentration_assayPlate0011') && isa(st, 'ndi.observation') ...
+                if strcmp(lid, 'concentration_assayPlate0011') && isa(st, 'ndi.observation') ...
                         && isempty(ndi.v2.edgeIds(t, 'origin_id'))
                     plate11{end+1} = inter{k}; %#ok<AGROW>
                 end
             end
             fprintf(['  DENOMINATOR: %d interaction(s), %d timed with no frame; pours timed ' ...
-                'before a dated time %d; plate 11''s window readings %d\n'], ...
-                numel(inter), nUnframed, numel(pours), numel(plate11));
-            testCase.assertNotEmpty(pours, ...
-                'no pour is timed only as before a dated time (nothing measured)');
+                'before their seeding %d (%d with no frame); plate 11''s window readings %d\n'], ...
+                numel(inter), nUnframed, numel(pours) + numel(unframedPours), ...
+                numel(unframedPours), numel(plate11));
+            testCase.assertNotEmpty([pours, unframedPours], ...
+                'no pour is timed only as before its seeding (nothing measured)');
+            testCase.verifyEmpty(unframedPours, ['a pour''s time before its seeding names no ' ...
+                'frame ([an origin is not a frame]): ' strjoin(unframedPours, ', ')]);
             testCase.assertNotEmpty(plate11, ...
                 'plate 11, filmed twice, has no reading on an unframed window (nothing measured)');
-            cases = [pours, plate11];
+            % the pours, framed: the anchor's frame, else the session
+            for k = 1:numel(pours)
+                d = pours{k};
+                id = char(d.id());
+                t = pourTimes{k};
+                origin = ndi.v2.edgeIds(t, 'origin_id');
+                anchor = docIn(db, origin{1});
+                testCase.assertNotEmpty(anchor, sprintf('%s: its time''s origin %s is not stored', id, origin{1}));
+                want = ndi.v2.edgeIds(anchor.document_properties, 'frame_id');
+                if isempty(want)
+                    want = {sid};
+                end
+                testCase.verifyEqual(ndi.v2.edgeIds(t, 'frame_id'), want, sprintf( ...
+                    '%s: its time before its seeding names the wrong frame', id));
+                about = ndi.v2.edgeIds(d.document_properties, 'entity_id');
+                testCase.assertNotEmpty(about, sprintf('%s names no entity', id));
+                own = db.sessionsOf(id);
+                ofEntity = db.sessionsOf(about{1});
+                testCase.verifyNotEmpty(ofEntity, sprintf('the entity %s is in no session', about{1}));
+                testCase.verifyTrue(all(ismember(ofEntity, own)), sprintf( ...
+                    '%s is not in every session of its entity (its: %s; the entity''s: %s)', ...
+                    id, strjoin(own, ', '), strjoin(ofEntity, ', ')));
+                testCase.verifyTrue(ismember(sid, own), sprintf('%s is not in the session', id));
+                via = {rows(strcmp({rows.document_id}, id) & strcmp({rows.session_id}, sid)).via};
+                testCase.verifyTrue(ismember('time_reference', via), sprintf( ...
+                    '%s is in the session via %s, not through its framed time', id, strjoin(via, ', ')));
+                testCase.verifyNotEmpty(S.database_search(ndi.v2.idQuery('exact_string', id, '')), ...
+                    sprintf('the session''s own search does not find %s', id));
+            end
+            % the calendar-dated unframed case, unchanged
+            cases = plate11;
             for k = 1:numel(cases)
                 d = cases{k};
                 id = char(d.id());

@@ -19,7 +19,8 @@ function out = manipulationDocuments(session, S, subjectIds, options)
 %                  When: E. coli `timePoured`; a C. elegans plate, which has no
 %                  pour time, a time whose origin is its seeding time (an
 %                  unseeded food deprivation plate: the time the worms went
-%                  on) and which "precedes" it (beforeTime below). No
+%                  on) and which "precedes" it, framed as its origin is
+%                  (else the session; beforeTime below). No
 %                  time, no pour.
 %     seeding      dose manipulation per patch at the patch's volume (assay
 %                  and E. coli plates), and on each acclimation plate's one
@@ -210,7 +211,7 @@ for k = find(ismember(S.kind, plateKinds))'
         anchor = seedRef;
         if isempty(anchor), anchor = incubatorRef; end
         if ~isempty(anchor)
-            d = beforeTime(anchor, sid);
+            d = beforeTime(anchor, sid, docs);
             docs{end+1} = d; %#ok<AGROW>
             pourRef = ndi.document.idOf(d);
         end
@@ -474,7 +475,7 @@ out.documents = docs;
             next{end+1} = [assay '|' cid];
             next = next(cellfun(@(x) isKey(refs, x), next));
             if ~isempty(next)
-                d = beforeTime(refs(next{1}), sid);
+                d = beforeTime(refs(next{1}), sid, docs);
                 docs{end+1} = d;
                 when = ndi.document.idOf(d);
             end
@@ -555,19 +556,44 @@ out.documents = docs;
     end
 end
 
-function d = beforeTime(anchor, sid)
+function d = beforeTime(anchor, sid, built)
 % a time known only to be before ANCHOR (a time): in the time model
 % (did-schema #306, which did-schema main declares), a `time_reference` with the
 % anchor as its origin and origin_relation BFO:0000063 "precedes" (it ends at
 % or before the origin starts) and no number ([a time states its relation to
 % its origin]: "the term alone states 'after epoch 3' when no quantity is
-% known"; [origin relations are RO and BFO terms], Jess Haley, 2026-12-02)
+% known"; [origin relations are RO and BFO terms], Jess Haley, 2026-12-02).
+% Its frame is the anchor's: an origin is not a frame ([an origin is not a
+% frame], Jess Haley, 2026-12-29, applying [every time names its frame];
+% VH-Lab/NDI-matlab#1527). The anchor's `frame_id` is read from BUILT (this
+% stage's documents so far); an anchor that names no frame (a date reading,
+% as ndi.setup.V2.utcReference writes without 'Frame') or that is not built
+% here (relationDocuments' move times arrive as ids only) gives the session
+% SID, the session entity's id in this import (import_V2: session_doc_id is
+% session_id).
 arguments
     anchor (1,:) char
     sid (1,:) char
+    built cell = {}
 end
-d = did2.build.timeReference('Origin', anchor, ...
+frame = anchorFrame(anchor, built);
+if isempty(frame)
+    frame = {sid};
+end
+d = did2.build.timeReference('Frame', frame, 'Origin', anchor, ...
     'OriginRelation', did2.convert.originRelation('before'), 'SessionId', sid);
+end
+
+function f = anchorFrame(anchor, built)
+% the `frame_id` values of the time ANCHOR among BUILT ({} when it is not
+% there or names none)
+f = {};
+for k = 1:numel(built)
+    if strcmp(ndi.document.idOf(built{k}), anchor)
+        f = ndi.v2.edgeIds(ndi.v2.props(built{k}), 'frame_id');
+        return;
+    end
+end
 end
 
 function v = getOr(s, name, default)
