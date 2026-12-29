@@ -750,6 +750,8 @@ if strcmp(spec.kind, 'undirected_relation')
     end
 end
 placeholder = '0000000000000000_0000000000000000';
+fields = asDid2BuildWrites(spec, fields);
+st.R(i).fields = fields;
 [body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], ndi.v2.writer.stagedBindings('scope', st));
 if ~isempty(code)
     st = refuse(st, i, 'main', '', '', 'invalid', msg);
@@ -1666,6 +1668,23 @@ v = st.ctx.currentVersion(id);
 end
 
 % ---- keys -----------------------------------------------------------
+
+function fields = asDid2BuildWrites(spec, fields)
+% the one field did2.build writes when it is not given: a directed
+% relation's `order`, which did2.build.directedRelation writes as -1, the
+% schema's blank ("-1 (the blank) means unordered", directed_relation.json),
+% when no 'Order' is given. Every other optional field did2.build leaves out
+% when it is not given (did2.build.document, fillBlock; fillField: "sub-fields
+% that are not given are LEFT OUT"), and so does the writer. So a relation
+% the writer writes with no order is stored as did2.build writes it, and a
+% re-write of a did2.build relation is unchanged. A blank cell gives the
+% blank, never the stored value (spec section 6.1: a row is the whole
+% document).
+if strcmp(spec.className, 'directed_relation') && ...
+        (~isfield(fields, 'order') || isempty(fields.order))
+    fields.order = -1;
+end
+end
 
 function key = keyOf(body, spec)
 % the natural key of a statement or relation, read from a built or stored
@@ -2715,6 +2734,7 @@ for i = 1:numel(st.R)
     end
     edges = {'child_id', st.R(i).id, []; 'parent_id', target, []};
     placeholder = '0000000000000000_0000000000000000';
+    fields = asDid2BuildWrites(spec, fields);
     [b, code, msg] = st.ctx.build(spec, fields, edges, placeholder, st.ctx.now, [], ...
         ndi.v2.writer.stagedBindings('scope', st));
     if ~isempty(code)
