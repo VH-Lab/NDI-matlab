@@ -76,7 +76,9 @@ classdef TestWriterBlankForm < matlab.unittest.TestCase
             session = r.per_row(strcmp({r.per_row.label}, 'session_2026_12_01')).id;
             rel = ndi.v2.vocabTerm('relation', 'participates_in');
             doc = did2.build.directedRelation(mouse, session, rel, 'SessionId', '');
-            db.add(doc);
+            % did2.build gives the document's properties; the database adds a
+            % did2.document (sqlitedb.add)
+            db.add(did2.document(doc));
             id = ndi.document.idOf(doc);
             % the same relation as a writer row, with no order: found, unchanged
             r = ndi.v2.batch(db, rows, 'By', 'test');
