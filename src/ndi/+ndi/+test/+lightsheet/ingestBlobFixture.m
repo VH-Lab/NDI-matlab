@@ -32,6 +32,10 @@ function [session, pyramidDoc, info] = ingestBlobFixture(options)
 %     NumLevels    - passed through to makeBlobFixture (default 4).
 %     VoxelSize    - passed through to makeBlobFixture (default
 %                    [1 1 1]).
+%     materializeChunks, codec, clevel, progressFcn, numWorkers,
+%     prefetchBytes, asyncPrefetch
+%                  - passed through to fromOMEZarr (same defaults,
+%                    except materializeChunks, true here).
 %
 %   Returns:
 %     SESSION    - ndi.session.dir opened at sessionDir.
@@ -72,6 +76,12 @@ function [session, pyramidDoc, info] = ingestBlobFixture(options)
         % See fromOMEZarr: -1 = auto (use any open pool, else serial),
         % 0/1 = force serial, N>1 = size a new pool.
         options.numWorkers (1,1) double {mustBeInteger, mustBeGreaterThanOrEqual(options.numWorkers, -1)} = -1
+        % Passed through to fromOMEZarr, with its defaults: bytes read per
+        % super-block, and whether the next super-block's read overlaps
+        % compression. TestBlobFixture varies both and checks the chunks
+        % do not change.
+        options.prefetchBytes (1,1) double {mustBePositive} = 512 * 2^20
+        options.asyncPrefetch (1,1) logical = true
     end
 
     sessionDir = options.sessionDir;
@@ -110,7 +120,9 @@ function [session, pyramidDoc, info] = ingestBlobFixture(options)
         'codec', options.codec, ...
         'clevel', options.clevel, ...
         'progressFcn', options.progressFcn, ...
-        'numWorkers', options.numWorkers);
+        'numWorkers', options.numWorkers, ...
+        'prefetchBytes', options.prefetchBytes, ...
+        'asyncPrefetch', options.asyncPrefetch);
 
     info.subjectID = sub.id();
     info.fixture   = gt;
