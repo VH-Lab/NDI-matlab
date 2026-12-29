@@ -1,12 +1,13 @@
 function [rows, out] = writerRows(sessions, S, options)
-%WRITERROWS Stages 3, 4 and 7 (Haley) as rows of the v2 writer.
+%WRITERROWS Stages 3, 4, 6 and 7 (Haley) as rows of the v2 writer.
 %
 %   [ROWS, OUT] = ndi.setup.conv.haley.writerRows(SESSIONS, S) turns the
 %   session table SESSIONS (ndi.setup.conv.haley.sessionList) and the
 %   subject table S (ndi.setup.conv.haley.subjectList) into the rows of one
 %   ndi.v2.batch call: the sessions, the subjects, the "participates in"
-%   relation that places each subject in its session, and the stage 7
-%   assertions about the subjects. ROWS is the ndi.v2.batch input (fields
+%   relation that places each subject in its session, with 'Recordings' the
+%   stage 6 relations among the subjects, and the stage 7 assertions about
+%   the subjects. ROWS is the ndi.v2.batch input (fields
 %   `entities`, `relations`, `statements`: cell arrays of parts, each
 %   `rows` (a sheet), `spec` and, for statements with conditions, `sheets`).
 %   Nothing is written here.
@@ -36,7 +37,16 @@ function [rows, out] = writerRows(sessions, S, options)
 %     relations    "participates in" from each organism or culture subject
 %                  to its session (ndi.setup.V2.sessionParticipation;
 %                  [every subject states its session]); "instance of" its
-%                  strain where 'StrainIds' names the strain's document
+%                  strain where 'StrainIds' names the strain's document;
+%                  with 'Recordings', stage 6 as relationDocuments builds
+%                  it (run with placeholder ids, its relations transcribed:
+%                  a worm "member of" its cohort, a patch "located in" its
+%                  plate, a cohort "located in" each plate it was on,
+%                  distributive), each relation that has NO time. A
+%                  relation with a time is not a row yet (OUT.waiting): its
+%                  time is a shared bare date-time with no frame, and the
+%                  writer's time_reference row needs a frame ('not framed'),
+%                  a question for Jess Haley (VH-Lab/NDI-matlab#1463)
 %     statements   assertionDocuments: a plate's material type; a cohort's
 %                  or a seeded patch's species (when no strain document is
 %                  known) and sex (from the strain entry), distributive on a
@@ -48,10 +58,10 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  to metres through the registry, [units convert through
 %                  the registry])
 %
-%   Not in this slice (VH-Lab/NDI-matlab#1463): the studies and the
-%   sessions' isPartOf, the subjects' relations to each other (stage 6), the
-%   acquisition, manipulations, observations, calculations, encounters,
-%   density and the dataset metadata (stages 2, 5, 8-13).
+%   Not yet (VH-Lab/NDI-matlab#1463): the studies and the sessions'
+%   included_in, stage 6 relations with a time, the acquisition,
+%   manipulations, observations, calculations, encounters, density and the
+%   dataset metadata (stages 2, 5, 8-13).
 %
 %   Options:
 %     'Strains'          the spec's `strains` entries (as assertionDocuments)
@@ -62,8 +72,15 @@ function [rows, out] = writerRows(sessions, S, options)
 %                        false when the sessions are already in the database
 %                        (written another way): the subjects' relations then
 %                        name them by local_identifier
+%     'Recordings'       the recording table (ndi.setup.conv.haley.recordingList)
+%                        of SESSIONS: builds stage 6 (default [], none). S then
+%                        needs subjectList's stage 6 columns (cohort, plate,
+%                        folder, acclimation, deprivation, worms_placed)
+%     'Protocol'         the spec's `transfer_protocol` (relationDocuments)
 %
 %   OUT: counts (rows per kind), skipped (cellstr: a row not made, and why),
+%   waiting (cellstr: a row not made yet because a writer feature or a
+%   decision it needs is missing, and which),
 %   parts (an N x 2 cell: each part's label in a writer report, as
 %   ndi.v2.batch names it, and what it holds; the legend of the refusal
 %   report).
@@ -77,10 +94,13 @@ arguments
     options.Strains = struct([])
     options.StrainIds = containers.Map()
     options.IncludeSessions (1,1) logical = true
+    options.Recordings = []
+    options.Protocol = struct()
 end
 
 out = struct('counts', struct('sessions', 0, 'subjects', 0, 'participates_in', 0, ...
-    'instance_of', 0, 'term', 0, 'logical', 0, 'length', 0), 'skipped', {{}}, 'parts', {cell(0, 2)});
+    'instance_of', 0, 'term', 0, 'logical', 0, 'length', 0, 'member_of', 0, 'contained_in', 0, ...
+    'waiting_time', 0), 'skipped', {{}}, 'waiting', {{}}, 'parts', {cell(0, 2)});
 known = sessions.local_identifier;
 inSession = ismember(S.session, known);
 for k = find(~inSession)'
@@ -114,6 +134,7 @@ end
 
 % ---- subjects, one part per entity type -------------------------------------
 datasetKeyed = containers.Map();   % local_identifier -> keyed by dataset
+stage6Parts = containers.Map();    % relation node -> struct label, part (stage 6)
 types = unique(S.type, 'stable');
 for t = 1:numel(types)
     spec = ndi.v2.writer.kindSpec('entity', ndi.v2.vocabTerm('entity_type', types{t}));
@@ -149,6 +170,19 @@ for k = find(ismember(S.type, places))'
 end
 R = addPart(R, 'participates in', p);
 out.counts.participates_in = size(p.rows.cells, 1);
+
+% ---- stage 6: how the subjects are related (relationDocuments, transcribed) --
+% relationDocuments holds the stage's rules (which relations, which times);
+% it is run here with placeholder ids and its relations are transcribed into
+% rows, each end named by its local_identifier, so the rows say what the
+% builder says and nothing is re-derived. A relation with a time waits
+% (OUT.waiting): its time is a bare date-time with no frame
+% (ndi.setup.V2.utcReference without 'Frame'), which the writer's
+% time_reference row refuses ('not framed'); see the plan's question Q1 on
+% VH-Lab/NDI-matlab#1463.
+if istable(options.Recordings)
+    transcribeRelations();
+end
 
 % ---- stage 7: assertions (assertionDocuments, transcribed) ------------------
 dayReason = containers.Map();
@@ -208,6 +242,11 @@ for k = 1:height(S)
             end
     end
 end
+relNodes = stage6Parts.keys;
+for k = 1:numel(relNodes)
+    e = stage6Parts(relNodes{k});
+    R = addPart(R, e.label, e.part);
+end
 R = addPart(R, 'instance of', strainPart);
 out.counts.instance_of = size(strainPart.rows.cells, 1);
 nodes = termRows.keys;
@@ -234,6 +273,60 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
         s = '';
         if ~datasetKeyed(id)
             s = sessionOf(id);
+        end
+    end
+
+    function transcribeRelations()
+        % stage 6 for every session in SESSIONS, as relationDocuments builds it
+        local = containers.Map();     % placeholder id -> local_identifier
+        counter = containers.Map({'RO:0002350', 'RO:0001025'}, {'member_of', 'contained_in'});
+        for s = 1:height(sessions)
+            % the subjects of this session only, as sessionDocuments' subjectIds
+            % (a relation to a subject of another session is skipped there)
+            ids = containers.Map();   % local_identifier -> placeholder id
+            for i = find(strcmp(S.session, sessions.local_identifier{s}))'
+                pid = did.ido.unique_id();
+                ids(S.local_identifier{i}) = pid;
+                local(pid) = S.local_identifier{i};
+            end
+            ses = table({did.ido.unique_id()}, sessions.local_identifier(s), ...
+                'VariableNames', {'session_id', 'local_identifier'});
+            built = ndi.setup.conv.haley.relationDocuments(ses, S, options.Recordings, ids, ...
+                'Protocol', options.Protocol);
+            out.skipped = [out.skipped, reshape(built.skipped, 1, [])];
+            for d = 1:numel(built.documents)
+                q = ndi.v2.props(built.documents{d});
+                if ~strcmp(char(q.document_class.class_name), 'directed_relation')
+                    continue;   % a time_reference: it waits with its relation
+                end
+                child = local(oneEdge(q, 'child_id'));
+                parent = local(oneEdge(q, 'parent_id'));
+                rel = ndi.v2.blockOf(q, 'directed_relation', 'relation');
+                rel = struct('node', char(rel.node), 'name', char(rel.name));
+                label = sprintf('%s %s %s', child, rel.name, parent);
+                if ~isempty(ndi.v2.edgeIds(q, 'time_reference_id'))
+                    out.waiting{end+1} = sprintf(['%s: has a time (a bare date-time with no ' ...
+                        'frame); waits on the frame question (VH-Lab/NDI-matlab#1463, Q1)'], label);
+                    out.counts.waiting_time = out.counts.waiting_time + 1;
+                    continue;
+                end
+                dist = ndi.v2.blockOf(q, 'directed_relation', 'distributive', false);
+                if isempty(dist), dist = false; end
+                if isKey(stage6Parts, rel.node)
+                    e = stage6Parts(rel.node);
+                else
+                    e = struct('label', rel.name, 'part', newPart( ...
+                        ndi.v2.writer.kindSpec('relation', rel), ...
+                        {'@row', 'child', 'child_session', 'parent', 'parent_session', 'distributive'}));
+                end
+                e.part = addRow(e.part, {label, child, scopeOf(child), parent, scopeOf(parent), ...
+                    flag(logical(dist))});
+                stage6Parts(rel.node) = e;
+                if isKey(counter, rel.node)
+                    c = counter(rel.node);
+                    out.counts.(c) = out.counts.(c) + 1;
+                end
+            end
         end
     end
 
@@ -372,4 +465,13 @@ f = '';
 if tf
     f = 'true';
 end
+end
+
+function id = oneEdge(p, name)
+% the one target of edge NAME of document properties P
+ids = ndi.v2.edgeIds(p, name);
+if numel(ids) ~= 1
+    error('ndi:setup:conv:haley:edge', 'Expected one %s edge, found %d.', name, numel(ids));
+end
+id = ids{1};
 end

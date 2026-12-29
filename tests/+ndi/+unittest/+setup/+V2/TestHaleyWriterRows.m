@@ -220,7 +220,7 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
             f = fullfile(root, 'out', 'preview.md');
             result = ndi.setup.conv.haley.writerImport(root, 'Sessions', "concentration_0001", ...
-                'ReportFile', f, 'OutputRoot', fullfile(root, 'haley_V2'));
+                'ReportFile', f, 'OutputRoot', fullfile(root, 'haley_V2'), 'ReadVideos', false);
             testCase.verifyTrue(isfile(f));
             testCase.verifyFalse(result.report.committed);
             testCase.verifyEqual(result.counts.subjects, height(result.subjects));
@@ -232,6 +232,12 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
                 'the denominator: every row previewed');
             testCase.verifyFalse(isfolder(fullfile(root, 'haley_V2', 'concentration')), ...
                 'no session folder is written');
+            % stage 6 (VH-Lab/NDI-matlab#1463): the recordings were listed, and
+            % every relation relationDocuments builds is a row or waits
+            testCase.verifyGreaterThan(height(result.recordings), 0);
+            testCase.verifyGreaterThan(result.counts.member_of + result.counts.contained_in ...
+                + result.counts.waiting_time, 0, 'stage 6 was built');
+            testCase.verifyNumElements(result.waiting, result.counts.waiting_time);
             txt = fileread(f);
             testCase.verifySubstring(txt, '## Denominators');
             testCase.verifySubstring(txt, '## Parts');
@@ -243,7 +249,8 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.addTeardown(@() rmdir(root, 's'));
             ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
             testCase.verifyError(@() ndi.setup.conv.haley.writerImport(root, 'Preview', false, ...
-                'Sessions', "concentration_0001", 'ReportFile', fullfile(root, 'p.md')), ...
+                'Sessions', "concentration_0001", 'ReportFile', fullfile(root, 'p.md'), ...
+                'ReadVideos', false), ...
                 'ndi:setup:conv:haley:noWhere');
         end
     end
