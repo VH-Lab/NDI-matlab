@@ -49,7 +49,8 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   the time rows, kept out of ctx.similar's list too. ctx.candidates finds
 %   a stored time_reference by its frame, an undirected_relation by either
 %   end, a coordinate_system by its referent, a clock_alignment by its
-%   input and a method by its name (every method for ''). Units'
+%   input and a method by its name (every method for ''); ctx.entitiesOf
+%   the stored entities of a type, in the dataset or in one session. Units'
 %   canonical units: gram, milligram and kilogram convert to om:gram,
 %   second to itself, metre and micrometre to om:metre, pixel to itself;
 %   frame has none.
@@ -79,6 +80,7 @@ ctx.findLocal = @(local, sid) findLocal(store, local, sid);
 ctx.get = @(id) getBody(store, id);
 ctx.currentVersion = @(id) versionOf(store(id));
 ctx.candidates = @(kind, id) candidates(store, kind, id);
+ctx.entitiesOf = @(node, sid) entitiesOf(store, node, sid);
 ctx.dependents = @(id) dependents(store, id);
 % the pyramid terms (did-schema [the pyramid reduction terms], [the
 % statistics a pyramid level names]), what an @data body writes and the
@@ -246,6 +248,23 @@ for k = 1:numel(ks)
             c{end+1} = b; %#ok<AGROW>
         end
     elseif any(strcmp(edges(b, name), id)) && ~isempty(id)
+        c{end+1} = b; %#ok<AGROW>
+    end
+end
+end
+
+function c = entitiesOf(store, node, sid)
+% the stored entities of type NODE: every one for SID '', else those in
+% session SID
+c = {};
+ks = keys(store);
+for k = 1:numel(ks)
+    b = store(ks{k});
+    if ~strcmp(b.document_class.class_name, 'entity') || ~isfield(b, 'entity_type') ...
+            || ~strcmp(b.entity_type.node, node)
+        continue;
+    end
+    if isempty(sid) || any(strcmp(sessionsOf(store, ks{k}), sid))
         c{end+1} = b; %#ok<AGROW>
     end
 end
