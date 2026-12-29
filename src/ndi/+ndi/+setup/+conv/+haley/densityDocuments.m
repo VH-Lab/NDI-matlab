@@ -43,7 +43,8 @@ function out = densityDocuments(dataParentDir, sessions, built, options)
 %                         `target seeding OD600` for a joint fit, #110), coefficients (`slope` /
 %                         `intercept`; the joint fit's `a` / `b`, each a term
 %                         for its meaning with the letter in `symbol`) and
-%                         goodness (r2, sse, sse per point); conditions the
+%                         goodness (r2, sse, sse per point: r_squared and
+%                         sum_squared_error once the schema renames them); conditions the
 %                         seeding condition (`culture medium` = `nematode
 %                         growth medium` [without peptone], `bacterial patch
 %                         volume`, `bacteria growth duration after seeding` =
@@ -751,10 +752,11 @@ else
         struct('variable', haleyTerm('rate of change'), 'symbol', 'slope', 'numeric', q.coef(1)), ...
         struct('variable', haleyTerm('initial value'), 'symbol', 'intercept', 'numeric', q.coef(2)));
 end
+% the goodness under the names the loaded schema declares on model_fit's
+% `goodness` ([abbreviations spelled out], ndi.setup.conv.haley.fitGoodness)
 v = struct('model', haleyTerm('linear regression'), 'equation', eq, ...
     'independent_variables', x, 'dependent_variable', y, 'coefficients', co, ...
-    'goodness', struct('r2', q.goodness(1), 'sse', q.goodness(2), ...
-        'sse_per_point', q.goodness(2) / q.n));
+    'goodness', ndi.setup.conv.haley.fitGoodness(q.goodness(1), q.goodness(2), q.n));
 end
 
 function [rd, why] = densityReference(dataParentDir)
