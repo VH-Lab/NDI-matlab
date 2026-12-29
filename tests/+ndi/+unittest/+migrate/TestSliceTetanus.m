@@ -188,6 +188,12 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                     verifyLessThan(testCase, tr.value.('end').seconds, 10 * 60);
                     verifyTrue(testCase, any(strcmp(dep(ref, 'origin_id'), ...
                         {testCase.EpochIndex.epoch_document_id})));
+                    % its frame is the session of that epoch: the window lies
+                    % between two epochs, and an origin is not a frame ([an
+                    % origin is not a frame], Jess Haley, 2026-12-29;
+                    % VH-Lab/NDI-matlab#1527)
+                    row = strcmp({testCase.EpochIndex.epoch_document_id}, dep(ref, 'origin_id'));
+                    verifyEqual(testCase, frames(ref), {char(testCase.EpochIndex(find(row, 1)).session_id)});
                 end
                 return;
             end
@@ -205,6 +211,31 @@ classdef TestSliceTetanus < matlab.unittest.TestCase
                 verifyLessThan(testCase, v.duration.seconds, 10 * 60);
                 verifyTrue(testCase, any(strcmp(dep(ref, 'referent_id'), ...
                     {testCase.EpochIndex.epoch_document_id})));
+            end
+        end
+
+        function testTheWindowNamesItsFrameUnderTheRule(testCase)
+            % [every time names its frame] (Jess Haley, 2026-12-27) and [an
+            % origin is not a frame] (2026-12-29): on a schema copy that
+            % declares DID-matlab's time_names_frame_unless_date on
+            % time_reference, the whole pass builds its windows (the rule is
+            % checked as each is built), and a window with the origin alone
+            % is refused (the premise)
+            assumeTrue(testCase, did2.convert.timeModel(), ...
+                'the loaded schema does not declare the time model');
+            ndi.unittest.v2.timeFrameRuleSchema(testCase);
+            sid = char(testCase.EpochIndex(1).session_id);
+            ep = char(testCase.EpochIndex(1).epoch_document_id);
+            verifyError(testCase, @() did2.build.timeReference('Origin', ep, ...
+                'OriginRelation', did2.convert.originRelation('after'), ...
+                'StartSeconds', 0, 'EndSeconds', 1, 'SessionId', sid, 'Validate', false), ...
+                'did2:build:ruleViolated', 'the copy does not check the rule');
+            [plan, ~] = ndi.setup.conv.dabrowska.sliceTetanus(testCase.V1, ...
+                testCase.Migrated, testCase.EpochIndex);
+            refs = mintedOfClass(plan, 'time_reference');
+            verifyNumElements(testCase, refs, 4);
+            for k = 1:numel(refs)
+                verifyNumElements(testCase, frames(refs{k}), 1);
             end
         end
 
@@ -782,6 +813,14 @@ function v = dep(b, name)
 v = '';
 for k = 1:numel(b.depends_on)
     if strcmp(b.depends_on(k).name, name); v = edgeValue(b.depends_on(k)); end
+end
+end
+
+function f = frames(b)
+% every `frame_id` of B, in order
+f = {};
+for k = 1:numel(b.depends_on)
+    if strcmp(b.depends_on(k).name, 'frame_id'); f{end+1} = edgeValue(b.depends_on(k)); end %#ok<AGROW>
 end
 end
 

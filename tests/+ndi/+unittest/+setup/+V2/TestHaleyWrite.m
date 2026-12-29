@@ -605,6 +605,12 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 testCase.verifyEqual(when.document_class.class_name, 'time_reference');
                 testCase.verifyEqual(edge(when, 'origin_id'), edge(seed{1}, 'time_reference_id'));
                 testCase.verifyEqual(ndi.v2.blockOf(when, 'time_reference', 'origin_relation').node, 'BFO:0000063');
+                % and its frame is the seeding time's, or the session when
+                % that time names none (a date reading): an origin is not a
+                % frame ([an origin is not a frame], Jess Haley, 2026-12-29;
+                % VH-Lab/NDI-matlab#1527)
+                testCase.verifyEqual(edgeAll(when, 'frame_id'), ...
+                    expectedBeforeFrame(byId(edge(seed{1}, 'time_reference_id')), result));
             else
                 testCase.verifyEqual(when.document_class.class_name, 'relative_time_reference');
                 testCase.verifyEqual(edge(when, 'referent_id'), edge(seed{1}, 'time_reference_id'));
@@ -751,6 +757,39 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             toDep = toDep(cellfun(@(d) strcmp(ndi.v2.valueCell(d, 'term').name, 'food deprivation plate'), toDep));
             testCase.verifyNumElements(toDep, 1);
             testCase.verifyEqual(ndi.v2.blockOf(toDep{1}, 'interaction', 'method').term.name, 'agar plug transfer');
+        end
+
+        function testATimeBeforeItsAnchorNamesAFrameUnderTheRule(testCase)
+            % [every time names its frame] (Jess Haley, 2026-12-27) and [an
+            % origin is not a frame] (2026-12-29): on a schema copy that
+            % declares DID-matlab's time_names_frame_unless_date on
+            % time_reference, stage 8 builds its "before" times (the rule is
+            % checked as each is built), and a time with the origin alone is
+            % refused (the premise). The import resets the schema cache to
+            % DID_SCHEMA_PATH (ndi.setup.V2.preflight), so that names the copy
+            % while this runs.
+            testCase.assumeTrue(did2.convert.timeModel(), ...
+                'the loaded schema does not declare the time model');
+            tmp = ndi.unittest.v2.timeFrameRuleSchema(testCase);
+            prev = getenv('DID_SCHEMA_PATH');
+            setenv('DID_SCHEMA_PATH', tmp);
+            testCase.addTeardown(@() setenv('DID_SCHEMA_PATH', prev));
+            sid = did.ido.unique_id();
+            testCase.verifyError(@() did2.build.timeReference('Origin', did.ido.unique_id(), ...
+                'OriginRelation', did2.convert.originRelation('before'), 'SessionId', sid, ...
+                'Validate', false), 'did2:build:ruleViolated', 'the copy does not check the rule');
+            result = testCase.write("concentration_0001", ["metadata", "assertions", "manipulations"]);
+            testCase.verifyEqual(result.written{1}.manipulations.counts.pour, 4 + 3 + 1);
+            docs = testCase.documents(result.sessions.path{1});
+            byId = containers.Map(cellfun(@(d) ndi.document.idOf(d), docs, 'UniformOutput', false), docs);
+            before = docs(cellfun(@(d) strcmp(d.document_class.class_name, 'time_reference') ...
+                && isstruct(ndi.v2.blockOf(d, 'time_reference', 'origin_relation')) ...
+                && strcmp(ndi.v2.blockOf(d, 'time_reference', 'origin_relation').node, 'BFO:0000063'), docs));
+            testCase.verifyNotEmpty(before, 'no time "precedes" its anchor (beforeTime)');
+            for k = 1:numel(before)
+                testCase.verifyEqual(edgeAll(before{k}, 'frame_id'), ...
+                    expectedBeforeFrame(byId(edge(before{k}, 'origin_id')), result));
+            end
         end
 
         function testTheDropletIsAManipulationValuedByItsFormulation(testCase)
@@ -2532,6 +2571,15 @@ arguments
     id {mustBeText}
 end
 d = md{cellfun(@(x) strcmp(did2.document.idOf(x), id), md)};
+end
+
+function f = expectedBeforeFrame(anchor, result)
+% the frame of a time "before" ANCHOR (manipulationDocuments beforeTime):
+% ANCHOR's frames, or, when it names none, the session entity's id
+f = edgeAll(anchor, 'frame_id');
+if isempty(f)
+    f = {char(result.sessions.session_doc_id{1})};
+end
 end
 
 function v = edgeAll(doc, name)

@@ -93,7 +93,8 @@ function [plan, report] = sliceTetanus(v1Bodies, structs, epochIndex)
 %   did2.convert.timeModel) the window is a `time_reference` instead
 %   (did2.build.timeReference): origin the last labelled epoch,
 %   origin_relation BFO:0000062 "preceded by" (its numbers count from that
-%   epoch's end), seconds 0 to the gap's length, its clock's owner the one
+%   epoch's end), frame the session ([an origin is not a frame], Jess Haley,
+%   2026-12-29), seconds 0 to the gap's length, its clock's owner the one
 %   device that owns the epoch's other times (none when they name no one
 %   device); a statement's epoch is read from its time's `frame_id` (else
 %   `origin_id`) ([a time states its relation to its origin], [origin
@@ -690,12 +691,17 @@ for r = 1:numel(runKeys)
     end
 
     if timeModel
-        % the time model: from the labelled epoch's end, for the gap
+        % the time model: from the labelled epoch's end, for the gap. Its
+        % frame is the session: the window lies between two epochs, in
+        % neither, and an origin is not a frame ([an origin is not a frame],
+        % Jess Haley, 2026-12-29, applying [every time names its frame];
+        % VH-Lab/NDI-matlab#1527). The session's id is the frame, as
+        % did2.convert.sessionTime frames "during the session".
         owner = epochOwner(epochDocOfKey(lb.key));
         if isempty(owner)
             report.tetanus_window_no_clock_owner = report.tetanus_window_no_clock_owner + 1;
         end
-        ref = did2.build.timeReference('Origin', epochDocOfKey(lb.key), ...
+        ref = did2.build.timeReference('Frame', sid, 'Origin', epochDocOfKey(lb.key), ...
             'OriginRelation', did2.convert.originRelation('after'), ...
             'StartSeconds', 0, 'EndSeconds', durS, 'ClockOwner', owner, ...
             'SessionId', sid, 'CreationTimestamp', char(ds));
