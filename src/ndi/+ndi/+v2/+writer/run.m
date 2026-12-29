@@ -39,6 +39,14 @@ function report = run(where, parts, varargin)
 %                       path and copy (ndi.v2.writer.inputList); `copy`
 %                       true asks the database to keep a copy
 %     'Call'            the call recorded in the commit log
+%     'Reimport'        true: the rows re-import over the dataset (a
+%                       migrated one: [a re-import matches migrated
+%                       identifiers], Jess Haley, 2026-12-27); an entity
+%                       template whose rows match none of the dataset's
+%                       migrated entities of its type is refused
+%                       (ndi.v2.writer.reimportMatches). Every report has
+%                       REPORT.matches: per template its rows, matched,
+%                       new and refused
 %
 %   THE COMMIT LOG ([every write records its provenance], Jess Haley,
 %   2026-12-21): the commit's provenance (By, 'NDI-matlab' and its version,
@@ -109,6 +117,7 @@ p.addParameter('Preview', false);
 p.addParameter('InputFile', '');
 p.addParameter('Inputs', []);
 p.addParameter('Call', 'ndi.v2.batch');
+p.addParameter('Reimport', false);
 p.parse(varargin{:});
 o = p.Results;
 inputs = ndi.v2.writer.inputList(o.InputFile, o.Inputs);
@@ -129,6 +138,11 @@ popts = struct('Mode', o.Mode, 'Reason', char(o.Reason), 'By', char(o.By), ...
     'StagedBindings', o.StagedBindings);
 [report, writes] = ndi.v2.writer.plan(parts, ctx, popts);
 report.inputs = inputs;
+% matched and new rows per template; a re-import over a migrated dataset
+% whose entities match nothing is refused ([a re-import matches migrated
+% identifiers], Jess Haley, 2026-12-27)
+[report.matches, more] = ndi.v2.writer.reimportMatches(report, parts, o.Reimport, ctx);
+report.refusals = [reshape(report.refusals, 1, []), reshape(more, 1, [])];
 if logical(o.Preview) || ~isempty(report.refusals)
     return;
 end

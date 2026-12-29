@@ -118,6 +118,9 @@ else
     ctx.entitiesOf = @(node, sid) entitiesOfAll(dbs, node, sid);
     ctx.dependents = @(id) dependentsAll(dbs, id);
 end
+% a migrated dataset holds a `migration` record ([a re-import matches
+% migrated identifiers]: ndi.v2.writer.reimportMatches)
+ctx.holdsMigration = @() ~isempty(db.searchIds(did2.query('', 'isa', 'migration')));
 ctx.terms = @(t) termCheck(ix, t);
 ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
