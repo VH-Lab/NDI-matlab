@@ -330,6 +330,20 @@ switch kind
     case 'clock_alignment'
         edge = 'input_id';
 end
+if strcmp(kind, 'frameless_time')
+    % a time_reference whose start or end datetime is ID (a date needs no
+    % frame: [every time names its frame]); the caller keeps the frameless ones
+    s = db.search(and(did2.query('', 'isa', 'time_reference'), ...
+        did2.query('value.start.datetime', 'exact_string', id)), 'IncludeRetracted', true);
+    e = db.search(and(did2.query('', 'isa', 'time_reference'), ...
+        did2.query('value.end.datetime', 'exact_string', id)), 'IncludeRetracted', true);
+    c = cellfun(@(d) d.toStruct(), [reshape(s, 1, []), reshape(e, 1, [])], 'UniformOutput', false);
+    if ~isempty(c)
+        [~, keep] = unique(cellfun(@(b) char(b.id), c, 'UniformOutput', false), 'stable');
+        c = c(keep);
+    end
+    return;
+end
 if strcmp(kind, 'method')
     % a method document by its name (ID); every one when it has none
     if isempty(id)

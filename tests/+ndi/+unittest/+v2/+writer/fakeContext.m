@@ -229,6 +229,19 @@ switch kind
     case 'clock_alignment'
         name = 'input_id';
 end
+if strcmp(kind, 'frameless_time')
+    % a time_reference whose start or end datetime is ID (the plan keeps
+    % the frameless ones)
+    ks = keys(store);
+    for k = 1:numel(ks)
+        b = store(ks{k});
+        if strcmp(b.document_class.class_name, 'time_reference') && isfield(b, 'value') ...
+                && isstruct(b.value) && (readingIs(b.value, 'start', id) || readingIs(b.value, 'end', id))
+            c{end+1} = b; %#ok<AGROW>
+        end
+    end
+    return;
+end
 % the classes found only as themselves (an inline time names its frame by
 % the same edge; a calculation names its inputs by input_id)
 own = {'time_reference', 'undirected_relation', 'coordinate_system', 'clock_alignment', 'method'};
@@ -268,6 +281,11 @@ for k = 1:numel(ks)
         c{end+1} = b; %#ok<AGROW>
     end
 end
+end
+
+function tf = readingIs(v, e, text)
+tf = isfield(v, e) && isstruct(v.(e)) && isfield(v.(e), 'datetime') ...
+    && strcmp(strtrim(char(v.(e).datetime)), text);
 end
 
 function d = dependents(store, id)
