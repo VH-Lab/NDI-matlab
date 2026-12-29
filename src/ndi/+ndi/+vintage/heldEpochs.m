@@ -197,8 +197,11 @@ if useIndex
             return;   % kept and current (THE KEPT ANSWER'S DOCUMENTS, above)
         end
         if ok
-            docs = ndi.vintage.docsById(S, planDocIds(plan));
-            if ~all(isKey(docs, planDocIds(plan)))
+            % an ingested epoch's listing is kept in the row (AN INGESTED
+            % EPOCH'S LISTING IS KEPT, below): its bodies are not loaded
+            need = planNeededIds(plan);
+            docs = ndi.vintage.docsById(S, need);
+            if ~all(isKey(docs, need))
                 docs = [];   % a kept document is gone: walk again
             end
         end
@@ -206,6 +209,7 @@ if useIndex
 end
 if ~isa(docs, 'containers.Map')
     [plan, deps, docs] = walkPlan(S, deviceId, exclude);
+    plan = withListing(plan, docs);
     if useIndex
         ndi.vintage.epochIndex('put', S, 'ndi.epochs.navigator', INDEX_SCOPE, {key}, ...
             {struct('iv', ROW_VERSION, 'epochs', plan)}, {deps});
@@ -220,10 +224,18 @@ epochDocs = {};
 for k = 1:numel(plan)
     d = docs(plan(k).epoch_doc_id);
     p = ndi.v2.props(d);
-    mine = cellfun(@(i) docs(i), plan(k).body_ids, 'UniformOutput', false);
     lid = localIdentifier(p);
-    series = ndi.vintage.ingestedArchiveSeries(mine);
-    isIngested = series.Count > 0;
+    if plan(k).ingested
+        % AN INGESTED EPOCH'S LISTING IS KEPT: its files from the plan,
+        % never resolved or staged, no body loaded
+        files = [{['epochid://' lid]}; reshape(plan(k).files, [], 1)];
+        H(end+1) = struct('epoch_id', lid, 'epoch_doc_id', plan(k).epoch_doc_id, 'files', {files}, ...
+            'ingested', true, 'probemap', {[]}, 'staging', struct('made', 0, 'reused', 0, 'folder', '')); %#ok<AGROW>
+        epochDocs{end+1} = d; %#ok<AGROW>
+        continue;
+    end
+    mine = cellfun(@(i) docs(i), plan(k).body_ids, 'UniformOutput', false);
+    isIngested = false;   % (an ingested epoch is listed above, from its plan)
     names = {};
     files = {};
     shown = {};   % the name each file is presented under
@@ -299,7 +311,9 @@ end
 
 function v = ROW_VERSION()
 % the version of a kept row's shape; a row of another version is walked again
-v = 1;
+% (2 since 2026-12-29: each epoch's `ingested` and, for an ingested one, its
+% listed `files`; withListing)
+v = 2;
 end
 
 function key = indexKey(deviceId, exclude)
@@ -307,18 +321,60 @@ function key = indexKey(deviceId, exclude)
 key = [char(deviceId) '|' ndi.v2.writer.sha256hex(strjoin(sort(exclude), char(10)))];
 end
 
-function ids = planDocIds(plan)
-% every document a plan names: its epoch entities and their bodies
+function plan = withListing(plan, docs)
+% AN INGESTED EPOCH'S LISTING IS KEPT (in the walk's row): whether each
+% held epoch is ingested (its bodies hold a v1 ingested archive series) and,
+% for an ingested one, its files as they are listed (the locations its
+% by-location bodies record, sorted by file name: recordedFiles, never
+% resolved). A read of the kept answer then loads no body of an ingested
+% epoch. The row's dependencies are every body, so a changed body drops it.
+% Since [ingested epochs keep their source files] (Jess Haley, 2026-12-29;
+% VH-Lab/DID-matlab#741) each Dab epoch has its archive's bodies and two
+% source-file bodies; loading them on every read kept Dab's probe read at
+% 23.0 s against v1's 13.1 s (limit 15.4 s; NDI-matlab run 52589507533)
+% after the index kept the probe maps.
+out = struct('epoch_doc_id', {}, 'body_ids', {}, 'ingested', {}, 'files', {});
+for k = 1:numel(plan)
+    mine = cellfun(@(i) docs(i), plan(k).body_ids, 'UniformOutput', false);
+    series = ndi.vintage.ingestedArchiveSeries(mine);
+    isIngested = series.Count > 0;
+    files = {};
+    if isIngested
+        names = {};
+        for b = 1:numel(mine)
+            if ~isByLocation(mine{b}.document_properties)
+                continue;   % the ingested archive: read through the epoch id
+            end
+            [here, name] = recordedFiles(mine{b});
+            files = [files; here(:)]; %#ok<AGROW>
+            names = [names; repmat({name}, numel(here), 1)]; %#ok<AGROW>
+        end
+        [~, order] = sort(names);   % stable: a body's own files keep their order
+        files = files(order);
+    end
+    out(end+1) = struct('epoch_doc_id', plan(k).epoch_doc_id, 'body_ids', {plan(k).body_ids}, ...
+        'ingested', isIngested, 'files', {reshape(files, 1, [])}); %#ok<AGROW>
+end
+plan = out;
+end
+
+function ids = planNeededIds(plan)
+% the documents a read of a kept plan loads: every epoch entity, and the
+% bodies of the epochs that are not ingested (an ingested one is listed
+% from the plan)
 ids = {};
 for k = 1:numel(plan)
-    ids = [ids, {plan(k).epoch_doc_id}, reshape(plan(k).body_ids, 1, [])]; %#ok<AGROW>
+    ids{end+1} = plan(k).epoch_doc_id; %#ok<AGROW>
+    if ~plan(k).ingested
+        ids = [ids, reshape(plan(k).body_ids, 1, [])]; %#ok<AGROW>
+    end
 end
 ids = reshape(unique(ids), 1, []);
 end
 
 function [plan, ok] = planFromRow(v)
 % a kept row (decoded JSON) as a plan; OK false for a row of another shape
-plan = struct('epoch_doc_id', {}, 'body_ids', {});
+plan = struct('epoch_doc_id', {}, 'body_ids', {}, 'ingested', {}, 'files', {});
 ok = isstruct(v) && isscalar(v) && isfield(v, 'iv') && isfield(v, 'epochs') ...
     && isequal(double(v.iv), ROW_VERSION());
 if ~ok
@@ -331,7 +387,8 @@ end
 if iscell(e)
     e = [e{:}];
 end
-if ~isstruct(e) || ~isfield(e, 'epoch_doc_id') || ~isfield(e, 'body_ids')
+if ~isstruct(e) || ~isfield(e, 'epoch_doc_id') || ~isfield(e, 'body_ids') ...
+        || ~isfield(e, 'ingested') || ~isfield(e, 'files')
     ok = false;
     return;
 end
@@ -340,8 +397,15 @@ for k = 1:numel(e)
     if ischar(b) || isstring(b)
         b = cellstr(b);   % one body: decoded as a char
     end
+    f = e(k).files;
+    if isempty(f)
+        f = {};
+    elseif ischar(f) || isstring(f)
+        f = cellstr(f);   % one file: decoded as a char
+    end
     plan(end+1) = struct('epoch_doc_id', char(e(k).epoch_doc_id), ...
-        'body_ids', {reshape(cellstr(b), 1, [])}); %#ok<AGROW>
+        'body_ids', {reshape(cellstr(b), 1, [])}, 'ingested', logical(e(k).ingested), ...
+        'files', {reshape(cellstr(f), 1, [])}); %#ok<AGROW>
 end
 end
 

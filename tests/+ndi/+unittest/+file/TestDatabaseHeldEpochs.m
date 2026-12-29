@@ -501,6 +501,37 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             testCase.verifyEqual({read.probemap}, {H.probemap});
         end
 
+        function testAKeptAnswerListsAnIngestedEpochWithoutItsBodies(testCase)
+            % the walk's kept row holds each held epoch's `ingested` and, for
+            % an ingested one, its listed files (heldEpochs, AN INGESTED
+            % EPOCH'S LISTING IS KEPT), so a read of the kept answer loads
+            % no body of an ingested epoch: since [ingested epochs keep
+            % their source files] each Dab epoch has two source-file bodies
+            % beside its archive's, and loading them on every read kept the
+            % probe read at 23.0 s against v1's 13.1 s (limit 15.4 s; run
+            % 52589507533). The listing is read from bodies once, by the walk
+            % (CONTROL), and the kept read lists the same files; a folder
+            % epoch's bodies are still loaded and resolved.
+            ing = testCase.heldEpoch('e1', {'r_e1.dat', 'a_e1.txt'});
+            ing.ingestedFiles = {'channel_list.bin'};
+            S = testCase.write({ing, testCase.heldEpoch('e2', {'a_e2.txt'})});
+            testCase.assumeTrue(ndi.vintage.epochIndex('available', S), ...
+                'this database keeps no derived rows (did2 derivedRowsAvailable)');
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            P = ndi.unittest.file.TestDatabaseHeldEpochs;
+            [walked, nWalk] = P.countCalls(@() ndi.vintage.heldEpochs(S, testCase.DeviceId, cls), 'recordedFiles');
+            [kept, nKept] = P.countCalls(@() ndi.vintage.heldEpochs(S, testCase.DeviceId, cls), 'recordedFiles');
+            fprintf(['  DENOMINATOR: 2 held epochs (1 ingested, 2 source files); bodies listed ' ...
+                'by the walk %d, by the kept read %d\n'], nWalk, nKept);
+            testCase.assertEqual({walked.epoch_id}, {'e1', 'e2'});
+            testCase.verifyGreaterThan(nWalk, 0, 'the control: the walk did not list the ingested epoch''s bodies');
+            testCase.verifyEqual(nKept, 0, 'the kept read loaded the ingested epoch''s bodies to list them');
+            testCase.verifyEqual({kept.epoch_id}, {walked.epoch_id});
+            testCase.verifyEqual({kept.files}, {walked.files}, 'the kept listing differs from the walk''s');
+            testCase.verifyEqual([kept.ingested], [true false]);
+            testCase.verifyEqual(kept(1).files, [{'epochid://e1'}; testCase.dataFiles('e1', {'a_e1.txt', 'r_e1.dat'})]);
+        end
+
         function testAHeldEpochsProbeMapIsReadFromItsIndexEntry(testCase)
             % did-schema#655 build step 1: each held epoch's probe map is an
             % entry of the epoch-table index (namespace ndi.epochs.entity,
@@ -713,6 +744,20 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
     end
 
     methods (Static)
+        function [out, n] = countCalls(f, name)
+            % F's output, and the calls it made to functions whose name ends
+            % in NAME (the profiler)
+            profile('clear');
+            profile('on');
+            c = onCleanup(@() profile('off'));
+            out = f();
+            profile('off');
+            info = profile('info');
+            names = {info.FunctionTable.FunctionName};
+            hit = endsWith(names, name);
+            n = sum([info.FunctionTable(hit).NumCalls]);
+        end
+
         function [out, n] = countResolves(f)
             % F's output, and the ndi.session/database_existbinarydoc calls
             % it made (the profiler, as ndi.unittest.vintage.TestIngestedReadsBatched
