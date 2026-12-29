@@ -212,11 +212,11 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
 
         function testBatchedAndOneAtATimeAgreeWithoutTheManipulation(testCase)
             S = testCase.ready(testCase.Session);
-            [dev, docs, cls] = testCase.navigatorDocs(S);
+            [dev, docs, cls, args] = testCase.navigatorDocs(S);
             P = ndi.unittest.vintage.TestIngestedReadsBatched;
-            one = ndi.vintage.ingestedEpochs(S, docs, cls, 'Batch', false);
-            batch = ndi.vintage.ingestedEpochs(S, docs, cls, 'Batch', true, 'UseIndex', false);
-            indexed = ndi.vintage.ingestedEpochs(S, docs, cls);
+            one = ndi.vintage.ingestedEpochs(S, docs, cls, args{:}, 'Batch', false);
+            batch = ndi.vintage.ingestedEpochs(S, docs, cls, args{:}, 'Batch', true, 'UseIndex', false);
+            indexed = ndi.vintage.ingestedEpochs(S, docs, cls, args{:});
             testCase.assertNumElements(one, numel(testCase.Epochs));
             for k = 1:numel(one)
                 a = P.rowsOf(one(k).probemap);
@@ -406,24 +406,30 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
             testCase.assertTrue(ndi.daq.reader.isv2database(S), 'the session is not on a v2 database');
         end
 
-        function [dev, docs, cls] = navigatorDocs(testCase, S)
+        function [dev, docs, cls, args] = navigatorDocs(testCase, S)
+            % the documents of the rig's ingested epochs, one per epoch: its
+            % ingestion_manifests, or, since VH-Lab/DID-matlab#741 writes none
+            % ([ingested epochs keep their source files], Jess Haley,
+            % 2026-12-29), its epochs' entities; ARGS are what
+            % ndi.vintage.ingestedEpochs reads them with
+            % (ndi.unittest.vintage.TestIngestedReadsBatched.epochDocs)
             dev = S.daqsystem_load('name', 'intan1');
             if iscell(dev); dev = dev{1}; end
             testCase.assertNotEmpty(dev, 'the migrated session has no intan1 system');
             nav = dev.filenavigator;
             cls = nav.epochprobemap_class;
-            docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), nav.acquisitionSystemId()));
+            [docs, args, how] = ndi.unittest.vintage.TestIngestedReadsBatched.epochDocs(S, nav);
             testCase.assertNumElements(docs, numel(testCase.Epochs), ...
-                'the migrated session does not hold one ingestion manifest per epoch');
+                ['the migrated session does not hold one ingested epoch (' how ') per epoch']);
         end
 
         function nStim = indexAgreesWithFresh(testCase, S, when)
             % the index read twice (the second answers from the stored rows)
             % against a fresh read; the fresh read's stimulator rows
-            [~, docs, cls] = testCase.navigatorDocs(S);
-            fresh = ndi.vintage.ingestedEpochs(S, docs, cls, 'UseIndex', false);
+            [~, docs, cls, args] = testCase.navigatorDocs(S);
+            fresh = ndi.vintage.ingestedEpochs(S, docs, cls, args{:}, 'UseIndex', false);
             for pass = 1:2
-                viaIndex = ndi.vintage.ingestedEpochs(S, docs, cls);
+                viaIndex = ndi.vintage.ingestedEpochs(S, docs, cls, args{:});
                 % isequal, as ndi.unittest.migrate.epochIndexEquivalence compares
                 testCase.verifyTrue(isequal(viaIndex, fresh), sprintf( ...
                     '%s, read %d: the index and a fresh read differ', when, pass));
@@ -438,10 +444,10 @@ classdef TestStimulatorRowFromWiring < matlab.unittest.TestCase
         end
 
         function R = allRows(testCase, S)
-            [~, docs, cls] = testCase.navigatorDocs(S);
-            E = ndi.vintage.ingestedEpochs(S, docs, cls, 'UseIndex', false);
+            [~, docs, cls, args] = testCase.navigatorDocs(S);
+            E = ndi.vintage.ingestedEpochs(S, docs, cls, args{:}, 'UseIndex', false);
             testCase.verifyEqual(unique({E.vintage}), {'V_eta'}, ...
-                'the epochs were not read from migrated manifests');
+                'the epochs were not read from migrated documents');
             R = struct('epoch_id', {}, 'rows', {});
             for k = 1:numel(E)
                 R(end+1) = struct('epoch_id', E(k).epoch_id, ...

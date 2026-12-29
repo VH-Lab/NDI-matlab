@@ -137,10 +137,12 @@ function R = compareOnce(R, S, sys, when)
 % Each side's answer, or the error it raises: a change can leave the
 % documents in a state the reader refuses (a removed system leaves a probe
 % map row without a devicestring), and then the index must refuse it too.
-docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(sys.nav, S.id(), sys.rig));
-[fresh, freshErr] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls, 'UseIndex', false));
+% the manifests, or, with none (VH-Lab/DID-matlab#741, [ingested epochs keep
+% their source files]), the epoch entities the rig holds
+[docs, args] = ndi.unittest.vintage.ingestedEpochDocs(S, sys.nav, sys.rig, sys.cls);
+[fresh, freshErr] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls, args{:}, 'UseIndex', false));
 for pass = 1:2
-    [viaIndex, err] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls));
+    [viaIndex, err] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls, args{:}));
     R = record(R, isequal(fresh, viaIndex) && isequal(freshErr, err), ...
         sprintf('%s navigator %s, read %d (%d epochs%s)', sys.id, when, pass, numel(fresh), errNote(freshErr)));
 end
