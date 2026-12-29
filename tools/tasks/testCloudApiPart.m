@@ -55,6 +55,11 @@ function testCloudApiPart(partIdx, numParts, options)
 
     suite = TestSuite.fromPackage('ndi.unittest.cloud', ...
         'IncludingSubpackages', true);
+    % fromPackage drops a class that cannot load with only a warning
+    % (VH-Lab/NDI-matlab#1526). Checked on the whole package, before the
+    % partition, so every part fails (after its run) if one did.
+    loadReport = nditools.checkTestClassesLoaded(suite, ...
+        fullfile(projectRootDir, 'tests', '+ndi', '+unittest', '+cloud'));
 
     classNames = strings(numel(suite), 1);
     for ii = 1:numel(suite)
@@ -122,6 +127,7 @@ function testCloudApiPart(partIdx, numParts, options)
     end
     results = runner.run(partitionSuite);
     display(results)
+    assert(loadReport.ok, 'NDI:test:testClassNotLoaded', '%s', loadReport.message);
     results.assertSuccess()
 end
 

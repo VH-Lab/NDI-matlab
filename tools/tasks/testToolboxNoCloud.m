@@ -32,6 +32,11 @@ function testToolboxNoCloud(varargin)
     % path (e.g. ndi-ontology-matlab) are not picked up here.
     suite = TestSuite.fromFolder(testFolder, "IncludingSubfolders", true);
 
+    % fromFolder drops a class that cannot load with only a warning
+    % (VH-Lab/NDI-matlab#1526). Check the whole folder, cloud classes
+    % included, before any filter; fail after the run.
+    loadReport = nditools.checkTestClassesLoaded(suite, testFolder);
+
     suite = excludeCloudTests(suite);
 
     if isenv('GITHUB_ACTIONS') && strcmp(getenv('GITHUB_ACTIONS'), 'true')
@@ -60,6 +65,8 @@ function testToolboxNoCloud(varargin)
     % non-green "no tests" badge for this case.
     assert(numel(results) > 0, 'NDI:test:noTestsDiscovered', ...
         'Test discovery found no tests to run; failing rather than reporting success.');
+
+    assert(loadReport.ok, 'NDI:test:testClassNotLoaded', '%s', loadReport.message);
 
     results.assertSuccess();
 end

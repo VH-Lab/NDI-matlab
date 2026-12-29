@@ -8,6 +8,10 @@ function testCloudApi(varargin)
 
     suite = TestSuite.fromPackage('ndi.unittest.cloud', ...
         'IncludingSubpackages', true);
+    % fromPackage drops a class that cannot load with only a warning
+    % (VH-Lab/NDI-matlab#1526); fail after the run if one did.
+    loadReport = nditools.checkTestClassesLoaded(suite, ...
+        fullfile(projectRootDir, 'tests', '+ndi', '+unittest', '+cloud'));
 
     runner = TestRunner.withTextOutput('OutputDetail', 'Detailed');
     % The workflows that call this (test-cloud-api.yml,
@@ -21,5 +25,6 @@ function testCloudApi(varargin)
     runner.addPlugin(XMLPlugin.producingJUnitFormat(fullfile(outputDirectory, 'test-results.xml')));
     results = runner.run(suite);
     display(results)
+    assert(loadReport.ok, 'NDI:test:testClassNotLoaded', '%s', loadReport.message);
     results.assertSuccess()
 end

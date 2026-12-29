@@ -183,10 +183,15 @@ classdef TestSignedUrlSetJobScaling < matlab.unittest.TestCase
             % if setup / upload / local extraction goes wrong, since those
             % would poison the row and mask the server-side outcome we are
             % here to observe. The row is what the reader reads.
-            arguments
-                testCase (1,1) ndi.unittest.cloud.bugreports.TestSignedUrlSetJobScaling
-                targetMemberCount (1,1) {mustBeNumeric}
-            end
+            %
+            % No arguments block: MATLAB excludes the whole class when a
+            % Test method has one ("Function argument validation not
+            % supported for method ..."). The same checks, by hand:
+            validateattributes(testCase, ...
+                {'ndi.unittest.cloud.bugreports.TestSignedUrlSetJobScaling'}, ...
+                {'scalar'}, mfilename, 'testCase', 1);
+            validateattributes(targetMemberCount, {'numeric'}, {'scalar'}, ...
+                mfilename, 'targetMemberCount', 2);
 
             % Huge-N gate. 50k / 100k rows upload ~50-100k files each,
             % which currently takes tens of minutes and burns cloud

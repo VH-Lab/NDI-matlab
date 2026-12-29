@@ -330,61 +330,6 @@ classdef TestBlobFixture < matlab.unittest.TestCase
                 'Serial and parallel must produce identical chunks.');
         end
 
-        function verifyChunksEqual(testCase, S1, p1, S2, p2, msg)
-        % Shared helper: match up level docs by (level, reduction)
-        % and byte-compare every materialized chunk between two
-        % ingested sessions. Used by tests that vary a performance
-        % knob (numWorkers, prefetchBytes, ...) and need to prove
-        % it did not change the produced pyramid.
-            arguments
-                testCase (1,1) ndi.unittest.test.lightsheet.TestBlobFixture
-                S1 (1,1)
-                p1 (1,1) ndi.document
-                S2 (1,1)
-                p2 (1,1) ndi.document
-                msg {mustBeText}
-            end
-            levels1 = S1.database_search( ...
-                ndi.query('','depends_on', ...
-                    'lightsheetZarrPyramid_id', p1.id()) & ...
-                ndi.query('','isa','lightsheetZarrLevel'));
-            levels2 = S2.database_search( ...
-                ndi.query('','depends_on', ...
-                    'lightsheetZarrPyramid_id', p2.id()) & ...
-                ndi.query('','isa','lightsheetZarrLevel'));
-            testCase.verifyEqual(numel(levels1), numel(levels2), ...
-                sprintf('%s (level count differs)', msg));
-            keyOf = @(L) sprintf('%d-%s', ...
-                L.document_properties.lightsheetZarrLevel.level, ...
-                L.document_properties.lightsheetZarrLevel.reduction_function);
-            keys1 = cellfun(keyOf, levels1, 'UniformOutput', false);
-            keys2 = cellfun(keyOf, levels2, 'UniformOutput', false);
-            for i = 1:numel(levels1)
-                j = find(strcmp(keys2, keys1{i}), 1);
-                testCase.verifyNotEmpty(j, ...
-                    sprintf('No matching level for %s', keys1{i}));
-                lA = levels1{i};
-                lB = levels2{j};
-                nc = lA.document_properties.lightsheetZarrLevel.n_chunks_stored;
-                testCase.verifyEqual( ...
-                    lB.document_properties.lightsheetZarrLevel.n_chunks_stored, ...
-                    nc, sprintf('%s (n_chunks_stored differs for %s)', ...
-                        msg, keys1{i}));
-                for k = 1:nc
-                    nm = sprintf('chunk.bin_%d', k);
-                    fA = S1.database_openbinarydoc(lA, nm);
-                    bA = fread(fA.fid, Inf, 'uint8=>uint8');
-                    S1.database_closebinarydoc(fA);
-                    fB = S2.database_openbinarydoc(lB, nm);
-                    bB = fread(fB.fid, Inf, 'uint8=>uint8');
-                    S2.database_closebinarydoc(fB);
-                    testCase.verifyEqual(bA, bB, ...
-                        sprintf('%s (chunk %s of level %s differs)', ...
-                            msg, nm, keys1{i}));
-                end
-            end
-        end
-
         function testPrefetchBytesDoesNotChangeChunks(testCase)
             % Reading one big super-block per level (default) and
             % reading many tiny super-blocks MUST produce identical
@@ -535,6 +480,68 @@ classdef TestBlobFixture < matlab.unittest.TestCase
             testCase.verifyEqual(char(firstOmero.label), 'Ch1');
         end
 
+    end
+
+    % Helpers live outside the Test block: MATLAB excludes a test class whose
+    % Test methods carry an arguments block ("Function argument validation
+    % not supported for method ..."), and a method in a Test block is also
+    % run as a test. A private method may validate its arguments.
+    methods (Access = private)
+
+        function verifyChunksEqual(testCase, S1, p1, S2, p2, msg)
+        % Shared helper: match up level docs by (level, reduction)
+        % and byte-compare every materialized chunk between two
+        % ingested sessions. Used by tests that vary a performance
+        % knob (numWorkers, prefetchBytes, ...) and need to prove
+        % it did not change the produced pyramid.
+            arguments
+                testCase (1,1) ndi.unittest.test.lightsheet.TestBlobFixture
+                S1 (1,1)
+                p1 (1,1) ndi.document
+                S2 (1,1)
+                p2 (1,1) ndi.document
+                msg {mustBeText}
+            end
+            levels1 = S1.database_search( ...
+                ndi.query('','depends_on', ...
+                    'lightsheetZarrPyramid_id', p1.id()) & ...
+                ndi.query('','isa','lightsheetZarrLevel'));
+            levels2 = S2.database_search( ...
+                ndi.query('','depends_on', ...
+                    'lightsheetZarrPyramid_id', p2.id()) & ...
+                ndi.query('','isa','lightsheetZarrLevel'));
+            testCase.verifyEqual(numel(levels1), numel(levels2), ...
+                sprintf('%s (level count differs)', msg));
+            keyOf = @(L) sprintf('%d-%s', ...
+                L.document_properties.lightsheetZarrLevel.level, ...
+                L.document_properties.lightsheetZarrLevel.reduction_function);
+            keys1 = cellfun(keyOf, levels1, 'UniformOutput', false);
+            keys2 = cellfun(keyOf, levels2, 'UniformOutput', false);
+            for i = 1:numel(levels1)
+                j = find(strcmp(keys2, keys1{i}), 1);
+                testCase.verifyNotEmpty(j, ...
+                    sprintf('No matching level for %s', keys1{i}));
+                lA = levels1{i};
+                lB = levels2{j};
+                nc = lA.document_properties.lightsheetZarrLevel.n_chunks_stored;
+                testCase.verifyEqual( ...
+                    lB.document_properties.lightsheetZarrLevel.n_chunks_stored, ...
+                    nc, sprintf('%s (n_chunks_stored differs for %s)', ...
+                        msg, keys1{i}));
+                for k = 1:nc
+                    nm = sprintf('chunk.bin_%d', k);
+                    fA = S1.database_openbinarydoc(lA, nm);
+                    bA = fread(fA.fid, Inf, 'uint8=>uint8');
+                    S1.database_closebinarydoc(fA);
+                    fB = S2.database_openbinarydoc(lB, nm);
+                    bB = fread(fB.fid, Inf, 'uint8=>uint8');
+                    S2.database_closebinarydoc(fB);
+                    testCase.verifyEqual(bA, bB, ...
+                        sprintf('%s (chunk %s of level %s differs)', ...
+                            msg, nm, keys1{i}));
+                end
+            end
+        end
     end
 end
 
