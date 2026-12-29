@@ -673,6 +673,7 @@ for k = 1:numel(spec.fixed)
     fields = placePath(fields, strsplit(spec.fixed(k).path, '.'), spec.fixed(k).value);
 end
 [fields, st] = deriveCanonical(st, i, spec, fields);
+[fields, st] = deriveStatistics(st, i, spec, fields);
 if ~isempty(st.R(i).file)
     % the row's value is in the attached file ([a row attaches a file with
     % an @file column]; by location with @location, [a file row can leave
@@ -1146,6 +1147,105 @@ function v = optText(s, f)
 v = '';
 if isfield(s, f) && ~isempty(s.(f))
     v = strtrim(char(s.(f)));
+end
+end
+
+function [fields, st] = deriveStatistics(st, i, spec, fields)
+% each statistics entry's canonical number from its source number and unit,
+% converted on its own unit like the value ([a value carries its
+% statistics]: "its own unit, checked like a condition's"; [a confidence
+% interval is two entries]: "Each limit is converted on its unit like the
+% value"), by the rule of did2.convert.toCanonical's 'Statistics' through
+% CTX.toCanonical: a count is not converted and has no unit; a
+% source_numeric with a source_unit converts for the value kind, else to
+% the unit's own canonical unit; a source_numeric with no unit is a
+% unitless statistic (numeric is the number as written); an entry that
+% gives only numeric (and its unit) is kept. An entry giving numeric and
+% source_numeric must agree. A unit that does not convert is refused.
+if isempty(spec.valueCell) || ~isfield(fields, spec.valueCell)
+    return;
+end
+cellv = fields.(spec.valueCell);
+if ~isstruct(cellv) || ~isscalar(cellv) || ~isfield(cellv, 'statistics') || isempty(cellv.statistics) ...
+        || ~isstruct(cellv.statistics)
+    return;
+end
+kind = spec.valueKind;
+if isempty(kind) && isfield(spec, 'valueCellKind')
+    kind = spec.valueCellKind;
+end
+sheet = [spec.valueCell '.statistics'];
+entries = cellv.statistics;
+out = [];
+for k = 1:numel(entries)
+    e = entries(k);
+    if hasLeaf(e, 'source_numeric') && ~hasLeaf(e, 'count')
+        src = e.source_numeric;
+        if ~isnumeric(src)
+            st = refuse(st, i, sheet, 'source_numeric', src, 'wrong type', ...
+                sprintf('Statistic %d: source_numeric is not a number.', k));
+            return;
+        end
+        if hasLeaf(e, 'source_unit')
+            [v, u, c] = st.ctx.toCanonical(src, e.source_unit, kind);
+            if isempty(c.factor) && strcmp(c.identifier, 'did2:convert:toCanonical:wrongKind')
+                % registered and convertible, not to the value kind's
+                % unit: the entry's unit is its own
+                [v, u, c] = st.ctx.toCanonical(src, e.source_unit, '');
+            end
+            if isempty(c.factor)
+                if hasLeaf(e, 'numeric')
+                    % nothing to check against: the numeric (and unit)
+                    % given are kept, as a value's canonical column is
+                    out = keepEntry(out, e);
+                    continue;
+                end
+                st = refuse(st, i, sheet, 'source_unit', termText(e.source_unit), 'no conversion', ...
+                    sprintf(['Statistic %d: no conversion for its source_unit %s: %s. Give numeric ' ...
+                    'with its unit directly.'], k, termText(e.source_unit), c.reason));
+                return;
+            end
+            if isstruct(c.source_unit) && ~isempty(c.source_unit)
+                e.source_unit = c.source_unit;
+            end
+        else
+            v = double(src);   % a unitless statistic
+            u = [];
+        end
+        if hasLeaf(e, 'numeric') && (numel(e.numeric) ~= numel(v) || ...
+                any(abs(double(e.numeric(:)) - v(:)) > 1e-9 * max(1, abs(v(:)))))
+            st = refuse(st, i, sheet, 'numeric', e.numeric, 'disagree', sprintf( ...
+                'Statistic %d: numeric does not agree with source_numeric in its source_unit.', k));
+            return;
+        end
+        e.numeric = v;
+        if ~isempty(u)
+            e.unit = u;
+        end
+    end
+    out = keepEntry(out, e);
+end
+cellv.statistics = out;
+fields.(spec.valueCell) = cellv;
+end
+
+function out = keepEntry(out, e)
+if isempty(out)
+    out = e;
+else
+    out = appendStruct(out, e);
+end
+end
+
+function tf = hasLeaf(e, name)
+tf = isfield(e, name) && ~isempty(e.(name)) ...
+    && ~(isstruct(e.(name)) && isscalar(e.(name)) && isempty(fieldnames(e.(name))));
+end
+
+function t = termText(u)
+t = '';
+if isstruct(u) && isfield(u, 'name')
+    t = char(u.name);
 end
 end
 
@@ -1691,13 +1791,25 @@ switch spec.kind
         % standalone value is keyed by its value kind (in `classes`) and its
         % canonical value: the value cell as built without its source_*
         % fields (how the number was written: 24.1 gram and 24100
-        % milligram are one value), its dimensions and covariates, and its
+        % milligram are one value) and without its `statistics` (content, as
+        % on a statement; its `aggregate` stays in the key: a mean and a
+        % median of the same numbers are two values, [a value carries its
+        % statistics], VH-Lab/NDI-matlab#1500), its dimensions and covariates, and its
         % key_id documents in order (a covariate's `key` is a position
         % among them)
-        key.value = ndi.v2.writer.canonicalJson(normal(withoutSource(fieldOf(body, spec.valueCell))));
+        key.value = ndi.v2.writer.canonicalJson(normal(withoutStatistics(withoutSource(fieldOf(body, spec.valueCell)))));
         key.dimensions = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'dimensions')));
         key.covariates = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'covariates')));
         key.keys = edgeTargets(body, 'key_id');
+end
+end
+
+function v = withoutStatistics(v)
+% a value cell without its `statistics`: what is reported alongside the
+% value is content, not key, as on a statement ([a value carries its
+% statistics]); its `aggregate` stays in the key
+if isstruct(v) && isfield(v, 'statistics')
+    v = rmfield(v, 'statistics');
 end
 end
 
