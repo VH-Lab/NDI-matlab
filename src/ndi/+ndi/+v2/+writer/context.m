@@ -75,7 +75,8 @@ function [ctx, db] = context(where)
 %   For an ndi.dataset it is the dataset's database and the folder database
 %   of every LINKED session (ndi.dataset/v2WriterStores); otherwise the one
 %   database. With more than one, CTX.findLocal, CTX.get,
-%   CTX.currentVersion, CTX.candidates, CTX.dependents and CTX.sessionsOf
+%   CTX.currentVersion, CTX.candidates, CTX.entitiesOf, CTX.dependents and
+%   CTX.sessionsOf
 %   read all of them (a document is read from the database that holds it;
 %   a list is each document once), so a re-run finds what an earlier call
 %   wrote to a folder; ndi.v2.writer.run writes each document to its home
@@ -105,6 +106,7 @@ if isscalar(stores)
     ctx.get = @(id) getBody(db, id);
     ctx.currentVersion = @(id) db.currentVersion(id);
     ctx.candidates = @(kind, id) candidates(db, kind, id);
+    ctx.entitiesOf = @(node, sid) entitiesOf(db, node, sid);
     ctx.dependents = @(id) db.searchIds(did2.query('', 'depends_on', '*', id));
 else
     % a dataset with linked sessions: every database it holds is read
@@ -113,8 +115,12 @@ else
     ctx.get = @(id) getBody(holderOf(dbs, id), id);
     ctx.currentVersion = @(id) holderOf(dbs, id).currentVersion(id);
     ctx.candidates = @(kind, id) candidatesAll(dbs, kind, id);
+    ctx.entitiesOf = @(node, sid) entitiesOfAll(dbs, node, sid);
     ctx.dependents = @(id) dependentsAll(dbs, id);
 end
+% a migrated dataset holds a `migration` record ([a re-import matches
+% migrated identifiers]: ndi.v2.writer.reimportMatches)
+ctx.holdsMigration = @() ~isempty(db.searchIds(did2.query('', 'isa', 'migration')));
 ctx.terms = @(t) termCheck(ix, t);
 ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
@@ -227,6 +233,21 @@ for k = 1:numel(dbs)
 end
 end
 
+function c = entitiesOfAll(dbs, node, sid)
+c = {};
+seen = {};
+for k = 1:numel(dbs)
+    more = entitiesOf(dbs{k}, node, sid);
+    for m = 1:numel(more)
+        i = char(did2.document.idOf(more{m}));
+        if ~any(strcmp(seen, i))
+            seen{end+1} = i; %#ok<AGROW>
+            c{end+1} = more{m}; %#ok<AGROW>
+        end
+    end
+end
+end
+
 function ids = dependentsAll(dbs, id)
 ids = {};
 for k = 1:numel(dbs)
@@ -268,6 +289,21 @@ for k = 1:numel(docs)
 end
 end
 
+function c = entitiesOf(db, node, sid)
+% the stored entities of type NODE (retracted ones included): with SID ''
+% every one in the database, else those the index lists in session SID
+% ([rows that left the folder are listed]: the scope of an entity part)
+q = and(did2.query('', 'isa', 'entity'), did2.query('entity_type.node', 'exact_string', node));
+docs = db.search(q, 'IncludeRetracted', true);
+c = {};
+for k = 1:numel(docs)
+    s = docs{k}.toStruct();
+    if isempty(sid) || any(strcmp(db.sessionsOf(did2.document.idOf(s)), sid))
+        c{end+1} = s; %#ok<AGROW>
+    end
+end
+end
+
 function b = getBody(db, id)
 b = [];
 if db.has(id)
@@ -277,7 +313,7 @@ end
 
 function c = candidates(db, kind, id)
 c = {};
-if isempty(id)
+if isempty(id) && ~strcmp(kind, 'method')
     return;
 end
 switch kind
@@ -288,12 +324,44 @@ switch kind
     case 'time_reference'
         % a shared time, by its frame ([a relation carries its own time])
         edge = 'frame_id';
+    % the further kinds ([the writer's further kinds], Jess Haley,
+    % 2026-12-27; VH-Lab/NDI-matlab#1506)
+    case 'undirected_relation'
+        edge = 'relatum_id';
+    case 'coordinate_system'
+        edge = 'referent_id';
+    case 'clock_alignment'
+        edge = 'input_id';
 end
-q = did2.query('', 'depends_on', edge, id);
-if strcmp(kind, 'time_reference')
-    % only the times: interactions and relations with an inline time name
-    % their frame by the same edge
-    q = and(did2.query('', 'isa', 'time_reference'), q);
+if strcmp(kind, 'frameless_time')
+    % a time_reference whose start or end datetime is ID (a date needs no
+    % frame: [every time names its frame]); the caller keeps the frameless ones
+    s = db.search(and(did2.query('', 'isa', 'time_reference'), ...
+        did2.query('value.start.datetime', 'exact_string', id)), 'IncludeRetracted', true);
+    e = db.search(and(did2.query('', 'isa', 'time_reference'), ...
+        did2.query('value.end.datetime', 'exact_string', id)), 'IncludeRetracted', true);
+    c = cellfun(@(d) d.toStruct(), [reshape(s, 1, []), reshape(e, 1, [])], 'UniformOutput', false);
+    if ~isempty(c)
+        [~, keep] = unique(cellfun(@(b) char(b.id), c, 'UniformOutput', false), 'stable');
+        c = c(keep);
+    end
+    return;
+end
+if strcmp(kind, 'method')
+    % a method document by its name (ID); every one when it has none
+    if isempty(id)
+        q = did2.query('', 'isa', 'method');
+    else
+        q = and(did2.query('', 'isa', 'method'), did2.query('name', 'exact_string', id));
+    end
+else
+    q = did2.query('', 'depends_on', edge, id);
+end
+if any(strcmp(kind, {'time_reference', 'undirected_relation', 'coordinate_system', 'clock_alignment'}))
+    % only that class: interactions and relations with an inline time name
+    % their frame by the same edge, and a calculation names its inputs by
+    % input_id
+    q = and(did2.query('', 'isa', kind), q);
 end
 docs = db.search(q, 'IncludeRetracted', true);
 c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
