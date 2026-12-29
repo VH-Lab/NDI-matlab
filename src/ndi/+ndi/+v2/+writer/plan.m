@@ -78,6 +78,11 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             'value' (the standalone values of value kind
 %                             ID: documents of that class itself),
 %                             retracted ones included
+%     entitiesOf(NODE, SID)   stored entities of type NODE (bodies), with
+%                             SID '' in the dataset, else in session SID,
+%                             retracted ones included (optional: without
+%                             it an entity part's stored_not_in_input is
+%                             not measured)
 %     dependents(ID)          ids of current, not retracted documents with
 %                             an edge to ID
 %     terms(T)                [OK, TERM, WHY]: is T ({node, name}) in the
@@ -175,6 +180,31 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 reason, levels (pass them back as the row's `pyramid` to
 %                 accept, or give your own list, or 'none'), accepted (true
 %                 for 'suggested': the levels are written)
+%     stored_not_in_input  the stored documents of the call's scope that
+%                 no row of the call matches ([rows that left the folder
+%                 are listed], Jess Haley, 2026-12-27;
+%                 VH-Lab/NDI-matlab#1507), the denominator first:
+%                 measured (false for a retraction, which does not look),
+%                 inspected (the stored documents of the scope looked at),
+%                 count, by_part (part, measured, inspected, count; an
+%                 entity part is not measured when CTX has no entitiesOf),
+%                 documents (part, id, class, version, label, beside).
+%                 A part's scope is what its rows name: an entity part's
+%                 type in each row's key scope (the dataset, or the row's
+%                 session), a statement part's entities, a relation part's
+%                 children, a time part's frames, an undirected relation
+%                 part's ends, a coordinate system part's referents, a
+%                 clock alignment part's inputs and a method part's
+%                 names; a stored document is listed when it is of the
+%                 part's class chain and fixed values (entity type,
+%                 variable, relation), not retracted, and no document of
+%                 the call (a row's, or one a row writes) is it. `beside`
+%                 lists the rows of the part the call creates whose key
+%                 is the stored one's in everything but the time (a
+%                 statement's or relation's time, a time row's reading):
+%                 a corrected time is shown beside the statement it
+%                 corrects. Nothing is retracted: a person retracts with
+%                 a reason.
 %   WRITES: `adds` (bodies), `updates` (struct: doc, BasedOn, Reason, By),
 %   `retracts` (struct: id, BasedOn, Reason, By).
 %
@@ -223,7 +253,11 @@ for i = 1:numel(st.R)
     st = outcome(st, i);
 end
 st = checkDependents(st);
+% stored documents of the scope that no row names ([rows that left the
+% folder are listed]); listed, never retracted
+st = leftStored(st);
 [report, writes] = finish(st);
+report.stored_not_in_input = st.left;
 end
 
 % ======================================================================
@@ -297,6 +331,7 @@ end
 st.stagedLabels = unique(st.stagedLabels, 'stable');
 st.stagedProblems = containers.Map('KeyType', 'char', 'ValueType', 'any');
 st.bindings = ndi.v2.writer.stagedBindings('empty');
+st.left = emptyLeft();
 end
 
 function s = emptyStaged()
@@ -3211,6 +3246,206 @@ for i = 1:numel(st.R)
         st.R(i).outcome = 'refused';
     end
 end
+end
+
+% ======================================================================
+% stored, not in the input ([rows that left the folder are listed], Jess
+% Haley, 2026-12-27: "on a re-run the writer's preview lists stored
+% documents whose rows are no longer in the input, count first; a
+% corrected time ... is shown side by side with the old statement; the
+% writer never retracts on its own"; VH-Lab/NDI-matlab#1507)
+
+function L = emptyLeft()
+L = struct('measured', false, 'inspected', 0, 'count', 0, ...
+    'by_part', struct('part', {}, 'measured', {}, 'inspected', {}, 'count', {}), ...
+    'documents', struct('part', {}, 'id', {}, 'class', {}, 'version', {}, 'label', {}, 'beside', {}));
+end
+
+function st = leftStored(st)
+L = emptyLeft();
+if strcmp(st.opts.Mode, 'retract')
+    st.left = L;   % a retraction names what it retracts; it lists nothing
+    return;
+end
+L.measured = true;
+inCall = callIds(st);
+parts = [st.R.part];
+for p = 1:numel(st.parts)
+    spec = st.parts(p).spec;
+    rows = find(parts == p);
+    [cands, measured] = scopeCandidates(st, spec, rows);
+    ref = [];
+    for i = rows
+        if ~isempty(st.R(i).body)
+            ref = st.R(i).body;
+            break;
+        end
+    end
+    seen = {};
+    n = 0;
+    m = 0;
+    for c = 1:numel(cands)
+        b = cands{c};
+        id = char(b.id);
+        if any(strcmp(seen, id))
+            continue;
+        end
+        seen{end+1} = id; %#ok<AGROW>
+        n = n + 1;
+        if any(strcmp(inCall, id)) || isRetractedBody(b) || ~sameTemplate(b, spec, ref)
+            continue;
+        end
+        m = m + 1;
+        chain = bodyChain(b);
+        L.documents(end+1) = struct('part', st.parts(p).label, 'id', id, 'class', chain{1}, ...
+            'version', st.ctx.currentVersion(id), 'label', labelOf(b), ...
+            'beside', besideRows(st, rows, b, spec)); %#ok<AGROW>
+    end
+    L.by_part(end+1) = struct('part', st.parts(p).label, 'measured', measured, 'inspected', n, 'count', m);
+    L.inspected = L.inspected + n;
+    L.count = L.count + m;
+end
+st.left = L;
+end
+
+function ids = callIds(st)
+% every document the call's rows name or write
+ids = {};
+for i = 1:numel(st.R)
+    if ~isempty(st.R(i).id)
+        ids{end+1} = st.R(i).id; %#ok<AGROW>
+    end
+    for k = 1:numel(st.R(i).extra)
+        if isfield(st.R(i).extra{k}, 'id')
+            ids{end+1} = char(st.R(i).extra{k}.id); %#ok<AGROW>
+        end
+    end
+end
+end
+
+function [cands, measured] = scopeCandidates(st, spec, rows)
+% the stored documents in the scope of one part's rows (Builder's choice:
+% the scope is what the rows name; see the help's stored_not_in_input)
+cands = {};
+measured = true;
+if strcmp(spec.kind, 'entity')
+    if ~isfield(st.ctx, 'entitiesOf')
+        measured = false;   % not measured, never "none"
+        return;
+    end
+    asked = {};
+    for i = rows
+        if isempty(st.R(i).typeNode) || isempty(st.R(i).scope)
+            continue;
+        end
+        sid = '';
+        if needsSession(st, i)
+            sid = st.R(i).scope;
+        end
+        k = [st.R(i).typeNode '|' sid];
+        if any(strcmp(asked, k))
+            continue;
+        end
+        asked{end+1} = k; %#ok<AGROW>
+        cands = [cands, reshape(st.ctx.entitiesOf(st.R(i).typeNode, sid), 1, [])]; %#ok<AGROW>
+    end
+    return;
+end
+asked = {};
+for i = rows
+    b = st.R(i).body;
+    if isempty(b)
+        continue;
+    end
+    switch spec.kind
+        case 'statement'
+            targets = edgeTargets(b, 'entity_id');
+        case 'relation'
+            targets = edgeTargets(b, 'child_id');
+        case 'time_reference'
+            targets = edgeTargets(b, 'frame_id');
+        case 'undirected_relation'
+            targets = edgeTargets(b, 'relatum_id');
+        case 'coordinate_system'
+            targets = edgeTargets(b, 'referent_id');
+        case 'clock_alignment'
+            targets = edgeTargets(b, 'input_id');
+        case 'method'
+            targets = {strtrim(char(fieldOf(b, 'name')))};
+        otherwise
+            targets = {};
+    end
+    for t = 1:numel(targets)
+        if any(strcmp(asked, targets{t}))
+            continue;
+        end
+        asked{end+1} = targets{t}; %#ok<AGROW>
+        cands = [cands, reshape(st.ctx.candidates(spec.kind, targets{t}), 1, [])]; %#ok<AGROW>
+    end
+end
+end
+
+function tf = sameTemplate(b, spec, ref)
+% of the part's class chain (read from a built row) and its fixed values
+tf = false;
+if isempty(ref) || ~isequal(sort(bodyChain(b)), sort(bodyChain(ref)))
+    return;
+end
+for k = 1:numel(spec.fixed)
+    v = spec.fixed(k).value;
+    if isstruct(v) && isfield(v, 'node')
+        got = b;
+        for seg = strsplit(spec.fixed(k).path, '.')
+            got = fieldOf(got, seg{1});
+        end
+        if ~strcmp(termKey(got), termKey(v))
+            return;
+        end
+    end
+end
+tf = true;
+end
+
+function tf = isRetractedBody(b)
+tf = isfield(b, 'retracted') && ~isempty(b.retracted) && logical(b.retracted);
+end
+
+function t = labelOf(b)
+t = '';
+if isfield(b, 'local_identifier') && ~isempty(b.local_identifier)
+    t = char(b.local_identifier);
+elseif isfield(b, 'name') && ischar(b.name)
+    t = b.name;
+end
+end
+
+function out = besideRows(st, rows, b, spec)
+% the rows of the part the call creates whose key is the stored one's in
+% everything but the time ([rows that left the folder are listed]: "a
+% corrected time ... is shown side by side with the old statement")
+out = struct('row', {}, 'label', {}, 'id', {});
+if ~any(strcmp(spec.kind, {'statement', 'relation', 'time_reference'}))
+    return;
+end
+k = timelessKey(b, spec);
+for i = rows
+    if ~strcmp(st.R(i).outcome, 'create') || isempty(st.R(i).body)
+        continue;
+    end
+    if strcmp(timelessKey(st.R(i).body, spec), k)
+        out(end+1) = struct('row', st.R(i).row, 'label', st.R(i).label, 'id', st.R(i).id); %#ok<AGROW>
+    end
+end
+end
+
+function t = timelessKey(body, spec)
+key = keyOf(body, spec);
+for f = {'time', 'reading'}
+    if isfield(key, f{1})
+        key = rmfield(key, f{1});
+    end
+end
+t = ndi.v2.writer.canonicalJson(key);
 end
 
 % ======================================================================
