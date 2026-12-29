@@ -640,7 +640,7 @@ for k = 1:numel(names)
         end
         entries{end+1} = ent; %#ok<AGROW>
     end
-    fields = placePath(fields, strsplit(names{k}, '.'), joinEntries(entries));
+    fields = placePath(fields, strsplit(names{k}, '.'), ndi.v2.writer.joinEntries(entries));
 end
 for k = 1:numel(spec.fixed)
     fields = placePath(fields, strsplit(spec.fixed(k).path, '.'), spec.fixed(k).value);
@@ -733,32 +733,6 @@ end
 
 function tf = isEdgeList(l)
 tf = any(strcmp({l.columns.role}, 'edge'));
-end
-
-function x = joinEntries(entries)
-if isempty(entries)
-    x = [];
-elseif all(cellfun(@isstruct, entries))
-    x = entries{1};
-    for k = 2:numel(entries)
-        x = appendStruct(x, entries{k});
-    end
-else
-    x = entries;
-end
-end
-
-function list = appendStruct(list, e)
-names = union(fieldnames(list), fieldnames(e));
-for k = 1:numel(names)
-    if ~isfield(list, names{k})
-        [list.(names{k})] = deal([]);
-    end
-    if ~isfield(e, names{k})
-        e.(names{k}) = [];
-    end
-end
-list(end+1) = orderfields(e, list(1));
 end
 
 function [fields, st] = assemble(st, i, cols, vals, sheet, prefix)
