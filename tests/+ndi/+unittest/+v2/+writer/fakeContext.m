@@ -49,8 +49,7 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   the time rows, kept out of ctx.similar's list too. ctx.candidates finds
 %   a stored time_reference by its frame, an undirected_relation by either
 %   end, a coordinate_system by its referent, a clock_alignment by its
-%   input, a method by its name (every method for '') and a standalone
-%   value by its class (the value kind). Units'
+%   input and a method by its name (every method for ''). Units'
 %   canonical units: gram, milligram and kilogram convert to om:gram,
 %   second to itself, metre and micrometre to om:metre, pixel to itself;
 %   frame has none.
@@ -229,7 +228,8 @@ switch kind
         name = 'input_id';
 end
 if strcmp(kind, 'value')
-    % a standalone value: the documents of the value kind's class itself
+    % a standalone value, by its class (the value kind): the documents of
+    % that class itself
     ks = keys(store);
     for k = 1:numel(ks)
         b = store(ks{k});
