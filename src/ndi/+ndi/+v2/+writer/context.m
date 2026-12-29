@@ -297,6 +297,14 @@ switch kind
     case 'clock_alignment'
         edge = 'input_id';
 end
+if strcmp(kind, 'value')
+    % a standalone value: the documents whose class is the value kind ID
+    % itself (a statement of that kind has its direction's class)
+    docs = db.search(and(did2.query('', 'isa', id), ...
+        did2.query('document_class.class_name', 'exact_string', id)), 'IncludeRetracted', true);
+    c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
+    return;
+end
 if strcmp(kind, 'method')
     % a method document by its name (ID); every one when it has none
     q = did2.query('', 'isa', 'method');

@@ -45,7 +45,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %   same call creates; then time_reference rows, so a statement or relation
 %   row may name a time of the same call by its id; then method and
 %   coordinate_system rows (a statement's method_id and
-%   coordinate_system_id), then the other rows, and clock_alignment rows
+%   coordinate_system_id), then standalone value rows (a statement's or
+%   relation's value_id, a covariate's key_id), then the other rows, and
+%   clock_alignment rows
 %   last (their times and their device alignment, a directed relation, may
 %   be rows of the same call) ([the writer's further kinds], Jess Haley,
 %   2026-12-27; VH-Lab/NDI-matlab#1506).
@@ -69,8 +71,10 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             their relatum_id), 'coordinate_system'
 %                             (those whose referent_id is ID),
 %                             'clock_alignment' (those whose input_id is
-%                             ID) or 'method' (the method documents named
-%                             ID, every method document for ID ''),
+%                             ID), 'method' (the method documents named
+%                             ID, every method document for ID '') or
+%                             'value' (the standalone values of value kind
+%                             ID: documents of that class itself),
 %                             retracted ones included
 %     dependents(ID)          ids of current, not retracted documents with
 %                             an edge to ID
@@ -194,8 +198,9 @@ order = [rowsWhere(st, @(r) isEntity(st, r) && ~needsSession(st, r)), ...
          rowsWhere(st, @(r) isTimeRow(st, r)), ...
          rowsWhere(st, @(r) isKind(st, r, {'method'})), ...
          rowsWhere(st, @(r) isKind(st, r, {'coordinate_system'})), ...
+         rowsWhere(st, @(r) isKind(st, r, {'value'})), ...
          rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r) ...
-             && ~isKind(st, r, {'method', 'coordinate_system', 'clock_alignment'})), ...
+             && ~isKind(st, r, {'method', 'coordinate_system', 'value', 'clock_alignment'})), ...
          rowsWhere(st, @(r) isKind(st, r, {'clock_alignment'}))];
 for i = order
     st = planRow(st, i);
@@ -732,7 +737,7 @@ elseif strcmp(spec.kind, 'time_reference')
         return;
     end
     cands = st.ctx.candidates('time_reference', frames{1});
-elseif isKind(st, i, {'undirected_relation', 'method', 'coordinate_system', 'clock_alignment'})
+elseif isKind(st, i, {'undirected_relation', 'method', 'coordinate_system', 'clock_alignment', 'value'})
     cands = st.ctx.candidates(spec.kind, candidateTarget(body, spec.kind));
 end
 for c = 1:numel(cands)
@@ -789,6 +794,9 @@ switch kind
         id = edgeTarget(body, 'input_id');
     case 'method'
         id = strtrim(char(fieldOf(body, 'name')));
+    case 'value'
+        % every stored value of its class (a standalone value: no statement)
+        id = char(body.document_class.class_name);
 end
 end
 
@@ -1629,6 +1637,16 @@ switch spec.kind
         key.input = edgeTarget(body, 'input_id');
         key.output = edgeTarget(body, 'output_id');
         key.device_alignment = edgeTarget(body, 'device_alignment_id');
+    case 'value'
+        % Builder's choice (VH-Lab/NDI-matlab#1506 leaves it open): a
+        % standalone value is keyed by its value kind (in `classes`) and its
+        % canonical value: the value cell as built, its dimensions and
+        % covariates, and its key_id documents in order (a covariate's
+        % `key` is a position among them)
+        key.value = ndi.v2.writer.canonicalJson(normal(fieldOf(body, spec.valueCell)));
+        key.dimensions = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'dimensions')));
+        key.covariates = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'covariates')));
+        key.keys = edgeTargets(body, 'key_id');
 end
 end
 
