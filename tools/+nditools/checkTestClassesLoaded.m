@@ -14,8 +14,10 @@ function report = checkTestClassesLoaded(suite, testFolder)
 %   Every .m file under TESTFOLDER (recursively) whose first code line is
 %   `classdef` is named from its +package folders and loaded with
 %   meta.class.fromName. A concrete matlab.unittest.TestCase subclass with at
-%   least one Test method is EXPECTED in SUITE. Pass SUITE as built, before
-%   any name, tag or partition filter. A class is a FAILURE when
+%   least one Test method is EXPECTED in SUITE, and so is a classdef file
+%   that does not load (it cannot be shown not to be a test class), so
+%   numTestClasses counts every class that could have been dropped. Pass
+%   SUITE as built, before any name, tag or partition filter. A class is a FAILURE when
 %     - its classdef file cannot be loaded or is not found by name, or
 %     - it is expected but has no element in SUITE, and
 %       TestSuite.fromClass on it errors, warns, or returns tests
@@ -71,11 +73,16 @@ function report = checkTestClassesLoaded(suite, testFolder)
         try
             mc = meta.class.fromName(className);
         catch ME
+            % A classdef that does not load cannot be shown not to be a test
+            % class, so it is counted among them: a broken class is never
+            % outside the denominator.
+            report.numTestClasses = report.numTestClasses + 1;
             report.failures(end+1) = failure(file, className, ...
                 sprintf('the class does not load: %s', oneLine(ME.message)));
             continue
         end
         if isempty(mc)
+            report.numTestClasses = report.numTestClasses + 1;
             report.failures(end+1) = failure(file, className, ...
                 'no class of this name is found on the path');
             continue
@@ -137,7 +144,8 @@ function report = checkTestClassesLoaded(suite, testFolder)
     end
 
     fprintf(['TEST CLASS LOAD CHECK: %d .m file(s) under %s; %d classdef file(s); ' ...
-        '%d concrete TestCase class(es) with Test methods, %d of them in the suite ' ...
+        '%d test class(es) (concrete TestCase with Test methods, or a classdef ' ...
+        'that does not load), %d of them in the suite ' ...
         '(%d suite element(s)); %d abstract, %d not TestCase, %d without Test methods; ' ...
         '%d with zero tests; %d FAILED to load.\n'], ...
         report.numFiles, testFolder, report.numClassdefFiles, ...
