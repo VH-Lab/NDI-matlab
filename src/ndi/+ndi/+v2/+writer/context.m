@@ -75,7 +75,8 @@ function [ctx, db] = context(where)
 %   For an ndi.dataset it is the dataset's database and the folder database
 %   of every LINKED session (ndi.dataset/v2WriterStores); otherwise the one
 %   database. With more than one, CTX.findLocal, CTX.get,
-%   CTX.currentVersion, CTX.candidates, CTX.dependents and CTX.sessionsOf
+%   CTX.currentVersion, CTX.candidates, CTX.entitiesOf, CTX.dependents and
+%   CTX.sessionsOf
 %   read all of them (a document is read from the database that holds it;
 %   a list is each document once), so a re-run finds what an earlier call
 %   wrote to a folder; ndi.v2.writer.run writes each document to its home
@@ -105,6 +106,7 @@ if isscalar(stores)
     ctx.get = @(id) getBody(db, id);
     ctx.currentVersion = @(id) db.currentVersion(id);
     ctx.candidates = @(kind, id) candidates(db, kind, id);
+    ctx.entitiesOf = @(node, sid) entitiesOf(db, node, sid);
     ctx.dependents = @(id) db.searchIds(did2.query('', 'depends_on', '*', id));
 else
     % a dataset with linked sessions: every database it holds is read
@@ -113,8 +115,12 @@ else
     ctx.get = @(id) getBody(holderOf(dbs, id), id);
     ctx.currentVersion = @(id) holderOf(dbs, id).currentVersion(id);
     ctx.candidates = @(kind, id) candidatesAll(dbs, kind, id);
+    ctx.entitiesOf = @(node, sid) entitiesOfAll(dbs, node, sid);
     ctx.dependents = @(id) dependentsAll(dbs, id);
 end
+% a migrated dataset holds a `migration` record ([a re-import matches
+% migrated identifiers]: ndi.v2.writer.reimportMatches)
+ctx.holdsMigration = @() ~isempty(db.searchIds(did2.query('', 'isa', 'migration')));
 ctx.terms = @(t) termCheck(ix, t);
 ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
@@ -227,6 +233,21 @@ for k = 1:numel(dbs)
 end
 end
 
+function c = entitiesOfAll(dbs, node, sid)
+c = {};
+seen = {};
+for k = 1:numel(dbs)
+    more = entitiesOf(dbs{k}, node, sid);
+    for m = 1:numel(more)
+        i = char(did2.document.idOf(more{m}));
+        if ~any(strcmp(seen, i))
+            seen{end+1} = i; %#ok<AGROW>
+            c{end+1} = more{m}; %#ok<AGROW>
+        end
+    end
+end
+end
+
 function ids = dependentsAll(dbs, id)
 ids = {};
 for k = 1:numel(dbs)
@@ -264,6 +285,21 @@ for k = 1:numel(docs)
     end
     if keep
         out(end+1).id = id; %#ok<AGROW>
+    end
+end
+end
+
+function c = entitiesOf(db, node, sid)
+% the stored entities of type NODE (retracted ones included): with SID ''
+% every one in the database, else those the index lists in session SID
+% ([rows that left the folder are listed]: the scope of an entity part)
+q = and(did2.query('', 'isa', 'entity'), did2.query('entity_type.node', 'exact_string', node));
+docs = db.search(q, 'IncludeRetracted', true);
+c = {};
+for k = 1:numel(docs)
+    s = docs{k}.toStruct();
+    if isempty(sid) || any(strcmp(db.sessionsOf(did2.document.idOf(s)), sid))
+        c{end+1} = s; %#ok<AGROW>
     end
 end
 end
