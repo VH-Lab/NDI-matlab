@@ -2286,12 +2286,19 @@ function result = local(path, options)
     % documents just written, so it ships in the database (Jess Haley,
     % 2026-11-09: "Build the derived index", [3 yes];
     % ndi.vintage.epochIndexBuild). A read with no current row computes it.
-    epochIndexReport = struct('sessions', 0, 'systems', 0, 'epochs', 0, 'elements', 0, 'rows', NaN, 'built', false);
+    epochIndexReport = struct('sessions', 0, 'systems', 0, 'epochs', 0, 'held_epochs', 0, ...
+        'held_ingested_epochs', 0, 'elements', 0, 'rows', NaN, 'built', false);
     if wroteDst
         epochIndexReport = ndi.vintage.epochIndexBuild(path);
+        heldText = 'not measured';
+        if isfield(epochIndexReport, 'held_epochs')
+            heldText = sprintf('%d (%d ingested)', epochIndexReport.held_epochs, ...
+                epochIndexReport.held_ingested_epochs);
+        end
         fprintf(['[migrate step]   epoch-table index: %d session(s), %d acquisition system(s), ' ...
-            '%d epoch(s), %d element(s), %g row(s)\n'], epochIndexReport.sessions, epochIndexReport.systems, ...
-            epochIndexReport.epochs, epochIndexReport.elements, epochIndexReport.rows);
+            '%d epoch(s) by manifest or kept v1 list, %s held by the database, %d element(s), %g row(s)\n'], ...
+            epochIndexReport.sessions, epochIndexReport.systems, ...
+            epochIndexReport.epochs, heldText, epochIndexReport.elements, epochIndexReport.rows);
     end
     % [devices with no probetype row are counted] (Jess Haley, 2026-11-30,
     % did-schema docs/plans/did_v2_go_forward_class_audit.md): a linked

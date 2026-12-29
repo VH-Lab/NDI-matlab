@@ -118,9 +118,27 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %   stages nothing, builds no probe map, and H is empty. A kept answer is
 %   then not checked by loading its documents: the index drops it when any
 %   of them is removed (below).
-%   ndi.vintage.epochIndexBuild calls it so after migration or import: the
-%   index keeps which epochs are held, and the files and probe maps are
-%   read when a navigator asks for them.
+%   H = ndi.vintage.heldEpochs(..., 'IndexOnly', true) walks (or reads the
+%   kept answer) and keeps it, and builds and keeps each held epoch's probe
+%   map (its entry, ndi.vintage.ingestedEpochs), as a navigator's read
+%   would; it resolves no file and stages nothing. H holds every held
+%   epoch with its epoch_id, epoch_doc_id, ingested and probemap; an
+%   ingested epoch's files are listed (they are never resolved, above), a
+%   folder epoch's FILES is {}. ndi.vintage.epochIndexBuild calls it after
+%   migration or import, so the index ships with the held epochs' probe
+%   maps as it shipped with the manifests' (and the build reads the
+%   ingested ones' clocks with ndi.vintage.ingestedArchives). Until
+%   2026-12-29 the build called it with 'PlanOnly', which keeps no probe
+%   map: while every ingested epoch had a manifest the manifests' entries
+%   were built, but once VH-Lab/DID-matlab#741 wrote none ([ingested epochs
+%   keep their source files], Jess Haley, 2026-12-29) Dab's index held 25
+%   epochs' entries of 1,604 and the first read rebuilt the rest from their
+%   statements: probes v2 66.0 s against v1 21.1 s (NDI-matlab run
+%   52571953141, testReadPhasesAreNoSlowerThanV1).
+%
+%   ndi.vintage.epochIndexBuild used to call it with 'PlanOnly' after
+%   migration or import (see 'IndexOnly'): the index kept which epochs are
+%   held, and the files and probe maps were read when a navigator asked.
 %
 %   On a session that is not on a v2 database, or with DEVICEID '', H is
 %   empty.
@@ -136,6 +154,7 @@ arguments
     options.StageRoot (1,:) char = defaultStageRoot()
     options.UseIndex (1,1) logical = true
     options.PlanOnly (1,1) logical = false
+    options.IndexOnly (1,1) logical = false
 end
 
 H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, 'probemap', {}, ...
@@ -220,6 +239,8 @@ for k = 1:numel(plan)
             % RESOLVED, above): never found here, so never staged
             [here, name, asName, hash] = recordedFiles(mine{b});
             isHere = false(numel(here), 1);
+        elseif options.IndexOnly
+            continue;   % a folder epoch's files: not resolved here
         else
             [here, name, asName, isHere, hash] = bodyFiles(S, mine{b});
         end
@@ -243,7 +264,7 @@ for k = 1:numel(plan)
     if isIngested
         files = [{['epochid://' lid]}; files]; %#ok<AGROW>
     end
-    if isempty(files)
+    if isempty(files) && ~options.IndexOnly
         continue;
     end
     H(end+1) = struct('epoch_id', lid, 'epoch_doc_id', plan(k).epoch_doc_id, 'files', {files}, ...

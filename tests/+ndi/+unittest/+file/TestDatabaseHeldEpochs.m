@@ -459,6 +459,48 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             testCase.verifyEqual(later.files, testCase.dataFiles('e1', {'a_e1.txt'}));
         end
 
+        function testTheIndexBuildKeepsTheHeldEpochsProbeMaps(testCase)
+            % ndi.vintage.epochIndexBuild calls heldEpochs with 'IndexOnly'
+            % after migration, so the index ships with every held epoch's
+            % probe-map entry, as it shipped with the manifests'. With
+            % 'PlanOnly' (before 2026-12-29) no entry was kept, and once
+            % VH-Lab/DID-matlab#741 wrote no manifest the first read built
+            % all of Dab's (probes v2 66.0 s against v1 21.1 s, NDI-matlab
+            % run 52571953141). 'IndexOnly' keeps one entry per held epoch,
+            % ingested or not, resolves no file (0
+            % database_existbinarydoc calls) and stages nothing; a
+            % navigator's read after it keeps no new entry (it reads them).
+            % CONTROL: 'PlanOnly' keeps none.
+            ing = testCase.heldEpoch('e1', {'a_e1.txt'});
+            ing.ingestedFiles = {'channel_list.bin'};
+            S = testCase.write({ing, testCase.heldEpoch('e2', {'a_e2.txt'})});
+            testCase.assumeTrue(ndi.vintage.epochIndex('available', S), ...
+                'this database keeps no derived rows (did2 derivedRowsAvailable)');
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            ns = 'ndi.epochs.entity';
+            n0 = S.database_derived('count', ns);
+            ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'PlanOnly', true);
+            n1 = S.database_derived('count', ns);
+            stage = fullfile(testCase.Dir, 'stage_index_only');
+            [H, nResolved] = ndi.unittest.file.TestDatabaseHeldEpochs.countResolves(@() ...
+                ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'IndexOnly', true, 'StageRoot', stage));
+            n2 = S.database_derived('count', ns);
+            read = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            n3 = S.database_derived('count', ns);
+            fprintf(['  DENOMINATOR: 2 held epochs written (1 ingested); probe-map entries %d -> %d ' ...
+                '(PlanOnly) -> %d (IndexOnly) -> %d (a read); %d file(s) resolved by IndexOnly\n'], ...
+                n0, n1, n2, n3, nResolved);
+            testCase.verifyEqual(n1, n0, 'the control: PlanOnly kept a probe-map entry');
+            testCase.assertEqual({H.epoch_id}, {'e1', 'e2'}, 'IndexOnly does not answer every held epoch');
+            testCase.verifyEqual([H.ingested], [true false]);
+            testCase.verifyEqual(n2, n0 + 2, 'IndexOnly did not keep one probe-map entry per held epoch');
+            testCase.verifyEqual(nResolved, 0, 'IndexOnly resolved a file');
+            testCase.verifyFalse(isfolder(stage), 'IndexOnly staged files');
+            testCase.verifyEmpty(H(2).files, 'IndexOnly listed a folder epoch''s files');
+            testCase.verifyEqual(n3, n2, 'the read after IndexOnly kept another entry: it rebuilt a probe map');
+            testCase.verifyEqual({read.probemap}, {H.probemap});
+        end
+
         function testAHeldEpochsProbeMapIsReadFromItsIndexEntry(testCase)
             % did-schema#655 build step 1: each held epoch's probe map is an
             % entry of the epoch-table index (namespace ndi.epochs.entity,
