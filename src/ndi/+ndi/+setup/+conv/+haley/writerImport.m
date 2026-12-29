@@ -39,8 +39,9 @@ function result = writerImport(dataParentDir, options)
 %     'IncludeSessions'  as writerRows (default true)
 %     'Relations'        default true: list the recordings too (stage 5's
 %                        table, nothing written) and add stage 6's relations
-%                        that have no time (writerRows 'Recordings'); the
-%                        relations with a time are listed in RESULT.waiting
+%                        and their shared times (writerRows 'Recordings';
+%                        ndi.setup.conv.haley.nameTimes gives each relation
+%                        its time's id)
 %     'ReadVideos'       as import_V2 (default true): the lawn clips' length,
 %                        the end of a patch's or cohort's stay
 %     'Reason', 'By'     of any new version (ndi.v2.batch)
@@ -118,6 +119,7 @@ if isempty(where)
     cleanup = onCleanup(@() closeAndRemove(where, d)); %#ok<NASGU> (removed on return)
 end
 args = {'Reason', options.Reason, 'By', options.By, 'StagedTerms', options.StagedTerms};
+rows = ndi.setup.conv.haley.nameTimes(where, rows);
 [preview, report] = ndi.v2.previewReport(where, rows, file, args{:}, ...
     'Title', 'Haley import (sessions, subjects, relations, assertions): v2 writer preview', ...
     'Legend', built.parts);

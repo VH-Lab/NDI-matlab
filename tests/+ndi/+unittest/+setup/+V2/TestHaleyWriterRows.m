@@ -237,11 +237,15 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifyFalse(isfolder(fullfile(root, 'haley_V2', 'concentration')), ...
                 'no session folder is written');
             % stage 6 (VH-Lab/NDI-matlab#1463): the recordings were listed, and
-            % every relation relationDocuments builds is a row or waits
+            % every relation relationDocuments builds is a row, with its time
+            % when it has one
             testCase.verifyGreaterThan(height(result.recordings), 0);
-            testCase.verifyGreaterThan(result.counts.member_of + result.counts.contained_in ...
-                + result.counts.waiting_time, 0, 'stage 6 was built');
-            testCase.verifyNumElements(result.waiting, result.counts.waiting_time);
+            testCase.verifyGreaterThan(result.counts.member_of + result.counts.contained_in, 0, ...
+                'stage 6 was built');
+            testCase.verifyLessThanOrEqual(result.counts.time_references, result.counts.timed, ...
+                'a time row for every timed relation at most (shared times are one row)');
+            testCase.verifyEqual(result.counts.time_references > 0, result.counts.timed > 0);
+            testCase.verifyEmpty(result.waiting);
             txt = fileread(f);
             testCase.verifySubstring(txt, '## Denominators');
             testCase.verifySubstring(txt, '## Parts');

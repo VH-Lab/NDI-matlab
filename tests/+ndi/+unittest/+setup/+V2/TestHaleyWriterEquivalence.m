@@ -14,16 +14,28 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 %   The two sets are compared document by document after mapping ids
 %   through what identifies them: each document's class chain (sorted), its
 %   fields (terms by node, as the writer compares them, writer spec 4.1;
-%   empty fields, root bookkeeping and a false `distributive` dropped), and
-%   every edge by its target (an entity by type and local_identifier, any
-%   other document by its own comparison form). The denominator, each set's
-%   size, is stated first in the test's diagnostic.
+%   empty fields and root bookkeeping dropped, and a field at its schema
+%   blank dropped, below), and every edge by its target (an entity by type
+%   and local_identifier, any other document by its own comparison form).
+%   The denominator, each set's size, is stated first in the test's
+%   diagnostic.
 %
-%   Two differences are expected and are set aside BY NAME, each counted:
-%     - a stage 6 relation WITH a time, and its time_reference, are not
-%       writer rows yet (writerRows OUT.waiting): the time is a shared bare
-%       date-time with no frame, which the writer's time row refuses until
-%       VH-Lab/NDI-matlab#1531 (no frame is added: the time stays as it is);
+%   A top-level field holding its class's schema `blank_value` is dropped,
+%   as an absent field is: the schema names that value the blank (e.g.
+%   directed_relation.json `order`: "-1 (the blank) means unordered";
+%   `distributive`: blank false), and the writer leaves a blank optional
+%   field absent (did-schema docs/plans/did_v2_writer_spec.md 6.1: "An
+%   optional field the row leaves blank is absent in the new version"),
+%   where did2.build.directedRelation writes `order` -1 explicitly. Readers
+%   read an absent `order` as -1 (ndi.openminds.exportDataset,
+%   did2.convert.roundtrip.openminds relationOrder).
+%
+%   The stage 6 relations WITH a time, and their shared bare date-time
+%   time_references (no frame: [a bare date-time has no frame and no origin
+%   relation]), are compared too: since VH-Lab/NDI-matlab#1531 the writer
+%   takes a frameless date-time row and finds it by its reading.
+%
+%   One difference is expected and is set aside BY NAME, counted:
 %     - the writer writes `participates in` from every session-keyed entity
 %       that is not a group (a plate) to its session (writer spec 5.3; [time
 %       places statements, participation places entities], Jess Haley,
@@ -56,6 +68,7 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, ...
                 'Recordings', R);
             db = testCase.newDb('haley.sqlite');
+            rows = ndi.setup.conv.haley.nameTimes(db, rows);
             r = ndi.v2.batch(db, rows, 'By', 'test');
             testCase.assertEmpty(r.refusals, refusalText(r));
             testCase.assertTrue(r.committed);
@@ -64,14 +77,14 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             written = reshape(written, 1, []);
 
             % set aside what is expected to differ, by name
-            [current, waiting] = withoutTimedRelations(current);
             [written, placements] = withoutWriterPlacements(written, current);
             a = comparable(current);
             b = comparable(written);
-            denominator = sprintf(['DENOMINATOR: %d current-path document(s) compared (%d more set ' ...
-                'aside: timed relations and their times, waiting on #1531); %d writer document(s) ' ...
+            [timedRelations, times] = timedCounts(current);
+            denominator = sprintf(['DENOMINATOR: %d current-path document(s) compared (of them %d ' ...
+                'relation(s) with a time and %d time_reference(s)); %d writer document(s) ' ...
                 'compared (%d more set aside: the writer''s participates in for %s)'], ...
-                numel(a), numel(waiting), numel(b), numel(placements), ...
+                numel(a), timedRelations, times, numel(b), numel(placements), ...
                 strjoin(cellfun(@(p) placementChild(p, written), placements, 'UniformOutput', false), ', '));
             testCase.log(1, denominator);
             testCase.assertGreaterThan(numel(a), 0, ['nothing was compared. ' denominator]);
@@ -82,12 +95,13 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
                 denominator, strjoin(onlyWriter, newline)));
             testCase.verifyEqual(numel(a), numel(b), denominator);
 
-            % what was set aside is what writerRows says waits
-            timedRelations = sum(cellfun(@(p) strcmp(className(p), 'directed_relation'), waiting));
-            testCase.verifyEqual(timedRelations, out.counts.waiting_time, ...
-                'every timed relation of the current path is listed as waiting');
-            testCase.verifyNumElements(out.waiting, out.counts.waiting_time);
-            testCase.verifyGreaterThan(out.counts.waiting_time, 0, ...
+            % the timed relations are rows now, none waits
+            testCase.verifyEqual(timedRelations, out.counts.timed, ...
+                'every timed relation of the current path is a writer row');
+            testCase.verifyEqual(times, out.counts.time_references, ...
+                'every time of the current path is a time_reference row');
+            testCase.verifyEmpty(out.waiting);
+            testCase.verifyGreaterThan(out.counts.timed, 0, ...
                 'the fixture has a timed relation (the cohort on its acclimation plate)');
         end
 
@@ -99,6 +113,7 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             rows = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, ...
                 'Recordings', noRecordings());
             db = testCase.newDb('haley.sqlite');
+            rows = ndi.setup.conv.haley.nameTimes(db, rows);
             r1 = ndi.v2.batch(db, rows, 'By', 'test');
             testCase.assertEmpty(r1.refusals, refusalText(r1));
             testCase.assertTrue(r1.committed);
@@ -108,7 +123,8 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             testCase.verifyEqual(r2.outcomes.unchanged, numel(r2.per_row), 'a re-run writes nothing');
             testCase.verifyEqual(db.count(), n, 'no duplicates');
             testCase.verifyEqual({r2.per_row.id}, {r1.per_row.id}, 'the same ids');
-            r3 = ndi.v2.batch(testCase.newDb('haley.sqlite'), rows, 'By', 'test');
+            db3 = testCase.newDb('haley.sqlite');
+            r3 = ndi.v2.batch(db3, ndi.setup.conv.haley.nameTimes(db3, rows), 'By', 'test');
             testCase.assertTrue(r3.committed);
             testCase.verifyEqual({r3.per_row.id}, {r1.per_row.id}, 'another database, the same ids');
         end
@@ -118,17 +134,27 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, ...
                 'Recordings', noRecordings());
             testCase.verifyEqual(out.counts.member_of, 1, 'the worm in its cohort');
-            testCase.verifyEqual(out.counts.contained_in, 3, ...
-                'two patches in their plates; the cohort on its assay plate (no transfer time)');
-            testCase.verifyEqual(out.counts.waiting_time, 1, ...
+            testCase.verifyEqual(out.counts.contained_in, 4, ...
+                ['two patches in their plates; the cohort on its assay plate (no transfer time) ' ...
+                 'and on its acclimation plate (from the pick)']);
+            testCase.verifyEqual(out.counts.timed, 1, ...
                 'the cohort on its acclimation plate: the pick has a time');
-            testCase.verifySubstring(out.waiting{1}, 'concentration_assayPlate0011_worms');
-            testCase.verifySubstring(out.waiting{1}, 'concentration_acclimationPlate0011');
-            mo = partWith(rows.relations, 'RO:0002350');
+            testCase.verifyEqual(out.counts.time_references, 1, 'the pick''s time');
+            testCase.verifyEmpty(out.waiting);
+            tr = rows.time_references{1};
+            testCase.verifyEqual(column(tr, 'value.start.datetime'), {'2023-05-02T09:30'}, ...
+                'the pick as the source wrote it, to the minute');
+            testCase.verifyFalse(any(strcmp(tr.rows.columns, 'frame')), 'no frame is added');
+            timed = partWith(rows.relations, 'RO:0001025', true);
+            testCase.verifyEqual(column(timed, 'child'), {'concentration_assayPlate0011_worms'});
+            testCase.verifyEqual(column(timed, 'parent'), {'concentration_acclimationPlate0011'});
+            testCase.verifyEqual(column(timed, 'time_reference_id'), ...
+                {['@time:' tr.rows.cells{1, 1}]}, 'names its time row until nameTimes gives the id');
+            mo = partWith(rows.relations, 'RO:0002350', false);
             testCase.verifyEqual(column(mo, 'child'), {'concentration_worm0451'});
             testCase.verifyEqual(column(mo, 'child_session'), {''}, 'a worm is keyed by the dataset');
             testCase.verifyEqual(column(mo, 'parent_session'), {'concentration_0001'});
-            li = partWith(rows.relations, 'RO:0001025');
+            li = partWith(rows.relations, 'RO:0001025', false);
             cohort = strcmp(column(li, 'child'), 'concentration_assayPlate0011_worms');
             testCase.verifyEqual(sum(cohort), 1);
             d = column(li, 'distributive');
@@ -188,26 +214,20 @@ function p = stored(doc)
 p = jsondecode(jsonencode(ndi.v2.props(doc)));
 end
 
-function [docs, aside] = withoutTimedRelations(docs)
-% the relations with a time, and the times they name (writerRows OUT.waiting)
-timed = {};
-drop = false(1, numel(docs));
+function [relations, times] = timedCounts(docs)
+% the relations of DOCS with a time, and the times they name
+named = {};
+relations = 0;
 for k = 1:numel(docs)
     if strcmp(className(docs{k}), 'directed_relation')
         t = ndi.v2.edgeIds(docs{k}, 'time_reference_id');
         if ~isempty(t)
-            drop(k) = true;
-            timed = [timed, t]; %#ok<AGROW>
+            relations = relations + 1;
+            named = [named, reshape(t, 1, [])]; %#ok<AGROW>
         end
     end
 end
-for k = 1:numel(docs)
-    if any(strcmp(ndi.document.idOf(docs{k}), timed))
-        drop(k) = true;
-    end
-end
-aside = docs(drop);
-docs = docs(~drop);
+times = numel(unique(named));
 end
 
 function [written, aside] = withoutWriterPlacements(written, current)
@@ -299,6 +319,7 @@ if ~isempty(gone)
     body = rmfield(body, gone);
 end
 body = normal(body);
+body = withoutSchemaBlanks(body, chain);
 edges = {};
 dep = {};
 if isfield(p, 'depends_on') && ~isempty(p.depends_on)
@@ -323,9 +344,57 @@ edges = sort(edges);
 s = jsonencode(struct('classes', {chain}, 'fields', body, 'edges', {edges}));
 end
 
+function body = withoutSchemaBlanks(body, chain)
+% the top-level fields of BODY that hold their class's schema blank_value
+% dropped, as an absent field is (see the class help)
+f = fieldnames(body);
+for k = 1:numel(f)
+    [has, blank] = schemaBlank(chain, f{k});
+    if has && isequal(body.(f{k}), normal(blank))
+        body = rmfield(body, f{k});
+    end
+end
+end
+
+function [has, blank] = schemaBlank(chain, name)
+% the blank_value the schema declares for top-level field NAME of a class
+% in CHAIN; HAS false when none declares one
+persistent blanks
+if isempty(blanks)
+    blanks = containers.Map();
+end
+has = false;
+blank = [];
+for c = 1:numel(chain)
+    cls = char(chain{c});
+    if ~isKey(blanks, cls)
+        file = ndi.v2.schemaFile(getenv('DID_SCHEMA_PATH'), [cls '.json']);
+        assert(isfile(file), 'no schema file for class %s (%s)', cls, file);
+        s = jsondecode(fileread(file));
+        m = struct();
+        if isfield(s, 'fields')
+            fs = s.fields;
+            if isstruct(fs), fs = num2cell(fs); end
+            for k = 1:numel(fs)
+                if isfield(fs{k}, 'blank_value') && isvarname(char(fs{k}.name))
+                    m.(char(fs{k}.name)) = fs{k}.blank_value;
+                end
+            end
+        end
+        blanks(cls) = m;
+    end
+    m = blanks(cls);
+    if isfield(m, name)
+        has = true;
+        blank = m.(name);
+        return;
+    end
+end
+end
+
 function v = normal(v)
-% terms by node; empty values, and a false `distributive`, dropped; fields
-% in name order, so two builders' field orders compare equal
+% terms by node; empty values dropped; fields in name order, so two
+% builders' field orders compare equal
 if isstruct(v) && isscalar(v)
     f = fieldnames(v);
     if all(ismember({'node', 'name'}, f)) && numel(f) == 2 && ~isempty(strtrim(char(v.node)))
@@ -335,7 +404,7 @@ if isstruct(v) && isscalar(v)
     out = struct();
     for k = 1:numel(f)
         x = normal(v.(f{k}));
-        if isEmptyValue(x) || (strcmp(f{k}, 'distributive') && islogical(x) && ~any(x(:)))
+        if isEmptyValue(x)
             continue;
         end
         out.(f{k}) = x;
@@ -435,13 +504,15 @@ R = table('Size', [0 7], 'VariableTypes', {'cell', 'cell', 'cell', 'datetime', '
     'VariableNames', {'session', 'kind', 'plate', 'local_start', 'duration', 'file', 'system'});
 end
 
-function p = partWith(items, node)
-% the relation part whose spec fixes `relation` to NODE; [] when none
+function p = partWith(items, node, timed)
+% the relation part whose spec fixes `relation` to NODE, with a time
+% (a time_reference_id column) or without as TIMED; [] when none
 p = [];
 for k = 1:numel(items)
     spec = items{k}.spec;
     at = find(strcmp({spec.fixed.path}, 'relation'), 1);
-    if ~isempty(at) && strcmp(spec.fixed(at).value.node, node)
+    hasTime = any(strcmp(items{k}.rows.columns, 'time_reference_id'));
+    if ~isempty(at) && strcmp(spec.fixed(at).value.node, node) && hasTime == timed
         p = items{k};
         return;
     end
