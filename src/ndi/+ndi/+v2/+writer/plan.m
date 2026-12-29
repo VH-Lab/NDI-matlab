@@ -776,6 +776,13 @@ if numel(ends) ~= 2
 elseif strcmp(ends{1}, ends{2})
     st = refuse(st, i, 'main', 'relatum_id', ends{1}, 'not a pair', ...
         'The two ends of an undirected relation are the same document.');
+else
+    % its ends are written in one order, sorted, so the pair given the
+    % other way round is the same document with the same content (an
+    % unchanged re-run, not a new version)
+    at = find(strcmp(st.R(i).edges(:, 1), 'relatum_id'));
+    [~, o] = sort(st.R(i).edges(at, 2));
+    st.R(i).edges(at, :) = st.R(i).edges(at(o), :);
 end
 end
 

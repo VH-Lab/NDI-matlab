@@ -214,8 +214,9 @@ switch spec.kind
         copts.keyFirst = {'name', 'term.node', 'term.name', 'parent_id', 'parent', 'parent_session'};
     case 'coordinate_system'
         spec.className = 'coordinate_system';
-        copts.keyFirst = {'referent_id', 'referent', 'referent_session', ...
-            'reference_point.node', 'reference_point.name'};
+        % its referent may be any document (an image, a probe, a subject):
+        % it is given by referent_id
+        copts.keyFirst = {'referent_id', 'reference_point.node', 'reference_point.name'};
     case 'clock_alignment'
         spec.className = 'clock_alignment';
         copts.keyFirst = {'input_id', 'output_id', 'device_alignment_id'};
