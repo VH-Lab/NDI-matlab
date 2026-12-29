@@ -299,9 +299,10 @@ switch kind
 end
 if strcmp(kind, 'method')
     % a method document by its name (ID); every one when it has none
-    q = did2.query('', 'isa', 'method');
-    if ~isempty(id)
-        q = and(q, did2.query('name', 'exact_string', id));
+    if isempty(id)
+        q = did2.query('', 'isa', 'method');
+    else
+        q = and(did2.query('', 'isa', 'method'), did2.query('name', 'exact_string', id));
     end
 else
     q = did2.query('', 'depends_on', edge, id);
