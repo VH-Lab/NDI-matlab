@@ -16,8 +16,8 @@ classdef TestWriterValueStatistics < matlab.unittest.TestCase
 %   statistics entry, and a re-run is unchanged; a changed SD is a new
 %   version of the same statement, the preview naming what changed; a
 %   mean and a median of the same thing are two statements, and a single
-%   measurement a third; a `time` value, which declares no aggregate, has
-%   no aggregate column and a row giving one is refused.
+%   measurement a third; a `time` value declares an aggregate too
+%   ([a time can carry its statistics]), so its template has the column.
 %
 %   Plans against ndi.unittest.v2.writer.fakeContext, whose term registry
 %   is widened here by the statistic terms the rows name (did-schema main
