@@ -67,6 +67,8 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             'statement' (those whose entity_id is ID),
 %                             'relation' (those whose child_id is ID) or
 %                             'time_reference' (those framed by ID),
+%                             'frameless_time' (the time_references with
+%                             a start or end datetime of ID),
 %                             'undirected_relation' (those with ID among
 %                             their relatum_id), 'coordinate_system'
 %                             (those whose referent_id is ID),
@@ -727,16 +729,26 @@ elseif strcmp(spec.kind, 'relation')
 elseif strcmp(spec.kind, 'time_reference')
     % Builder's choice: a shared time is found again by its frame, so a
     % time row names one ([a relation carries its own time]: keyed by
-    % frame, origin, origin_relation and reading); a frameless time could
-    % not be found by a re-run (the dataset frames a dataset-wide moment)
+    % frame, origin, origin_relation and reading). A time whose reading is
+    % a date (every end it gives is a datetime) may have no frame ([every
+    % time names its frame], Jess Haley, 2026-12-27: "a time with no frame
+    % is refused unless its reading is a calendar date"): it is found again
+    % by its reading alone, among the stored frameless times. Any other
+    % frameless time is refused.
     frames = sort(edgeTargets(body, 'frame_id'));
     if isempty(frames)
-        st = refuse(st, i, 'main', 'frame', '', 'not framed', ...
-            ['A time row needs its frame (frame or frame_id: an epoch, a session, a study ' ...
-             'or the dataset), or a re-run cannot find it.']);
-        return;
+        reading = dateReading(st, i, body);
+        if isempty(reading)
+            st = refuse(st, i, 'main', 'frame', '', 'not framed', ...
+                ['A time row needs its frame (frame or frame_id: an epoch, a session, a study ' ...
+                 'or the dataset), or a re-run cannot find it.']);
+            return;
+        end
+        cands = st.ctx.candidates('frameless_time', reading);
+        cands = cands(cellfun(@(c) isempty(edgeTargets(c, 'frame_id')), cands));
+    else
+        cands = st.ctx.candidates('time_reference', frames{1});
     end
-    cands = st.ctx.candidates('time_reference', frames{1});
 elseif isKind(st, i, {'undirected_relation', 'method', 'coordinate_system', 'clock_alignment', 'value'})
     cands = st.ctx.candidates(spec.kind, candidateTarget(body, spec.kind));
 end
@@ -762,6 +774,36 @@ st.R(i).body = body;
 st.idIndex(id) = i;
 st = attachFileBody(st, i, spec, body);
 st = attachDataBodies(st, i, spec, body);
+end
+
+function t = dateReading(st, i, body)
+% the reading of a time whose every end the row gives is a datetime (a
+% calendar date or a date-time): its first end's datetime, as built (else
+% as given); '' when the row gives no end, or an end that is not a
+% datetime (a `seconds` reading). Read from the row's cells, so the blank
+% alternative of the built union is never taken for a reading.
+t = '';
+vals = st.R(i).vals;
+first = '';
+for e = {'start', 'end'}
+    dtKey = ['value.' e{1} '.datetime'];
+    given = keys(vals);
+    % the leaves only a `time` (seconds) reading has
+    secs = given(startsWith(given, strcat(['value.' e{1} '.'], {'seconds', 'source_numeric', 'source_unit'})));
+    if ~isempty(secs)
+        return;   % a seconds reading needs its frame
+    end
+    hasDt = isKey(vals, dtKey) && ~isempty(strtrim(char(vals(dtKey))));
+    if hasDt && isempty(first)
+        first = strtrim(char(vals(dtKey)));
+        v = fieldOf(body, 'value');
+        if isstruct(v) && isscalar(v) && isfield(v, e{1}) && isstruct(v.(e{1})) ...
+                && isfield(v.(e{1}), 'datetime') && ~isempty(v.(e{1}).datetime)
+            first = strtrim(char(v.(e{1}).datetime));
+        end
+    end
+end
+t = first;
 end
 
 function st = checkPair(st, i)
