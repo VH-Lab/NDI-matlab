@@ -32,6 +32,7 @@ function [parts, info] = readFolder(folder)
 %   INFO:
 %     folder   FOLDER, in full
 %     tables   struct array: part, file, rows (the denominator), sheets
+%              (its list sheets' names), files (its CSVs and side files)
 %     wiring   the wiring sheet ([] when there is no wiring.csv)
 %     inputs   cellstr: every file read (the CSVs and the side files),
 %              in full, for run's 'Inputs' (the write's provenance)
@@ -46,7 +47,7 @@ folder = absolute(char(folder));
 if ~isfolder(folder)
     error('ndi:v2:writer:noFolder', '"%s" is not a folder.', folder);
 end
-info = struct('folder', folder, 'tables', struct('part', {}, 'file', {}, 'rows', {}, 'sheets', {}), ...
+info = struct('folder', folder, 'tables', struct('part', {}, 'file', {}, 'rows', {}, 'sheets', {}, 'files', {}), ...
     'wiring', [], 'inputs', {{}});
 parts = struct('label', {}, 'spec', {}, 'rows', {}, 'sheets', {});
 layout = ndi.v2.writer.folderLayout('folders');
@@ -85,6 +86,7 @@ for s = 1:size(layout, 1)
         main = sideFiles(main, folder);
         [main, used] = sideFileCells(main, folder);
         info.inputs = [info.inputs, used];
+        own = [{f}, used];
         lists = struct('name', {}, 'columns', {}, 'cells', {});
         listNames = {};
         for l = find(startsWith(stems, [stem '.']))
@@ -93,12 +95,13 @@ for s = 1:size(layout, 1)
             lists(end+1) = ndi.v2.writer.csvSheet('read', fl, listName); %#ok<AGROW>
             listNames{end+1} = listName; %#ok<AGROW>
             info.inputs{end+1} = fl;
+            own{end+1} = fl; %#ok<AGROW>
         end
         label = [layout{s, 1} '/' stem];
         p = ndi.v2.writer.part(spec.kind, label, main, 'Spec', spec, 'Sheets', lists);
         parts(end+1) = p; %#ok<AGROW>
         info.tables(end+1) = struct('part', label, 'file', f, 'rows', size(main.cells, 1), ...
-            'sheets', {listNames});
+            'sheets', {listNames}, 'files', {own});
     end
     % a list sheet whose table is not in the folder
     for l = find(~isTable)
