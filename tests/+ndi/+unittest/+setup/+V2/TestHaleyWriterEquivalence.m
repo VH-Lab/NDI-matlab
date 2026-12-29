@@ -22,8 +22,8 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 %   Two differences are expected and are set aside BY NAME, each counted:
 %     - a stage 6 relation WITH a time, and its time_reference, are not
 %       writer rows yet (writerRows OUT.waiting): the time is a shared bare
-%       date-time with no frame and the writer's time row needs a frame
-%       (question Q1 on VH-Lab/NDI-matlab#1463);
+%       date-time with no frame, which the writer's time row refuses until
+%       VH-Lab/NDI-matlab#1531 (no frame is added: the time stays as it is);
 %     - the writer writes `participates in` from every session-keyed entity
 %       that is not a group (a plate) to its session (writer spec 5.3; [time
 %       places statements, participation places entities], Jess Haley,
@@ -69,7 +69,7 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             a = comparable(current);
             b = comparable(written);
             denominator = sprintf(['DENOMINATOR: %d current-path document(s) compared (%d more set ' ...
-                'aside: timed relations and their times, waiting on Q1); %d writer document(s) ' ...
+                'aside: timed relations and their times, waiting on #1531); %d writer document(s) ' ...
                 'compared (%d more set aside: the writer''s participates in for %s)'], ...
                 numel(a), numel(waiting), numel(b), numel(placements), ...
                 strjoin(cellfun(@(p) placementChild(p, written), placements, 'UniformOutput', false), ', '));

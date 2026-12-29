@@ -44,9 +44,11 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  plate, a cohort "located in" each plate it was on,
 %                  distributive), each relation that has NO time. A
 %                  relation with a time is not a row yet (OUT.waiting): its
-%                  time is a shared bare date-time with no frame, and the
-%                  writer's time_reference row needs a frame ('not framed'),
-%                  a question for Jess Haley (VH-Lab/NDI-matlab#1463)
+%                  time is a shared bare date-time with no frame, which the
+%                  writer's time_reference row refuses today ('not framed').
+%                  No frame is added: the writer is to accept such a row and
+%                  find it by its reading (VH-Lab/NDI-matlab#1531), and the
+%                  times are then written as they are today
 %     statements   assertionDocuments: a plate's material type; a cohort's
 %                  or a seeded patch's species (when no strain document is
 %                  known) and sex (from the strain entry), distributive on a
@@ -178,8 +180,9 @@ out.counts.participates_in = size(p.rows.cells, 1);
 % builder says and nothing is re-derived. A relation with a time waits
 % (OUT.waiting): its time is a bare date-time with no frame
 % (ndi.setup.V2.utcReference without 'Frame'), which the writer's
-% time_reference row refuses ('not framed'); see the plan's question Q1 on
-% VH-Lab/NDI-matlab#1463.
+% time_reference row refuses today ('not framed'). No frame is added: they
+% wait on VH-Lab/NDI-matlab#1531 (a frameless date-time row found by its
+% reading), then are written with their times as today.
 if istable(options.Recordings)
     transcribeRelations();
 end
@@ -311,7 +314,7 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
                 label = sprintf('%s %s %s', child, rel.name, parent);
                 if ~isempty(ndi.v2.edgeIds(q, 'time_reference_id'))
                     out.waiting{end+1} = sprintf(['%s: has a time (a bare date-time with no ' ...
-                        'frame); waits on the frame question (VH-Lab/NDI-matlab#1463, Q1)'], label);
+                        'frame); waits on VH-Lab/NDI-matlab#1531 (frameless date-time rows)'], label);
                     out.counts.waiting_time = out.counts.waiting_time + 1;
                     continue;
                 end
