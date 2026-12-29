@@ -67,6 +67,20 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %                   `ingestion_manifest` retires (did-schema #655, [files
 %                   belong to the data they hold]; Proposed, not decided:
 %                   the archive series as the mark of an ingested epoch).
+%                   AN INGESTED EPOCH'S FILES ARE NOT RESOLVED: each is
+%                   listed at the location its body records, verbatim, as
+%                   v1's ingested list held the original paths; it is not
+%                   looked for in the database or on this computer
+%                   (no ndi.session/database_existbinarydoc, no stat) and
+%                   nothing is staged. Every reader of an ingested epoch
+%                   reads the archive through the 'epochid://' entry, so
+%                   the files are names, never opened. Since [ingested
+%                   epochs keep their source files] (Jess Haley,
+%                   2026-12-29; VH-Lab/DID-matlab#741) every ingested epoch
+%                   has such bodies, and resolving them cost a database
+%                   search and a stat each: Dab's 1,604 epochs, 3,208
+%                   files, read their probes in 48.0 s against 14.9 s
+%                   (NDI-matlab run 52552261759, testReadPhasesAreNoSlowerThanV1).
 %     probemap      the epoch's probe map, put back together from the
 %                   database as ndi.vintage.ingestedEpochs does for a
 %                   migrated epoch (rows of this rig only, 'PatternId'
@@ -201,7 +215,14 @@ for k = 1:numel(plan)
         if isIngested && ~isByLocation(bp)
             continue;   % the ingested archive: read through the epoch id
         end
-        [here, name, asName, isHere, hash] = bodyFiles(S, mine{b});
+        if isIngested
+            % listed, not resolved (AN INGESTED EPOCH'S FILES ARE NOT
+            % RESOLVED, above): never found here, so never staged
+            [here, name, asName, hash] = recordedFiles(mine{b});
+            isHere = false(numel(here), 1);
+        else
+            [here, name, asName, isHere, hash] = bodyFiles(S, mine{b});
+        end
         files = [files; here(:)]; %#ok<AGROW>
         names = [names; repmat({name}, numel(here), 1)]; %#ok<AGROW>
         shown = [shown; asName(:)]; %#ok<AGROW>
@@ -470,6 +491,34 @@ for f = 1:numel(list)
         files{f} = char(where);
         isHere(f) = true;
         continue;
+    end
+    files{f} = recordedLocation(p, list{f});
+    if isempty(files{f})
+        files{f} = name;
+    end
+end
+end
+
+function [files, name, asName, hash] = recordedFiles(body)
+% a body's files at the locations it records, without resolving them (an
+% ingested epoch's files: AN INGESTED EPOCH'S FILES ARE NOT RESOLVED, in the
+% header); a file with no recorded location is listed by its file name.
+% The names and hashes are bodyFiles'.
+p = body.document_properties;
+name = char(ndi.v2.blockOf(p, 'data_body', 'filename', ''));   % either layout
+hash = char(ndi.v2.blockOf(p, 'data_body', 'content_hash', ''));
+list = {};
+if isfield(p, 'files') && isstruct(p.files) && isfield(p.files, 'file_list')
+    list = cellstr(p.files.file_list);
+end
+files = cell(numel(list), 1);
+asName = cell(numel(list), 1);
+hash = repmat({hash}, numel(list), 1);
+for f = 1:numel(list)
+    asName{f} = name;
+    if numel(list) > 1 || isempty(name)
+        asName{f} = [name '_' list{f}];   % (Proposed, not decided), as bodyFiles
+        hash{f} = '';
     end
     files{f} = recordedLocation(p, list{f});
     if isempty(files{f})
