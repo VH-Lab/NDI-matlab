@@ -205,7 +205,11 @@ termRows = containers.Map();      % variable node -> {variable, part}
 strainPart = newPart(ndi.v2.writer.kindSpec('relation', ndi.v2.vocabTerm('relation', 'instance_of')), ...
     {'@row', 'child', 'child_session', 'parent_id', 'distributive'});
 logicalPart = newPart(ndi.v2.writer.kindSpec('statement', 'assertion', 'logical'), ...
-    {'@row', 'entity', 'entity_session', 'variable.node', 'variable.name', 'logical.logical', 'notes'});
+    {'@row', 'entity', 'entity_session', 'variable.node', 'variable.name', 'notes'});
+% the logical value cell's `logical` is declared a list (mustBeScalar
+% false: a logical series), so the writer's template puts it on the list
+% sheet `logical.logical`, one entry per position: here one entry
+logicalValues = newSheet('logical.logical', {'@row', '@index', 'value'});
 lengthPart = newPart(ndi.v2.writer.kindSpec('statement', 'assertion', 'length'), ...
     {'@row', 'entity', 'entity_session', 'variable.node', 'variable.name', ...
      'length.source_numeric', 'length.source_unit.node', 'length.source_unit.name'});
@@ -255,6 +259,7 @@ for k = 1:numel(nodes)
     T = addPart(T, ['term: ' e.variable.name], e.part);
     out.counts.term = out.counts.term + size(e.part.rows.cells, 1);
 end
+logicalPart.sheets = logicalValues;
 T = addPart(T, 'logical', logicalPart);
 out.counts.logical = size(logicalPart.rows.cells, 1);
 lengthPart.sheets = lengthConditions;
@@ -375,8 +380,10 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
 
     function logicalAssertion(id, variable, notes)
         % a false logical assertion: the plate is NOT what VARIABLE names
-        logicalPart = addRow(logicalPart, {[id ': ' char(variable.name)], id, scopeOf(id), ...
-            char(variable.node), char(variable.name), 'false', char(notes)});
+        label = [id ': ' char(variable.name)];
+        logicalPart = addRow(logicalPart, {label, id, scopeOf(id), ...
+            char(variable.node), char(variable.name), char(notes)});
+        logicalValues = addSheetRow(logicalValues, {label, 1, 'false'});
     end
 
     function targetAssertion(id, name, value)

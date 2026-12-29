@@ -80,7 +80,11 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifyEqual(column(sx, 'term.node'), {'PATO:0001340'});
             lg = partWith(rows.statements, 'valueKind', 'logical');
             testCase.verifyEqual(column(lg, 'variable.node'), {'EMPTY:0000314'; 'NCIT:C91063'});
-            testCase.verifyEqual(column(lg, 'logical.logical'), {'false'; 'false'});
+            % the logical cell is a list in the schema (a series): its one
+            % entry goes on the list sheet logical.logical
+            testCase.verifyEqual(lg.sheets.name, 'logical.logical');
+            testCase.verifyEqual(lg.sheets.cells(:, 1), column(lg, '@row'));
+            testCase.verifyEqual(lg.sheets.cells(:, 3), {'false'; 'false'});
             testCase.verifyEqual(column(lg, 'notes'), {'no contrast video'; 'Prepared but not filmed: no video.'}, ...
                 'the exclusion carries its day''s note (decision #73)');
             ln = partWith(rows.statements, 'valueKind', 'length');
