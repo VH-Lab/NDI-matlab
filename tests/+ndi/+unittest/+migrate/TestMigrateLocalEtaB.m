@@ -631,14 +631,14 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
             % this session's retired sources, by epoch id: each must be listed
             % by exactly one navigator, with v1's files
             retiredHere = retired(cellfun(@(b) strcmp(char(b.base.session_id), s.id()), retired));
-            retiredEpochs = cellfun(@(b) char(b.epochfiles_ingested.epoch_id), retiredHere, ...
-                'UniformOutput', false);
+            retiredEpochs = reshape(cellfun(@(b) char(b.epochfiles_ingested.epoch_id), retiredHere, ...
+                'UniformOutput', false), 1, []);
             if ~isempty(retired)
                 verifyNotEmpty(testCase, retiredHere, ['no retired source is in the session ' ...
                     'opened here; the retired epochs below would be checked on none']);
             end
-            retiredListed = zeros(1, numel(retiredHere));
-            retiredFilesSame = false(1, numel(retiredHere));
+            retiredListed = zeros(1, numel(retiredHere));     % tables listing it with v1's files
+            retiredIdListed = zeros(1, numel(retiredHere));   % tables listing its epoch id
             for k = 1:numel(devs)
                 nav = devs{k}.filenavigator;
                 navId = nav.id();
@@ -676,26 +676,39 @@ classdef TestMigrateLocalEtaB < matlab.unittest.TestCase
                 % whole column, or, when no retired epoch is in this table,
                 % once with an empty one (run 52571957907 [run a]: vhintan
                 % holds no epoch of this session)
+                % ONE EPOCH IS SHARED BY EVERY RIG THAT RECORDED IT ([device
+                % clocks on one epoch], Jess Haley, 2026-10-26): in B each
+                % epoch was ingested by two rigs (vhspike2, vhvis_spike2),
+                % two v1 lists with one epoch id, and both rigs' tables list
+                % the epoch, each with its own files. So a source is listed
+                % where a table lists its epoch WITH ITS FILES; run
+                % 52611544541 [run a] counted the epoch id alone and found
+                % each of 284 sources in 2 tables (142 epochs, both tables
+                % of 142).
                 for r = reshape(find(ismember(retiredEpochs, {et.epoch_id})), 1, [])
-                    retiredListed(r) = retiredListed(r) + 1;
+                    retiredIdListed(r) = retiredIdListed(r) + 1;
                     v1Files = cellstr(retiredHere{r}.epochfiles_ingested.files);
                     v1Paths = v1Files(~startsWith(v1Files, 'epochid://'));
                     got = cellstr(nav.getepochfiles(retiredEpochs{r}));
                     gotPaths = got(~startsWith(got, 'epochid://'));
-                    retiredFilesSame(r) = ~isempty(got) && ...
-                        strcmp(got{1}, ['epochid://' retiredEpochs{r}]) && ...
-                        isequal(sort(fileNamesOf(gotPaths)), sort(fileNamesOf(v1Paths)));
+                    if ~isempty(got) && strcmp(got{1}, ['epochid://' retiredEpochs{r}]) && ...
+                            isequal(sort(fileNamesOf(gotPaths)), sort(fileNamesOf(v1Paths)))
+                        retiredListed(r) = retiredListed(r) + 1;
+                    end
                 end
             end
             fprintf('    session %s: %d ingested epoch(s) found over %d system(s)\n', ...
                 s.id(), totalFound, numel(devs));
-            fprintf(['    RETIRED: %d of this session''s %d retired source(s) listed by ' ...
-                     'one navigator, %d with v1''s files (epochid:// first)\n'], ...
-                sum(retiredListed == 1), numel(retiredHere), sum(retiredFilesSame));
-            verifyEqual(testCase, retiredListed, ones(1, numel(retiredHere)), ...
-                'a retired ingested epoch is missing from (or doubled in) the epoch tables');
-            verifyTrue(testCase, all(retiredFilesSame), strjoin([{'a retired ingested epoch lists other files than v1:'}, ...
-                retiredEpochs(~retiredFilesSame)], ' '));
+            fprintf(['    RETIRED: of this session''s %d retired source(s) (%d distinct epoch(s)), ' ...
+                     '%d listed with v1''s files (epochid:// first) by exactly one navigator, ' ...
+                     '%d by none, %d by more than one; their epoch ids are in %d table listing(s)\n'], ...
+                numel(retiredHere), numel(unique(retiredEpochs)), sum(retiredListed == 1), ...
+                sum(retiredListed == 0), sum(retiredListed > 1), sum(retiredIdListed));
+            verifyEqual(testCase, retiredListed, ones(1, numel(retiredHere)), strjoin([ ...
+                {'a retired ingested epoch is not listed with v1''s files by exactly one navigator:'}, ...
+                retiredEpochs(retiredListed ~= 1)], ' '));
+            verifyTrue(testCase, all(retiredIdListed >= 1), ...
+                'a retired ingested epoch is missing from every epoch table');
         end
 
         function testStimulusPresentationRefusalsByReason(testCase)
