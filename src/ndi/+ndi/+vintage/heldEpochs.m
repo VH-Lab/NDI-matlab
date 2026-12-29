@@ -91,13 +91,19 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %
 %   H = ndi.vintage.heldEpochs(..., 'UseIndex', false) walks the database
 %   even when the epoch-table index (ndi.vintage.epochIndex) keeps the
-%   walk's answer, and keeps no answer. By default the answer the index
-%   keeps for DEVICEID and these EXCLUDEEPOCHIDS is read instead of the
-%   walk, and a walk's answer is kept (see THE WALK'S ANSWER IS KEPT below).
+%   walk's answer, builds every probe map from its statements, and keeps
+%   no answer. By default the answer the index keeps for DEVICEID and these
+%   EXCLUDEEPOCHIDS is read instead of the walk, and a walk's answer is
+%   kept (see THE WALK'S ANSWER IS KEPT below); and each epoch's probe map
+%   is read from the index's entry for that epoch entity and DEVICEID,
+%   kept as a manifest's is (ndi.vintage.ingestedEpochs, AN EPOCH ENTITY'S
+%   ENTRY IS KEPT; did-schema#655 build step 1).
 %
 %   H = ndi.vintage.heldEpochs(..., 'PlanOnly', true) only walks (or reads
 %   the kept answer) and keeps the answer in the index; it reads no file,
-%   stages nothing, builds no probe map, and H is empty.
+%   stages nothing, builds no probe map, and H is empty. A kept answer is
+%   then not checked by loading its documents: the index drops it when any
+%   of them is removed (below).
 %   ndi.vintage.epochIndexBuild calls it so after migration or import: the
 %   index keeps which epochs are held, and the files and probe maps are
 %   read when a navigator asks for them.
@@ -135,10 +141,17 @@ exclude = reshape(unique(cellstr(options.ExcludeEpochIds)), 1, []);
 % add or remove of one of them, or of a document with an edge to one (a
 % new statement about the device, a new body a statement owns), drops the
 % row, and the next read walks again. The files, staging and probe maps
-% are still read each time from the kept epoch and body documents. On Dab
+% are still read each time from the kept epoch and body documents (the
+% probe maps from their own entries, ndi.vintage.ingestedEpochs). On Dab
 % the walk read 4,812 statements and their references and entities to
 % find no held epoch (every epoch is listed by its ingestion_manifest),
 % 9.6 s of the 30.3 s getprobes read under the profiler (run 52229257526).
+% THE KEPT ANSWER'S DOCUMENTS ARE LOADED ONLY TO BE READ. Every epoch
+% entity and body a kept answer names is one of its dependencies, so the
+% index drops the answer when one is removed; 'PlanOnly' (which reads none
+% of them) trusts that and loads nothing. A read that lists files loads
+% them anyway (their file lists and locations), and walks again if one is
+% gone, which the dependency rule makes a second line of defence only.
 useIndex = options.UseIndex && ndi.vintage.epochIndex('available', S);
 plan = struct('epoch_doc_id', {}, 'body_ids', {});
 docs = [];
@@ -147,6 +160,9 @@ if useIndex
     m = ndi.vintage.epochIndex('get', S, 'ndi.epochs.navigator', INDEX_SCOPE, {key});
     if isKey(m, key)
         [plan, ok] = planFromRow(m(key));
+        if ok && options.PlanOnly
+            return;   % kept and current (THE KEPT ANSWER'S DOCUMENTS, above)
+        end
         if ok
             docs = ndi.vintage.docsById(S, planDocIds(plan));
             if ~all(isKey(docs, planDocIds(plan)))
@@ -221,8 +237,11 @@ H = H(order);
 epochDocs = epochDocs(order);
 
 % ---- the probe maps, as a migrated epoch's ---------------------------
+% each read from its entry in the epoch-table index when one is current,
+% else built from the statements and kept (ndi.vintage.ingestedEpochs, AN
+% EPOCH ENTITY'S ENTRY IS KEPT)
 E = ndi.vintage.ingestedEpochs(S, epochDocs, probemapClass, 'PatternId', char(deviceId), ...
-    'UseIndex', false);
+    'UseIndex', options.UseIndex);
 if numel(E) ~= numel(H)
     return;   % (one entry per epoch entity: never seen otherwise) no probe map is guessed
 end
