@@ -181,12 +181,20 @@ classdef TestWriterFurtherKinds < matlab.unittest.TestCase
             cs = ndi.v2.writer.kindSpec('coordinate_system');
             testCase.verifyEqual(cs.className, 'coordinate_system');
             cols = {cs.main.path};
-            for c = {'referent_id', 'referent', 'referent_session', 'reference_point.node', 'reference_point.name'}
+            for c = {'referent_id', 'reference_point.node', 'reference_point.name'}
                 testCase.verifyTrue(any(strcmp(cols, c{1})), sprintf('the template has %s', c{1}));
             end
+            % its referent may be any document (an image, a probe, a
+            % subject: coordinate_system.json `referent_id` refers to
+            % `document`), so it is named by id, and it is required
+            testCase.verifyTrue(cs.main(strcmp(cols, 'referent_id')).required, 'referent_id is required');
+            mouse1 = testCase.idOfLocal('mouse_0001');
+            mouse2 = testCase.idOfLocal('mouse_0002');
+            r = testCase.plan(part('frames', cs, sheet('main', {'reference_point.name'}, {'Cannot Be Determined'})));
+            testCase.verifyEqual(r.outcomes.refused, 1, 'a coordinate system without its referent is refused');
             testCase.verifyTrue(any(strcmp({cs.lists.name}, 'axes')), 'axes go on a list sheet');
-            rows = sheet('main', {'@row', 'referent', 'reference_point.name'}, ...
-                {'c1', 'mouse_0001', 'Cannot Be Determined'});
+            rows = sheet('main', {'@row', 'referent_id', 'reference_point.name'}, ...
+                {'c1', mouse1, 'Cannot Be Determined'});
             ax = sheet('axes', {'@row', '@index', 'axis.name', 'positive_direction.name'}, ...
                 {'c1', 1, 'x-axis', 'image right'; 'c1', 2, 'y-axis', 'image down'});
             [r, w] = testCase.plan(part('frames', cs, [rows ax]));
@@ -214,7 +222,7 @@ classdef TestWriterFurtherKinds < matlab.unittest.TestCase
             testCase.verifyEqual(r.outcomes.create, 1);
             testCase.verifyNotEqual(r.per_row(1).id, id);
             % another referent is another system
-            rows.cells(1, 2:3) = {'mouse_0002', 'Cannot Be Determined'};
+            rows.cells(1, 2:3) = {mouse2, 'Cannot Be Determined'};
             r = testCase.plan(part('frames', cs, [rows ax]));
             testCase.verifyEqual(r.outcomes.create, 1);
             testCase.verifyNotEqual(r.per_row(1).id, id);
@@ -223,7 +231,8 @@ classdef TestWriterFurtherKinds < matlab.unittest.TestCase
         function testAStatementNamesACoordinateSystemOfTheSameCall(testCase)
             testCase.seedMiceAndSession();
             cs = ndi.v2.writer.kindSpec('coordinate_system');
-            frames = [sheet('main', {'@row', 'referent', 'reference_point.name'}, {'c1', 'mouse_0001', 'Cannot Be Determined'}), ...
+            frames = [sheet('main', {'@row', 'referent_id', 'reference_point.name'}, ...
+                {'c1', testCase.idOfLocal('mouse_0001'), 'Cannot Be Determined'}), ...
                 sheet('axes', {'@row', '@index', 'axis.name', 'positive_direction.name'}, {'c1', 1, 'x-axis', 'image right'})];
             r = testCase.plan(part('frames', cs, frames));
             testCase.assertEmpty(r.refusals);
