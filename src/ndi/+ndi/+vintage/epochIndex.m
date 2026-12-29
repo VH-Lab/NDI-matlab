@@ -3,7 +3,9 @@ function varargout = epochIndex(action, S, varargin)
 %
 %   Jess Haley, 2026-11-09: "Build the derived index" ([1 yes, 2 a, 3 yes]).
 %   Rows computed from the documents only -- per acquisition system, per
-%   epoch, the probe map (ndi.vintage.ingestedEpochs) and the clocks
+%   epoch, the probe map (ndi.vintage.ingestedEpochs: namespace
+%   'ndi.epochs.navigator' for a manifest, 'ndi.epochs.entity' for an
+%   epoch entity the database holds) and the clocks
 %   (ndi.vintage.ingestedArchives) -- kept in DID-matlab's derived-row store
 %   (did2.database.sqlitedb/derivedPut) beside the documents, never as a
 %   document. Each row records the ids of the documents it was read from;
@@ -66,6 +68,7 @@ switch action
         S.database_derived('putMany', ns, scope, keys, texts, VERSION, deps);
     case 'clear'
         S.database_derived('clear', 'ndi.epochs.navigator');
+        S.database_derived('clear', 'ndi.epochs.entity');   % held epochs' probe maps (ingestedEpochs)
         S.database_derived('clear', 'ndi.epochs.reader');
         S.database_derived('clear', 'ndi.elements');
     otherwise

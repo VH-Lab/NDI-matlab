@@ -676,6 +676,12 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % the database (DATABASEHELDEPOCHS; [an epoch's files are read
             % from the database], Jess Haley, 2026-12-27). An epoch an
             % ingestion_manifest lists is read from the manifest, as before.
+            % KEEP STEP 2 FIRST when the manifest branch goes (did-schema#655):
+            % an epoch kept whole as a v1 epochfiles_ingested (Dab's 25,
+            % whose probe-map rows have no v2 home) is held by the walk too,
+            % which builds it no probe map; it is left out of the walk here
+            % and read from the kept document (TestDatabaseHeldEpochs/
+            % testAKeptV1IngestedEpochReadsItsProbeMapFromTheKeptDocument).
             held = ndi_filenavigator_obj.databaseHeldEpochs(epoch_id_ingested);
             if ~isempty(held)
                 [epochfiles, epochprobemaps] = ndi_filenavigator_obj.withHeldEpochs( ...

@@ -122,7 +122,21 @@ function [E, report] = ingestedEpochs(ndi_session_obj, docs, probemapClass, opti
 %   file pattern is 'PatternId' (the navigator's id). Jess Haley,
 %   2026-11-19, did-schema docs/plans/did_v2_standing_wiring_plan.md
 %   [wiring read from the database only], [no new hidden epoch-id files].
-%   Such an entry is not kept in the derived index (it has no manifest).
+%
+%   AN EPOCH ENTITY'S ENTRY IS KEPT IN THE DERIVED INDEX TOO (Proposed, not
+%   decided; did-schema#655 build step 1). Once `ingestion_manifest`
+%   retires every ingested epoch is an epoch entity here (from
+%   ndi.vintage.heldEpochs), so its probe map is indexed as a manifest's
+%   is: the same entry (toIndex: epoch id and probe-map rows), recorded
+%   with the same dependencies (the epoch entity, PatternId, the anchors
+%   onto the epoch, the statements they time and every document those
+%   name, and the wiring relations used: depsOf and probemapOf's
+%   wiringDeps), in namespace 'ndi.epochs.entity', scope PROBEMAPCLASS,
+%   keyed '<epoch entity id>|<PatternId>' (one epoch is shared by every rig
+%   that recorded it, and each rig reads only its own rows). An entry with
+%   a row left out is not kept, as for a manifest. Before this, every read
+%   rebuilt every held epoch's probe map from its statements (Dab: 1,604
+%   epochs, 8.2 s batched, run 52229257526).
 %
 %   A ROW WHOSE DEVICE STRING CANNOT BE DERIVED IS LEFT OUT, AND REPORTED.
 %   A row's devicestring is derived from its acquisition system (and the
@@ -210,23 +224,20 @@ cache = struct('doc', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
 % computed (and their rows stored). 'UseIndex', false computes every entry.
 useIndex = options.Batch && options.UseIndex && ndi.vintage.epochIndex('available', ndi_session_obj);
 indexed = containers.Map('KeyType', 'char', 'ValueType', 'any');
+indexedEntity = containers.Map('KeyType', 'char', 'ValueType', 'any');
 toCompute = docs;
 if useIndex
     mids = manifestIds(docs);
-    indexed = ndi.vintage.epochIndex('get', ndi_session_obj, 'ndi.epochs.navigator', ...
-        probemapClass, mids(~cellfun(@isempty, mids)));
-    % an entry written before [v1 reads walk part_of to the organism]
-    % (no `iv`, or another) is computed again
-    ik = indexed.keys;
-    for k = 1:numel(ik)
-        v = indexed(ik{k});
-        if ~isfield(v, 'iv') || ~isequal(double(v.iv), ENTRY_VERSION)
-            remove(indexed, ik{k});
-        end
-    end
-    toCompute = docs(~ismember(mids, indexed.keys));
+    indexed = currentEntries(ndi.vintage.epochIndex('get', ndi_session_obj, 'ndi.epochs.navigator', ...
+        probemapClass, mids(~cellfun(@isempty, mids))));
+    % the epoch entities' entries (AN EPOCH ENTITY'S ENTRY IS KEPT, above)
+    eks = entityKeys(docs, options.PatternId);
+    indexedEntity = currentEntries(ndi.vintage.epochIndex('get', ndi_session_obj, ENTITY_NAMESPACE, ...
+        probemapClass, eks(~cellfun(@isempty, eks))));
+    toCompute = docs(~(ismember(mids, indexed.keys) | ismember(eks, indexedEntity.keys)));
 end
 newKeys = {}; newValues = {}; newDeps = {};
+newEKeys = {}; newEValues = {}; newEDeps = {};
 if options.Batch
     % the instruments' fields are read for all of them at once and kept for
     % this call (ndi.vintage.prefetchElementFields)
@@ -246,13 +257,27 @@ for k = 1:numel(docs)
         continue;
     end
     if isEpochEntity(p)
-        % a session folder's epoch (AN EPOCH ENTITY IN DOCS, above)
+        % a session folder's epoch, or one the database holds (AN EPOCH
+        % ENTITY IN DOCS, above)
         epochDocId = did2.document.idOf(p);
-        [pm, cache, ~, ~, rep1] = probemapOf(ndi_session_obj, epochDocId, probemapClass, ...
+        ek = entityKey(epochDocId, options.PatternId);
+        if useIndex && isKey(indexedEntity, ek)
+            E(end+1) = fromIndex(indexedEntity(ek), {}, probemapClass); %#ok<AGROW>
+            continue;
+        end
+        [pm, cache, rowsUsed, wiringDeps, rep1] = probemapOf(ndi_session_obj, epochDocId, probemapClass, ...
             cache, options.PatternId);
         report = addReport(report, rep1);
-        E(end+1) = struct('epoch_id', localIdentifier(p), 'files', {{}}, ...
+        lid = localIdentifier(p);
+        E(end+1) = struct('epoch_id', lid, 'files', {{}}, ...
             'probemap', {pm}, 'vintage', 'V_eta'); %#ok<AGROW>
+        if useIndex && isempty(rep1.unplaced)
+            % (AN EPOCH ENTITY'S ENTRY IS KEPT: the manifest's entry and
+            % dependencies, with no manifest among them)
+            newEKeys{end+1} = ek; %#ok<AGROW>
+            newEValues{end+1} = toIndex(lid, pm, rowsUsed); %#ok<AGROW>
+            newEDeps{end+1} = unique([depsOf(cache, '', epochDocId, options.PatternId), wiringDeps]); %#ok<AGROW>
+        end
         continue;
     end
     if ~ndi.v2.hasBlock(p, 'ingestion_manifest')
@@ -298,6 +323,10 @@ if useIndex && ~isempty(newKeys)
     ndi.vintage.epochIndex('put', ndi_session_obj, 'ndi.epochs.navigator', probemapClass, ...
         newKeys, newValues, newDeps);
 end
+if useIndex && ~isempty(newEKeys)
+    ndi.vintage.epochIndex('put', ndi_session_obj, ENTITY_NAMESPACE, probemapClass, ...
+        newEKeys, newEValues, newEDeps);
+end
 if report.rows_unplaced > 0
     reasons = {report.unplaced.reason};
     noDevice = report.unplaced(strcmp(reasons, 'no devicestring'));
@@ -335,6 +364,41 @@ for k = 1:numel(docs)
     p = docs{k}.document_properties;
     if ndi.v2.hasBlock(p, 'ingestion_manifest') && ~isfield(p, 'epochfiles_ingested')
         ids{k} = did2.document.idOf(p);
+    end
+end
+end
+
+function ns = ENTITY_NAMESPACE()
+% the derived-row namespace of the epoch entities' entries (AN EPOCH
+% ENTITY'S ENTRY IS KEPT, in the header); ndi.vintage.epochIndex 'clear'
+% and ndi.vintage.epochIndexBuild drop it with the others
+ns = 'ndi.epochs.entity';
+end
+
+function key = entityKey(epochDocId, patternId)
+% an epoch entity's entry key: the entity and the rig whose rows it holds
+key = [char(epochDocId) '|' char(patternId)];
+end
+
+function keys = entityKeys(docs, patternId)
+% each document's entry key when it is an epoch entity, else ''
+keys = repmat({''}, 1, numel(docs));
+for k = 1:numel(docs)
+    p = docs{k}.document_properties;
+    if isEpochEntity(p)
+        keys{k} = entityKey(did2.document.idOf(p), patternId);
+    end
+end
+end
+
+function m = currentEntries(m)
+% the entries of M of this ENTRY_VERSION; an entry written before [v1 reads
+% walk part_of to the organism] (no `iv`, or another) is computed again
+ik = m.keys;
+for k = 1:numel(ik)
+    v = m(ik{k});
+    if ~isfield(v, 'iv') || ~isequal(double(v.iv), ENTRY_VERSION)
+        remove(m, ik{k});
     end
 end
 end
