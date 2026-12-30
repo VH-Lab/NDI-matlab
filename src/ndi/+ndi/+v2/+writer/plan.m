@@ -32,7 +32,10 @@ function [report, writes] = plan(parts, ctx, opts)
 %   writes its isPartOf that session) and [a calculation key includes its
 %   inputs and parameters] (a calculation's key adds its `input_id` targets
 %   and its method's parameters; keyOf) and [calculation inputs are
-%   ordered] (those targets in the order given, not sorted).
+%   ordered] (those targets in the order given, not sorted), and [a
+%   calculation's time is its data's extent] (a calculation row that gives
+%   no time takes its inputs' time, or is framed by the epochs its inputs
+%   come from: calculationTime).
 %
 %   It is plain code: no database, schema cache, table or MATLAB object is
 %   touched here. Everything outside comes through CTX, so the same stages
@@ -140,6 +143,11 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             ([dataset-level entities are keyed by
 %                             dataset]; ndi.v2.writer.datasetKeyedTypes);
 %                             findLocal(LOCAL, '') finds them
+%     originWithin            the origin_relation term ("happens during",
+%                             RO:0002092 when absent; [] writes none) of a
+%                             calculation's time framed by the epochs its
+%                             inputs come from ([a calculation's time is
+%                             its data's extent])
 %     fileUid(PATH)           the uid an attached file is stored under
 %     conditionProblems(CONDS, CHAIN, DOC)  [FORM, LIST]: a data body's
 %                             conditions against the registry's
@@ -893,6 +901,14 @@ if strcmp(spec.kind, 'undirected_relation')
         return;
     end
 end
+if strcmp(spec.kind, 'statement') && any(strcmp(spec.chain, 'calculation'))
+    % [a calculation's time is its data's extent] (Jess Haley, 2026-12-27):
+    % a calculation row that gives no time takes its inputs' data extent
+    [st, fields] = calculationTime(st, i, fields);
+    if st.R(i).refused
+        return;
+    end
+end
 placeholder = '0000000000000000_0000000000000000';
 fields = asDid2BuildWrites(spec, fields);
 st.R(i).fields = fields;
@@ -956,6 +972,185 @@ st.R(i).body = body;
 st.idIndex(id) = i;
 st = attachFileBody(st, i, spec, body);
 st = attachDataBodies(st, i, spec, body);
+end
+
+% ---- a calculation's time ----------------------------------------------
+
+function [st, fields] = calculationTime(st, i, fields)
+% A calculation's time is its data's extent: Jess Haley,
+% 2026-12-27 [a calculation's time is its data's extent] (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1494): "a
+% calculation's time is the stretch of data it was computed from, framed by
+% the epoch(s) its inputs come from; the date the computation ran is in the
+% write's provenance, with no new field." (The commit log already records
+% when the write ran: its `committed_at`, written by DID-matlab
+% did2.database.sqlitedb commitBatch for ndi.v2.writer.run.)
+%
+% A row that gives its time (time_reference_id, or an inline time: frame,
+% origin, clock owner or a time_reference.* cell) keeps it. Otherwise the
+% time is derived from the inputs (`input_id`, each a row of the call or a
+% stored document), as DID-matlab did2.convert.resolveCalculationTimes
+% derives a migrated calculation's:
+%   - every input has the same time (one shared time_reference_id, or the
+%     same inline time with the same frame, origin and clock owner): the
+%     calculation takes that time, reading included (the extent of the data
+%     is that time);
+%   - else, when every input's time is framed by recording epochs: an inline
+%     time framed by those epochs (sorted, each once), origin_relation
+%     "happens during" (CTX.originWithin), with no
+%     reading (rule reading_one_epoch_frame: a reading belongs on one
+%     epoch's time; the inputs' readings are not combined);
+%   - else the row is refused ('no data extent'), with the input that
+%     stops it: no inputs, an input with no time, or inputs whose times
+%     differ and are not all framed by epochs. The row may then give its
+%     time.
+% Builder's choice: the derived time of differing inputs is inline on the
+% calculation, not a new shared time document.
+timeEdges = {'time_reference_id', 'frame_id', 'origin_id', 'clock_owner_id'};
+edges = st.R(i).edges;
+if any(ismember(edges(:, 1), timeEdges)) || ...
+        (isfield(fields, 'time_reference') && ~isempty(fields.time_reference))
+    return;   % given
+end
+inputs = edges(strcmp(edges(:, 1), 'input_id'), 2);
+if isempty(inputs)
+    st = refuse(st, i, 'main', 'input_id', '', 'no data extent', ...
+        ['A calculation''s time is the stretch of data it was computed from ([a calculation''s ' ...
+         'time is its data''s extent]): give its inputs (input_id), whose times give it, ' ...
+         'or its time (time_reference_id, or frame and the inline time).']);
+    return;
+end
+times = cell(1, numel(inputs));
+epochs = {};
+notEpoch = '';
+for k = 1:numel(inputs)
+    [t, why] = inputTime(st, inputs{k});
+    if isempty(t)
+        st = refuse(st, i, 'main', 'input_id', inputs{k}, 'no data extent', sprintf( ...
+            ['The calculation''s time is its inputs'' data extent, and its input %s %s: ' ...
+             'give the calculation''s time (time_reference_id, or frame and the inline time).'], ...
+            inputs{k}, why));
+        return;
+    end
+    times{k} = t;
+    for f = 1:numel(t.frames)
+        if isEpochEntity(st, t.frames{f})
+            epochs{end+1} = t.frames{f}; %#ok<AGROW>
+        elseif isempty(notEpoch)
+            notEpoch = sprintf('input %s is framed by %s, which is not a recording epoch', ...
+                inputs{k}, t.frames{f});
+        end
+    end
+    if isempty(t.frames) && isempty(notEpoch)
+        notEpoch = sprintf('input %s''s time names no frame', inputs{k});
+    end
+end
+keysOf = cellfun(@(t) t.key, times, 'UniformOutput', false);
+if numel(unique(keysOf)) == 1
+    % every input has the same time: the extent of the data is that time
+    t = times{1};
+    if ~isempty(t.shared)
+        st.R(i).edges(end+1, :) = {'time_reference_id', t.shared, []};
+        return;
+    end
+    if ~isempty(t.inline)
+        fields.time_reference = t.inline;
+    end
+    for f = 1:numel(t.frames)
+        st.R(i).edges(end+1, :) = {'frame_id', t.frames{f}, []};
+    end
+    if ~isempty(t.origin)
+        st.R(i).edges(end+1, :) = {'origin_id', t.origin, []};
+    end
+    if ~isempty(t.owner)
+        st.R(i).edges(end+1, :) = {'clock_owner_id', t.owner, []};
+    end
+    return;
+end
+if ~isempty(notEpoch)
+    st = refuse(st, i, 'main', 'input_id', '', 'no data extent', sprintf( ...
+        ['The calculation''s inputs have different times, and it is framed by the epochs its ' ...
+         'inputs come from, but %s: give the calculation''s time (time_reference_id, or frame ' ...
+         'and the inline time).'], notEpoch));
+    return;
+end
+epochs = unique(epochs);   % sorted, each once
+% "happens during" (CTX.originWithin: did2.convert.originRelation('within'),
+% [] when the loaded time_reference declares no origin_relation)
+rel = struct('node', 'RO:0002092', 'name', 'happens during');
+if isfield(st.ctx, 'originWithin')
+    rel = st.ctx.originWithin;
+end
+if ~isempty(rel)
+    fields.time_reference = struct('origin_relation', rel);
+end
+for f = 1:numel(epochs)
+    st.R(i).edges(end+1, :) = {'frame_id', epochs{f}, []};
+end
+end
+
+function [t, why] = inputTime(st, id)
+% the time of the input ID (a row of the call, else a stored document):
+% key (to compare inputs), shared (its time_reference_id), inline, frames,
+% origin, owner; [] and WHY when it has none
+t = [];
+why = '';
+b = bodyOf(st, id);
+if isempty(b)
+    why = 'is not a document the call or the database holds';
+    return;
+end
+shared = edgeTargets(b, 'time_reference_id');
+if ~isempty(shared)
+    tb = bodyOf(st, shared{1});
+    frames = {};
+    if ~isempty(tb)
+        frames = sort(edgeTargets(tb, 'frame_id'));
+    end
+    t = struct('key', ['shared:' shared{1}], 'shared', shared{1}, 'inline', [], ...
+        'frames', {frames}, 'origin', '', 'owner', '');
+    return;
+end
+tr = fieldOf(b, 'time_reference');
+frames = sort(edgeTargets(b, 'frame_id'));
+if isempty(tr) && isempty(frames)
+    why = 'has no time';
+    return;
+end
+inline = [];
+if ~isempty(tr)
+    inline = normal(tr);
+end
+t = struct('key', '', 'shared', '', 'inline', {inline}, 'frames', {frames}, ...
+    'origin', edgeTarget(b, 'origin_id'), 'owner', edgeTarget(b, 'clock_owner_id'));
+t.key = ['inline:' ndi.v2.writer.canonicalJson(struct('frames', {frames}, 'origin', t.origin, ...
+    'owner', t.owner, 'inline', ndi.v2.writer.canonicalJson(inline)))];
+end
+
+function b = bodyOf(st, id)
+% the body of ID: a row of the call (as planned so far), else stored
+b = [];
+if isKey(st.idIndex, id)
+    j = st.idIndex(id);
+    if ~st.R(j).refused
+        b = st.R(j).body;
+    end
+    return;
+end
+b = st.ctx.get(id);
+end
+
+function tf = isEpochEntity(st, id)
+% ID is a recording epoch entity, of the call or stored (read by node)
+epochType = epochTypeOf(st.ctx);
+if isKey(st.idIndex, id)
+    j = st.idIndex(id);
+    tf = isEntity(st, j) && strcmp(st.R(j).typeNode, epochType);
+    return;
+end
+b = st.ctx.get(id);
+tf = isstruct(b) && isfield(b, 'entity_type') && isstruct(b.entity_type) ...
+    && isfield(b.entity_type, 'node') && strcmp(char(b.entity_type.node), epochType);
 end
 
 function t = dateReading(st, i, body)
@@ -1830,8 +2025,16 @@ if ~isempty(sessionId)
     where = sprintf('session %s', sessionId);
 end
 if isempty(hits)
+    hint = '';
+    if isempty(sessionId) && ~strcmp(column, 'session') && ~endsWith(column, '_session')
+        % a per-epoch fact names its epoch by session + epoch name ([epochs
+        % from a table], Jess Haley, 2026-12-27): a bare epoch name is
+        % looked for among the dataset-keyed entities only
+        hint = sprintf([' A recording epoch, or another entity keyed by its session, is named ' ...
+            'with its session too: give %s_session.'], column);
+    end
     st = refuse(st, i, sheet, column, local, 'unresolved', sprintf( ...
-        'No entity has local_identifier "%s" in %s.', local, where));
+        'No entity has local_identifier "%s" in %s.%s', local, where, hint));
     return;
 end
 if numel(hits) > 1

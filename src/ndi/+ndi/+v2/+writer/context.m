@@ -141,6 +141,11 @@ ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 % value kind's canonical column; a refusal is returned, not thrown
 ctx.toCanonical = @(v, u, kind) did2.convert.toCanonical(v, u, kind, 'OnRefusal', 'empty');
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
+% the origin_relation of a calculation's time derived from its inputs'
+% epochs, "happens during" ([a calculation's time is its data's extent],
+% Jess Haley, 2026-12-27; ndi.v2.writer.plan): [] when the loaded
+% time_reference declares no origin_relation
+ctx.originWithin = did2.convert.originRelation('within');
 ctx.placing = ndi.v2.placingNodes(c);
 % placement by participation ([time places statements, participation places
 % entities], Jess Haley, 2026-12-22; writer spec Q1/Q5): a session-keyed
