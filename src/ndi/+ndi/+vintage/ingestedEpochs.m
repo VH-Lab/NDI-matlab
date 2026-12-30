@@ -226,12 +226,19 @@ useIndex = options.Batch && options.UseIndex && ndi.vintage.epochIndex('availabl
 indexed = containers.Map('KeyType', 'char', 'ValueType', 'any');
 indexedEntity = containers.Map('KeyType', 'char', 'ValueType', 'any');
 toCompute = docs;
+% which documents are epoch entities, judged once per document (it was
+% judged twice, here and in the loop below: 3,158 isEpochEntity calls for
+% Dab's 1,579 held epochs, NDI-matlab run 52721624692)
+isEntity = false(1, numel(docs));
+for k = 1:numel(docs)
+    isEntity(k) = isEpochEntity(docs{k}.document_properties);
+end
 if useIndex
     mids = manifestIds(docs);
     indexed = currentEntries(ndi.vintage.epochIndex('get', ndi_session_obj, 'ndi.epochs.navigator', ...
         probemapClass, mids(~cellfun(@isempty, mids))));
     % the epoch entities' entries (AN EPOCH ENTITY'S ENTRY IS KEPT, above)
-    eks = entityKeys(docs, options.PatternId);
+    eks = entityKeys(docs, isEntity, options.PatternId);
     indexedEntity = currentEntries(ndi.vintage.epochIndex('get', ndi_session_obj, ENTITY_NAMESPACE, ...
         probemapClass, eks(~cellfun(@isempty, eks))));
     toCompute = docs(~(ismember(mids, indexed.keys) | ismember(eks, indexedEntity.keys)));
@@ -256,7 +263,7 @@ for k = 1:numel(docs)
             'probemap', {pm}, 'vintage', 'v1'); %#ok<AGROW>
         continue;
     end
-    if isEpochEntity(p)
+    if isEntity(k)
         % a session folder's epoch, or one the database holds (AN EPOCH
         % ENTITY IN DOCS, above)
         epochDocId = did2.document.idOf(p);
@@ -380,13 +387,12 @@ function key = entityKey(epochDocId, patternId)
 key = [char(epochDocId) '|' char(patternId)];
 end
 
-function keys = entityKeys(docs, patternId)
-% each document's entry key when it is an epoch entity, else ''
+function keys = entityKeys(docs, isEntity, patternId)
+% each document's entry key when it is an epoch entity (ISENTITY), else ''
 keys = repmat({''}, 1, numel(docs));
 for k = 1:numel(docs)
-    p = docs{k}.document_properties;
-    if isEpochEntity(p)
-        keys{k} = entityKey(did2.document.idOf(p), patternId);
+    if isEntity(k)
+        keys{k} = entityKey(did2.document.idOf(docs{k}.document_properties), patternId);
     end
 end
 end

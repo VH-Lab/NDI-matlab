@@ -200,7 +200,17 @@ if useIndex
             % an ingested epoch's listing is kept in the row (AN INGESTED
             % EPOCH'S LISTING IS KEPT, below): its bodies are not loaded
             need = planNeededIds(plan);
-            docs = ndi.vintage.docsById(S, need);
+            % THE EPOCH ENTITIES READ AS STORED: a kept read takes from each
+            % only its id, type and local identifier (localIdentifier here,
+            % ndi.vintage.ingestedEpochs' isEpochEntity and entity key), so
+            % they are read by key, not rebuilt (docsById 'RawBlocks', as
+            % ndi.vintage.ingestedEpochs reads them); any other document (a
+            % folder epoch's bodies) is read whole, as before. Rebuilding
+            % Dab's 1,579 epoch entities by an `or` of 200 id tests per
+            % search was 2.07 s of the 21.6 s v2 probes phase under the
+            % profiler (NDI-matlab run 52721624692).
+            docs = ndi.vintage.docsById(S, need, 'RawBlocks', {'base', 'entity'}, ...
+                'LightClass', 'entity');
             if ~all(isKey(docs, need))
                 docs = [];   % a kept document is gone: walk again
             end
