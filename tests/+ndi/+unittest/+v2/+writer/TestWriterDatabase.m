@@ -773,6 +773,34 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             r = ndi.v2.batch(db, rows);
             testCase.verifyEqual(r.outcomes.unchanged, 3);
         end
+
+        function testTheFurtherKindsAreBuiltAndFoundAgain(testCase)
+            % [the writer's further kinds] (Jess Haley, 2026-12-27;
+            % VH-Lab/NDI-matlab#1506): an undirected relation and a method,
+            % built by did2.build and written in one commit, are found
+            % again by their keys in the database
+            db = testCase.Db;
+            r = ndi.entity.create(db, struct('local_identifier', {'mouse_0001', 'mouse_0002'}), 'Type', 'organism');
+            testCase.assertEmpty(r.refusals);
+            pairs = struct('name', 'main', 'columns', {{'@row', 'relatum'}}, 'cells', {{'p1', 'mouse_0001'}});
+            second = struct('name', 'relatum_id', 'columns', {{'@row', '@index', 'relatum'}}, ...
+                'cells', {{'p1', 1, 'mouse_0002'}});
+            methods_ = struct('name', 'main', 'columns', {{'name', 'term.node', 'term.name'}}, ...
+                'cells', {{'default', 'wikidata:Q2003571', 'Spike sorting'}});
+            rows = struct();
+            rows.undirected_relations = struct('rows', pairs, 'sheets', second, ...
+                'spec', ndi.v2.writer.kindSpec('undirected_relation', 'paired with'));
+            rows.methods = struct('rows', methods_, 'spec', ndi.v2.writer.kindSpec('method'));
+            r = ndi.v2.batch(db, rows);
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(r.outcomes.create, 2);
+            ids = {r.per_row.id};
+            testCase.verifyEqual(db.get(ids{1}).get('relation').node, 'EMPTY:0000380');
+            r = ndi.v2.batch(db, rows);
+            testCase.verifyEqual(r.outcomes.unchanged, 2, 'each is found again by its key');
+            testCase.verifyEqual({r.per_row.id}, ids);
+        end
     end
 end
 

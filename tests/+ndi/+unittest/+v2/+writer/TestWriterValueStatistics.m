@@ -16,8 +16,8 @@ classdef TestWriterValueStatistics < matlab.unittest.TestCase
 %   statistics entry, and a re-run is unchanged; a changed SD is a new
 %   version of the same statement, the preview naming what changed; a
 %   mean and a median of the same thing are two statements, and a single
-%   measurement a third; a `time` value, which declares no aggregate, has
-%   no aggregate column and a row giving one is refused.
+%   measurement a third; a `time` value declares an aggregate too
+%   ([a time can carry its statistics]), so its template has the column.
 %
 %   Plans against ndi.unittest.v2.writer.fakeContext, whose term registry
 %   is widened here by the statistic terms the rows name (did-schema main
@@ -184,25 +184,31 @@ classdef TestWriterValueStatistics < matlab.unittest.TestCase
             testCase.verifyEmpty(w.adds, 'a call with a refusal writes nothing');
         end
 
-        function testATimeValueHasNoAggregateColumn(testCase)
-            % `time` declares no aggregate (did-schema #679 gives it to the
-            % quantity kinds, not to `time` or `count`): the template has no
-            % aggregate column, and a row giving one is refused
+        function testATimeValueHasAnAggregateColumn(testCase)
+            % `time` declares aggregate and statistics (did-schema #698,
+            % [a time can carry its statistics], Jess Haley 2026-12-29): the
+            % template has the aggregate column and the statistics list, and
+            % a row giving an aggregate is not refused as an unknown column.
+            % (This test said the opposite while #679 gave them to the
+            % quantity kinds only.)
             spec = ndi.v2.writer.kindSpec('statement', 'observation', 'time');
             cols = {spec.main.path};
             testCase.assertTrue(any(strcmp(cols, 'time.seconds')), 'the time cell is in the template');
-            testCase.verifyFalse(any(strcmp(cols, 'time.aggregate.node')), 'time declares no aggregate');
-            testCase.verifyFalse(any(strcmp(cols, 'time.aggregate.name')));
-            testCase.verifyFalse(any(strcmp({spec.lists.name}, 'time.statistics')), ...
-                'nor statistics');
+            testCase.verifyTrue(any(strcmp(cols, 'time.aggregate.node')), 'time declares an aggregate');
+            testCase.verifyTrue(any(strcmp(cols, 'time.aggregate.name')));
+            testCase.verifyTrue(any(strcmp({spec.lists.name}, 'time.statistics')), ...
+                'and statistics');
             main = sheet('main', {'@row', 'entity', 'variable.name', 'time.seconds', 'frame', ...
                 'time.aggregate.name'}, ...
                 {'t1', 'mouse_0001', 'Body Weight', 2, 'session_2026_12_01', 'Arithmetic Mean'});
-            [r, w] = testCase.plan(part('statements', spec, main));
-            testCase.assertNotEmpty(r.refusals);
-            hit = strcmp({r.refusals.code}, 'unknown column') & strcmp({r.refusals.column}, 'time.aggregate.name');
-            testCase.verifyTrue(any(hit), 'the aggregate column is refused as undeclared');
-            testCase.verifyEmpty(w.adds, 'nothing is written');
+            r = testCase.plan(part('statements', spec, main));
+            if isempty(r.refusals)
+                hit = false;
+            else
+                hit = any(strcmp({r.refusals.code}, 'unknown column') & ...
+                    strcmp({r.refusals.column}, 'time.aggregate.name'));
+            end
+            testCase.verifyFalse(hit, 'the aggregate column is declared, not refused');
         end
     end
 

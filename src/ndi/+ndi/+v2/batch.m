@@ -22,6 +22,13 @@ function report = batch(where, rows, varargin)
 %   relation or statement row names one by its `time_reference_id`, the
 %   id the report (or a preview) gives the time row: an id minted from its
 %   key, so the same time has the same id on every run.
+%   `undirected_relations`, `methods`, `coordinate_systems` and
+%   `clock_alignments` rows write those documents ([the writer's further
+%   kinds], Jess Haley, 2026-12-27; ndi.v2.writer.kindSpec says how each is
+%   keyed); a row names one by its id, as it names a time. `values` rows
+%   write standalone value documents (each item a template table, or a
+%   struct with `spec`: ndi.v2.writer.kindSpec('value', VALUEKIND)), keyed
+%   by their value kind and canonical value.
 %
 %   Options: 'Mode', 'Reason', 'By', 'StagedTerms', 'KeepDependents',
 %   'Preview', 'InputFile', 'Inputs' (every input file of the write: its
@@ -42,13 +49,15 @@ function report = batch(where, rows, varargin)
 %   ndi.v2.writer.run.
 
 kinds = {'entities', 'entity'; 'statements', 'statement'; 'relations', 'relation'; ...
-    'time_references', 'time_reference'};
+    'time_references', 'time_reference'; 'undirected_relations', 'undirected_relation'; ...
+    'methods', 'method'; 'coordinate_systems', 'coordinate_system'; 'clock_alignments', 'clock_alignment'; ...
+    'values', 'value'};
 parts = [];
 f = fieldnames(rows);
 for k = 1:numel(f)
     at = find(strcmp(kinds(:, 1), f{k}), 1);
     if isempty(at)
-        error('ndi:v2:batch:badRows', 'ROWS has a field "%s"; it takes entities, statements, relations, time_references.', f{k});
+        error('ndi:v2:batch:badRows', 'ROWS has a field "%s"; it takes %s.', f{k}, strjoin(kinds(:, 1)', ', '));
     end
     items = rows.(f{k});
     if ~iscell(items)
@@ -75,7 +84,7 @@ for k = 1:numel(f)
     end
 end
 if isempty(parts)
-    error('ndi:v2:batch:noRows', 'ROWS holds no entities, statements, relations or time_references.');
+    error('ndi:v2:batch:noRows', 'ROWS holds no rows of %s.', strjoin(kinds(:, 1)', ', '));
 end
 report = ndi.v2.writer.run(where, parts, 'Call', 'ndi.v2.batch', varargin{:});
 end

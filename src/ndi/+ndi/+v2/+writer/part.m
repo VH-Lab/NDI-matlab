@@ -11,6 +11,9 @@ function [p, rest] = part(kind, label, rows, varargin)
 %                column; default: true when the rows give @data, at_data)
 %     relation   'Relation'
 %     time_reference  (nothing: a shared moment's template has no choices)
+%     undirected_relation  'Relation'
+%     method, coordinate_system, clock_alignment  (nothing)
+%     value      'ValueKind' (a standalone value)
 %   'Sheets' gives the list sheets (an N x 2 cell {name, table}, or the
 %   template INFO.sheets).
 %
@@ -53,8 +56,16 @@ if isempty(spec)
                 'Data', logical(data));
         case 'relation'
             spec = ndi.v2.writer.kindSpec('relation', o.Relation);
-        case 'time_reference'
-            spec = ndi.v2.writer.kindSpec('time_reference');
+        case 'undirected_relation'
+            spec = ndi.v2.writer.kindSpec('undirected_relation', o.Relation);
+        case {'time_reference', 'method', 'coordinate_system', 'clock_alignment'}
+            spec = ndi.v2.writer.kindSpec(kind);
+        case 'value'
+            if isempty(o.ValueKind)
+                error('ndi:v2:writer:noSpec', ['Standalone value rows need their template: a table ' ...
+                    'made by ndi.v2.writer.template(ndi.v2.writer.kindSpec(''value'', KIND)), or ''ValueKind''.']);
+            end
+            spec = ndi.v2.writer.kindSpec('value', o.ValueKind);
     end
 end
 if ~strcmp(spec.kind, kind)
