@@ -12,7 +12,11 @@ function [ctx, db] = context(where)
 %   and the dataset-level kinds; a recording epoch is keyed by its session:
 %   [recording epochs are keyed by session], Jess Haley, 2026-12-27), is
 %   the dataset's id, the session's id for a session alone, or the database
-%   file's name for a bare database.
+%   file's name for a bare database. CTX.datasetId is the dataset's own id
+%   when WHERE is an ndi.dataset ('' otherwise): a Data Set entity row
+%   written there is the dataset's own record and takes that id
+%   (ndi.setup.conv.haley import_V2_decisions.md #109c: "the dataset entity
+%   is the dataset folder's own record"; ndi.v2.writer.plan).
 %
 %   STAGED TERMS (did-schema docs/plans/did_v2_writer_spec.md section 10):
 %   CTX.stagedTerms() reads the database's staged-term list
@@ -100,6 +104,12 @@ ix = did2.schema.termIndex();
 datasetTypes = ndi.v2.writer.datasetKeyedTypes(c.schemaPath);
 ctx = struct();
 ctx.scopeId = scopeId;
+% the dataset's own id, when WHERE is a dataset: its Data Set entity row
+% is the dataset's own record (Haley import decision #109c)
+ctx.datasetId = '';
+if isa(where, 'ndi.dataset')
+    ctx.datasetId = scopeId;
+end
 ctx.stores = stores;
 if isscalar(stores)
     ctx.findLocal = @(local, sid) findLocal(db, local, sid, datasetTypes);

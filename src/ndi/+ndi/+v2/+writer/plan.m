@@ -845,6 +845,11 @@ for k = 1:numel(names)
         % a list inside a list entry is placed in its entry (listValue)
         continue;
     end
+    if ~isempty(spec.valueCell) && strcmp(names{k}, spec.valueCell)
+        % the value's entries, given on the value list sheet
+        [fields, st] = valueList(st, i, spec, li, fields);
+        continue;
+    end
     [x, st] = listValue(st, i, spec, li, []);
     fields = placePath(fields, strsplit(names{k}, '.'), x);
 end
@@ -1101,6 +1106,50 @@ end
 x = ndi.v2.writer.joinEntries(entries);
 end
 
+function [fields, st] = valueList(st, i, spec, li, fields)
+% a value of several entries (a term assertion's several terms: keywords,
+% experimental approaches, study factors; a text statement's several
+% texts), given on the value list sheet named as the value cell
+% (ndi.v2.writer.columns), one row per entry, in @index order. Each entry
+% is read as the cell's main columns are, so its terms are checked against
+% the registry and the variable's binding as a one-entry value's are. A row
+% gives its value on the main sheet (one entry) or on this sheet, not both.
+name = spec.lists(li).name;
+L = st.R(i).lists(name);
+if isempty(L)
+    return;
+end
+if isfield(fields, spec.valueCell)
+    st = refuse(st, i, name, '', '', 'value and list', sprintf(['This row gives its %s on the ' ...
+        'main sheet and on the "%s" sheet: give one entry in the main columns, or every entry ' ...
+        'on the "%s" sheet.'], spec.valueCell, name, name));
+    return;
+end
+[~, o] = sort([L.index]);
+L = L(o);
+prefix = [spec.valueCell '.'];
+entries = {};
+for e = 1:numel(L)
+    vals = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    ks = keys(L(e).vals);
+    for k = 1:numel(ks)
+        vals([prefix ks{k}]) = L(e).vals(ks{k});
+    end
+    if vals.Count == 0
+        st = refuse(st, i, name, '@index', L(e).index, 'empty entry', sprintf( ...
+            'Entry %d of the "%s" sheet gives no value.', L(e).index, name));
+        continue;
+    end
+    [ent, st] = assemble(st, i, spec.main, vals, name, '');
+    if isfield(ent, spec.valueCell)
+        entries{end+1} = ent.(spec.valueCell); %#ok<AGROW>
+    end
+end
+if ~isempty(entries)
+    fields.(spec.valueCell) = ndi.v2.writer.joinEntries(entries);
+end
+end
+
 function v = valOr(m, k)
 v = '';
 if isKey(m, k)
@@ -1162,7 +1211,8 @@ if ok
     return;
 end
 fieldPath = col.term;
-if ~strcmp(sheet, 'main')
+if ~strcmp(sheet, 'main') && ~strcmp(sheet, col.term) && ~strncmp(col.term, [sheet '.'], numel(sheet) + 1)
+    % (a value list entry's term is named by its full path already)
     fieldPath = [sheet '.' col.term];
 end
 hit = find(strcmp(st.callLabels, name), 1);
@@ -1626,7 +1676,16 @@ if numel(found) > 1
         sprintf('%d stored entities have local_identifier "%s" in this scope.', numel(found), local));
     return;
 end
-if isempty(found)
+[own, st, stop] = ownDatasetRecord(st, i, local, found);
+if stop
+    return;
+end
+if ~isempty(own)
+    % the dataset's own record (Haley import decision #109c): its id is the
+    % dataset's, not one minted from its key
+    id = own;
+    st = lookupStored(st, i, id);
+elseif isempty(found)
     id = ndi.v2.writer.mintId('entity', st.R(i).keyText);
 else
     id = char(found(1).id);
@@ -1655,6 +1714,74 @@ if ~isempty(code)
     return;
 end
 st.R(i).body = body;
+end
+
+function [own, st, stop] = ownDatasetRecord(st, i, local, found)
+% the dataset's own id when row I, a Data Set entity row written into a
+% dataset (CTX.datasetId), is the dataset's own record; '' otherwise.
+% ndi.setup.conv.haley import_V2_decisions.md #109 (c) (Jess Haley,
+% 2026-10-20): "the dataset entity is the dataset folder's own record" and
+% "that entity's `base.id` IS the session id"; ndi.setup.V2.createDataset:
+% "A `dataset` entity with another id is an error". So writing the dataset
+% entity row into a dataset folder never makes a second dataset record.
+% Builder's choice: the row is the dataset's own record unless it is
+% another Data Set (a reference dataset, a gene list's annotation: [gene-list
+% history entities]), known as one when a stored Data Set entity other
+% than the record holds its local_identifier, or when the record already
+% holds another local_identifier. The record, when stored, must be a Data
+% Set entity: the writer does not change a record's class. One row of a
+% call at most is the record. STOP: the row is refused here.
+own = '';
+stop = false;
+did = '';
+if isfield(st.ctx, 'datasetId')
+    did = char(st.ctx.datasetId);
+end
+if isempty(did) || ~strcmp(st.R(i).typeNode, datasetTypeOf(st.ctx))
+    return;
+end
+if ~isempty(found) && ~any(strcmp({found.id}, did))
+    return;   % another Data Set, found again by its local_identifier
+end
+b = st.ctx.get(did);
+if ~isempty(b)
+    isDs = isfield(b, 'document_class') && strcmp(char(b.document_class.class_name), 'entity') ...
+        && isfield(b, 'entity_type') && isstruct(b.entity_type) ...
+        && strcmp(char(b.entity_type.node), datasetTypeOf(st.ctx));
+    if ~isDs
+        cls = '';
+        if isfield(b, 'document_class')
+            cls = char(b.document_class.class_name);
+        end
+        st = refuse(st, i, 'main', 'entity_type', st.R(i).typeNode, 'record class', sprintf( ...
+            ['The dataset''s own record (%s) is a %s document, not a Data Set entity: the ' ...
+             'dataset entity is that record (#109c), and the writer does not change a ' ...
+             'record''s class.'], did, cls));
+        stop = true;
+        return;
+    end
+    if isfield(b, 'local_identifier') && ~isempty(strtrim(char(b.local_identifier))) ...
+            && ~strcmp(strtrim(char(b.local_identifier)), local)
+        return;   % the record holds another local_identifier: this row is a reference Data Set
+    end
+end
+if isKey(st.idIndex, did)
+    j = st.idIndex(did);
+    st = refuse(st, i, 'main', 'local_identifier', local, 'duplicate', sprintf(['Rows %d and %d ' ...
+        'would both be the dataset''s own record (%s); a dataset has one. A reference Data ' ...
+        'Set is written once the record holds its own local_identifier.'], st.R(j).row, st.R(i).row, did));
+    stop = true;
+    return;
+end
+own = did;
+end
+
+function t = datasetTypeOf(ctx)
+% the Data Set entity type (NCIT:C47824), compared by node ([vocabulary nodes])
+t = 'NCIT:C47824';
+if isfield(ctx, 'datasetType') && ~isempty(ctx.datasetType)
+    t = char(ctx.datasetType);
+end
 end
 
 function st = rowEpoch(st, i)
@@ -1985,6 +2112,15 @@ switch spec.kind
                     key.aggregate = agg;
                 end
             end
+            if numel(vc) > 1 && isstruct(spec.lists) && isfield(spec.lists, 'name') ...
+                    && any(strcmp({spec.lists.name}, spec.valueCell))
+                % a value of several entries (a value list sheet: keywords,
+                % study factors) is part of the key, in the order given
+                % unless the schema declares the cell unordered; a value of
+                % one entry is not, so its key (and id) is what it was. Only
+                % a cell with a value list sheet: a quantity keeps its key
+                key.value = valueListKey(vc, spec);
+            end
         end
         if any(strcmp(bodyChain(body), 'calculation'))
             % [a calculation key includes its inputs and parameters] (Jess
@@ -2072,6 +2208,24 @@ switch spec.kind
         key.dimensions = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'dimensions')));
         key.covariates = ndi.v2.writer.canonicalJson(normal(fieldOf(body, 'covariates')));
         key.keys = edgeTargets(body, 'key_id');
+end
+end
+
+function k = valueListKey(vc, spec)
+% the entries of a value of several entries, each in canonical JSON as JSON
+% reads it back (so a built and a stored body key alike); sorted when the
+% value cell's declaration says `ordered` false (spec.valueListOrdered)
+k = cell(1, numel(vc));
+for e = 1:numel(vc)
+    if iscell(vc)
+        x = vc{e};
+    else
+        x = vc(e);
+    end
+    k{e} = ndi.v2.writer.canonicalJson(normal(withoutStatistics(withoutSource(x))));
+end
+if isfield(spec, 'valueListOrdered') && ~isempty(spec.valueListOrdered) && ~spec.valueListOrdered
+    k = sort(k);
 end
 end
 
