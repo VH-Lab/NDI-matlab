@@ -223,8 +223,11 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.addTeardown(@() rmdir(root, 's'));
             ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
             f = fullfile(root, 'out', 'preview.md');
+            % stage 8 is off here, so the time rows are stage 6's
+            % (testStageEightIsBuiltAndNothingWaits has it on)
             result = ndi.setup.conv.haley.writerImport(root, 'Sessions', "concentration_0001", ...
-                'ReportFile', f, 'OutputRoot', fullfile(root, 'haley_V2'), 'ReadVideos', false);
+                'ReportFile', f, 'OutputRoot', fullfile(root, 'haley_V2'), 'ReadVideos', false, ...
+                'Manipulations', false);
             testCase.verifyTrue(isfile(f));
             testCase.verifyFalse(result.report.committed);
             testCase.verifyEqual(result.counts.subjects, height(result.subjects));
@@ -249,6 +252,83 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             txt = fileread(f);
             testCase.verifySubstring(txt, '## Denominators');
             testCase.verifySubstring(txt, '## Parts');
+        end
+
+        function testStageEightIsBuiltAndNothingWaits(testCase)
+            % stage 8 (VH-Lab/NDI-matlab#1463), now that the writer takes a
+            % frameless date-time (VH-Lab/NDI-matlab#1531; Q1 of
+            % VH-Lab/NDI-matlab#1532, Jess Haley, 2026-12-29: no frame is
+            % added): writerImport builds the manipulations as rows, nothing
+            % waits, and nameTimes gives every row that names a time the
+            % time row's id
+            testCase.needDatabase();
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+            ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
+            result = ndi.setup.conv.haley.writerImport(root, 'Sessions', "concentration_0001", ...
+                'ReportFile', fullfile(root, 'out', 'preview.md'), ...
+                'OutputRoot', fullfile(root, 'haley_V2'), 'ReadVideos', false);
+            testCase.verifyGreaterThan(result.counts.manipulations, 0, 'stage 8 was built');
+            testCase.verifyEmpty(result.waiting, 'nothing waits');
+            s8 = stageEightParts(result.rows.statements);
+            testCase.assertNotEmpty(s8, 'stage 8 has statement parts');
+            n = 0;
+            for k = 1:numel(s8)
+                if strcmp(s8{k}.spec.className, 'manipulation')
+                    n = n + size(s8{k}.rows.cells, 1);
+                end
+            end
+            testCase.verifyEqual(n, result.counts.manipulations, ...
+                'every manipulation counted is a row');
+            times = {};
+            if isfield(result.rows, 'time_references'), times = result.rows.time_references; end
+            named = [timeCells(result.rows.statements, 'time_reference_id'), ...
+                timeCells(result.rows.relations, 'time_reference_id'), timeCells(times, 'origin_id')];
+            testCase.verifyNotEmpty(named, 'stage 6 and 8 rows name times');
+            testCase.verifyFalse(any(startsWith(named, '@time:')), ...
+                sprintf('every time named has its id:\n%s', strjoin(named(startsWith(named, '@time:')), newline)));
+        end
+
+        function testStageEightDosesNameTheirFormulation(testCase)
+            % a dose names its formulation by the id stage 2 gives it
+            % ('Ids'), as manipulationDocuments' formulation_id; the rows
+            % alone, nothing previewed
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+            ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
+            specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), 'import_V2_spec.json');
+            spec = jsondecode(fileread(specFile));
+            listed = ndi.setup.conv.haley.import_V2(root, 'Stages', ["sessions", "subjects", "acquisition"], ...
+                'Sessions', "concentration_0001", 'OutputRoot', fullfile(root, 'haley_V2'), ...
+                'Spec', specFile, 'Write', false, 'ReadVideos', false);
+            ngm = ndi.ido.unique_id();
+            m = struct('Preparation', spec.preparation, 'Seeding', spec.seeding, ...
+                'Ids', containers.Map({'ngm'}, {ngm}), 'Names', ndi.setup.conv.haley.doseNames(spec), ...
+                'HandTolerance', reshape(double(spec.transfer_protocol.hand_written_tolerance_seconds), 1, 2));
+            [rows, out] = ndi.setup.conv.haley.writerRows(listed.sessions, listed.subjects, ...
+                'Strains', spec.strains, 'Recordings', listed.recordings, ...
+                'Protocol', spec.transfer_protocol, 'Manipulations', m);
+            doses = {};
+            for k = 1:numel(rows.statements)
+                p = rows.statements{k};
+                if strcmp(p.spec.className, 'manipulation') && strcmp(p.spec.valueKind, 'dose')
+                    doses{end+1} = p; %#ok<AGROW>
+                end
+            end
+            testCase.assertNumElements(doses, 1, 'one part of dose manipulations');
+            d = doses{1};
+            pour = strcmp(column(d, 'variable.node'), 'EMPTY:0000262');
+            testCase.verifyGreaterThan(sum(pour), 0, 'the pours of NGM');
+            testCase.verifyEqual(column(d, 'formulation_id'), repmat({ngm}, size(pour)), ...
+                'every dose here is a pour of NGM, naming its recipe by id');
+            testCase.verifyEqual(column(d, 'dose.volume.source_numeric'), repmat({25}, size(pour)), ...
+                '25 mL each');
+            testCase.verifyTrue(all(pour), 'no suspension is listed, so no seeding dose is built');
+            testCase.verifyGreaterThanOrEqual(out.counts.manipulations, numel(pour));
+            testCase.verifyTrue(all(startsWith(column(d, 'time_reference_id'), '@time:')), ...
+                'each names its time row until nameTimes gives the id');
         end
 
         function testWritingNeedsADatabase(testCase)
@@ -350,6 +430,33 @@ function v = column(p, name)
 at = find(strcmp(p.rows.columns, name), 1);
 assert(~isempty(at), 'no column %s', name);
 v = p.rows.cells(:, at);
+end
+
+function s8 = stageEightParts(items)
+% the stage 8 statement parts: manipulations, and the observation at the pick
+s8 = {};
+for k = 1:numel(items)
+    if any(strcmp(items{k}.spec.className, {'manipulation', 'observation'}))
+        s8{end+1} = items{k}; %#ok<AGROW>
+    end
+end
+end
+
+function c = timeCells(items, name)
+% the non-empty cells of column NAME in every part of ITEMS
+c = {};
+if ~iscell(items)
+    items = {items};
+end
+for k = 1:numel(items)
+    at = find(strcmp(items{k}.rows.columns, name), 1);
+    if isempty(at)
+        continue;
+    end
+    v = items{k}.rows.cells(:, at);
+    v = v(cellfun(@(x) ischar(x) && ~isempty(x), v));
+    c = [c, reshape(v, 1, [])]; %#ok<AGROW>
+end
 end
 
 function deleteIf(f)
