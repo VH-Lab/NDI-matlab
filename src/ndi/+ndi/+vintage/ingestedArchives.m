@@ -60,7 +60,9 @@ entityIdsOf = containers.Map(epochIds, repmat({{}}, 1, numel(epochIds)));
 % (each entity's local identifier comes with it, read once: filing them by
 % reading it again per 200 epochs was 14,461 ndi.v2.blockOf calls, 1.85 s,
 % on Dab's 1,604 epochs, NDI-matlab run 52721624692)
+dA = tic;
 [allEntities, allLids] = ndi.vintage.entitiesByLocalId(S, epochIds);
+ndi.vintage.diagT(sprintf('arch.entitiesByLocalId n=%d', numel(epochIds)), dA); dA = tic;
 for c = 1:200:numel(epochIds)
     part = epochIds(c:min(c + 199, numel(epochIds)));
     if iscell(allEntities)
@@ -94,8 +96,10 @@ for c = 1:200:numel(epochIds)
         end
     end
 end
+ndi.vintage.diagT('arch.fileLoop', dA); dA = tic;
 if options.ClocksOnly && options.UseIndex && ndi.vintage.epochIndex('available', S)
     M = fromIndexOrRead(S, readerId, epochIds, entityIdsOf);
+    ndi.vintage.diagT('arch.fromIndexOrRead', dA);
     return;
 end
 if lidsOf.Count == 0

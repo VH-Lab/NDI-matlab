@@ -59,8 +59,11 @@ classdef epochset
             %
             [cached_et, cached_hash] = cached_epochtable(ndi_epochset_obj);
             if isempty(cached_et) & ~isstruct(cached_et) % is it not a struct? could be a correctly computed empty epochtable, which would be struct
+                dT = tic;
                 et = ndi_epochset_obj.buildepochtable();
+                ndi.vintage.diagT(['epochset.build ' class(ndi_epochset_obj)], dT); dT = tic;
                 hashvalue = vlt.data.hashmatlabvariable(et);
+                ndi.vintage.diagT(['epochset.hash ' class(ndi_epochset_obj)], dT);
                 [cache,key] = getcache(ndi_epochset_obj);
                 if ~isempty(cache)
                     priority = 1; % use higher than normal priority

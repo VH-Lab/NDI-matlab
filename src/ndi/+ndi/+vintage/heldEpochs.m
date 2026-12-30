@@ -185,6 +185,7 @@ exclude = reshape(unique(cellstr(options.ExcludeEpochIds)), 1, []);
 % of them) trusts that and loads nothing. A read that lists files loads
 % them anyway (their file lists and locations), and walks again if one is
 % gone, which the dependency rule makes a second line of defence only.
+dH = tic;
 useIndex = options.UseIndex && ndi.vintage.epochIndex('available', S);
 plan = struct('epoch_doc_id', {}, 'body_ids', {});
 docs = [];
@@ -200,6 +201,7 @@ if useIndex
             % an ingested epoch's listing is kept in the row (AN INGESTED
             % EPOCH'S LISTING IS KEPT, below): its bodies are not loaded
             need = planNeededIds(plan);
+            ndi.vintage.diagT('held.indexGet', dH); dH = tic;
             % THE EPOCH ENTITIES READ AS STORED: a kept read takes from each
             % only its id, type and local identifier (localIdentifier here,
             % ndi.vintage.ingestedEpochs' isEpochEntity and entity key), so
@@ -214,6 +216,7 @@ if useIndex
             if ~all(isKey(docs, need))
                 docs = [];   % a kept document is gone: walk again
             end
+            ndi.vintage.diagT('held.docsById', dH); dH = tic;
         end
     end
 end
@@ -299,6 +302,7 @@ end
 [~, order] = sort({H.epoch_id});
 H = H(order);
 epochDocs = epochDocs(order);
+ndi.vintage.diagT('held.listing', dH); dH = tic;
 
 % ---- the probe maps, as a migrated epoch's ---------------------------
 % each read from its entry in the epoch-table index when one is current,
@@ -312,6 +316,7 @@ end
 for k = 1:numel(H)
     H(k).probemap = E(k).probemap;
 end
+ndi.vintage.diagT('held.ingestedEpochs', dH);
 end
 
 function s = INDEX_SCOPE()

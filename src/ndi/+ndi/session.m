@@ -1621,6 +1621,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % their classes, their constructors -- is answered from it
             % (Jess Haley, 2026-11-06: "Speed can't be slower than v1").
             scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+            dT = tic;
             % the v2 probes: by their links (a device that any statement
             % names as its instrument, on an epoch or not, or a wiring
             % relation names; Decided by Jess Haley, 2026-11-10 [element
@@ -1630,15 +1631,19 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             etaProbes = ndi.vintage.elementSubjectDocs(ndi_session_obj, 'probe');
             ndi.vintage.prefetchElementFields(ndi_session_obj, etaProbes);
             etaProbes = ndi.vintage.rebuildableElements(ndi_session_obj, etaProbes);
+            ndi.vintage.diagT('getprobes.etaProbes', dT); dT = tic;
             probestruct = [];
             devs = ndi_session_obj.daqsystem_load('name','(.*)');
+            ndi.vintage.diagT('getprobes.daqsystem_load', dT); dT = tic;
             if ~isempty(devs)
                 probestruct = getprobes(vlt.data.celloritem(devs,1));
             end
             for d=2:numel(devs)
                 probestruct = cat(1,probestruct,getprobes(devs{d}));
             end
+            ndi.vintage.diagT('getprobes.devs_getprobes', dT); dT = tic;
             probestruct = vlt.data.equnique(probestruct);
+            ndi.vintage.diagT('getprobes.equnique', dT); dT = tic;
 
             % BOTH VINTAGES. v1 keeps the class name in a field on the
             % element document; a v2 one is an entity whose class is
@@ -1655,6 +1660,7 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
             % unchanged), and a row stacked under a column does not
             % concatenate (MATLAB:catenate:dimensionMismatch).
             existing_probes = [existing_probes(:); etaProbes(:)];
+            ndi.vintage.diagT('getprobes.v1ElementQuery', dT); dT = tic;
             existing_subjects = ndi_session_obj.database_search(ndi.query('','isa','subject'));
             % A v2 subject is an `entity` with no `subject` block, and a v2
             % probe an `entity` whose name, reference, type and subject are
@@ -1666,8 +1672,10 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 p = ndi.v2.props(existing_subjects{i});
                 subjectlist(char(ndi.document.idOf(p))) = char(ndi.v2.blockOf(p,'subject','local_identifier',''));
             end
+            ndi.vintage.diagT('getprobes.subjects', dT); dT = tic;
             existing_fields = cellfun(@(d) probeFields(d, ndi_session_obj), existing_probes, ...
                 'UniformOutput', false);
+            ndi.vintage.diagT('getprobes.probeFields', dT); dT = tic;
             % THE PROBES ALREADY READ ANSWER THE PROBES BUILT BELOW. A probe
             % map row that is one of them (the duplicates v1 also returns:
             % 612 probes for 606 elements on Dab) finds its document here,
@@ -1683,10 +1691,12 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                     'ndi_element_class', cellfun(@(f) f.ndi_element_class, existing_fields(:)', 'UniformOutput', false));
                 ndi.vintage.elementFieldsScope('put', ['pt|' char(ndi_session_obj.id())], probeTable);
             end
+            ndi.vintage.diagT('getprobes.probeTable', dT); dT = tic;
             existing_probe_objects = {};
             for i=1:numel(existing_probes)
                 existing_probe_objects{end+1} = ndi.database.fun.ndi_document2ndi_object(existing_probes{i},ndi_session_obj);
             end
+            ndi.vintage.diagT('getprobes.doc2object', dT); dT = tic;
 
             match_probestruct_in_existing = [];
             for i=1:numel(probestruct)
@@ -1708,8 +1718,10 @@ classdef session < handle % & ndi.documentservice & % ndi.ido Matlab does not al
                 probestruct = probestruct(setdiff(1:numel(probestruct),match_probestruct_in_existing(:,1)));
             end
 
+            ndi.vintage.diagT('getprobes.match', dT); dT = tic;
             probes = ndi.probe.fun.probestruct2probe(probestruct, ndi_session_obj);
             probes = cat(1,probes(:),existing_probe_objects(:));
+            ndi.vintage.diagT('getprobes.probestruct2probe', dT);
 
             if isscalar(varargin)
                 include = [];

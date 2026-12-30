@@ -115,6 +115,7 @@ counts = struct('subjects', 0, 'elements', 0, 'element_epoch_tables', 0, ...
 probeKeys = {};
 objectKeys = struct('elements', {{}}, 'probes', {{}}, 'subjects', {{}}, 'subjectIds', {{}});
 restrict = ~isempty(onlyKeys) || isinf(cap);
+fprintf('[DIAG] ==== side start (restrict %d)\n', restrict);
 
 % subjects
 startPhase(doProfile);
@@ -186,7 +187,9 @@ endPhase(doProfile, 'element_epochs', topN);
 startPhase(doProfile);
 tic0 = tic;
 try
+    dT = tic;
     prs = asCell(S.getprobes());
+    ndi.vintage.diagT('phase.getprobes', dT); dT = tic;
     counts.probes = numel(prs);
     keys = cell(1, numel(prs));
     for k = 1:numel(prs)
@@ -194,6 +197,7 @@ try
         keys{k} = objectKey(f);
     end
     objectKeys.probes = keys;
+    ndi.vintage.diagT('phase.facts', dT); dT = tic;
     if restrict
         toRead = onlyKeys;
     elseif numel(keys) > cap
@@ -209,6 +213,7 @@ try
             probeKeys{end+1} = keys{k}; %#ok<AGROW>
         end
     end
+    ndi.vintage.diagT('phase.probe_epochtables', dT);
 catch ME
     errs{end+1} = ['probes: ' ME.message];
 end

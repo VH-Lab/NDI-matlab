@@ -226,7 +226,9 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             % all EPOCHPROBEMAP objects returned in ndi.daq.system/GETEPOCHPROBEMAP.
             % The fields are 'name', 'reference', and 'type'.
 
+            dT = tic;
             et = epochtable(ndi_daqsystem_obj);
+            ndi.vintage.diagT('sys.getprobes.epochtable', dT); dT = tic;
 
             probes_struct = vlt.data.emptystruct('name','reference','type','subject_id');
 
@@ -246,7 +248,9 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                     end
                 end
             end
+            ndi.vintage.diagT('sys.getprobes.loop', dT); dT = tic;
             probes_struct = vlt.data.equnique(probes_struct);
+            ndi.vintage.diagT('sys.getprobes.equnique', dT);
         end % getprobes()
 
         function exp=session(ndi_daqsystem_obj)
@@ -319,7 +323,9 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             % navigator's probe maps and the reader's clocks read the same
             % migrated anchors and statements once (ndi.vintage.epochReads)
             scope = ndi.vintage.elementFieldsScope('open'); %#ok<NASGU>
+            dT = tic;
             et = ndi_daqsystem_obj.filenavigator.epochtable;
+            ndi.vintage.diagT('sys.bet.nav_epochtable', dT); dT = tic;
             % The ingested epochs whose clock an mfdaq or image system reads
             % from its reader (EPOCHCLOCK_INGESTED, T0_T1_INGESTED): on a v2
             % database the reader reads all of them at once (Jess Haley,
@@ -336,7 +342,9 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                     end
                 end
             end
+            ndi.vintage.diagT('sys.bet.v2ids', dT); dT = tic;
             m = ndi_daqsystem_obj.daqreader.ingested2epochs_t0t1_epochclock(ndi_daqsystem_obj.session, v2ids);
+            ndi.vintage.diagT('sys.bet.reader_clocks', dT); dT = tic;
             currentProgBar = ndi.gui.component.ProgressBarWindow('Setting up daq.system','GrabMostRecent',true);
             ProgBarUuid = did.ido.unique_id();
             currentProgBar.addBar('Label','Loading epochprobemaps','Tag',ProgBarUuid,'Auto',true); % Add a bar that will autoclose
@@ -370,6 +378,7 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 end
             end
             currentProgBar.updateBar(ProgBarUuid,1); % Update the bar's progress
+            ndi.vintage.diagT('sys.bet.loop', dT);
 
         end % epochtable
 

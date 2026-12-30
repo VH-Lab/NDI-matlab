@@ -196,11 +196,14 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             %                           |   'underlying' contains the file list for each epoch; 'epoch_id' and 'epoch_number'
             %                           |   match those of NDI_FILENAVIGATOR_OBJ
 
+            dT = tic;
             [all_epochs,epochprobemaps] = ndi_filenavigator_obj.selectfilegroups();
+            ndi.vintage.diagT('nav.bet.selectfilegroups', dT); dT = tic;
             % a migrated session folder's epochs, read from the database in
             % one pass (DATABASEEPOCHS); EPOCHID and GETEPOCHPROBEMAP below
             % answer from it
             ndi_filenavigator_obj.databaseEpochs(all_epochs);
+            ndi.vintage.diagT('nav.bet.databaseEpochs', dT); dT = tic;
 
             ue = emptystruct('underlying','epoch_id','epoch_session_id','epochprobemap','epoch_clock');
             et = emptystruct('epoch_number','epoch_id','epoch_session_id','epochprobemap',...
@@ -227,6 +230,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                 et_here(1).epoch_session_id = ndi_filenavigator_obj.session.id();
                 et(end+1) = et_here;
             end
+            ndi.vintage.diagT('nav.bet.loop', dT);
         end % epochtable()
 
         function epochprobemap = getepochprobemap(ndi_file_navigator_obj, N, epochfiles)
@@ -641,7 +645,9 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             %
             % Step 1: find epochs on disk
 
+            dS = tic;
             epochfiles_disk = ndi_filenavigator_obj.selectfilegroups_disk();
+            ndi.vintage.diagT('nav.sfg.disk', dS); dS = tic;
 
             % Step 2: see if we have any ingested epochs
             d_ingested = [];
@@ -671,6 +677,7 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
                 ingested = ndi.vintage.ingestedEpochs(ndi_filenavigator_obj.session, d_ingested, probemapClass);
             end
             epoch_id_ingested = {ingested.epoch_id};
+            ndi.vintage.diagT('nav.sfg.ingested', dS); dS = tic;
 
             % Step 3: the epochs the database holds, their files read from
             % the database (DATABASEHELDEPOCHS; [an epoch's files are read
@@ -683,9 +690,11 @@ classdef navigator < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice & 
             % and read from the kept document (TestDatabaseHeldEpochs/
             % testAKeptV1IngestedEpochReadsItsProbeMapFromTheKeptDocument).
             held = ndi_filenavigator_obj.databaseHeldEpochs(epoch_id_ingested);
+            ndi.vintage.diagT('nav.sfg.held', dS); dS = tic;
             if ~isempty(held)
                 [epochfiles, epochprobemaps] = ndi_filenavigator_obj.withHeldEpochs( ...
                     held, ingested, epochfiles_disk);
+                ndi.vintage.diagT('nav.sfg.withHeld', dS);
                 return;
             end
 
