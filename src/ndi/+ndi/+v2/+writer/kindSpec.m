@@ -119,7 +119,10 @@ function spec = kindSpec(kind, varargin)
 %   its inputs and parameters], Jess Haley, 2026-12-27), its inputs in the
 %   order given ([calculation inputs are ordered], Jess Haley, 2026-12-27;
 %   ndi.v2.writer.plan keyOf). The key does not read the `ordered` the
-%   schema declares on `input_id`, so either declaration keys the same.
+%   schema declares on `input_id`, so either declaration keys the same. A
+%   calculation row may leave its time blank: its time is then its inputs'
+%   data extent ([a calculation's time is its data's extent], Jess Haley,
+%   2026-12-27; ndi.v2.writer.plan calculationTime).
 %
 %   Builder's choice: `data_type`, `source_data_type` and `external` are
 %   derived (left out).

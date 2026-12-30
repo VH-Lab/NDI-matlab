@@ -1,19 +1,19 @@
 function [rows, out] = writerRows(sessions, S, options)
-%WRITERROWS Stages 3, 4, 6 and 7 (Haley) as rows of the v2 writer.
+%WRITERROWS Stages 3, 4, 6, 7 and 8 (Haley) as rows of the v2 writer.
 %
 %   [ROWS, OUT] = ndi.setup.conv.haley.writerRows(SESSIONS, S) turns the
 %   session table SESSIONS (ndi.setup.conv.haley.sessionList) and the
 %   subject table S (ndi.setup.conv.haley.subjectList) into the rows of one
 %   ndi.v2.batch call: the sessions, the subjects, the "participates in"
 %   relation that places each subject in its session, with 'Recordings' the
-%   stage 6 relations among the subjects, and the stage 7 assertions about
-%   the subjects. ROWS is the ndi.v2.batch input (fields
-%   `entities`, `relations`, `statements`, `time_references`: cell arrays
-%   of parts, each
-%   `rows` (a sheet), `spec` and, for statements with conditions, `sheets`).
+%   stage 6 relations among the subjects, the stage 7 assertions about
+%   the subjects, and with 'Manipulations' the stage 8 manipulations.
+%   ROWS is the ndi.v2.batch input (fields `entities`, `relations`,
+%   `statements`, `time_references`: cell arrays of parts, each `rows` (a
+%   sheet), `spec` and, for statements with list fields, `sheets`).
 %   Nothing is written here. Before ROWS go to ndi.v2.batch, pass them
 %   through ndi.setup.conv.haley.nameTimes (it fills in the ids of the
-%   relations' times).
+%   times the relations, the statements and other times name).
 %
 %   This is the first slice of VH-Lab/NDI-matlab#1463 (the Haley import on
 %   the v2 writer, with stable ids). The writer gives every document an id
@@ -28,7 +28,11 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  session + local_identifier ([every entity row has a local
 %                  identifier]; the `session` column, spec section 5.3)
 %     statement    entity + variable (+ conditions) ([a statement key
-%                  includes its conditions and value links])
+%                  includes its conditions and value links]); a stage 8
+%                  statement also by its method and its time (the
+%                  writer's statement key, ndi.v2.writer.plan keyOf)
+%     time         frame + origin + origin_relation + reading; a frameless
+%                  date-time by its reading (VH-Lab/NDI-matlab#1531)
 %     relation     child + relation + parent
 %   The local_identifiers are the import's own (decision log #37: unique in
 %   the dataset), so nothing new is minted for them.
@@ -66,11 +70,44 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  the condition value basis = target; the writer converts
 %                  to metres through the registry, [units convert through
 %                  the registry])
+%     stage 8      with 'Recordings' and 'Manipulations', as
+%                  manipulationDocuments builds it (run with the same
+%                  placeholder ids, after relationDocuments, whose times
+%                  it shares: its 'Relations' option is relationDocuments'
+%                  output), every document transcribed:
+%                    statements  each manipulation (pour and seeding doses,
+%                                temperatures, transfers, the droplet, food
+%                                deprivation) and the developmental-stage
+%                                observation at the pick, field by field
+%                                and edge by edge: one part per direction
+%                                and value kind, the inline method's
+%                                parameters on the list sheet
+%                                `method.parameters`; the entity by its
+%                                local_identifier, a time as
+%                                '@time:<label>', any other edge
+%                                (formulation_id, value_id: stage 2's ids,
+%                                'Ids') by the id the builder gave
+%                    times       every time the builder made, as stage 6's
+%                                are (one row per key): a frameless
+%                                date-time as it is; a time "before"
+%                                another (beforeTime) with its frame (the
+%                                session, by its local_identifier), its
+%                                origin ('@time:<label>' of the other
+%                                time's row) and its origin_relation. No
+%                                frame is added (Q1 of
+%                                VH-Lab/NDI-matlab#1532, Jess Haley,
+%                                2026-12-29). A time the builder made that
+%                                no statement names (the pour's, when the
+%                                pour itself is skipped for want of its
+%                                recipe) is a row too, as the builder
+%                                wrote it.
+%                  What manipulationDocuments skips (a dose whose
+%                  formulation has no id yet, a move with no time) is in
+%                  OUT.skipped, with its reason, as the builder gives it.
 %
 %   Not yet (VH-Lab/NDI-matlab#1463): the studies and the sessions'
-%   included_in, the acquisition,
-%   manipulations, observations, calculations, encounters, density and the
-%   dataset metadata (stages 2, 5, 8-13).
+%   included_in, the acquisition, observations, calculations, encounters,
+%   density and the dataset metadata (stages 2, 5, 9-13).
 %
 %   Options:
 %     'Strains'          the spec's `strains` entries (as assertionDocuments)
@@ -86,8 +123,16 @@ function [rows, out] = writerRows(sessions, S, options)
 %                        needs subjectList's stage 6 columns (cohort, plate,
 %                        folder, acclimation, deprivation, worms_placed)
 %     'Protocol'         the spec's `transfer_protocol` (relationDocuments)
+%     'Manipulations'    with 'Recordings': builds stage 8. A struct of
+%                        manipulationDocuments' options, passed to it as
+%                        they are: `Preparation` (the spec's `preparation`,
+%                        required), and any of `Seeding`, `Ids`, `Names`
+%                        (ndi.setup.conv.haley.doseNames), `Suspensions`,
+%                        `HandTolerance`. Default struct(): no stage 8.
+%                        Its 'Relations' is relationDocuments' output here.
 %
-%   OUT: counts (rows per kind), skipped (cellstr: a row not made, and why),
+%   OUT: counts (rows per kind; `manipulations` and `observations` are
+%   stage 8's statement rows), skipped (cellstr: a row not made, and why),
 %   waiting (cellstr: a row not made yet because a writer feature or a
 %   decision it needs is missing, and which),
 %   parts (an N x 2 cell: each part's label in a writer report, as
@@ -105,11 +150,18 @@ arguments
     options.IncludeSessions (1,1) logical = true
     options.Recordings = []
     options.Protocol = struct()
+    options.Manipulations (1,1) struct = struct()
+end
+stage8 = ~isempty(fieldnames(options.Manipulations));
+if stage8 && ~isfield(options.Manipulations, 'Preparation')
+    error('ndi:setup:conv:haley:noPreparation', ...
+        '''Manipulations'' needs `Preparation` (the spec''s `preparation` section).');
 end
 
 out = struct('counts', struct('sessions', 0, 'subjects', 0, 'participates_in', 0, ...
     'instance_of', 0, 'term', 0, 'logical', 0, 'length', 0, 'member_of', 0, 'contained_in', 0, ...
-    'timed', 0, 'time_references', 0), 'skipped', {{}}, 'waiting', {{}}, 'parts', {cell(0, 2)});
+    'timed', 0, 'time_references', 0, 'manipulations', 0, 'observations', 0), ...
+    'skipped', {{}}, 'waiting', {{}}, 'parts', {cell(0, 2)});
 known = sessions.local_identifier;
 inSession = ismember(S.session, known);
 for k = find(~inSession)'
@@ -147,6 +199,10 @@ datasetKeyed = containers.Map();   % local_identifier -> keyed by dataset
 stage6Parts = containers.Map();    % relation node (+ '|time') -> struct label, part (stage 6)
 timeParts = containers.Map();      % a time row's columns -> struct label, part
 timeRowOf = containers.Map();      % a time's reading (canonical) -> its row label
+localOf = containers.Map();        % placeholder id -> local_identifier (stage 6 and 8)
+timeProps = containers.Map();      % placeholder id -> a builder's time (stage 6 and 8)
+timeLabel = containers.Map();      % placeholder id -> its time row's label
+stage8Parts = containers.Map();    % direction|value kind -> the stage 8 statement rows
 types = unique(S.type, 'stable');
 for t = 1:numel(types)
     spec = ndi.v2.writer.kindSpec('entity', ndi.v2.vocabTerm('entity_type', types{t}));
@@ -267,6 +323,10 @@ for k = 1:numel(relNodes)
     R = addPart(R, e.label, e.part);
 end
 timeSets = timeParts.keys;
+% a time with an origin after the times it can name (ndi.setup.conv.haley.nameTimes
+% names it once its origin has an id)
+withOrigin = cellfun(@(x) any(strcmp(strsplit(x, ','), 'origin_id')), timeSets);
+timeSets = [timeSets(~withOrigin), timeSets(withOrigin)];
 for k = 1:numel(timeSets)
     e = timeParts(timeSets{k});
     TR = addPart(TR, e.label, e.part);
@@ -286,6 +346,11 @@ out.counts.logical = size(logicalPart.rows.cells, 1);
 lengthPart.sheets = lengthConditions;
 T = addPart(T, 'length', lengthPart);
 out.counts.length = size(lengthPart.rows.cells, 1);
+s8 = stage8Parts.keys;
+for k = 1:numel(s8)
+    e = stage8Parts(s8{k});
+    T = addPart(T, ['stage 8: ' e.label], rowsToPart(e.spec, e.rows));
+end
 
 rows = struct();
 rows.entities = finishParts(E);
@@ -308,7 +373,7 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
 
     function transcribeRelations()
         % stage 6 for every session in SESSIONS, as relationDocuments builds it
-        local = containers.Map();     % placeholder id -> local_identifier
+        local = localOf;              % placeholder id -> local_identifier (a handle)
         counter = containers.Map({'RO:0002350', 'RO:0001025'}, {'member_of', 'contained_in'});
         for s = 1:height(sessions)
             % the subjects of this session only, as sessionDocuments' subjectIds
@@ -319,7 +384,9 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
                 ids(S.local_identifier{i}) = pid;
                 local(pid) = S.local_identifier{i};
             end
-            ses = table({did.ido.unique_id()}, sessions.local_identifier(s), ...
+            sesPid = did.ido.unique_id();
+            local(sesPid) = sessions.local_identifier{s};   % a stage 8 time's frame
+            ses = table({sesPid}, sessions.local_identifier(s), ...
                 'VariableNames', {'session_id', 'local_identifier'});
             built = ndi.setup.conv.haley.relationDocuments(ses, S, options.Recordings, ids, ...
                 'Protocol', options.Protocol);
@@ -329,6 +396,7 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
                 q = ndi.v2.props(built.documents{d});
                 if strcmp(char(q.document_class.class_name), 'time_reference')
                     timeDocs(ndi.document.idOf(q)) = q;
+                    timeProps(ndi.document.idOf(q)) = q;
                 end
             end
             for d = 1:numel(built.documents)
@@ -372,48 +440,208 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
                     out.counts.(c) = out.counts.(c) + 1;
                 end
             end
+            if stage8
+                transcribeManipulations(ses, ids, built);
+            end
         end
     end
 
-    function rowLabel = timeRow(q, relationLabel)
-        % the label of the time_references row for the builder's time Q
-        % (made on first use): its `value` transcribed leaf by leaf, as the
-        % builder wrote it. A time with anything else (a frame, an origin,
-        % an origin relation, a repeat, a clock tolerance) is not what stage
-        % 6 builds, and is an error here, not dropped.
-        for tOther = {'frame_id', 'origin_id', 'clock_owner_id'}
-            if ~isempty(ndi.v2.edgeIds(q, tOther{1}))
-                error('ndi:setup:conv:haley:timeShape', ...
-                    '%s: its time has a %s; stage 6 times are bare date-times.', relationLabel, tOther{1});
+    function transcribeManipulations(ses, ids, relations)
+        % stage 8 for one session, as manipulationDocuments builds it from
+        % relationDocuments' output RELATIONS (the times it shares), with
+        % the same placeholder ids IDS; every document it builds transcribed
+        args = namedArgs(options.Manipulations);
+        built = ndi.setup.conv.haley.manipulationDocuments(ses, S, ids, args{:}, ...
+            'Relations', relations);
+        out.skipped = [out.skipped, reshape(built.skipped, 1, [])];
+        props = reshape(cellfun(@ndi.v2.props, built.documents, 'UniformOutput', false), 1, []);
+        isTime = reshape(cellfun(@(q) strcmp(char(q.document_class.class_name), 'time_reference'), ...
+            props), 1, []);
+        for d = find(isTime)
+            timeProps(ndi.document.idOf(props{d})) = props{d};
+        end
+        % every time the builder made, in its order (an origin is made
+        % before the time "before" it), so a time no statement names is a
+        % row too, as the builder wrote it
+        for d = find(isTime)
+            timeRow(props{d}, sprintf('%s, stage 8 time %d', char(ses.local_identifier{1}), d));
+        end
+        for d = find(~isTime)
+            statementRow(props{d});
+        end
+    end
+
+    function statementRow(q)
+        % one stage 8 statement, transcribed field by field and edge by edge
+        cls = char(q.document_class.class_name);
+        chain = ndi.v2.classChain(q);
+        if ~any(strcmp(chain, 'statement'))
+            error('ndi:setup:conv:haley:stage8Class', ...
+                'manipulationDocuments built a %s; stage 8 transcribes statements and times.', cls);
+        end
+        vk = valueKindOf(cls, chain);
+        partKey = [cls '|' vk];
+        if isKey(stage8Parts, partKey)
+            sPart = stage8Parts(partKey);
+        else
+            sPart = struct('label', sprintf('%s %s', cls, vk), ...
+                'spec', ndi.v2.writer.kindSpec('statement', cls, vk), 'rows', {{}});
+        end
+        sSpec = sPart.spec;
+        mainCols = {sSpec.main.path};
+        listNames = {};
+        listColumns = {};
+        if ~isempty(sSpec.lists)
+            listNames = {sSpec.lists.name};
+            listColumns = arrayfun(@(x) {x.columns.path}, sSpec.lists, 'UniformOutput', false);
+        end
+        sVals = containers.Map();
+        lists = containers.Map();
+        entity = localOf(oneEdge(q, 'entity_id'));
+        variable = ndi.v2.blockOf(q, 'statement', 'variable', struct('name', ''));
+        label = sprintf('%s: %s, %s %d', entity, char(variable.name), cls, numel(sPart.rows) + 1);
+        sVals('entity') = entity;
+        if ~isempty(scopeOf(entity))
+            sVals('entity_session') = scopeOf(entity);
+        end
+        % the edges: the entity (above), the time by its row, any other by id
+        dep = {};
+        if isfield(q, 'depends_on') && ~isempty(q.depends_on)
+            dep = q.depends_on;
+            if isstruct(dep), dep = num2cell(dep); end
+        end
+        edgeNames = unique(cellfun(@(x) char(x.name), dep, 'UniformOutput', false), 'stable');
+        for j = 1:numel(edgeNames)
+            name = edgeNames{j};
+            sTargets = ndi.v2.edgeIds(q, name);
+            sTargets = sTargets(~cellfun(@isempty, sTargets));
+            if isempty(sTargets) || strcmp(name, 'entity_id')
+                continue;
+            end
+            if numel(sTargets) > 1
+                error('ndi:setup:conv:haley:edge', '%s: %d %s edges; stage 8 gives one.', ...
+                    label, numel(sTargets), name);
+            end
+            sTarget = char(sTargets{1});
+            if ~any(strcmp(mainCols, name))
+                error('ndi:setup:conv:haley:stage8Column', ...
+                    '%s: the writer''s %s template has no column %s.', label, sPart.label, name);
+            end
+            if strcmp(name, 'time_reference_id')
+                if ~isKey(timeProps, sTarget)
+                    error('ndi:setup:conv:haley:relationTime', ...
+                        '%s: its time is not one of the times stage 6 or 8 built.', label);
+                end
+                sTarget = ['@time:' timeRow(timeProps(sTarget), label)];
+            end
+            sVals(name) = sTarget;
+        end
+        % the fields, every one the builder wrote; root bookkeeping and the
+        % fields the writer derives (data_type, source_data_type, external:
+        % ndi.v2.writer.kindSpec) are not columns
+        skip = {'id', 'document_creation_timestamp', 'version', 'version_reason', 'version_by', ...
+            'retracted', 'document_class', 'depends_on', 'files', ...
+            'data_type', 'source_data_type', 'external'};
+        f = fieldnames(q);
+        for j = 1:numel(f)
+            if ~any(strcmp(skip, f{j}))
+                flattenInto(q.(f{j}), f{j}, sVals, lists, mainCols, listNames, listColumns, ...
+                    label, sPart.label);
             end
         end
-        for tOther = {'origin_relation', 'repeat', 'clock_tolerance'}
+        sPart.rows{end+1} = struct('label', label, 'vals', sVals, 'lists', lists);
+        stage8Parts(partKey) = sPart;
+        if strcmp(cls, 'manipulation')
+            out.counts.manipulations = out.counts.manipulations + 1;
+        else
+            out.counts.observations = out.counts.observations + 1;
+        end
+    end
+
+    function rowLabel = timeRow(q, what)
+        % the label of the time_references row for the builder's time Q
+        % (made on first use; WHAT names the record it is for, in an
+        % error): its `value` transcribed leaf by leaf, as the builder
+        % wrote it, and, when it has them, its frame (the entity's
+        % local_identifier), its origin (the origin time's row, as
+        % '@time:<label>') and its origin_relation. A time with anything
+        % else (a clock owner, a repeat, a clock tolerance) is not what
+        % stages 6 and 8 build, and is an error here, not dropped.
+        pid = ndi.document.idOf(q);
+        if isKey(timeLabel, pid)
+            rowLabel = timeLabel(pid);
+            return;
+        end
+        if ~isempty(ndi.v2.edgeIds(q, 'clock_owner_id'))
+            error('ndi:setup:conv:haley:timeShape', ...
+                '%s: its time has a clock_owner_id; stage 6 and 8 times have none.', what);
+        end
+        for tOther = {'repeat', 'clock_tolerance'}
             tv = ndi.v2.blockOf(q, 'time_reference', tOther{1}, []);
             if ~isEmptyLeaf(tv)
                 error('ndi:setup:conv:haley:timeShape', ...
-                    '%s: its time has a %s; stage 6 times are bare date-times.', relationLabel, tOther{1});
+                    '%s: its time has a %s; stage 6 and 8 times have none.', what, tOther{1});
             end
         end
         [tPaths, tValues] = leaves(ndi.v2.blockOf(q, 'time_reference', 'value', struct()), 'value');
-        if isempty(tPaths)
-            error('ndi:setup:conv:haley:timeShape', '%s: its time has no reading.', relationLabel);
+        hasReading = ~isempty(tPaths);
+        frames = ndi.v2.edgeIds(q, 'frame_id');
+        if numel(frames) > 1
+            error('ndi:setup:conv:haley:timeShape', '%s: its time has %d frames; stage 8 gives one.', ...
+                what, numel(frames));
+        elseif isscalar(frames)
+            if ~isKey(localOf, frames{1})
+                error('ndi:setup:conv:haley:timeShape', ...
+                    '%s: its time''s frame is not a session or subject of this import.', what);
+            end
+            f = localOf(frames{1});
+            tPaths{end+1} = 'frame';
+            tValues{end+1} = f;
+            if ~isempty(frameScope(f))
+                tPaths{end+1} = 'frame_session';
+                tValues{end+1} = frameScope(f);
+            end
+        end
+        origins = ndi.v2.edgeIds(q, 'origin_id');
+        originLabel = '';
+        if numel(origins) > 1
+            error('ndi:setup:conv:haley:timeShape', '%s: its time has %d origins.', what, numel(origins));
+        elseif isscalar(origins)
+            if ~isKey(timeProps, origins{1})
+                error('ndi:setup:conv:haley:timeShape', ...
+                    '%s: its time''s origin is not a time stage 6 or 8 built.', what);
+            end
+            originLabel = timeRow(timeProps(origins{1}), what);
+            tPaths{end+1} = 'origin_id';
+            tValues{end+1} = ['@time:' originLabel];
+        end
+        [oPaths, oValues] = leaves(ndi.v2.blockOf(q, 'time_reference', 'origin_relation', []), ...
+            'origin_relation');
+        tPaths = [tPaths, oPaths];
+        tValues = [tValues, oValues];
+        if ~hasReading && isempty(originLabel)
+            error('ndi:setup:conv:haley:timeShape', '%s: its time has no reading and no origin.', what);
         end
         [tPaths, tOrder] = sort(tPaths);
         tValues = tValues(tOrder);
         tMissing = setdiff(tPaths, timeColumns);
         if ~isempty(tMissing)
             error('ndi:setup:conv:haley:timeColumn', ...
-                '%s: the writer''s time row has no column %s.', relationLabel, strjoin(tMissing, ', '));
+                '%s: the writer''s time row has no column %s.', what, strjoin(tMissing, ', '));
         end
         tReading = jsonencode(struct('paths', {tPaths}, 'values', {tValues}));
         if isKey(timeRowOf, tReading)
-            rowLabel = timeRowOf(tReading);   % the same reading: one time
+            rowLabel = timeRowOf(tReading);   % the same key: one time
+            timeLabel(pid) = rowLabel;
             return;
         end
         rowLabel = sprintf('time %d', timeRowOf.Count + 1);
         tStart = find(strcmp(tPaths, 'value.start.datetime'), 1);
         if ~isempty(tStart)
             rowLabel = sprintf('%s: %s', rowLabel, tValues{tStart});
+        elseif ~isempty(originLabel)
+            rel = ndi.v2.blockOf(q, 'time_reference', 'origin_relation', struct('name', ''));
+            rowLabel = sprintf('%s: %s (%s)', rowLabel, char(rel.name), originLabel);
         end
         tSetKey = strjoin(tPaths, ',');
         if isKey(timeParts, tSetKey)
@@ -425,6 +653,16 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
         te.part = addRow(te.part, [{rowLabel}, tValues]);
         timeParts(tSetKey) = te;
         timeRowOf(tReading) = rowLabel;
+        timeLabel(pid) = rowLabel;
+    end
+
+    function s = frameScope(id)
+        % a time's frame's owning session: '' for a session or a
+        % dataset-keyed subject
+        s = '';
+        if isKey(datasetKeyed, id)
+            s = scopeOf(id);
+        end
     end
 
     function organismAssertions(id, strainKey, distributive)
@@ -493,6 +731,188 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
 end
 
 % ---------------------------------------------------------------------------
+
+function p = rowsToPart(spec, rows)
+% a part from stage 8's transcribed ROWS (each label, vals, lists): the
+% main sheet's columns are every column a row gives, in the order first
+% given, a row that does not give one leaving it blank; each list sheet the
+% same, its `@row` the row's label and `@index` the entry's position
+cols = {'@row'};
+for k = 1:numel(rows)
+    cols = [cols, reshape(setdiff(keys(rows{k}.vals), cols, 'stable'), 1, [])]; %#ok<AGROW>
+end
+p = newPart(spec, cols);
+listCols = containers.Map();
+for k = 1:numel(rows)
+    v = repmat({''}, 1, numel(cols));
+    v{1} = rows{k}.label;
+    for c = 2:numel(cols)
+        if isKey(rows{k}.vals, cols{c})
+            v{c} = rows{k}.vals(cols{c});
+        end
+    end
+    p = addRow(p, v);
+    for n = reshape(keys(rows{k}.lists), 1, [])
+        if ~isKey(listCols, n{1})
+            listCols(n{1}) = {'@row', '@index'};
+        end
+        L = rows{k}.lists(n{1});
+        for i = 1:numel(L)
+            listCols(n{1}) = [listCols(n{1}), reshape(setdiff(keys(L{i}), listCols(n{1}), 'stable'), 1, [])];
+        end
+    end
+end
+names = keys(listCols);
+sheets = [];
+for s = 1:numel(names)
+    lc = listCols(names{s});
+    sh = newSheet(names{s}, lc);
+    for k = 1:numel(rows)
+        if ~isKey(rows{k}.lists, names{s})
+            continue;
+        end
+        L = rows{k}.lists(names{s});
+        for i = 1:numel(L)
+            v = repmat({''}, 1, numel(lc));
+            v{1} = rows{k}.label;
+            v{2} = i;
+            for c = 3:numel(lc)
+                if isKey(L{i}, lc{c})
+                    v{c} = L{i}(lc{c});
+                end
+            end
+            sh = addSheetRow(sh, v);
+        end
+    end
+    if isempty(sheets)
+        sheets = sh;
+    else
+        sheets(end+1) = sh; %#ok<AGROW>
+    end
+end
+p.sheets = sheets;
+end
+
+function flattenInto(v, path, vals, lists, mainCols, listNames, listColumns, label, partLabel)
+% the field V at PATH of a stage 8 statement into the row's cells VALS (a
+% Map, column -> cell) and list entries LISTS (a Map, list sheet -> cell of
+% Maps, entry column -> cell): a list sheet's field as its entries, a
+% structure leaf by leaf, a value as its cell; empty values are left out.
+% A value the template has no column for (LISTCOLUMNS: each list sheet's
+% entry columns) is an error, not dropped.
+at = find(strcmp(listNames, path), 1);
+if ~isempty(at)
+    if isEmptyLeaf(v)
+        return;
+    end
+    if isstruct(v)
+        entries = num2cell(reshape(v, 1, []));
+    elseif iscell(v)
+        entries = reshape(v, 1, []);
+    elseif ischar(v) || isstring(v)
+        entries = {char(v)};
+    else
+        entries = num2cell(reshape(v, 1, []));
+    end
+    L = cell(1, numel(entries));
+    for i = 1:numel(entries)
+        m = containers.Map();
+        if isstruct(entries{i})
+            entryInto(entries{i}, '', m, sprintf('%s (%s entry %d)', label, path, i));
+        else
+            m('value') = cellOf(entries{i}, sprintf('%s (%s entry %d)', label, path, i));
+        end
+        unknown = setdiff(keys(m), listColumns{at});
+        if ~isempty(unknown)
+            error('ndi:setup:conv:haley:stage8Column', ...
+                '%s: the writer''s %s template''s %s sheet has no column %s.', ...
+                label, partLabel, path, strjoin(unknown, ', '));
+        end
+        L{i} = m;
+    end
+    lists(path) = L;
+    return;
+end
+if isstruct(v) && isscalar(v)
+    f = fieldnames(v);
+    for k = 1:numel(f)
+        flattenInto(v.(f{k}), [path '.' f{k}], vals, lists, mainCols, listNames, listColumns, ...
+            label, partLabel);
+    end
+    return;
+end
+if isEmptyLeaf(v)
+    return;
+end
+if ~any(strcmp(mainCols, path))
+    error('ndi:setup:conv:haley:stage8Column', ...
+        '%s: the writer''s %s template has no column %s.', label, partLabel, path);
+end
+vals(path) = cellOf(v, [label ' ' path]);
+end
+
+function entryInto(v, prefix, m, what)
+% one list entry's leaves into M (entry column -> cell)
+f = fieldnames(v);
+for k = 1:numel(f)
+    path = f{k};
+    if ~isempty(prefix), path = [prefix '.' f{k}]; end
+    x = v.(f{k});
+    if isstruct(x) && isscalar(x)
+        entryInto(x, path, m, what);
+    elseif ~isEmptyLeaf(x)
+        m(path) = cellOf(x, [what ' ' path]);
+    end
+end
+end
+
+function x = cellOf(v, what)
+% a value as a writer cell: text as text, a logical as 'true' / 'false', a
+% number as itself
+if isstring(v), v = char(v); end
+if islogical(v) && isscalar(v)
+    x = 'false';
+    if v, x = 'true'; end
+elseif ischar(v) || (isnumeric(v) && isscalar(v))
+    x = v;
+else
+    error('ndi:setup:conv:haley:stage8Cell', '%s is not one value.', what);
+end
+end
+
+function vk = valueKindOf(cls, chain)
+% the value kind of a statement of direction CLS whose class chain is
+% CHAIN: of the classes CHAIN adds to CLS's own chain, the value class with
+% the longest chain of its own (the leaf mixin, not one of its ancestors)
+c = did2.schema.cache.shared();
+base = c.documentChain(cls, '');
+vk = '';
+best = 0;
+for x = reshape(setdiff(reshape(chain, 1, []), base, 'stable'), 1, [])
+    if ~c.hasClass(x{1})
+        continue;
+    end
+    own = c.documentChain(x{1}, '');
+    if any(strcmp(own, 'value')) && ~any(strcmp(own, 'statement')) && numel(own) > best
+        vk = x{1};
+        best = numel(own);
+    end
+end
+if isempty(vk)
+    error('ndi:setup:conv:haley:valueKind', 'A %s with classes %s has no value kind.', ...
+        cls, strjoin(chain, ', '));
+end
+end
+
+function a = namedArgs(s)
+% struct S as name-value pairs
+f = fieldnames(s);
+a = cell(1, 2 * numel(f));
+for k = 1:numel(f)
+    a{2*k - 1} = f{k};
+    a{2*k} = s.(f{k});
+end
+end
 
 function P = parts()
 P = struct('label', {}, 'part', {});

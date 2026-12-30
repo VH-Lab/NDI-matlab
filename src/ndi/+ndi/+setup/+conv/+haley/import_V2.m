@@ -532,7 +532,7 @@ if isfield(result, 'subjects') && isfield(result, 'recordings')
             if isfield(result, 'suspensions'), index = result.suspensions.index; end
             ma = ndi.setup.conv.haley.manipulationDocuments(T(k, :), result.subjects, ...
                 built{k}.subjectIds, 'Preparation', spec.preparation, ...
-                'Seeding', spec.seeding, 'Ids', instrumentIds, 'Names', namesOf(spec), ...
+                'Seeding', spec.seeding, 'Ids', instrumentIds, 'Names', ndi.setup.conv.haley.doseNames(spec), ...
                 'Suspensions', index, 'Relations', built{k}.relations, ...
                 'HandTolerance', reshape(double(spec.transfer_protocol.hand_written_tolerance_seconds), 1, 2));
             built{k}.documents = [built{k}.documents, ma.documents];
@@ -882,42 +882,6 @@ for k = 2:numel(notes)
 end
 out.sessionReferences = refs;
 out.sessionIds = ids;
-end
-
-function m = namesOf(spec)
-% formulation and strain keys -> the term a dose's variable reads as: a
-% formulation's `type` {node, name}, a strain's {node (WormBase:WBStrain...), name}
-arguments
-    spec (1,1) struct
-end
-m = containers.Map();
-for f = {'formulations', 'strains'}
-    if ~isfield(spec, f{1}), continue; end
-    e = spec.(f{1});
-    if isstruct(e), e = num2cell(e); end
-    for k = 1:numel(e)
-        x = e{k};
-        if isfield(x, 'type') && ~isempty(x.type)
-            m(x.key) = asTerm(x.type);
-        elseif isfield(x, 'name') && ~isempty(x.name)
-            node = '';
-            if isfield(x, 'node') && ~isempty(x.node), node = char(x.node); end
-            m(x.key) = did2.build.term(node, char(x.name));
-        end
-    end
-end
-end
-
-function t = asTerm(v)
-% a spec term: {node, name}, or a name alone
-arguments
-    v
-end
-if isstruct(v)
-    t = did2.build.term(char(v.node), char(v.name));
-else
-    t = did2.build.term('', char(v));
-end
 end
 
 function f = frameTimesCache(dataParentDir, outRoot)

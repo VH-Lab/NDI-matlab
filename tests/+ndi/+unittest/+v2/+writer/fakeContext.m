@@ -120,7 +120,25 @@ if ~isempty(which('did2.schema.conditionBindingProblems'))
         did2.schema.conditionBindingProblems(conds, chain, conditionRegistry(), doc);
 end
 ctx.now = '2026-12-21T10:00:00.000Z';
+% a calculation's shared "during the epoch(s)" time, with migration's id
+% (did2.convert.contentId, as did2.convert.epochDuringTime and
+% resolveCalculationTimes mint it) and a plain body
+ctx.epochsDuring = @(epochs, ts) epochsDuring(epochs, ts);
 ctx.by = 'tester';
+end
+
+function [id, doc] = epochsDuring(epochs, ts)
+epochs = sort(reshape(cellstr(epochs), 1, []));
+if isscalar(epochs)
+    id = did2.convert.contentId('epoch during', struct('base', struct('id', epochs{1})));
+else
+    id = did2.convert.contentId('epochs during', struct('base', struct('id', strjoin(epochs, '|'))));
+end
+deps = struct('name', repmat({'frame_id'}, 1, numel(epochs)), 'document_id', epochs);
+doc = struct('document_class', struct('class_name', 'time_reference', ...
+    'superclasses', struct('class_name', {'document'})), 'depends_on', deps, 'id', id, ...
+    'document_creation_timestamp', ts, ...
+    'origin_relation', struct('node', 'RO:0002092', 'name', 'happens during'));
 end
 
 function n = datasetKeyed()
