@@ -8,8 +8,11 @@ classdef TestWriterCalculationTimeAndEpochTable < matlab.unittest.TestCase
 %   calculation's time is the stretch of data it was computed from, framed
 %   by the epoch(s) its inputs come from; the date the computation ran is
 %   in the write's provenance, with no new field." A calculation row that
-%   gives no time takes its inputs' time when they share one, is framed by
-%   the epochs its inputs come from when their times differ, and is
+%   gives no time takes its inputs' time when they share one; when their
+%   times differ it takes the shared "during the epoch(s)" time of the
+%   epochs its inputs come from, the document migration shares (its id as
+%   DID-matlab did2.convert.epochDuringTime and resolveCalculationTimes
+%   mint it), written once when no stored document has that id; and it is
 %   refused ('no data extent') when neither can be said
 %   (ndi.v2.writer.plan calculationTime).
 %
@@ -149,28 +152,62 @@ classdef TestWriterCalculationTimeAndEpochTable < matlab.unittest.TestCase
             testCase.verifyEmpty(w2.adds);
         end
 
-        function testInputsFromTwoEpochsFrameTheCalculationByBoth(testCase)
-            % inputs whose times differ: framed by the epochs they come
-            % from, sorted, with no reading, "happens during"
+        function testInputsFromTwoEpochsTakeTheirSharedTime(testCase)
+            % inputs whose times differ: the shared time of the epochs they
+            % come from, with no reading, "happens during", by the id
+            % migration gives it (did2.convert.resolveCalculationTimes
+            % duringEpochs: a pure function of the sorted epoch ids)
             [o1, o2] = testCase.seedInputs();
+            want = did2.convert.contentId('epochs during', ...
+                struct('base', struct('id', strjoin(sort(testCase.Epochs), '|'))));
             rows = [sheet('main', calcCols(), {'both', 'mouse_0001', 24.1, 'gram', o1}), ...
                     sheet('input_id', {'@row', '@index', 'input_id'}, {'both', 2, o2})];
             [r, w] = testCase.plan(part('calcs', rateCalc(), rows), 'StagedBindings', calcBinding());
             testCase.verifyEmpty(r.refusals);
             c = byId(w, r.per_row(1).id);
             testCase.verifyEqual(edgesOf(c, 'input_id'), {o1, o2}, 'its inputs, in order');
-            testCase.verifyEmpty(edgesOf(c, 'time_reference_id'), 'not either input''s time');
-            testCase.verifyEqual(sort(edgesOf(c, 'frame_id')), sort(testCase.Epochs), ...
-                'framed by both epochs');
-            testCase.verifyEqual(c.time_reference.origin_relation.node, 'RO:0002092');
-            testCase.verifyFalse(isfield(c.time_reference, 'value'), 'no reading on a time of several epochs');
-            % the inputs in the other order: another calculation, the same frame
-            rows(1).cells{1, 5} = o2;
-            rows(2).cells{1, 3} = o1;
-            [r2, w2] = testCase.plan(part('calcs', rateCalc(), rows), 'StagedBindings', calcBinding());
+            testCase.verifyEqual(edgesOf(c, 'time_reference_id'), {want}, 'the shared time, migration''s id');
+            testCase.verifyEmpty(edgesOf(c, 'frame_id'), 'not framed inline');
+            testCase.verifyFalse(isfield(c, 'time_reference') && ~isempty(c.time_reference), 'no inline time');
+            % the row writes the time, a second document listed with it
+            testCase.verifyEqual(r.per_row(1).documents, {r.per_row(1).id, want});
+            t = byId(w, want);
+            testCase.verifyEqual(t.document_class.class_name, 'time_reference');
+            testCase.verifyEqual(sort(edgesOf(t, 'frame_id')), sort(testCase.Epochs), 'framed by both epochs');
+            testCase.verifyEqual(t.origin_relation.node, 'RO:0002092');
+            testCase.verifyFalse(isfield(t, 'value'), 'no reading on a time of several epochs');
+            % two calculations of one call that need the time: written once
+            two = [sheet('main', calcCols(), {'ab', 'mouse_0001', 24.1, 'gram', o1; ...
+                                               'ba', 'mouse_0001', 24.1, 'gram', o2}), ...
+                   sheet('input_id', {'@row', '@index', 'input_id'}, {'ab', 2, o2; 'ba', 2, o1})];
+            [r2, w2] = testCase.plan(part('calcs', rateCalc(), two), 'StagedBindings', calcBinding());
             testCase.verifyEmpty(r2.refusals);
-            testCase.verifyNotEqual(r2.per_row(1).id, r.per_row(1).id);
-            testCase.verifyEqual(sort(edgesOf(byId(w2, r2.per_row(1).id), 'frame_id')), sort(testCase.Epochs));
+            testCase.verifyNotEqual(r2.per_row(1).id, r2.per_row(2).id, 'the other order: another calculation');
+            for k = 1:2
+                testCase.verifyEqual(edgesOf(byId(w2, r2.per_row(k).id), 'time_reference_id'), {want});
+            end
+            testCase.verifyEqual(nnz(cellfun(@(b) strcmp(b.id, want), w2.adds)), 1, 'the time is written once');
+            testCase.verifyNumElements(w2.adds, 3, 'two calculations and their time');
+            % once stored, the time is found by its id: a re-run writes nothing
+            ndi.unittest.v2.writer.fakeApply(testCase.Store, w2);
+            [r3, w3] = testCase.plan(part('calcs', rateCalc(), two), 'StagedBindings', calcBinding());
+            testCase.verifyEmpty(r3.refusals);
+            testCase.verifyEqual(r3.outcomes.unchanged, 2);
+            testCase.verifyEmpty(w3.adds);
+        end
+
+        function testTwoReadingsOfOneEpochTakeTheEpochsTime(testCase)
+            % inputs at two readings of one epoch: "during the epoch", the
+            % id did2.convert.epochDuringTime gives that epoch's time
+            [o1, ~, ~, ~, o3] = testCase.seedInputs();
+            want = did2.convert.contentId('epoch during', struct('base', struct('id', testCase.Epochs{1})));
+            rows = [sheet('main', calcCols(), {'c13', 'mouse_0001', 24.1, 'gram', o1}), ...
+                    sheet('input_id', {'@row', '@index', 'input_id'}, {'c13', 2, o3})];
+            [r, w] = testCase.plan(part('calcs', rateCalc(), rows), 'StagedBindings', calcBinding());
+            testCase.verifyEmpty(r.refusals);
+            c = byId(w, r.per_row(1).id);
+            testCase.verifyEqual(edgesOf(c, 'time_reference_id'), {want});
+            testCase.verifyEqual(edgesOf(byId(w, want), 'frame_id'), testCase.Epochs(1));
         end
 
         function testAnInlineTimeIsTakenWithItsFrame(testCase)
@@ -238,27 +275,32 @@ classdef TestWriterCalculationTimeAndEpochTable < matlab.unittest.TestCase
             [r, w] = ndi.v2.writer.plan(parts, testCase.Ctx, o);
         end
 
-        function [o1, o2, t1, t2] = seedInputs(testCase)
-            % two shared times, 0-30 s of t00001 of day_1 and 0-60 s of
-            % t00001 of day_2, and a body weight observation timed by each
+        function [o1, o2, t1, t2, o3] = seedInputs(testCase)
+            % three shared times, 0-30 s of t00001 of day_1, 0-60 s of
+            % t00001 of day_2 and 30-60 s of t00001 of day_1, and a body
+            % weight observation timed by each
             tr = ndi.v2.writer.kindSpec('time_reference');
             [r, w] = testCase.plan(part('times', tr, sheet('main', {'@row', 'frame', 'frame_session', ...
                 'origin_relation.name', 'value.start.seconds', 'value.end.seconds'}, ...
                 {'t1', 't00001', 'day_1', 'happens during', 0, 30; ...
-                 't2', 't00001', 'day_2', 'happens during', 0, 60})));
+                 't2', 't00001', 'day_2', 'happens during', 0, 60; ...
+                 't3', 't00001', 'day_1', 'happens during', 30, 60})));
             testCase.assertEmpty(r.refusals);
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
             t1 = r.per_row(1).id;
             t2 = r.per_row(2).id;
+            t3 = r.per_row(3).id;
             testCase.assertEqual(edgeOf(testCase.Store(t1), 'frame_id'), testCase.Epochs{1});
             testCase.assertEqual(edgeOf(testCase.Store(t2), 'frame_id'), testCase.Epochs{2});
             [r, w] = testCase.plan(part('weights', bodyWeight(), sheet('main', {'@row', 'entity', ...
                 'mass.source_numeric', 'mass.source_unit.name', 'time_reference_id'}, ...
-                {'o1', 'mouse_0001', 24.1, 'gram', t1; 'o2', 'mouse_0001', 24.3, 'gram', t2})));
+                {'o1', 'mouse_0001', 24.1, 'gram', t1; 'o2', 'mouse_0001', 24.3, 'gram', t2; ...
+                 'o3', 'mouse_0001', 24.2, 'gram', t3})));
             testCase.assertEmpty(r.refusals);
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
             o1 = r.per_row(1).id;
             o2 = r.per_row(2).id;
+            o3 = r.per_row(3).id;
         end
 
         function id = idOfSession(testCase, local)

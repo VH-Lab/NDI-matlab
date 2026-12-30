@@ -141,11 +141,11 @@ ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 % value kind's canonical column; a refusal is returned, not thrown
 ctx.toCanonical = @(v, u, kind) did2.convert.toCanonical(v, u, kind, 'OnRefusal', 'empty');
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
-% the origin_relation of a calculation's time derived from its inputs'
-% epochs, "happens during" ([a calculation's time is its data's extent],
-% Jess Haley, 2026-12-27; ndi.v2.writer.plan): [] when the loaded
-% time_reference declares no origin_relation
-ctx.originWithin = did2.convert.originRelation('within');
+% the shared "during the epoch(s)" time of a calculation whose inputs come
+% from those epochs ([a calculation's time is its data's extent], Jess
+% Haley, 2026-12-27; ndi.v2.writer.plan calculationTime): the document
+% migration shares, with its id
+ctx.epochsDuring = @(epochs, ts) epochsDuring(epochs, ts);
 ctx.placing = ndi.v2.placingNodes(c);
 % placement by participation ([time places statements, participation places
 % entities], Jess Haley, 2026-12-22; writer spec Q1/Q5): a session-keyed
@@ -936,4 +936,25 @@ function uid = fileUid(f)
 % same file stores the same uid and reads as unchanged
 h = ndi.v2.writer.sha256hex(f, true);
 uid = [h(1:16) '_' h(17:32)];
+end
+
+function [id, doc] = epochsDuring(epochs, ts)
+% the time of EPOCHS (epoch ids) with no reading, "during the epoch(s)",
+% shared by id with migration: for one epoch did2.convert.epochDuringTime's
+% document; for several, the one did2.convert.resolveCalculationTimes'
+% duringEpochs builds (its id a pure function of the sorted epoch ids,
+% framed by them, origin_relation "within"). TS is the creation timestamp
+% of a time the call writes.
+epochs = sort(reshape(cellstr(epochs), 1, []));
+if isscalar(epochs)
+    doc = did2.convert.epochDuringTime(epochs{1}, '');
+    id = char(did2.document.idOf(doc));
+    if isstruct(doc) && isfield(doc, 'document_creation_timestamp') && ~isempty(ts)
+        doc.document_creation_timestamp = char(ts);
+    end
+    return;
+end
+id = did2.convert.contentId('epochs during', struct('base', struct('id', strjoin(epochs, '|'))));
+doc = did2.build.timeReference('Frame', epochs, 'Id', id, 'CreationTimestamp', char(ts), ...
+    'Validate', false, 'OriginRelation', did2.convert.originRelation('within'));
 end

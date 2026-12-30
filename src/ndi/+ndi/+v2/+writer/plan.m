@@ -143,11 +143,14 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             ([dataset-level entities are keyed by
 %                             dataset]; ndi.v2.writer.datasetKeyedTypes);
 %                             findLocal(LOCAL, '') finds them
-%     originWithin            the origin_relation term ("happens during",
-%                             RO:0002092 when absent; [] writes none) of a
-%                             calculation's time framed by the epochs its
-%                             inputs come from ([a calculation's time is
-%                             its data's extent])
+%     epochsDuring(EPOCHS, TS)  [ID, BODY]: the shared time of the sorted
+%                             epoch ids EPOCHS with no reading ("during the
+%                             epoch(s)"), as migration mints it (one epoch:
+%                             did2.convert.epochDuringTime; several:
+%                             did2.convert.resolveCalculationTimes
+%                             duringEpochs), for a calculation whose inputs
+%                             come from those epochs ([a calculation's time
+%                             is its data's extent])
 %     fileUid(PATH)           the uid an attached file is stored under
 %     conditionProblems(CONDS, CHAIN, DOC)  [FORM, LIST]: a data body's
 %                             conditions against the registry's
@@ -333,6 +336,9 @@ st.refusals = ndi.v2.writer.refusal();
 st.sheetRows = struct('part', {}, 'sheet', {}, 'rows', {});
 st.entityIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 st.idIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
+% the shared "during the epoch(s)" times this call writes for its
+% calculations (calculationTime), by id: their bodies
+st.callTimes = containers.Map('KeyType', 'char', 'ValueType', 'any');
 st.staged = emptyStaged();
 st.suggestions = emptySuggestions();
 st.callLabels = cellfun(@(x) strtrim(char(x)), {opts.StagedTerms.label}, 'UniformOutput', false);
@@ -995,17 +1001,22 @@ function [st, fields] = calculationTime(st, i, fields)
 %     same inline time with the same frame, origin and clock owner): the
 %     calculation takes that time, reading included (the extent of the data
 %     is that time);
-%   - else, when every input's time is framed by recording epochs: an inline
-%     time framed by those epochs (sorted, each once), origin_relation
-%     "happens during" (CTX.originWithin), with no
-%     reading (rule reading_one_epoch_frame: a reading belongs on one
-%     epoch's time; the inputs' readings are not combined);
+%   - else, when every input's time is framed by recording epochs: the
+%     shared time of those epochs with no reading, "during the epoch(s)",
+%     the very document migration shares (CTX.epochsDuring: the id
+%     DID-matlab did2.convert.epochDuringTime mints for one epoch, and
+%     resolveCalculationTimes' duringEpochs for several, a pure function of
+%     the sorted epoch ids; framed by them, origin_relation "happens
+%     during", no reading: rule reading_one_epoch_frame, the inputs'
+%     readings are not combined), named by `time_reference_id`. It is found
+%     by that id, stored or written earlier in the call; when neither, the
+%     row writes it as a second document (listed with the row), once per
+%     call. So a calculation the writer writes keys and reads like a
+%     migrated one;
 %   - else the row is refused ('no data extent'), with the input that
 %     stops it: no inputs, an input with no time, or inputs whose times
 %     differ and are not all framed by epochs. The row may then give its
 %     time.
-% Builder's choice: the derived time of differing inputs is inline on the
-% calculation, not a new shared time document.
 timeEdges = {'time_reference_id', 'frame_id', 'origin_id', 'clock_owner_id'};
 edges = st.R(i).edges;
 if any(ismember(edges(:, 1), timeEdges)) || ...
@@ -1075,18 +1086,14 @@ if ~isempty(notEpoch)
     return;
 end
 epochs = unique(epochs);   % sorted, each once
-% "happens during" (CTX.originWithin: did2.convert.originRelation('within'),
-% [] when the loaded time_reference declares no origin_relation)
-rel = struct('node', 'RO:0002092', 'name', 'happens during');
-if isfield(st.ctx, 'originWithin')
-    rel = st.ctx.originWithin;
+[tid, tbody] = st.ctx.epochsDuring(epochs, st.ctx.now);
+st.R(i).edges(end+1, :) = {'time_reference_id', tid, []};
+if isKey(st.callTimes, tid) || isKey(st.idIndex, tid) || ~isempty(st.ctx.get(tid))
+    return;   % found by its id: written earlier in the call, or stored
 end
-if ~isempty(rel)
-    fields.time_reference = struct('origin_relation', rel);
-end
-for f = 1:numel(epochs)
-    st.R(i).edges(end+1, :) = {'frame_id', epochs{f}, []};
-end
+st.callTimes(tid) = tbody;
+st.R(i).extra{end+1} = struct('id', tid, 'body', tbody, 'stored', [], ...
+    'class', 'time_reference', 'path', '@time', 'value', tid);
 end
 
 function [t, why] = inputTime(st, id)
@@ -1128,8 +1135,13 @@ t.key = ['inline:' ndi.v2.writer.canonicalJson(struct('frames', {frames}, 'origi
 end
 
 function b = bodyOf(st, id)
-% the body of ID: a row of the call (as planned so far), else stored
+% the body of ID: a row of the call (as planned so far), a shared time the
+% call writes for a calculation, else stored
 b = [];
+if isKey(st.callTimes, id)
+    b = st.callTimes(id);
+    return;
+end
 if isKey(st.idIndex, id)
     j = st.idIndex(id);
     if ~st.R(j).refused
@@ -3919,7 +3931,7 @@ for i = 1:numel(st.R)
             docCounts = countDoc(docCounts, spec.className);
         case 'new version'
             if ~isempty(r.body) && ~(isfield(r, 'changed') && ~isempty(r.changed) && ...
-                    all(ismember({r.changed.path}, {'@file', '@location', '@data', '@participation', '@placement'})))
+                    all(ismember({r.changed.path}, {'@file', '@location', '@data', '@participation', '@placement', '@time'})))
                 writes.updates(end+1) = struct('doc', r.body, 'BasedOn', r.basedOn, ...
                     'Reason', r.reason, 'By', by);
                 docs{end+1} = r.id; %#ok<AGROW>
@@ -3944,6 +3956,9 @@ for i = 1:numel(st.R)
     if ~strcmp(o, 'refused')
         for k = 1:numel(r.extra)
             x = r.extra{k};
+            if strcmp(x.outcome, 'create') && any(cellfun(@(b) strcmp(char(b.id), char(x.id)), writes.adds))
+                continue;   % a shared time two rows of the call name, written once
+            end
             if strcmp(x.outcome, 'create')
                 writes.adds{end+1} = x.body;
             elseif strcmp(x.outcome, 'new version')
