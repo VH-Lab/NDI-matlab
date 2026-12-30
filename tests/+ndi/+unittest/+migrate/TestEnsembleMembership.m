@@ -881,9 +881,13 @@ x = struct('definition', ['$NDIDOCUMENTPATH/' definition], ...
 end
 
 function b = epochEntityBody(id)
-% an epoch document as epochMint mints it: an `entity` whose type is epoch
+% an epoch document as epochMint mints it: an `entity` whose type is the
+% {node, name} term DID-matlab did2.convert.epochMint writes (registeredTerm
+% of the epoch node, 'recording epoch'). did2.build.vocabulary returns the
+% NODE only, not a term.
 b = subjectBody(id);
-b.entity = struct('type', did2.build.vocabulary('entity_type', 'epoch'), ...
+b.entity = struct('type', did2.convert.registeredTerm( ...
+    did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch'), ...
     'local_identifier', id);
 end
 
