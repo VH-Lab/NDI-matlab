@@ -57,12 +57,17 @@ entityIdsOf = containers.Map(epochIds, repmat({{}}, 1, numel(epochIds)));
 % (database) order, as an `or` of the local identifiers 200 at a time (1.48 s
 % of 9 searches in run 42342493540, profiled); where the index cannot
 % answer, light documents of that `or`, else the documents
-allEntities = ndi.vintage.entitiesByLocalId(S, epochIds);
+% (each entity's local identifier comes with it, read once: filing them by
+% reading it again per 200 epochs was 14,461 ndi.v2.blockOf calls, 1.85 s,
+% on Dab's 1,604 epochs, NDI-matlab run 52721624692)
+[allEntities, allLids] = ndi.vintage.entitiesByLocalId(S, epochIds);
 for c = 1:200:numel(epochIds)
     part = epochIds(c:min(c + 199, numel(epochIds)));
+    foundLids = {};
     if iscell(allEntities)
-        found = allEntities(ismember(cellfun(@(d) localId(d), allEntities, ...
-            'UniformOutput', false), part));
+        inPart = ismember(allLids, part);
+        found = allEntities(inPart);
+        foundLids = allLids(inPart);
     else
         q = ndi.query('', 'isa', 'entity', '') & ...
             ndi.v2.anyOf(cellfun(@(i) ndi.v2.classFieldQuery('entity', 'local_identifier', 'exact_string', i, ''), ...
@@ -73,14 +78,20 @@ for c = 1:200:numel(epochIds)
         found = S.database_search(q);
     end
     for k = 1:numel(found)
-        p = found{k}.document_properties;
-        if ~ndi.v2.hasBlock(p, 'entity'), continue; end
-        b = ndi.v2.blockStruct(p, 'entity');   % either layout
-        if ~isfield(b, 'local_identifier'), continue; end
-        lid = b.local_identifier;
-        if ~(ischar(lid) || (isstring(lid) && isscalar(lid))), continue; end
-        lid = char(lid);
-        if ~any(strcmp(part, lid)), continue; end
+        if ~isempty(foundLids)
+            % (ndi.vintage.entitiesByLocalId read it: a char local
+            % identifier that is one of PART, so the checks below hold)
+            lid = foundLids{k};
+        else
+            p = found{k}.document_properties;
+            if ~ndi.v2.hasBlock(p, 'entity'), continue; end
+            b = ndi.v2.blockStruct(p, 'entity');   % either layout
+            if ~isfield(b, 'local_identifier'), continue; end
+            lid = b.local_identifier;
+            if ~(ischar(lid) || (isstring(lid) && isscalar(lid))), continue; end
+            lid = char(lid);
+            if ~any(strcmp(part, lid)), continue; end
+        end
         id = char(found{k}.id());
         if ~any(strcmp(entityIdsOf(lid), id))
             entityIdsOf(lid) = [entityIdsOf(lid), {id}];
@@ -277,14 +288,6 @@ k = D.keys;
 for e = 1:numel(k)
     D(k{e}) = [reshape(D(k{e}), 1, []), reshape(ids, 1, [])];
 end
-end
-
-function lid = localId(d)
-% an entity's local identifier as char, '' when it has none
-lid = '';
-p = d.document_properties;
-v = ndi.v2.blockOf(p, 'entity', 'local_identifier', []);   % either layout
-if ischar(v) || (isstring(v) && isscalar(v)); lid = char(v); end
 end
 
 function [M, D] = clocksOnly(S, bq, epochIds, entityIdsOf, anchors, anchorRows, statements, ...

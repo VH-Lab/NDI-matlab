@@ -534,6 +534,43 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             testCase.verifyEqual(kept(1).files, [{'epochid://e1'}; testCase.dataFiles('e1', {'a_e1.txt', 'r_e1.dat'})]);
         end
 
+        function testAKeptReadLoadsTheEpochEntitiesWithNoSearch(testCase)
+            % a read of the kept answer takes from each epoch entity only its
+            % id, type and local identifier, so it reads the entities as
+            % stored, by key (ndi.vintage.docsById 'RawBlocks'), not
+            % rebuilt by an `or` of id tests: on Dab that search rebuilt
+            % 1,579 epoch entities on every probe read, 2.07 s of the 21.6 s
+            % v2 probes phase under the profiler (run 52721624692). The
+            % read is the same as a walk's (CONTROL: the walk with no
+            % index), and docsById is asked (the denominator).
+            e1 = testCase.heldEpoch('e1', {'r_e1.dat'});
+            e1.ingestedFiles = {'channel_list.bin'};
+            e2 = testCase.heldEpoch('e2', {'r_e2.dat'});
+            e2.ingestedFiles = {'channel_list.bin'};
+            S = testCase.write({e1, e2});
+            testCase.assumeTrue(ndi.vintage.epochIndex('available', S), ...
+                'this database keeps no derived rows (did2 derivedRowsAvailable)');
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            P = ndi.unittest.file.TestDatabaseHeldEpochs;
+            first = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);   % walks and keeps the answer
+            [kept, nAsked, nSearches] = P.countChildCalls( ...
+                @() ndi.vintage.heldEpochs(S, testCase.DeviceId, cls), 'docsById', 'database_search');
+            walked = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'UseIndex', false);
+            fprintf(['  DENOMINATOR: 2 held epochs (both ingested); %d held by the first read; ' ...
+                'docsById asked %d time(s) by the kept read, %d database_search call(s) from it\n'], ...
+                numel(first), nAsked, nSearches);
+            testCase.assertEqual({walked.epoch_id}, {'e1', 'e2'});
+            testCase.assertEqual([walked.ingested], [true true]);
+            testCase.verifyGreaterThan(nAsked, 0, 'the kept read did not load its epoch entities');
+            testCase.verifyEqual(nSearches, 0, ...
+                'the kept read rebuilt its epoch entities with a database search');
+            testCase.verifyEqual({kept.epoch_id}, {walked.epoch_id});
+            testCase.verifyEqual({kept.epoch_doc_id}, {walked.epoch_doc_id});
+            testCase.verifyEqual({kept.files}, {walked.files});
+            testCase.verifyEqual([kept.ingested], [walked.ingested]);
+            testCase.verifyEqual({kept.probemap}, {walked.probemap});
+        end
+
         function testAHeldEpochsProbeMapIsReadFromItsIndexEntry(testCase)
             % did-schema#655 build step 1: each held epoch's probe map is an
             % entry of the epoch-table index (namespace ndi.epochs.entity,
@@ -769,6 +806,31 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
     end
 
     methods (Static)
+        function [out, nParent, nChild] = countChildCalls(f, parent, child)
+            % F's output, the calls it made to functions whose name ends in
+            % PARENT, and the calls those made to functions whose name ends
+            % in CHILD (the profiler)
+            profile('clear');
+            profile('on');
+            c = onCleanup(@() profile('off'));
+            out = f();
+            profile('off');
+            info = profile('info');
+            ft = info.FunctionTable;
+            names = {ft.FunctionName};
+            hit = find(endsWith(names, parent));
+            nParent = sum([ft(hit).NumCalls]);
+            nChild = 0;
+            for i = hit
+                ch = ft(i).Children;
+                for j = 1:numel(ch)
+                    if endsWith(names{ch(j).Index}, child)
+                        nChild = nChild + ch(j).NumCalls;
+                    end
+                end
+            end
+        end
+
         function [out, n] = countCalls(f, name)
             % F's output, and the calls it made to functions whose name ends
             % in NAME (the profiler)

@@ -124,16 +124,21 @@ for i = 1:numel(sids)
             report.held_ingested_epochs = report.held_ingested_epochs + numel(heldIngested);
         end
         if isa(dev, 'ndi.daq.system.mfdaq') || isa(dev, 'ndi.daq.system.image')
-            ids = {};
-            if ~isempty(E)
-                ids = {E(strcmp({E.vintage}, 'V_eta')).epoch_id};
-                ids = ids(~cellfun(@isempty, ids));
-            end
-            % the held ingested epochs' clocks too: their archives are
-            % read as a manifest's are
-            ids = unique([reshape(ids, 1, []), reshape(heldIngested, 1, [])], 'stable');
+            % THE EPOCHS THE READ ASKS FOR, through the call it asks with:
+            % ndi.daq.system/buildepochtable passes its reader every
+            % ingested epoch of the navigator's table, v1 vintage too, and
+            % the reader leaves out those a v1 daqreader document answers
+            % (ndi.daq.reader/ingested2epochs_t0t1_epochclock). Until
+            % 2026-12-30 only the V_eta and held ingested epochs were built
+            % here, so the epochs kept whole as v1 epochfiles_ingested
+            % (Dab's 25, carry-170) had no clock row, and every first read
+            % of a migrated session built theirs with the full read and
+            % wrote them (ndi.vintage.ingestedArchives/fromIndexOrRead, where
+            % that happens, took 3.5 s of Dab's 11.6 s v2 probe read,
+            % NDI-matlab run 52744713634)
+            ids = ndi.vintage.ingestedClockEpochIds(E, heldIngested);
             if ~isempty(ids)
-                ndi.vintage.ingestedArchives(S, dev.daqreader.id(), ids, 'ClocksOnly', true);
+                dev.daqreader.ingested2epochs_t0t1_epochclock(S, ids);
             end
         end
         report.systems = report.systems + 1;
