@@ -66,6 +66,21 @@ function R = corpusObjectEquivalence(v1Bodies, migratedNdiDir, label, options)
 %
 %   read_error counts every object read that raised, on either side.
 %
+%   HELD EPOCHS WITH THE SESSION FOLDER EMPTY (R.heldEpochs), the corpus
+%   counterpart of ndi.unittest.file.TestDatabaseHeldEpochs/
+%   testAHeldEpochReadsWithTheSessionFolderEmpty. The migrated session is
+%   opened from a copy of its .ndi folder alone, in a new folder: its
+%   session folder holds no raw file, and the folder it was migrated in is
+%   not the one it is read from. For every acquisition system the folder
+%   scan (its navigator's selectfilegroups_disk) is counted, and its epoch
+%   ids are compared with the same system's in the v1 session. The corpus
+%   zips carry no raw files (NDI-matlab #785), so there is no copy of a
+%   corpus session WITH its raw folder to read: the v1 session, whose
+%   ingested epochs are read from its database, is the reference. A session
+%   matches when every acquisition system of either side is on both, its
+%   folder scan found no file group, and it lists the same epoch ids.
+%   Printed as "N of M session(s) match; E of F epoch(s) match".
+%
 %   R = ...(..., 'MaxProbeEpochTables', N) reads the epoch tables of at most
 %   N probes per session (evenly spaced over the v1 probes sorted by key; the
 %   same probes after migration); every probe is still compared as an
@@ -106,6 +121,7 @@ end
 label = char(label);
 migratedNdiDir = char(migratedNdiDir);
 R = struct('label', label, 'sessions', struct(), 'v1db', struct(), ...
+    'heldEpochs', newHeld(), ...
     'carried', struct('fields', 0, 'facts', 0), ...
     'probeTables', struct('read', 0, 'probes', 0, 'cap', options.MaxProbeEpochTables), ...
     'apparatus', struct(), 'cats', struct(), 'seconds', struct());
@@ -185,7 +201,7 @@ for i = 1:numel(both)
     end
     ts = tic;
     a = snapshot(S1, options.MaxProbeEpochTables, {}, false, {});
-    b = snapshot(S2, Inf, a.probeEpochKeys, true, a.elementEpochKeys);
+    b = snapshot(S2, Inf, a.probeEpochKeys, true, a.elementEpochKeys, true);
     if options.CountSearches
         countIngestedSearches(S2);
     end
@@ -193,6 +209,7 @@ for i = 1:numel(both)
     R.probeTables.probes = R.probeTables.probes + numel(a.probes);
     clear S1 S2
     R.cats = compareSnapshots(R.cats, a, b, sid);
+    R.heldEpochs = tallyHeld(R.heldEpochs, a, b, sid);
     fprintf('    session %s (%s): %d/%d subject(s), %d/%d element(s), %d/%d probe(s), %d/%d daq system(s), %.1f s\n', ...
         sid, a.reference, numel(a.subjects), numel(b.subjects), numel(a.elements), ...
         numel(b.elements), numel(a.probes), numel(b.probes), numel(a.daq), ...
@@ -214,6 +231,100 @@ if ~isempty(both)
 end
 
 printReport(R);
+printHeld(R.heldEpochs, label);
+end
+
+% =========================================================================
+% held epochs with the session folder empty (see the header)
+% =========================================================================
+
+function H = newHeld()
+H = struct('sessions', 0, 'sessions_match', 0, 'sessions_no_system', 0, 'systems', 0, ...
+    'systems_match', 0, 'epochs_v1', 0, 'epochs_migrated', 0, ...
+    'epochs_match', 0, 'folder_file_groups', 0, 'folder_scan_errors', 0, ...
+    'mismatches', {{}});
+end
+
+function H = tallyHeld(H, a, b, sid)
+% A: the v1 snapshot; B: the migrated one, read from a folder holding only
+% its .ndi (snapshot's SCANFOLDER counted each system's folder file groups)
+H.sessions = H.sessions + 1;
+names = unique([cellfun(@(e) e.key, a.daq, 'UniformOutput', false), ...
+    cellfun(@(e) e.key, b.daq, 'UniformOutput', false)], 'stable');
+ok = true;
+for k = 1:numel(names)
+    H.systems = H.systems + 1;
+    ea = findKey(a.daq, names{k});
+    eb = findKey(b.daq, names{k});
+    idsA = {};
+    idsB = {};
+    if ~isempty(ea) && isempty(ea.epochError)
+        idsA = {ea.epochs.epoch_id};
+    end
+    if ~isempty(eb) && isempty(eb.epochError)
+        idsB = {eb.epochs.epoch_id};
+    end
+    H.epochs_v1 = H.epochs_v1 + numel(idsA);
+    H.epochs_migrated = H.epochs_migrated + numel(idsB);
+    H.epochs_match = H.epochs_match + numel(intersect(idsA, idsB));
+    groups = NaN;
+    if ~isempty(eb) && isfield(eb, 'diskGroups')
+        groups = eb.diskGroups;
+    end
+    if isnan(groups)
+        H.folder_scan_errors = H.folder_scan_errors + 1;
+    else
+        H.folder_file_groups = H.folder_file_groups + groups;
+    end
+    same = ~isempty(ea) && ~isempty(eb) && isempty(ea.epochError) ...
+        && isempty(eb.epochError) && numel(idsA) == numel(idsB) ...
+        && isempty(setxor(idsA, idsB)) ...
+        && ~isnan(groups) && groups == 0;
+    if same
+        H.systems_match = H.systems_match + 1;
+    else
+        ok = false;
+        H.mismatches{end+1} = sprintf(['session %s, system %s: v1 %d epoch(s), ' ...
+            'migrated %d, %d in both; folder file groups %g'], sid, names{k}, ...
+            numel(idsA), numel(idsB), numel(intersect(idsA, idsB)), groups);
+    end
+end
+if isempty(names)
+    % no acquisition system on either side: nothing to list, counted apart
+    H.sessions_no_system = H.sessions_no_system + 1;
+elseif ok
+    H.sessions_match = H.sessions_match + 1;
+end
+end
+
+function e = findKey(list, key)
+e = [];
+for k = 1:numel(list)
+    if strcmp(list{k}.key, key)
+        e = list{k};
+        return;
+    end
+end
+end
+
+function printHeld(H, label)
+fprintf(['\n  HELD EPOCHS WITH THE SESSION FOLDER EMPTY (%s): the migrated session ' ...
+    'read from its .ndi alone, against the v1 session\n'], label);
+fprintf(['    DENOMINATOR: %d session(s), %d acquisition system(s), %d v1 epoch(s), ' ...
+    '%d migrated epoch(s); %d session(s) with no acquisition system on either side\n'], ...
+    H.sessions, H.systems, H.epochs_v1, H.epochs_migrated, H.sessions_no_system);
+fprintf(['    %d of %d session(s) match; %d of %d acquisition system(s) match; ' ...
+    '%d of %d epoch(s) match\n'], H.sessions_match, H.sessions - H.sessions_no_system, H.systems_match, ...
+    H.systems, H.epochs_match, H.epochs_v1);
+fprintf(['    folder scan: %d file group(s) found in the session folders ' ...
+    '(%d system(s) whose scan raised: NOT MEASURED)\n'], H.folder_file_groups, ...
+    H.folder_scan_errors);
+for k = 1:min(numel(H.mismatches), 20)
+    fprintf('      %s\n', H.mismatches{k});
+end
+if numel(H.mismatches) > 20
+    fprintf('      ... and %d more\n', numel(H.mismatches) - 20);
+end
 end
 
 % =========================================================================
@@ -370,7 +481,12 @@ end
 % one session's objects, as plain data
 % =========================================================================
 
-function s = snapshot(S, cap, onlyKeys, restrict, onlyElementKeys)
+function s = snapshot(S, cap, onlyKeys, restrict, onlyElementKeys, scanFolder)
+% SCANFOLDER (default false): also count each acquisition system's folder
+% file groups (its navigator's selectfilegroups_disk; NaN when it raised)
+if nargin < 6
+    scanFolder = false;
+end
 % CAP: the most probe epoch tables to read; RESTRICT: read only ONLYKEYS'
 t0 = tic;
 mark = @(what) fprintf('      [%s] %s: %.1f s\n', class(S), what, toc(t0));
@@ -479,7 +595,15 @@ try
     for k = 1:numel(devs)
         d = devs{k};
         e = struct('key', char(d.name), 'name', char(d.name), 'class', class(d), ...
-            'epochs', [], 'epochError', '');
+            'epochs', [], 'epochError', '', 'diskGroups', NaN);
+        if scanFolder
+            try
+                e.diskGroups = numel(d.filenavigator.selectfilegroups_disk());
+            catch
+                % NaN: not measured, counted in R.heldEpochs.folder_scan_errors
+                % (kept out of s.errors, which the read_error category counts)
+            end
+        end
         try
             e.epochs = normalizeEpochTable(d.epochtable());
         catch ME
