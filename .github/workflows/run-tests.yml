@@ -91,7 +91,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Waltham-Data-Science/did-schema
-          ref: main
+          ref: claude/p-value-fraction
           path: did-schema
 
       - name: Assemble the did_v2 schema set (did-schema main, final classes only)
