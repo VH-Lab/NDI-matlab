@@ -44,6 +44,11 @@ function result = writerImport(dataParentDir, options)
 %                        its time's id)
 %     'ReadVideos'       as import_V2 (default true): the lawn clips' length,
 %                        the end of a patch's or cohort's stay
+%     'Metadata'         default true: add stage 2 (the dataset-level
+%                        documents, from the spec) and stage 3's studies and
+%                        the sessions' included_in them (writerRows
+%                        'Metadata'); the spec's strains are then rows, and
+%                        the subjects' instance of names them
 %     'Reason', 'By'     of any new version (ndi.v2.batch)
 %     'StagedTerms'      as ndi.v2.batch
 %
@@ -66,6 +71,7 @@ arguments
     options.IncludeSessions (1,1) logical = true
     options.Relations (1,1) logical = true
     options.ReadVideos (1,1) logical = true
+    options.Metadata (1,1) logical = true
     options.Reason (1,:) char = ''
     options.By (1,:) char = ''
     options.StagedTerms = struct('label', {}, 'definition', {})
@@ -101,6 +107,9 @@ if options.Relations
     protocol = struct();
     if isfield(spec, 'transfer_protocol'), protocol = spec.transfer_protocol; end
     more = {'Recordings', recordings, 'Protocol', protocol};
+end
+if options.Metadata
+    more = [more, {'Metadata', spec}];
 end
 [rows, built] = ndi.setup.conv.haley.writerRows(listed.sessions, listed.subjects, ...
     'Strains', strains, 'StrainIds', options.StrainIds, 'IncludeSessions', options.IncludeSessions, ...

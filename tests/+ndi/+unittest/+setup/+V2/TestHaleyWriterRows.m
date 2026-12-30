@@ -213,6 +213,98 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifySubstring(fileread(f), 'not placed');
         end
 
+        function testMetadataRowsTranscribeDatasetMetadata(testCase)
+            % stage 2 and stage 3's studies (VH-Lab/NDI-matlab#1463), from
+            % the import's own spec: datasetMetadata's documents as rows
+            [sessions, S] = fixtureTables();
+            sessions.study_key = {'single_density_multi_patch'; 'patch_density_estimation'};
+            spec = haleySpec();
+            [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', spec.strains, ...
+                'Metadata', spec);
+            % the dataset entity, keyed by dataset + local_identifier
+            % (builder's choice: 'dataset' when the spec gives none)
+            ds = partWith(rows.entities, 'entity_type', node('entity_type', 'dataset'));
+            testCase.verifyEqual(column(ds, 'local_identifier'), {'dataset'});
+            testCase.verifyFalse(any(strcmp(ds.rows.columns, 'session')), 'dataset-keyed');
+            testCase.verifyEqual(ds.sheets.name, ndi.v2.fieldName('global_identifier'));
+            % the people by their spec keys, the authors in order with roles
+            ppl = partWith(rows.entities, 'entity_type', node('entity_type', 'person'));
+            testCase.verifyEqual(sort(column(ppl, 'local_identifier')), ...
+                sort({'haley'; 'chen'; 'aoi'; 'chalasani'}));
+            au = partWith(rows.relations, 'relation', node('relation', 'has_author'));
+            testCase.verifyEqual(column(au, 'child'), repmat({'dataset'}, 4, 1));
+            testCase.verifyEqual(column(au, 'parent'), {'haley'; 'chen'; 'aoi'; 'chalasani'});
+            testCase.verifyEqual(column(au, 'order'), {0; 1; 2; 3}, 'author order counts from 0');
+            testCase.verifyEqual(au.sheets.name, 'roles');
+            testCase.verifyGreaterThan(size(au.sheets.cells, 1), 4, 'each author''s CRediT roles');
+            % a funding with an award number keeps it as its local_identifier
+            fu = partWith(rows.entities, 'entity_type', node('entity_type', 'funding'));
+            testCase.verifyTrue(any(strcmp(column(fu, 'local_identifier'), 'R01 MH096881')));
+            % the strains are rows, and the subjects are instances of them by
+            % local_identifier: real strain ids (#1532's table, stage 7)
+            st = partWith(rows.entities, 'entity_type', node('entity_type', 'strain'));
+            testCase.verifyTrue(all(ismember({'N2'; 'OP50'}, column(st, 'local_identifier'))));
+            io = partWith(rows.relations, 'relation', node('relation', 'instance_of'));
+            testCase.verifyEqual(column(io, 'child'), {'concentration_assayPlate0011_patch0001'; ...
+                'concentration_assayPlate0011_worms'});
+            testCase.verifyEqual(column(io, 'parent'), {'OP50'; 'N2'});
+            testCase.verifyEqual(column(io, 'parent_id'), {''; ''});
+            testCase.verifyEmpty(partWith(rows.statements, 'variable', 'NCIT:C45293'), ...
+                'the species is the strain''s (decision #112)');
+            % the studies, each included_in the dataset or its parent study,
+            % and each session included_in its study
+            studies = numel(asCell(spec.studies));
+            sp = partWith(rows.entities, 'entity_type', node('entity_type', 'study'));
+            testCase.verifyNumElements(column(sp, 'local_identifier'), studies);
+            testCase.verifyEqual(out.counts.studies, studies);
+            inc = partWith(rows.relations, 'relation', node('relation', 'included_in'));
+            child = column(inc, 'child');
+            parent = column(inc, 'parent');
+            testCase.verifyEqual(out.counts.study_included_in, studies);
+            testCase.verifyEqual(parent(strcmp(child, 'large_single_patch')), {'single_patch_assays'});
+            testCase.verifyEqual(parent(strcmp(child, 'single_density_multi_patch')), {'dataset'});
+            testCase.verifyEqual(parent(strcmp(child, 'concentration_0001')), {'single_density_multi_patch'});
+            testCase.verifyEqual(parent(strcmp(child, 'ecoli_0001')), {'patch_density_estimation'});
+            testCase.verifyEqual(out.counts.session_included_in, 2);
+            % what waits is listed, with the reason, and counted
+            testCase.verifyTrue(all(startsWith(out.waiting, {'stage 2: ', 'stage 3: '})), ...
+                strjoin(out.waiting, newline));
+            w = strjoin(out.waiting, newline);
+            testCase.verifySubstring(w, 'camera_1', 'a dataset-level instrument waits');
+            testCase.verifySubstring(w, 'nacl_fisher', 'a chemical waits');
+            testCase.verifySubstring(w, 'formulation cholesterol_5', 'a formulation waits');
+            testCase.verifySubstring(w, 'entries', 'a value with several entries waits');
+            testCase.verifyEqual(out.counts.waiting_metadata, numel(out.waiting) - 1, ...
+                'one line per document not transcribed, and one for the seeding suspensions');
+            testCase.verifyGreaterThan(out.counts.metadata_statements, 0);
+        end
+
+        function testMetadataRowsAreStableAcrossReRuns(testCase)
+            % stage 2's ids come from the keys: a re-run finds every one, and
+            % another database mints the same ids
+            testCase.needDatabase();
+            [sessions, S] = fixtureTables();
+            sessions = sessions(1, :);
+            sessions.study_key = {'single_density_multi_patch'};
+            S = S(ismember(S.type, {'organism', 'culture'}), :);
+            S.lawn_diameter_mm(:) = NaN;
+            spec = haleySpec();
+            rows = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', spec.strains, 'Metadata', spec);
+            db = testCase.newDb('haley.sqlite');
+            r1 = ndi.v2.batch(db, rows, 'By', 'test');
+            testCase.assertEmpty(r1.refusals, refusalText(r1));
+            testCase.assertTrue(r1.committed);
+            n = db.count();
+            r2 = ndi.v2.batch(db, rows, 'By', 'test');
+            testCase.verifyEmpty(r2.refusals);
+            testCase.verifyEqual(r2.outcomes.unchanged, numel(r2.per_row), 'a re-run writes nothing');
+            testCase.verifyEqual(db.count(), n, 'no duplicates');
+            testCase.verifyEqual({r2.per_row.id}, {r1.per_row.id}, 'the same ids');
+            r3 = ndi.v2.batch(testCase.newDb('haley.sqlite'), rows, 'By', 'test');
+            testCase.assertTrue(r3.committed);
+            testCase.verifyEqual({r3.per_row.id}, {r1.per_row.id}, 'another database, the same ids');
+        end
+
         function testWriterImportPreviewsTheFixture(testCase)
             % the whole step over TestHaleyRecordings' synthetic source: list
             % the sessions and subjects, build the rows, preview them against
@@ -245,7 +337,12 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(result.counts.time_references, result.counts.timed, ...
                 'a time row for every timed relation at most (shared times are one row)');
             testCase.verifyEqual(result.counts.time_references > 0, result.counts.timed > 0);
-            testCase.verifyEmpty(result.waiting);
+            % stage 2 and stage 3's studies (writerImport 'Metadata', default
+            % true); what is not a row yet is listed, with its stage
+            testCase.verifyGreaterThan(result.counts.metadata_entities, 0, 'stage 2 was built');
+            testCase.verifyGreaterThan(result.counts.studies, 0, 'the studies were built');
+            testCase.verifyTrue(all(startsWith(result.waiting, {'stage 2: ', 'stage 3: '})), ...
+                strjoin(result.waiting, newline));
             txt = fileread(f);
             testCase.verifySubstring(txt, '## Denominators');
             testCase.verifySubstring(txt, '## Parts');
@@ -355,5 +452,34 @@ end
 function deleteIf(f)
 if isfile(f)
     delete(f);
+end
+end
+
+function spec = haleySpec()
+% the import's own spec (import_V2_spec.json), as import_V2 reads it
+spec = jsondecode(fileread(fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), ...
+    'import_V2_spec.json')));
+end
+
+function n = node(kind, handle)
+t = ndi.v2.vocabTerm(kind, handle);
+n = char(t.node);
+end
+
+function c = asCell(v)
+if isempty(v)
+    c = {};
+elseif iscell(v)
+    c = reshape(v, 1, []);
+else
+    c = num2cell(reshape(v, 1, []));
+end
+end
+
+function t = refusalText(r)
+t = '';
+for k = 1:numel(r.refusals)
+    x = r.refusals(k);
+    t = sprintf('%s\n%s row %d %s: %s', t, x.code, x.row, x.column, x.sentence);
 end
 end

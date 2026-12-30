@@ -1,5 +1,5 @@
 function [rows, out] = writerRows(sessions, S, options)
-%WRITERROWS Stages 3, 4, 6 and 7 (Haley) as rows of the v2 writer.
+%WRITERROWS Stages 2, 3, 4, 6 and 7 (Haley) as rows of the v2 writer.
 %
 %   [ROWS, OUT] = ndi.setup.conv.haley.writerRows(SESSIONS, S) turns the
 %   session table SESSIONS (ndi.setup.conv.haley.sessionList) and the
@@ -67,16 +67,51 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  to metres through the registry, [units convert through
 %                  the registry])
 %
-%   Not yet (VH-Lab/NDI-matlab#1463): the studies and the sessions'
-%   included_in, the acquisition,
-%   manipulations, observations, calculations, encounters, density and the
-%   dataset metadata (stages 2, 5, 8-13).
+%     stage 2      with 'Metadata', the dataset-level documents as
+%                  ndi.setup.V2.datasetMetadata builds them from the spec
+%                  ('Studies' "exclude", as import_V2's metadata stage runs
+%                  it), with a placeholder id, transcribed: each
+%                  dataset-level entity (the dataset, people,
+%                  organizations, funding, publications, software, products,
+%                  strains and their stock products) an entity row keyed by
+%                  dataset + local_identifier ([dataset-level entities are
+%                  keyed by dataset]); each relation among them (has author,
+%                  with its order and CRediT roles; affiliated with, funded
+%                  by, sold by, distributed as, ...) a relation row; each
+%                  assertion about them with one value entry a statement
+%                  row. A strain written here is what the stage 7 "instance
+%                  of" names (by its local_identifier), so the subjects get
+%                  real strain ids. Builder's choice: an entity
+%                  datasetMetadata builds with no local_identifier takes
+%                  its spec key, and the dataset entity
+%                  'DatasetLocalIdentifier' (the writer requires one on
+%                  every row, [every entity row has a local identifier])
+%     stage 3      with 'Metadata', the studies ('Studies' "only"), each
+%                  included_in the dataset or its parent study, and each
+%                  session included_in its study (SESSIONS' `study_key`,
+%                  as the session's record states it)
+%   What stage 2 and 3 build that the writer cannot take yet is listed in
+%   OUT.waiting, with the reason, and counted in counts.waiting_metadata
+%   (one per document not transcribed): a dataset-level instrument (a
+%   device: the writer keys a device by its owning session), its relations
+%   and assertions; the chemicals and formulations (the writer keys a
+%   standalone value by its value kind and canonical value alone, not by
+%   its product_id or ingredient_id) and their relations; an assertion
+%   whose value has several entries (a writer row's value cell holds one:
+%   the dataset's keywords and experimental approaches, most studies'
+%   factors); and the seeding suspensions (not built here).
+%
+%   Not yet (VH-Lab/NDI-matlab#1463): the acquisition, manipulations,
+%   observations, calculations, encounters and density (stages 5, 8-13).
 %
 %   Options:
 %     'Strains'          the spec's `strains` entries (as assertionDocuments)
 %     'StrainIds'        containers.Map, strain key -> the strain document's
-%                        id (stage 2); a strain with none gets the species
-%                        stated on the subject instead, as assertionDocuments
+%                        id (stage 2), for a strain this call does not write
+%                        (with 'Metadata' the spec's strains are rows, and
+%                        named by local_identifier); a strain with neither
+%                        gets the species stated on the subject instead,
+%                        as assertionDocuments
 %     'IncludeSessions'  default true: write the session entities too.
 %                        false when the sessions are already in the database
 %                        (written another way): the subjects' relations then
@@ -86,6 +121,10 @@ function [rows, out] = writerRows(sessions, S, options)
 %                        needs subjectList's stage 6 columns (cohort, plate,
 %                        folder, acclimation, deprivation, worms_placed)
 %     'Protocol'         the spec's `transfer_protocol` (relationDocuments)
+%     'Metadata'         the spec (jsondecode of import_V2_spec.json): builds
+%                        stage 2 and stage 3's studies (default [], none)
+%     'DatasetLocalIdentifier'  the dataset entity's local_identifier
+%                        (default 'dataset'; builder's choice)
 %
 %   OUT: counts (rows per kind), skipped (cellstr: a row not made, and why),
 %   waiting (cellstr: a row not made yet because a writer feature or a
@@ -105,11 +144,22 @@ arguments
     options.IncludeSessions (1,1) logical = true
     options.Recordings = []
     options.Protocol = struct()
+    options.Metadata = []
+    options.DatasetLocalIdentifier (1,:) char = ''
 end
 
 out = struct('counts', struct('sessions', 0, 'subjects', 0, 'participates_in', 0, ...
     'instance_of', 0, 'term', 0, 'logical', 0, 'length', 0, 'member_of', 0, 'contained_in', 0, ...
     'timed', 0, 'time_references', 0), 'skipped', {{}}, 'waiting', {{}}, 'parts', {cell(0, 2)});
+% stages 2 and 3 ('Metadata'): the dataset-level documents, the studies and
+% the sessions' included_in their study
+out.counts.metadata_entities = 0;
+out.counts.metadata_relations = 0;
+out.counts.metadata_statements = 0;
+out.counts.studies = 0;
+out.counts.study_included_in = 0;
+out.counts.session_included_in = 0;
+out.counts.waiting_metadata = 0;
 known = sessions.local_identifier;
 inSession = ismember(S.session, known);
 for k = find(~inSession)'
@@ -119,6 +169,7 @@ end
 S = S(inSession, :);
 
 strains = containers.Map();
+strainLocal = containers.Map();   % strain key -> local_identifier of its row (stage 2)
 list = options.Strains;
 if isstruct(list), list = num2cell(list); end
 for k = 1:numel(list)
@@ -199,6 +250,17 @@ if istable(options.Recordings)
     transcribeRelations();
 end
 
+% ---- stage 2 and stage 3's studies (datasetMetadata, transcribed) -----------
+% datasetMetadata holds the stage's rules (which entities, statements and
+% relations the spec gives); it is run here with a placeholder session id,
+% as import_V2 runs it ('Studies' "exclude" for stage 2, "only" for stage
+% 3's studies), and its documents are transcribed into rows, each entity
+% named by its local_identifier, so nothing is re-derived. A document the
+% writer cannot take yet is listed in OUT.waiting, with the reason.
+if isstruct(options.Metadata) && isscalar(options.Metadata)
+    transcribeMetadata();
+end
+
 % ---- stage 7: assertions (assertionDocuments, transcribed) ------------------
 dayReason = containers.Map();
 for k = 1:height(sessions)
@@ -218,7 +280,7 @@ plateKind = struct('assay_plate', 'assay plate', 'acclimation_plate', 'acclimati
     'food_deprivation_plate', 'food deprivation plate', 'plate', 'petri dish');
 termRows = containers.Map();      % variable node -> {variable, part}
 strainPart = newPart(ndi.v2.writer.kindSpec('relation', ndi.v2.vocabTerm('relation', 'instance_of')), ...
-    {'@row', 'child', 'child_session', 'parent_id', 'distributive'});
+    {'@row', 'child', 'child_session', 'parent_id', 'parent', 'parent_session', 'distributive'});
 logicalPart = newPart(ndi.v2.writer.kindSpec('statement', 'assertion', 'logical'), ...
     {'@row', 'entity', 'entity_session', 'variable.node', 'variable.name', 'notes'});
 % the logical value cell's `logical` is declared a list (mustBeScalar
@@ -375,6 +437,336 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
         end
     end
 
+    function transcribeMetadata()
+        % stage 2 (datasetMetadata, 'Studies' "exclude") and stage 3's
+        % studies ('Studies' "only"), as import_V2 builds them, run with a
+        % placeholder id and transcribed; then each session's included_in
+        % its study (sessionList's `study_key`), as the session's record
+        % states it (ndi.setup.V2 sessionRecord). Variables are prefixed `m`:
+        % a nested function shares every name its parent uses.
+        mIn = options.Metadata;
+        mPh = did.ido.unique_id();
+        mMeta = ndi.setup.V2.datasetMetadata(mIn, mPh, 'DatasetId', mPh, 'Studies', "exclude");
+        mStudy = ndi.setup.V2.datasetMetadata(mIn, mPh, 'DatasetId', mPh, 'Studies', "only");
+        mDocs = [reshape(mMeta.documents, 1, []), reshape(mStudy.documents, 1, [])];
+        mFirstStudyDoc = numel(mMeta.documents) + 1;
+        mKeyOf = containers.Map();     % placeholder id -> spec key
+        for mMap = {mMeta.ids, mStudy.ids}
+            mKs = mMap{1}.keys;
+            for mi = 1:numel(mKs)
+                mV = mMap{1}(mKs{mi});
+                if ~isempty(mV)
+                    mKeyOf(mV) = mKs{mi};
+                end
+            end
+        end
+        % Builder's choice: the writer requires a local_identifier on every
+        % entity row ([every entity row has a local identifier]); a
+        % dataset-level entity datasetMetadata builds without one takes its
+        % spec key (the spec's "local key"), and the dataset entity, which
+        % has none, 'DatasetLocalIdentifier' (default 'dataset')
+        mDatasetLocal = options.DatasetLocalIdentifier;
+        if isempty(mDatasetLocal)
+            mDatasetLocal = 'dataset';
+        end
+        mLocal = containers.Map();     % placeholder id -> local_identifier of its row
+        mWait = containers.Map();      % placeholder id -> why it is not a row
+        mStudies = containers.Map();   % study key -> local_identifier
+        mIsStudy = containers.Map();   % placeholder id of a study -> true
+        mEntitySpecs = containers.Map();
+        mStatementSpecs = containers.Map();
+        mParts = containers.Map();     % part key -> struct kind, label, part, sheet
+        mOrder = {};
+        mGlobal = ndi.v2.fieldName('global_identifier');
+        mStrainNode = ndi.v2.vocabTerm('entity_type', 'strain');
+        mStudyNode = ndi.v2.vocabTerm('entity_type', 'study');
+        mIncluded = ndi.v2.vocabTerm('relation', 'included_in');
+        mIncluded = struct('node', char(mIncluded.node), 'name', char(mIncluded.name));
+        mRelCols = {'@row', 'child', 'child_session', 'parent', 'parent_session', 'order', 'distributive'};
+
+        % ---- the entities first: every edge names one by its local_identifier
+        for mi = 1:numel(mDocs)
+            mq = ndi.v2.props(mDocs{mi});
+            if ~strcmp(char(mq.document_class.class_name), 'entity')
+                continue;
+            end
+            mId = ndi.document.idOf(mq);
+            mType = ndi.v2.blockOf(mq, 'entity', 'type', []);
+            mType = struct('node', char(mType.node), 'name', char(mType.name));
+            if ~isKey(mEntitySpecs, mType.node)
+                mEntitySpecs(mType.node) = ndi.v2.writer.kindSpec('entity', mType);
+            end
+            mEs = mEntitySpecs(mType.node);
+            mKey = keyText(mId);
+            if ~mEs.datasetKeyed
+                waitOn(mi, mId, sprintf(['%s %s: the writer keys a %s by its owning session ' ...
+                    '(its `session` column), and this one is dataset-level: no session owns it'], ...
+                    mType.name, mKey, mType.name));
+                continue;
+            end
+            if ~isempty(ndi.v2.edgeIds(mq, 'time_reference_id'))
+                error('ndi:setup:conv:haley:metadataShape', ...
+                    '%s %s: a dataset-level entity with a time is not what stage 2 builds.', mType.name, mKey);
+            end
+            mLi = char(ndi.v2.blockOf(mq, 'entity', 'local_identifier', ''));
+            if isempty(mLi)
+                mLi = mKey;
+            end
+            mLocal(mId) = mLi;
+            if strcmp(mType.node, char(mStrainNode.node))
+                strainLocal(mKeyOf(mId)) = mLi;
+            end
+            if strcmp(mType.node, char(mStudyNode.node))
+                mStudies(mKeyOf(mId)) = mLi;
+                mIsStudy(mId) = true;
+                out.counts.studies = out.counts.studies + 1;
+            end
+            if ~any(strcmp({mEs.lists.name}, mGlobal))
+                error('ndi:setup:conv:haley:metadataColumn', ...
+                    'The writer''s %s rows have no list sheet %s.', mType.name, mGlobal);
+            end
+            mE = partOf(['E|' mType.node], 'E', mType.name, mEs, ...
+                {'@row', 'local_identifier', 'name', 'notes'}, mGlobal, {'@row', '@index', 'value'});
+            mE.part = addRow(mE.part, {mLi, mLi, char(ndi.v2.blockOf(mq, 'entity', 'name', '')), ...
+                char(ndi.v2.blockOf(mq, 'entity', 'notes', ''))});
+            mG = ndi.v2.blockOf(mq, 'entity', mGlobal, {});
+            if ischar(mG) || isstring(mG)
+                mG = cellstr(mG);
+            end
+            for mj = 1:numel(mG)
+                mE.sheet = addSheetRow(mE.sheet, {mLi, mj, char(mG{mj})});
+            end
+            mParts(['E|' mType.node]) = mE;
+            out.counts.metadata_entities = out.counts.metadata_entities + 1;
+        end
+
+        % ---- then their relations and statements; a value document waits
+        for mi = 1:numel(mDocs)
+            mq = ndi.v2.props(mDocs{mi});
+            mClass = char(mq.document_class.class_name);
+            mId = ndi.document.idOf(mq);
+            mChain = ndi.v2.classChain(mq);
+            if strcmp(mClass, 'entity')
+                continue;
+            elseif strcmp(mClass, 'directed_relation')
+                mChild = oneEdge(mq, 'child_id');
+                mParent = oneEdge(mq, 'parent_id');
+                mRel = ndi.v2.blockOf(mq, 'directed_relation', 'relation');
+                mRel = struct('node', char(mRel.node), 'name', char(mRel.name));
+                mLabel = sprintf('%s %s %s', endText(mChild), mRel.name, endText(mParent));
+                if ~isKey(mLocal, mChild) || ~isKey(mLocal, mParent)
+                    mWhy = 'an end is not a row';
+                    for mEnd = {mChild, mParent}
+                        if isKey(mWait, mEnd{1})
+                            mWhy = ['it waits with ' endText(mEnd{1})];
+                        end
+                    end
+                    waitOn(mi, mId, sprintf('relation %s: %s', mLabel, mWhy));
+                    continue;
+                end
+                if ~isempty(ndi.v2.edgeIds(mq, 'time_reference_id')) || ...
+                        ~isBlankList(ndi.v2.blockOf(mq, 'directed_relation', 'conditions', []))
+                    error('ndi:setup:conv:haley:metadataShape', ...
+                        '%s: a dataset-level relation with a time or conditions is not what stage 2 builds.', mLabel);
+                end
+                mOrd = ndi.v2.blockOf(mq, 'directed_relation', 'order', []);
+                if ~(isnumeric(mOrd) && isscalar(mOrd) && mOrd >= 0)
+                    mOrd = '';   % -1 (the blank): unordered
+                end
+                mDist = ndi.v2.blockOf(mq, 'directed_relation', 'distributive', false);
+                if isempty(mDist), mDist = false; end
+                mR = partOf(['R|' mRel.node], 'R', mRel.name, [], mRelCols, 'roles', ...
+                    {'@row', '@index', 'node', 'name'}, mRel);
+                mR.part = addRow(mR.part, {mLabel, mLocal(mChild), '', mLocal(mParent), '', ...
+                    mOrd, flag(logical(mDist))});
+                mRoles = ndi.v2.blockOf(mq, 'directed_relation', 'roles', []);
+                if isstruct(mRoles)
+                    for mj = 1:numel(mRoles)
+                        mR.sheet = addSheetRow(mR.sheet, {mLabel, mj, char(mRoles(mj).node), ...
+                            char(mRoles(mj).name)});
+                    end
+                end
+                mParts(['R|' mRel.node]) = mR;
+                out.counts.metadata_relations = out.counts.metadata_relations + 1;
+                if isKey(mIsStudy, mChild)
+                    out.counts.study_included_in = out.counts.study_included_in + 1;
+                end
+            elseif any(strcmp(mChain, 'statement'))
+                mEnt = oneEdge(mq, 'entity_id');
+                mVar = ndi.v2.blockOf(mq, 'statement', 'variable');
+                mVar = struct('node', char(mVar.node), 'name', char(mVar.name));
+                mLabel = sprintf('%s: %s', endText(mEnt), mVar.name);
+                if isKey(mWait, mEnt)
+                    waitOn(mi, mId, sprintf('statement %s: it waits with %s', mLabel, endText(mEnt)));
+                    continue;
+                end
+                if ~isKey(mLocal, mEnt)
+                    error('ndi:setup:conv:haley:metadataEdge', ...
+                        '%s: its entity is not one of the documents datasetMetadata built.', mLabel);
+                end
+                if ~isempty(ndi.v2.edgeIds(mq, 'value_id')) || ...
+                        ~isBlankList(ndi.v2.blockOf(mq, 'statement', 'conditions', []))
+                    error('ndi:setup:conv:haley:metadataShape', ...
+                        '%s: a statement with a value link or conditions is not what stage 2 builds.', mLabel);
+                end
+                mVk = setdiff(mChain, {mClass, 'statement', 'document', 'value', 'data', 'interaction', ...
+                    'assertion', 'observation', 'manipulation', 'calculation'}, 'stable');
+                if numel(mVk) ~= 1
+                    error('ndi:setup:conv:haley:metadataShape', ...
+                        '%s: expected one value kind, found %d (%s).', mLabel, numel(mVk), strjoin(mVk, ', '));
+                end
+                mSk = [mClass '|' mVk{1} '|' mVar.node];
+                if ~isKey(mStatementSpecs, mSk)
+                    mStatementSpecs(mSk) = ndi.v2.writer.kindSpec('statement', mClass, mVk{1}, ...
+                        'Variable', mVar);
+                end
+                mSs = mStatementSpecs(mSk);
+                mOwner = mSs.valueCellKind;
+                if isempty(mOwner), mOwner = mVk{1}; end
+                mCell = ndi.v2.blockOf(mq, mOwner, mSs.valueCell, []);
+                if iscell(mCell)
+                    mN = numel(mCell);
+                    if mN == 1, mCell = mCell{1}; end
+                else
+                    mN = numel(mCell);
+                end
+                if mN > 1
+                    waitOn(mi, mId, sprintf(['statement %s: its value has %d entries, and a ' ...
+                        'writer row''s value cell holds one'], mLabel, mN));
+                    continue;
+                end
+                [mPaths, mVals] = valueLeaves(mCell, mSs.valueCell);
+                if isempty(mPaths)
+                    error('ndi:setup:conv:haley:metadataShape', '%s: its value is empty.', mLabel);
+                end
+                [mPaths, mo] = sort(mPaths);
+                mVals = mVals(mo);
+                mMissing = setdiff(mPaths, {mSs.main.path});
+                if ~isempty(mMissing)
+                    error('ndi:setup:conv:haley:metadataColumn', ...
+                        '%s: the writer''s row has no column %s.', mLabel, strjoin(mMissing, ', '));
+                end
+                mDist = ndi.v2.blockOf(mq, 'statement', 'distributive', false);
+                if isempty(mDist), mDist = false; end
+                mT = partOf(['T|' mSk '|' strjoin(mPaths, ',')], 'T', ...
+                    sprintf('%s %s: %s', mClass, mVk{1}, mVar.name), mSs, ...
+                    [{'@row', 'entity', 'entity_session'}, mPaths, {'distributive', 'notes', 'name'}], ...
+                    '', {});
+                mT.part = addRow(mT.part, [{mLabel, mLocal(mEnt), ''}, mVals, {flag(logical(mDist)), ...
+                    char(ndi.v2.blockOf(mq, 'statement', 'notes', '')), ...
+                    char(ndi.v2.blockOf(mq, 'statement', 'name', ''))}]);
+                mParts(['T|' mSk '|' strjoin(mPaths, ',')]) = mT;
+                out.counts.metadata_statements = out.counts.metadata_statements + 1;
+            elseif any(strcmp(mChain, 'value'))
+                % a chemical or a formulation (Haley decision #56): the
+                % writer's standalone value is keyed by its value kind and
+                % canonical value alone (VH-Lab/NDI-matlab#1506, builder's
+                % choice), not by its product_id or ingredient_id, so two
+                % chemicals that differ only by product (sodium chloride from
+                % Fisher and sodium chloride) would be one document
+                waitOn(mi, mId, sprintf(['%s %s: the writer keys a standalone value by its value ' ...
+                    'kind and canonical value alone, not by its product_id or ingredient_id'], ...
+                    mClass, keyText(mId)));
+            else
+                error('ndi:setup:conv:haley:metadataShape', ...
+                    'datasetMetadata built a %s, which stage 2 does not transcribe.', mClass);
+            end
+        end
+
+        % ---- each session included_in its study (stage 3) --------------------
+        if ismember('study_key', sessions.Properties.VariableNames)
+            for mi = 1:height(sessions)
+                mSk = textOf(sessions, 'study_key', mi);
+                if isempty(mSk)
+                    continue;
+                end
+                mSes = sessions.local_identifier{mi};
+                if ~isKey(mStudies, mSk)
+                    out.skipped{end+1} = sprintf('%s: its study %s is not in the spec; not included in one', ...
+                        mSes, mSk);
+                    continue;
+                end
+                mR = partOf(['R|' mIncluded.node], 'R', mIncluded.name, [], mRelCols, 'roles', ...
+                    {'@row', '@index', 'node', 'name'}, mIncluded);
+                mR.part = addRow(mR.part, {sprintf('%s %s %s', mSes, mIncluded.name, mStudies(mSk)), ...
+                    mSes, '', mStudies(mSk), '', '', ''});
+                mParts(['R|' mIncluded.node]) = mR;
+                out.counts.session_included_in = out.counts.session_included_in + 1;
+            end
+        end
+        if isfield(mIn, 'seeding')
+            out.waiting{end+1} = ['stage 2: the seeding suspensions (seedingSuspensions, ' ...
+                'seedingDocuments) are not rows: they read the source tables, their solutions ' ...
+                'are material entities, which the writer keys by an owning session, and their ' ...
+                'plans are formulations (above)'];
+        end
+
+        for mi = 1:numel(mOrder)
+            mx = mParts(mOrder{mi});
+            if ~isempty(mx.sheet) && ~isempty(mx.sheet.cells)
+                mx.part.sheets = mx.sheet;
+            end
+            switch mx.kind
+                case 'E'
+                    E = addPart(E, mx.label, mx.part);
+                case 'R'
+                    R = addPart(R, mx.label, mx.part);
+                case 'T'
+                    T = addPart(T, mx.label, mx.part);
+            end
+        end
+
+        function mPartOut = partOf(key, kind, label, kspec, columns, sheetName, sheetColumns, relation)
+            % the part KEY (made on first use): entity, relation or
+            % statement rows, with its one list sheet (none when '')
+            if isKey(mParts, key)
+                mPartOut = mParts(key);
+                return;
+            end
+            if isempty(kspec)
+                kspec = ndi.v2.writer.kindSpec('relation', relation);
+            end
+            mSh = [];
+            if ~isempty(sheetName)
+                mSh = newSheet(sheetName, sheetColumns);
+            end
+            mPartOut = struct('kind', kind, 'label', label, 'part', newPart(kspec, columns), 'sheet', mSh);
+            mOrder{end+1} = key;
+        end
+
+        function waitOn(index, docId, why)
+            stage = 'stage 2';
+            if index >= mFirstStudyDoc
+                stage = 'stage 3';
+            end
+            mWait(docId) = why;
+            out.waiting{end+1} = [stage ': ' why];
+            out.counts.waiting_metadata = out.counts.waiting_metadata + 1;
+        end
+
+        function mTxt = keyText(docId)
+            % the spec key datasetMetadata built DOCID from
+            if ~isKey(mKeyOf, docId)
+                error('ndi:setup:conv:haley:metadataKey', ...
+                    'A document datasetMetadata built (%s) has no spec key.', docId);
+            end
+            mTxt = mKeyOf(docId);
+            if strcmp(mTxt, '#dataset')
+                mTxt = mDatasetLocal;
+            end
+        end
+
+        function mTxt = endText(docId)
+            if isKey(mLocal, docId)
+                mTxt = mLocal(docId);
+            elseif isKey(mKeyOf, docId)
+                mTxt = keyText(docId);
+            else
+                mTxt = docId;
+            end
+        end
+    end
+
     function rowLabel = timeRow(q, relationLabel)
         % the label of the time_references row for the builder's time Q
         % (made on first use): its `value` transcribed leaf by leaf, as the
@@ -434,11 +826,19 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
             return;
         end
         st = strains(strainKey);
-        if isKey(options.StrainIds, strainKey)
+        if isKey(strainLocal, strainKey) || isKey(options.StrainIds, strainKey)
             % the subject is an instance of its strain; the species is the
-            % strain's (decision #112, T17), not repeated here
-            strainPart = addRow(strainPart, {[id ' instance of ' strainKey], id, scopeOf(id), ...
-                options.StrainIds(strainKey), flag(distributive)});
+            % strain's (decision #112, T17), not repeated here. A strain
+            % written by this call (stage 2) is named by its
+            % local_identifier, so the writer finds its id; else by the id
+            % 'StrainIds' gives
+            if isKey(strainLocal, strainKey)
+                strainEnd = {'', strainLocal(strainKey), ''};
+            else
+                strainEnd = {options.StrainIds(strainKey), '', ''};
+            end
+            strainPart = addRow(strainPart, [{[id ' instance of ' strainKey], id, scopeOf(id)}, ...
+                strainEnd, {flag(distributive)}]);
         else
             out.skipped{end+1} = sprintf('%s: no strain entity for %s; no strain recorded', ...
                 id, strainKey);
@@ -609,4 +1009,41 @@ if numel(ids) ~= 1
     error('ndi:setup:conv:haley:edge', 'Expected one %s edge, found %d.', name, numel(ids));
 end
 id = ids{1};
+end
+
+function [paths, values] = valueLeaves(v, prefix)
+% the leaves of a value cell entry V as dotted PATHS under PREFIX and their
+% cell VALUES (text as text, a logical as 'true' / 'false', a number as
+% itself); empty leaves are left out. A leaf that is not one value is an
+% error, not dropped.
+paths = {};
+values = {};
+if isstruct(v) && isscalar(v)
+    f = fieldnames(v);
+    for k = 1:numel(f)
+        [p, x] = valueLeaves(v.(f{k}), [prefix '.' f{k}]);
+        paths = [paths, p]; %#ok<AGROW>
+        values = [values, x]; %#ok<AGROW>
+    end
+    return;
+end
+if isEmptyLeaf(v)
+    return;
+end
+if isstring(v), v = char(v); end
+if islogical(v) && isscalar(v)
+    x = 'false';
+    if v, x = 'true'; end
+elseif ischar(v) || (isnumeric(v) && isscalar(v))
+    x = v;
+else
+    error('ndi:setup:conv:haley:valueShape', 'The value leaf %s is not one value.', prefix);
+end
+paths = {prefix};
+values = {x};
+end
+
+function tf = isBlankList(v)
+% no entries: empty, or one entry with no fields
+tf = isempty(v) || (isstruct(v) && isscalar(v) && isempty(fieldnames(v)));
 end
