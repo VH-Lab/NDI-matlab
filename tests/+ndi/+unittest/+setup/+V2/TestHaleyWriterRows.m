@@ -80,7 +80,11 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifyEqual(column(sx, 'term.node'), {'PATO:0001340'});
             lg = partWith(rows.statements, 'valueKind', 'logical');
             testCase.verifyEqual(column(lg, 'variable.node'), {'EMPTY:0000314'; 'NCIT:C91063'});
-            testCase.verifyEqual(column(lg, 'logical.logical'), {'false'; 'false'});
+            % the logical cell is a list in the schema (a series): its one
+            % entry goes on the list sheet logical.logical
+            testCase.verifyEqual(lg.sheets.name, 'logical.logical');
+            testCase.verifyEqual(lg.sheets.cells(:, 1), column(lg, '@row'));
+            testCase.verifyEqual(lg.sheets.cells(:, 3), {'false'; 'false'});
             testCase.verifyEqual(column(lg, 'notes'), {'no contrast video'; 'Prepared but not filmed: no video.'}, ...
                 'the exclusion carries its day''s note (decision #73)');
             ln = partWith(rows.statements, 'valueKind', 'length');
@@ -220,7 +224,7 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
             f = fullfile(root, 'out', 'preview.md');
             result = ndi.setup.conv.haley.writerImport(root, 'Sessions', "concentration_0001", ...
-                'ReportFile', f, 'OutputRoot', fullfile(root, 'haley_V2'));
+                'ReportFile', f, 'OutputRoot', fullfile(root, 'haley_V2'), 'ReadVideos', false);
             testCase.verifyTrue(isfile(f));
             testCase.verifyFalse(result.report.committed);
             testCase.verifyEqual(result.counts.subjects, height(result.subjects));
@@ -232,6 +236,16 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
                 'the denominator: every row previewed');
             testCase.verifyFalse(isfolder(fullfile(root, 'haley_V2', 'concentration')), ...
                 'no session folder is written');
+            % stage 6 (VH-Lab/NDI-matlab#1463): the recordings were listed, and
+            % every relation relationDocuments builds is a row, with its time
+            % when it has one
+            testCase.verifyGreaterThan(height(result.recordings), 0);
+            testCase.verifyGreaterThan(result.counts.member_of + result.counts.contained_in, 0, ...
+                'stage 6 was built');
+            testCase.verifyLessThanOrEqual(result.counts.time_references, result.counts.timed, ...
+                'a time row for every timed relation at most (shared times are one row)');
+            testCase.verifyEqual(result.counts.time_references > 0, result.counts.timed > 0);
+            testCase.verifyEmpty(result.waiting);
             txt = fileread(f);
             testCase.verifySubstring(txt, '## Denominators');
             testCase.verifySubstring(txt, '## Parts');
@@ -243,7 +257,8 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.addTeardown(@() rmdir(root, 's'));
             ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
             testCase.verifyError(@() ndi.setup.conv.haley.writerImport(root, 'Preview', false, ...
-                'Sessions', "concentration_0001", 'ReportFile', fullfile(root, 'p.md')), ...
+                'Sessions', "concentration_0001", 'ReportFile', fullfile(root, 'p.md'), ...
+                'ReadVideos', false), ...
                 'ndi:setup:conv:haley:noWhere');
         end
     end
