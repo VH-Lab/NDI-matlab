@@ -156,8 +156,10 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             % e4 has an ingestion_manifest (the shape migration writes
             % today) and also a body: it is read from the manifest, as
             % before. e1 has no manifest: it is read from its bodies.
-            testCase.assumeTrue(did2.schema.cache.shared().hasClass('ingestion_manifest'), ...
-                'the loaded v2 schema has no ingestion_manifest (retired): nothing to read');
+            % The manifest is written in the shape an already-migrated
+            % database holds it (oldShapeManifest), not built, so the test
+            % runs whether or not the loaded schema still has the class
+            % (did-schema#704 moves it to retiring/).
             m = testCase.heldEpoch('e4', {'z_e4.dat'});
             m.manifestPaths = {'/original/place/e4/m_e4.dat'};
             S = testCase.write({testCase.heldEpoch('e1', {'a_e1.txt', 'b_e1.dat'}), m});
@@ -668,6 +670,32 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                 'files', {{['epochid://' lid]}}, 'epochprobemap', probemapText);
         end
 
+        function m = oldShapeManifest(testCase, epochDocId, paths)
+            % an `ingestion_manifest` in the flat shape migration wrote it
+            % (did2.build.document on the schema before did-schema#704
+            % retired the class), as an already-migrated database holds it:
+            % the envelope, the root `document` fields, its two edges (the
+            % rig's device and the epoch entity) and `file_paths`. It is
+            % written here rather than built, so it does not need the class
+            % in the loaded schema set; NDI's readers (ndi.vintage.
+            % ingestedEpochs, ndi.vintage.manifestFiles) still read it.
+            dt = datetime('now', 'TimeZone', 'UTC');
+            dt.Format = 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z''';
+            m = struct();
+            m.document_class = struct( ...
+                'class_name',     'ingestion_manifest', ...
+                'class_version',  '2.0.0', ...
+                'superclasses',   struct('class_name', 'document', 'class_version', '1.0.0'), ...
+                'schema_version', did2.schema.v2Stamp());
+            m.depends_on = struct( ...
+                'name',        {'acquisition_system_id', 'epoch_id'}, ...
+                'document_id', {testCase.DeviceId, epochDocId});
+            m.id = char(ndi.ido.unique_id());
+            m.document_creation_timestamp = char(string(dt));
+            m.version = 1;
+            m.file_paths = reshape(paths, 1, []);
+        end
+
         function nav = navigator(testCase, S)
             nav = ndi.file.navigator.stems(S, testCase.Patterns, ...
                 'ndi.epoch.epochprobemap_daqsystem', '').withDevice(testCase.DeviceId);
@@ -729,10 +757,7 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                     end
                 end
                 if ~isempty(sp.manifestPaths)
-                    docs{end+1} = did2.build.document('ingestion_manifest', ...
-                        struct(ndi.v2.flatFieldName('ingestion_manifest', 'file_paths'), {sp.manifestPaths}), ...
-                        'Edges', struct('epoch_id', epochDocId, 'acquisition_system_id', testCase.DeviceId), ...
-                        O{:}); %#ok<AGROW>
+                    docs{end+1} = testCase.oldShapeManifest(epochDocId, sp.manifestPaths); %#ok<AGROW>
                 end
                 if ~isempty(sp.v1ProbeMap)
                     docs{end+1} = testCase.keptV1Ingested(sp.lid, sp.v1ProbeMap); %#ok<AGROW>
