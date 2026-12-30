@@ -50,7 +50,11 @@ function [report, writes] = plan(parts, ctx, opts)
 %   clock_alignment rows
 %   last (their times and their device alignment, a directed relation, may
 %   be rows of the same call) ([the writer's further kinds], Jess Haley,
-%   2026-12-27; VH-Lab/NDI-matlab#1506).
+%   2026-12-27; VH-Lab/NDI-matlab#1506). Among the other rows, a row that
+%   names by id a document a later row of the call writes (a p-value's
+%   calculation naming the statements it compares: [a value carries its
+%   statistics], VH-Lab/NDI-matlab#1500) is planned after that row,
+%   whatever the part order; every other row keeps its place.
 %
 %   CTX is a struct of function handles and values (ndi.v2.writer.context
 %   makes it from a dataset or session):
@@ -230,11 +234,19 @@ order = [rowsWhere(st, @(r) isEntity(st, r) && ~needsSession(st, r)), ...
          rowsWhere(st, @(r) isTimeRow(st, r)), ...
          rowsWhere(st, @(r) isKind(st, r, {'method'})), ...
          rowsWhere(st, @(r) isKind(st, r, {'coordinate_system'})), ...
-         rowsWhere(st, @(r) isKind(st, r, {'value'})), ...
-         rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r) ...
-             && ~isKind(st, r, {'method', 'coordinate_system', 'value', 'clock_alignment'})), ...
-         rowsWhere(st, @(r) isKind(st, r, {'clock_alignment'}))];
+         rowsWhere(st, @(r) isKind(st, r, {'value'}))];
 for i = order
+    st = planRow(st, i);
+end
+% the statements and relations, in the order given, but a row naming by id
+% a document no row planned so far writes and the store does not hold (a
+% p-value's calculation naming the statements it compares, given in a later
+% part: [a value carries its statistics], "A test result (a p-value) is ...
+% its own `calculation`, inputs = the statements compared";
+% VH-Lab/NDI-matlab#1500) waits until the rows it names are planned
+st = planInDependencyOrder(st, rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r) ...
+    && ~isKind(st, r, {'method', 'coordinate_system', 'value', 'clock_alignment'})));
+for i = rowsWhere(st, @(r) isKind(st, r, {'clock_alignment'}))
     st = planRow(st, i);
 end
 % the `session` (or `epoch`) column writes the participation that places a
@@ -348,6 +360,81 @@ r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
     'changed', struct('path', {}, 'old', {}, 'new', {}), ...
     'dependents', {{}}, 'extra', {{}}, 'fields', [], 'unit', '', 'unitLocal', '', 'placedBy', '');
+end
+
+function st = planInDependencyOrder(st, rows)
+% plan ROWS in their order, except that a row whose edge columns name by id
+% a document that is neither a row planned so far nor stored waits: each
+% pass plans the waiting rows whose ids are now known, in their order, and
+% the rows still waiting when a pass plans none are planned last, in their
+% order (each is then refused for the id it names, as before). A row that
+% names only known ids keeps its place, so a call whose rows already come in
+% order plans exactly as it did.
+known = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+waiting = [];
+for i = rows
+    if idsKnown(st, i, known)
+        st = planRow(st, i);
+    else
+        waiting(end+1) = i; %#ok<AGROW>
+    end
+end
+while ~isempty(waiting)
+    still = [];
+    for i = waiting
+        if idsKnown(st, i, known)
+            st = planRow(st, i);
+        else
+            still(end+1) = i; %#ok<AGROW>
+        end
+    end
+    if numel(still) == numel(waiting)
+        for i = still
+            st = planRow(st, i);
+        end
+        return;
+    end
+    waiting = still;
+end
+end
+
+function tf = idsKnown(st, i, known)
+% every id row I's edge columns give (main sheet and the edge's list sheet)
+% is a row planned so far or a stored document (KNOWN caches the stored ones)
+tf = true;
+spec = st.parts(st.R(i).part).spec;
+cols = spec.main(strcmp({spec.main.role}, 'edge'));
+for k = 1:numel(cols)
+    ids = {};
+    if isKey(st.R(i).vals, cols(k).path)
+        ids{end+1} = st.R(i).vals(cols(k).path); %#ok<AGROW>
+    end
+    if cols(k).multiple && isKey(st.R(i).lists, cols(k).edge)
+        L = st.R(i).lists(cols(k).edge);
+        for e = 1:numel(L)
+            if isKey(L(e).vals, cols(k).path)
+                ids{end+1} = L(e).vals(cols(k).path); %#ok<AGROW>
+            end
+        end
+    end
+    for e = 1:numel(ids)
+        id = ids{e};
+        if ~ischar(id) && ~isstring(id)
+            continue;
+        end
+        id = strtrim(char(id));
+        if isempty(id) || isKey(st.idIndex, id)
+            continue;
+        end
+        if ~isKey(known, id)
+            known(id) = ~isempty(st.ctx.get(id));   % a handle: the cache is shared
+        end
+        if ~known(id)
+            tf = false;
+            return;
+        end
+    end
+end
 end
 
 function idx = rowsWhere(st, f)
@@ -522,12 +609,36 @@ for r = 1:n
     end
     st = rowType(st, i);
 end
-% list sheets: entries grouped under the main row their @row names
+% list sheets: entries grouped under the main row their @row names; a list
+% inside a list entry (a fit coefficient's statistics) after the sheet it
+% is inside, whose rows its @row counts
+depth = zeros(1, numel(sheets));
 for s = 1:numel(sheets)
+    depth(s) = listDepth(spec, sheets(s).name);
+end
+[~, o] = sort(depth);
+owners = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for s = o
     if strcmp(sheets(s).name, 'main')
         continue;
     end
-    st = parseList(st, p, sheets(s), first:numel(st.R));
+    [st, owners] = parseList(st, p, sheets(s), first:numel(st.R), owners);
+end
+end
+
+function d = listDepth(spec, name)
+% 0 for the main sheet; 1 for a list of the main row and for a sheet the
+% template does not declare (so those keep the order given), 2 for a list
+% inside a list entry, ...
+d = 0;
+while ~strcmp(name, 'main') && d <= numel(spec.lists)
+    li = find(strcmp({spec.lists.name}, name), 1);
+    if isempty(li)
+        d = max(d, 1);
+        return;
+    end
+    d = d + 1;
+    name = spec.lists(li).parent;
 end
 end
 
@@ -587,21 +698,34 @@ for k = 1:numel(spec.fixed)
 end
 end
 
-function st = parseList(st, p, sh, rowIdx)
+function [st, owners] = parseList(st, p, sh, rowIdx, owners)
+% one list sheet's entries, each under the main row its @row names. A list
+% inside a list entry (a fit coefficient's statistics: [a value carries its
+% statistics], "Fit coefficients take the same `statistics`";
+% VH-Lab/NDI-matlab#1500) is a sheet whose @row is the number of a row of
+% the sheet it is inside, counted from 1 (did-schema
+% docs/plans/did_v2_writer_spec.md section 9.3: "A list inside a list entry
+% (rare) gets its own sheet with `@row` pointing at the outer sheet's
+% row"); its @index is its position in that entry's list. OWNERS maps a
+% sheet's name to the owner of each of its rows: the main row and the
+% entry's path (the @index of each list entry it is inside, then its own).
 spec = st.parts(p).spec;
 li = find(strcmp({spec.lists.name}, sh.name), 1);
 n = size(sh.cells, 1);
 st.sheetRows(end+1) = struct('part', st.parts(p).label, 'sheet', sh.name, 'rows', n);
+own = struct('row', num2cell(zeros(1, n)), 'path', {[]});
+owners(sh.name) = own;
 if isempty(li)
     st = refuse(st, 0, sh.name, '', '', 'unknown sheet', ...
         sprintf('Part "%s" has a sheet "%s" its template does not declare.', st.parts(p).label, sh.name));
     return;
 end
-if ~strcmp(spec.lists(li).parent, 'main')
-    % a list inside a list entry (covariates.along): its @row counts the
-    % outer sheet's rows; this slice of the writer does not read it yet
-    st = refuse(st, 0, sh.name, '', '', 'not built', sprintf(['Sheet "%s" is a list inside ' ...
-        'a list entry; this version of the writer does not read such sheets yet.'], sh.name));
+parent = spec.lists(li).parent;
+nested = ~strcmp(parent, 'main');
+if nested && ~isKey(owners, parent)
+    st = refuse(st, 0, sh.name, '@row', '', 'unresolved', sprintf(['Sheet "%s" is a list inside ' ...
+        'the entries of sheet "%s", which this part does not give: its @row counts that ' ...
+        'sheet''s rows.'], sh.name, parent));
     return;
 end
 cols = spec.lists(li).columns;
@@ -620,7 +744,27 @@ for q = 1:n
         lab = sprintf('%d', lab);
     end
     lab = strtrim(char(lab));
-    hit = rowIdx(strcmp(labels, lab));
+    outer = [];
+    if nested
+        % the outer sheet's row this entry is inside
+        up = owners(parent);
+        r = str2double(lab);
+        if isempty(regexp(lab, '^\d+$', 'once')) || r < 1 || r > numel(up)
+            st = refuse(st, 0, sh.name, '@row', lab, 'unresolved', sprintf(['Sheet "%s" row %d ' ...
+                'names @row "%s"; in a list inside a list entry @row is the number of a row of ' ...
+                'sheet "%s" (1 to %d).'], sh.name, q, lab, parent, numel(up)));
+            continue;
+        end
+        if up(r).row == 0
+            st = refuse(st, 0, sh.name, '@row', lab, 'unresolved', sprintf(['Sheet "%s" row %d ' ...
+                'is inside row %d of sheet "%s", which belongs to no main row.'], sh.name, q, r, parent));
+            continue;
+        end
+        hit = up(r).row;
+        outer = up(r).path;
+    else
+        hit = rowIdx(strcmp(labels, lab));
+    end
     if numel(hit) ~= 1
         st = refuse(st, 0, sh.name, '@row', lab, 'unresolved', sprintf( ...
             'Sheet "%s" row %d names @row "%s", which %s.', sh.name, q, lab, ...
@@ -628,6 +772,10 @@ for q = 1:n
         continue;
     end
     i = hit;
+    if nested
+        % positions count within the outer entry
+        lab = sprintf('%d|%s', i, mat2str(outer));
+    end
     if isKey(seq, lab)
         seq(lab) = seq(lab) + 1;
     else
@@ -664,11 +812,16 @@ for q = 1:n
     if isKey(st.R(i).lists, sh.name)
         L = st.R(i).lists(sh.name);
     else
-        L = struct('index', {}, 'vals', {});
+        L = struct('index', {}, 'vals', {}, 'outer', {});
     end
-    L(end+1) = struct('index', index, 'vals', entry); %#ok<AGROW>
+    % OUTER: the path of the list entry this one is inside ([] for a list
+    % of the main row)
+    L(end+1) = struct('index', index, 'vals', entry, 'outer', outer); %#ok<AGROW>
     st.R(i).lists(sh.name) = L;
+    own(q).row = i;
+    own(q).path = [outer, index];
 end
+owners(sh.name) = own;
 end
 
 % ======================================================================
@@ -688,21 +841,12 @@ end
 names = keys(st.R(i).lists);
 for k = 1:numel(names)
     li = find(strcmp({spec.lists.name}, names{k}), 1);
-    if isempty(li) || isEdgeList(spec.lists(li))
+    if isempty(li) || isEdgeList(spec.lists(li)) || ~strcmp(spec.lists(li).parent, 'main')
+        % a list inside a list entry is placed in its entry (listValue)
         continue;
     end
-    L = st.R(i).lists(names{k});
-    [~, o] = sort([L.index]);
-    L = L(o);
-    entries = {};
-    for e = 1:numel(L)
-        [ent, st] = assemble(st, i, spec.lists(li).columns, L(e).vals, names{k}, '');
-        if isfield(ent, 'value') && numel(fieldnames(ent)) == 1
-            ent = ent.value;
-        end
-        entries{end+1} = ent; %#ok<AGROW>
-    end
-    fields = placePath(fields, strsplit(names{k}, '.'), ndi.v2.writer.joinEntries(entries));
+    [x, st] = listValue(st, i, spec, li, []);
+    fields = placePath(fields, strsplit(names{k}, '.'), x);
 end
 for k = 1:numel(spec.fixed)
     fields = placePath(fields, strsplit(spec.fixed(k).path, '.'), spec.fixed(k).value);
@@ -917,6 +1061,44 @@ for k = 1:numel(ks)
     end
     fields = placePath(fields, strsplit(joinPath(prefix, path), '.'), vals(path));
 end
+end
+
+function [x, st] = listValue(st, i, spec, li, outer)
+% the value of list LI of row I (the entries inside the list entry at path
+% OUTER, [] for a list of the main row), in @index order, as the field it
+% fills: each entry with the lists inside it placed in it (a fit
+% coefficient's `statistics`, whose sheet's @row is the coefficient's row)
+name = spec.lists(li).name;
+x = [];
+if ~isKey(st.R(i).lists, name)
+    return;
+end
+L = st.R(i).lists(name);
+if ~isempty(outer)
+    L = L(arrayfun(@(e) isequal(e.outer, outer), L));
+end
+if isempty(L)
+    return;
+end
+[~, o] = sort([L.index]);
+L = L(o);
+inner = find(strcmp({spec.lists.parent}, name));
+entries = {};
+for e = 1:numel(L)
+    [ent, st] = assemble(st, i, spec.lists(li).columns, L(e).vals, name, '');
+    if isfield(ent, 'value') && numel(fieldnames(ent)) == 1
+        ent = ent.value;
+    end
+    for c = inner
+        [y, st] = listValue(st, i, spec, c, [outer, L(e).index]);
+        if ~isempty(y) && isstruct(ent)
+            rel = spec.lists(c).name(numel(name)+2:end);
+            ent = placePath(ent, strsplit(rel, '.'), y);
+        end
+    end
+    entries{end+1} = ent; %#ok<AGROW>
+end
+x = ndi.v2.writer.joinEntries(entries);
 end
 
 function v = valOr(m, k)
@@ -1173,20 +1355,81 @@ function [fields, st] = deriveStatistics(st, i, spec, fields)
 % unitless statistic (numeric is the number as written); an entry that
 % gives only numeric (and its unit) is kept. An entry giving numeric and
 % source_numeric must agree. A unit that does not convert is refused.
+%
+% A list entry inside the value cell may carry its own `statistics` too: a
+% fit coefficient's ([a value carries its statistics]: "Fit coefficients
+% take the same `statistics`", settling the standard-error part of [fit
+% coefficients carry their uncertainty]; did-schema value/model_fit.json
+% `coefficients.statistics`, "`unit` its own"; VH-Lab/NDI-matlab#1500).
+% Each such entry converts by the same rule on its own unit, to that
+% unit's canonical unit (a coefficient has no value kind of its own).
 if isempty(spec.valueCell) || ~isfield(fields, spec.valueCell)
     return;
 end
 cellv = fields.(spec.valueCell);
-if ~isstruct(cellv) || ~isscalar(cellv) || ~isfield(cellv, 'statistics') || isempty(cellv.statistics) ...
-        || ~isstruct(cellv.statistics)
+if ~isstruct(cellv) || ~isscalar(cellv)
     return;
 end
 kind = spec.valueKind;
 if isempty(kind) && isfield(spec, 'valueCellKind')
     kind = spec.valueCellKind;
 end
-sheet = [spec.valueCell '.statistics'];
-entries = cellv.statistics;
+if isfield(cellv, 'statistics') && ~isempty(cellv.statistics) && isstruct(cellv.statistics)
+    [out, st, ok] = convertStatistics(st, i, cellv.statistics, kind, ...
+        [spec.valueCell '.statistics'], '');
+    if ~ok
+        return;
+    end
+    cellv.statistics = out;
+end
+[cellv, st, ok] = entryStatistics(st, i, cellv, spec.valueCell);
+if ~ok
+    return;
+end
+fields.(spec.valueCell) = cellv;
+end
+
+function [v, st, ok] = entryStatistics(st, i, v, path)
+% the `statistics` of every list entry inside the struct V (at PATH), at
+% any depth (a named calculator's fit list, then its coefficients),
+% converted on their own units; V's own `statistics` is its caller's
+ok = true;
+names = fieldnames(v);
+for f = 1:numel(names)
+    name = names{f};
+    if strcmp(name, 'statistics')
+        continue;
+    end
+    x = v.(name);
+    if ~isstruct(x) || isempty(x)
+        continue;
+    end
+    sub = [path '.' name];
+    for k = 1:numel(x)
+        e = x(k);
+        if isfield(e, 'statistics') && ~isempty(e.statistics) && isstruct(e.statistics)
+            [out, st, ok] = convertStatistics(st, i, e.statistics, '', [sub '.statistics'], ...
+                sprintf('%s(%d): ', sub, k));
+            if ~ok
+                return;
+            end
+            e.statistics = out;
+        end
+        [e, st, ok] = entryStatistics(st, i, e, sub);
+        if ~ok
+            return;
+        end
+        x(k) = e;
+    end
+    v.(name) = x;
+end
+end
+
+function [out, st, ok] = convertStatistics(st, i, entries, kind, sheet, where)
+% ENTRIES (a statistics list) with each entry's canonical number derived
+% for the value kind KIND ('' for an entry's own unit); refusals name SHEET
+% and, before "Statistic k", WHERE
+ok = false;
 out = [];
 for k = 1:numel(entries)
     e = entries(k);
@@ -1194,7 +1437,7 @@ for k = 1:numel(entries)
         src = e.source_numeric;
         if ~isnumeric(src)
             st = refuse(st, i, sheet, 'source_numeric', src, 'wrong type', ...
-                sprintf('Statistic %d: source_numeric is not a number.', k));
+                sprintf('%sStatistic %d: source_numeric is not a number.', where, k));
             return;
         end
         if hasLeaf(e, 'source_unit')
@@ -1212,8 +1455,8 @@ for k = 1:numel(entries)
                     continue;
                 end
                 st = refuse(st, i, sheet, 'source_unit', termText(e.source_unit), 'no conversion', ...
-                    sprintf(['Statistic %d: no conversion for its source_unit %s: %s. Give numeric ' ...
-                    'with its unit directly.'], k, termText(e.source_unit), c.reason));
+                    sprintf(['%sStatistic %d: no conversion for its source_unit %s: %s. Give numeric ' ...
+                    'with its unit directly.'], where, k, termText(e.source_unit), c.reason));
                 return;
             end
             if isstruct(c.source_unit) && ~isempty(c.source_unit)
@@ -1226,7 +1469,7 @@ for k = 1:numel(entries)
         if hasLeaf(e, 'numeric') && (numel(e.numeric) ~= numel(v) || ...
                 any(abs(double(e.numeric(:)) - v(:)) > 1e-9 * max(1, abs(v(:)))))
             st = refuse(st, i, sheet, 'numeric', e.numeric, 'disagree', sprintf( ...
-                'Statistic %d: numeric does not agree with source_numeric in its source_unit.', k));
+                '%sStatistic %d: numeric does not agree with source_numeric in its source_unit.', where, k));
             return;
         end
         e.numeric = v;
@@ -1236,8 +1479,7 @@ for k = 1:numel(entries)
     end
     out = keepEntry(out, e);
 end
-cellv.statistics = out;
-fields.(spec.valueCell) = cellv;
+ok = true;
 end
 
 function out = keepEntry(out, e)

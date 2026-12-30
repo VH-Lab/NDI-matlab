@@ -8,7 +8,10 @@ function sheets = structToSheets(S, listNames, edgeLists)
 %   path is in LISTNAMES is a list (a struct array, or a cell of values for a
 %   list of plain values): each entry becomes a row of the sheet of that
 %   name, with `@row` (the main row's at_row label, else its number) and
-%   `@index` (its position).
+%   `@index` (its position). A list inside a list entry (a fit coefficient's
+%   `statistics`: its full path, 'model_fit.coefficients.statistics', in
+%   LISTNAMES) goes to the sheet of that path, its `@row` the number of the
+%   entry's row on the outer sheet.
 %   EDGELISTS (struct array `column`, `sheet`) names the edge columns of a
 %   repeatable edge: a cellstr there gives one target per entry, the first
 %   in the main sheet and the rest on the edge's sheet.
@@ -51,26 +54,42 @@ for r = 1:numel(S)
         main = setCell(main, r, col, val);
     end
     for l = 1:numel(lists)
-        entries = lists(l).value;
-        for k = 1:numel(entries)
-            if iscell(entries)
-                ent = entries{k};
-            else
-                ent = entries(k);
-            end
-            if isstruct(ent)
-                [ep, ~] = flatten(ent, '', {});
-                names = [{'@row', '@index'}, ep(:, 1)'];
-                vals = [{lab, k}, ep(:, 2)'];
-            else
-                names = {'@row', '@index', 'value'};
-                vals = {lab, k, ent};
-            end
-            extra = addRow(extra, lists(l).name, names, vals);
-        end
+        extra = addEntries(extra, lists(l).name, lists(l).value, lab, listNames);
     end
 end
 sheets = [main, extra];
+end
+
+function extra = addEntries(extra, name, entries, lab, listNames)
+% the entries of list NAME, each a row of its sheet with @row LAB; a list
+% inside an entry (a fit coefficient's statistics, its path in LISTNAMES)
+% goes to its own sheet, its @row the number of the entry's row on this
+% sheet (did-schema docs/plans/did_v2_writer_spec.md section 9.3)
+prefix = [name '.'];
+inner = listNames(strncmp(listNames, prefix, numel(prefix)));
+inner = cellfun(@(x) x(numel(prefix)+1:end), inner, 'UniformOutput', false);
+for k = 1:numel(entries)
+    if iscell(entries)
+        ent = entries{k};
+    else
+        ent = entries(k);
+    end
+    lists = struct('name', {}, 'value', {});
+    if isstruct(ent)
+        [ep, lists] = flatten(ent, '', inner);
+        names = [{'@row', '@index'}, ep(:, 1)'];
+        vals = [{lab, k}, ep(:, 2)'];
+    else
+        names = {'@row', '@index', 'value'};
+        vals = {lab, k, ent};
+    end
+    extra = addRow(extra, name, names, vals);
+    at = find(strcmp({extra.name}, name), 1);
+    rowNumber = size(extra(at).cells, 1);
+    for l = 1:numel(lists)
+        extra = addEntries(extra, [prefix lists(l).name], lists(l).value, rowNumber, listNames);
+    end
+end
 end
 
 function [pairs, lists] = flatten(s, prefix, listNames)

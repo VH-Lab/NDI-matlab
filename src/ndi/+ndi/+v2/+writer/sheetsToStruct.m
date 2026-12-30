@@ -8,7 +8,9 @@ function S = sheetsToStruct(sheets)
 %   `value` sheet) at the sheet's path under the main row its `@row` names
 %   (the row's `@row` label, or its number). A control column '@x' becomes
 %   the field `at_x`. Empty cells are left out. A list inside a list entry
-%   is not expanded (its sheet's `@row` counts the outer sheet's rows).
+%   (a sheet whose name extends another list sheet's: a fit coefficient's
+%   'model_fit.coefficients.statistics') is placed in the entry its `@row`
+%   names, the number of that entry's row on the outer sheet.
 %
 %   See also ndi.v2.writer.structToSheets, ndi.v2.writer.toStruct.
 
@@ -33,13 +35,14 @@ for r = 1:n
         rowsC{r} = place(rowsC{r}, fieldPath(main.columns{c}), v);
     end
 end
+names = {sheets.name};
+outer = cellfun(@(x) outerSheet(names, x), names, 'UniformOutput', false);
 for k = 1:numel(sheets)
     sh = sheets(k);
-    if strcmp(sh.name, 'main')
-        continue;
+    if strcmp(sh.name, 'main') || ~isempty(outer{k})
+        continue;   % a list inside a list entry is placed in its entry
     end
     rc = find(strcmp(sh.columns, '@row'), 1);
-    ic = find(strcmp(sh.columns, '@index'), 1);
     for r = 1:n
         mine = [];
         for q = 1:size(sh.cells, 1)
@@ -50,29 +53,7 @@ for k = 1:numel(sheets)
         if isempty(mine)
             continue;
         end
-        if ~isempty(ic)
-            idx = cellfun(@(x) indexOf(x), sh.cells(mine, ic));
-            [~, o] = sort(idx);
-            mine = mine(o);
-        end
-        valueOnly = isequal(setdiff(sh.columns, {'@row', '@index'}), {'value'});
-        if valueOnly
-            vc = find(strcmp(sh.columns, 'value'), 1);
-            list = sh.cells(mine, vc)';
-        else
-            list = struct([]);
-            for q = 1:numel(mine)
-                e = struct();
-                for c = 1:numel(sh.columns)
-                    if any(strcmp(sh.columns{c}, {'@row', '@index'})) || isBlank(sh.cells{mine(q), c})
-                        continue;
-                    end
-                    e = place(e, fieldPath(sh.columns{c}), sh.cells{mine(q), c});
-                end
-                list = appendStruct(list, e);
-            end
-        end
-        rowsC{r} = place(rowsC{r}, fieldPath(sh.name), list);
+        rowsC{r} = place(rowsC{r}, fieldPath(sh.name), listOf(sheets, outer, k, mine));
     end
 end
 S = struct([]);
@@ -80,6 +61,61 @@ for r = 1:n
     S = appendStruct(S, rowsC{r});
 end
 S = reshape(S, [], 1);
+end
+
+function list = listOf(sheets, outer, k, mine)
+% rows MINE of sheet K, in @index order, as the list they fill: a struct
+% array, or a cell of values for a `value` sheet; each entry with the lists
+% inside it (the sheets whose outer sheet is K, their @row the entry's row
+% number on sheet K) placed in it
+sh = sheets(k);
+ic = find(strcmp(sh.columns, '@index'), 1);
+if ~isempty(ic)
+    idx = cellfun(@(x) indexOf(x), sh.cells(mine, ic));
+    [~, o] = sort(idx);
+    mine = mine(o);
+end
+valueOnly = isequal(setdiff(sh.columns, {'@row', '@index'}), {'value'});
+if valueOnly
+    vc = find(strcmp(sh.columns, 'value'), 1);
+    list = sh.cells(mine, vc)';
+    return;
+end
+inner = find(strcmp(outer, sh.name));
+list = struct([]);
+for q = 1:numel(mine)
+    e = struct();
+    for c = 1:numel(sh.columns)
+        if any(strcmp(sh.columns{c}, {'@row', '@index'})) || isBlank(sh.cells{mine(q), c})
+            continue;
+        end
+        e = place(e, fieldPath(sh.columns{c}), sh.cells{mine(q), c});
+    end
+    for j = inner
+        in = sheets(j);
+        rc = find(strcmp(in.columns, '@row'), 1);
+        if isempty(rc)
+            continue;
+        end
+        rows = find(cellfun(@(x) strcmp(labelText(x), sprintf('%d', mine(q))), in.cells(:, rc)))';
+        if ~isempty(rows)
+            e = place(e, fieldPath(in.name(numel(sh.name)+2:end)), listOf(sheets, outer, j, rows));
+        end
+    end
+    list = appendStruct(list, e);
+end
+end
+
+function o = outerSheet(names, name)
+% the sheet NAME is a list inside the entries of: the longest other sheet
+% name that is a prefix of NAME ('' for none, and for the main sheet)
+o = '';
+for k = 1:numel(names)
+    c = names{k};
+    if ~strcmp(c, 'main') && numel(c) > numel(o) && strncmp(name, [c '.'], numel(c) + 1)
+        o = c;
+    end
+end
 end
 
 function parts = fieldPath(col)
