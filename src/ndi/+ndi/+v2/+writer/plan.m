@@ -368,7 +368,8 @@ end
 function r = blankRow()
 % one row of the plan, every field present
 r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
-    'reason', '', 'file', '', 'fileColumn', '', 'format', '', 'formatTerm', [], 'data', [], 'levels', [], ...
+    'reason', '', 'file', '', 'fileColumn', '', 'format', '', 'formatTerm', [], 'bodyFields', struct(), ...
+    'data', [], 'levels', [], ...
     'givenId', '', 'refused', false, ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
@@ -570,6 +571,7 @@ for r = 1:n
     st.R(i).fileColumn = '';
     st.R(i).format = '';
     st.R(i).formatTerm = [];
+    st.R(i).bodyFields = struct();
     st.R(i).data = [];
     st.R(i).levels = [];
     st.R(i).givenId = '';
@@ -618,7 +620,13 @@ for r = 1:n
             case 'id'
                 st.R(i).givenId = v;
             otherwise
-                st.R(i).vals(col.path) = v;
+                if strcmp(col.role, 'control') && col.path(1) == '@'
+                    % a descriptive field of the attached file's body
+                    % (@file_name, @size_bytes, ...: ndi.v2.writer.kindSpec)
+                    st.R(i).bodyFields.(col.path(2:end)) = v;
+                else
+                    st.R(i).vals(col.path) = v;
+                end
         end
     end
     st = rowType(st, i);
@@ -867,6 +875,10 @@ for k = 1:numel(spec.fixed)
 end
 [fields, st] = deriveCanonical(st, i, spec, fields);
 [fields, st] = deriveStatistics(st, i, spec, fields);
+st = fileOnlyColumns(st, i, fields);
+if st.R(i).refused
+    return;
+end
 if ~isempty(st.R(i).file)
     % the row's value is in the attached file ([a row attaches a file with
     % an @file column]; by location with @location, [a file row can leave
@@ -2454,6 +2466,10 @@ if isempty(t)
     return;
 end
 st.R(i).formatTerm = t;
+st = fileHash(st, i);
+if st.R(i).refused
+    return;
+end
 if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fields.(spec.valueCell))
     st = refuse(st, i, 'main', spec.valueCell, fields.(spec.valueCell), 'value and file', sprintf( ...
         ['This row gives its value inline (%s) and attaches a file. A value in a data ' ...
@@ -2462,6 +2478,78 @@ if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fi
     return;
 end
 fields.external = true;
+end
+
+function st = fileOnlyColumns(st, i, fields)
+% the columns that describe an attached file need one: the body's
+% descriptive fields (@file_name, ...) and the value's `data_type`. An
+% @data array's element type is the array's, and an inline value's its
+% value kind's (did-schema value.json rule data_type_when_bytes)
+if ~isempty(st.R(i).file)
+    return;
+end
+given = {};
+if isstruct(st.R(i).bodyFields)
+    given = fieldnames(st.R(i).bodyFields);
+end
+if ~isempty(given)
+    st = refuse(st, i, 'main', ['@' given{1}], st.R(i).bodyFields.(given{1}), 'body field without file', ...
+        sprintf(['@%s describes the attached file''s body, and this row attaches no file: ' ...
+         'give @file or @location, or leave it blank.'], given{1}));
+    return;
+end
+if isfield(fields, 'data_type') && ~isempty(fields.data_type)
+    st = refuse(st, i, 'main', 'data_type', fields.data_type, 'data type without file', ...
+        ['data_type is the element type of a value whose bytes are in an attached file ' ...
+         '(@file or @location). An @data array''s type is the array''s, and an inline ' ...
+         'value''s is its value kind''s: leave it blank.']);
+end
+end
+
+function st = fileHash(st, i)
+% the attached file's hash, in the body's declared `content_hash` with its
+% `hash_algorithm` (did-schema data_body.json: "Without it a hash cannot
+% be checked"). Builder's choice: a row that gives @hash_algorithm MD5 or
+% SHA-256 and no @content_hash gets the file's hash computed (MD5 as
+% ndi.fun.file.MD5 computes it, the current import's 'Checksums'; SHA-256
+% as ndi.v2.writer.sha256hex, the hash the file's uid is taken from); a
+% given hash of one of those two is checked against the file. A hash of
+% another algorithm is written as given.
+h = st.R(i).bodyFields;
+hasHash = isfield(h, 'content_hash') && ~isempty(h.content_hash);
+hasAlg = isfield(h, 'hash_algorithm') && ~isempty(h.hash_algorithm);
+if hasHash && ~hasAlg
+    st = refuse(st, i, 'main', '@content_hash', h.content_hash, 'hash without algorithm', ...
+        'A hash cannot be checked without its algorithm: give @hash_algorithm (MD5, SHA-1, SHA-256 or SHA-512).');
+    return;
+end
+if ~hasAlg
+    return;
+end
+alg = upper(strtrim(char(h.hash_algorithm)));
+if any(strcmp(alg, {'MD5', 'SHA-1', 'SHA-256', 'SHA-512'}))
+    % the enum's spelling (data_body.json), whatever the case given
+    st.R(i).bodyFields.hash_algorithm = alg;
+end
+computed = '';
+switch alg
+    case 'MD5'
+        computed = lower(char(ndi.fun.file.MD5(st.R(i).file)));
+    case 'SHA-256'
+        computed = lower(ndi.v2.writer.sha256hex(st.R(i).file, true));
+end
+if ~hasHash
+    if isempty(computed)
+        st = refuse(st, i, 'main', '@hash_algorithm', h.hash_algorithm, 'hash not computed', ...
+            sprintf(['The writer computes an MD5 or SHA-256 hash, not %s: give the file''s ' ...
+             '@content_hash, or name MD5 or SHA-256.'], char(h.hash_algorithm)));
+        return;
+    end
+    st.R(i).bodyFields.content_hash = computed;
+elseif ~isempty(computed) && ~strcmpi(strtrim(char(h.content_hash)), computed)
+    st = refuse(st, i, 'main', '@content_hash', h.content_hash, 'hash mismatch', ...
+        sprintf('The %s of %s is %s, not the @content_hash given.', alg, st.R(i).file, computed));
+end
 end
 
 function tf = blankValue(v)
@@ -2486,7 +2574,8 @@ for k = 1:numel(plans)
     bodyId = ndi.v2.writer.mintId(pl.class, ndi.v2.writer.canonicalJson( ...
         struct('owner', body.id, 'role', pl.role)));
     opt = struct('class', pl.class, 'file', pl.file, 'format', pl.format, ...
-        'uid', st.ctx.fileUid(pl.file), 'owner', body.id, 'ingest', pl.ingest);
+        'uid', st.ctx.fileUid(pl.file), 'owner', body.id, 'ingest', pl.ingest, ...
+        'fields', pl.fields);
     [b, code, msg] = st.ctx.build(spec, struct(), cell(0, 3), bodyId, st.ctx.now, opt, ...
         ndi.v2.writer.stagedBindings('scope', st));
     if ~isempty(code)
@@ -2518,8 +2607,11 @@ function plans = fileBodyPlans(st, i)
 % sampled bodies, and an @file is never sampled ([an @file column writes an
 % opaque body], Jess Haley, 2026-12-22), so the pyramid option is on the
 % sampled body an @data array writes (attachDataBodies, below).
+% Its descriptive fields (@file_name, @size_bytes, ..., @content_hash:
+% ndi.v2.writer.kindSpec) are `fields`, written on the body as given.
 plans = struct('role', 'body', 'class', 'opaque_body', 'file', st.R(i).file, ...
-    'format', st.R(i).formatTerm, 'ingest', ~strcmp(st.R(i).fileColumn, '@location'));
+    'format', st.R(i).formatTerm, 'ingest', ~strcmp(st.R(i).fileColumn, '@location'), ...
+    'fields', st.R(i).bodyFields);
 end
 
 % ---- @data and its pyramid ---------------------------------------------

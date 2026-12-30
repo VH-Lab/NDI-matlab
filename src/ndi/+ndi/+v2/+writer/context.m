@@ -537,7 +537,14 @@ try
         % file in place], Jess Haley, 2026-12-27), recorded where it is
         if ~isfield(body, 'class') || strcmp(body.class, 'opaque_body')
             ingest = ~isfield(body, 'ingest') || isempty(body.ingest) || logical(body.ingest);
-            doc = did2.build.opaqueBody(body.owner, body.format, 'Id', id, 'CreationTimestamp', ts);
+            % the file's descriptive fields as the row gives them
+            % (@file_name, @size_bytes, ..., @content_hash: BODY.fields)
+            extra = struct();
+            if isfield(body, 'fields') && isstruct(body.fields) && isscalar(body.fields)
+                extra = body.fields;
+            end
+            doc = did2.build.opaqueBody(body.owner, body.format, 'Id', id, 'CreationTimestamp', ts, ...
+                'Fields', extra);
             doc = ndi.setup.V2.attachFile(doc, 'body_data_0', body.file, 'Ingest', ingest);
         elseif strcmp(body.class, 'sampled_body')
             % an @data array's body, or one of its pyramid levels
