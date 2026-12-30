@@ -46,9 +46,17 @@ end
 end
 
 function lid = localId(d)
-% an entity's local identifier as char, '' when it has none
+% an entity's local identifier as char, '' when it has none. Every document
+% here is an `isa entity` light document (ndi.vintage.valueDocs), so a
+% top-level `local_identifier` on a flat one is the field ndi.v2.blockOf
+% reads; it is read directly, without blockOf's class-chain walk for each
+% of the session's entities, and blockOf reads any other shape, as before
 lid = '';
 p = d.document_properties;
-v = ndi.v2.blockOf(p, 'entity', 'local_identifier', []);   % either layout
+if isfield(p, 'local_identifier') && ndi.v2.isFlatDocument(p)
+    v = p.local_identifier;
+else
+    v = ndi.v2.blockOf(p, 'entity', 'local_identifier', []);   % either layout
+end
 if ischar(v) || (isstring(v) && isscalar(v)); lid = char(v); end
 end

@@ -63,8 +63,11 @@ entityIdsOf = containers.Map(epochIds, repmat({{}}, 1, numel(epochIds)));
 [allEntities, allLids] = ndi.vintage.entitiesByLocalId(S, epochIds);
 for c = 1:200:numel(epochIds)
     part = epochIds(c:min(c + 199, numel(epochIds)));
+    foundLids = {};
     if iscell(allEntities)
-        found = allEntities(ismember(allLids, part));
+        inPart = ismember(allLids, part);
+        found = allEntities(inPart);
+        foundLids = allLids(inPart);
     else
         q = ndi.query('', 'isa', 'entity', '') & ...
             ndi.v2.anyOf(cellfun(@(i) ndi.v2.classFieldQuery('entity', 'local_identifier', 'exact_string', i, ''), ...
@@ -75,14 +78,20 @@ for c = 1:200:numel(epochIds)
         found = S.database_search(q);
     end
     for k = 1:numel(found)
-        p = found{k}.document_properties;
-        if ~ndi.v2.hasBlock(p, 'entity'), continue; end
-        b = ndi.v2.blockStruct(p, 'entity');   % either layout
-        if ~isfield(b, 'local_identifier'), continue; end
-        lid = b.local_identifier;
-        if ~(ischar(lid) || (isstring(lid) && isscalar(lid))), continue; end
-        lid = char(lid);
-        if ~any(strcmp(part, lid)), continue; end
+        if ~isempty(foundLids)
+            % (ndi.vintage.entitiesByLocalId read it: a char local
+            % identifier that is one of PART, so the checks below hold)
+            lid = foundLids{k};
+        else
+            p = found{k}.document_properties;
+            if ~ndi.v2.hasBlock(p, 'entity'), continue; end
+            b = ndi.v2.blockStruct(p, 'entity');   % either layout
+            if ~isfield(b, 'local_identifier'), continue; end
+            lid = b.local_identifier;
+            if ~(ischar(lid) || (isstring(lid) && isscalar(lid))), continue; end
+            lid = char(lid);
+            if ~any(strcmp(part, lid)), continue; end
+        end
         id = char(found{k}.id());
         if ~any(strcmp(entityIdsOf(lid), id))
             entityIdsOf(lid) = [entityIdsOf(lid), {id}];
