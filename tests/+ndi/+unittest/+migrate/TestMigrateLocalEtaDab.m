@@ -549,6 +549,11 @@ classdef TestMigrateLocalEtaDab < matlab.unittest.TestCase
                 fileparts(testCase.Result.destination), 'Dab', ...
                 'MaxProbeEpochTables', 12, 'CountSearches', true);
             ndi.unittest.migrate.verifyObjectEquivalence(testCase, R);
+            % The corpus counterpart of ndi.unittest.file.TestDatabaseHeldEpochs/
+            % testAHeldEpochReadsWithTheSessionFolderEmpty: the migrated
+            % session, read from its .ndi alone, lists the v1 session's
+            % epochs and its folder scan finds nothing (R.heldEpochs).
+            ndi.unittest.migrate.verifyHeldEpochsFolderEmpty(testCase, R);
         end
 
         function testBathsInOsmOrSaturationAreCarriedAsV1(testCase)

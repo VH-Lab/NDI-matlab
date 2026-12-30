@@ -1193,6 +1193,7 @@ function result = local(path, options)
                  'ensemble map documents as passthrough.'], ME.message);
         end
         tStep = migrateStepMark('resolveEnsembleMembership', tStart, tStep, convertResult);
+        printRelationEpochCensus(ensembleReport);
         %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
         %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
         %   second pass's order from these and checks it.
@@ -3164,6 +3165,35 @@ function [convertResult, report] = resolveEnsembleMembership(convertResult, ...
     convertResult.migrated = [convertResult.migrated, sub.migrated];
     convertResult.quarantine = [convertResult.quarantine, sub.quarantine];
     convertResult.summary = recountSummary(convertResult);
+end
+
+function printRelationEpochCensus(r)
+%PRINTRELATIONEPOCHCENSUS One "[migrate step]" census line beside the
+%   resolveEnsembleMembership step line, from the counts the ensemble pass
+%   stores in result.secondPass.ensembleMembership (census_*), each with its
+%   denominator: `epoch_scoped_edges` of `member_of_minted`, the `member_of`
+%   relations framed by an epoch of those inspected, and the
+%   directed_relation documents still carrying `epoch_id` of those
+%   inspected. The counts are over the batch the pass handed on (kept plus
+%   minted), before its minted edges are validated. Report only.
+    names = {'census_directed_relations_inspected', ...
+        'census_directed_relations_with_epoch_id', 'census_member_of_inspected', ...
+        'census_member_of_framed', 'census_member_of_framed_by_epoch', ...
+        'census_epoch_documents_seen', 'epoch_scoped_edges', 'member_of_minted'};
+    if ~isstruct(r) || ~isscalar(r) || ~all(isfield(r, names))
+        fprintf(['[migrate step]   resolveEnsembleMembership census: NOT MEASURED ' ...
+            '(the pass returned no report)\n']);
+        return;
+    end
+    fprintf(['[migrate step]   resolveEnsembleMembership census: ' ...
+        'epoch_scoped_edges %d of %d member_of minted; ' ...
+        'member_of framed by an epoch %d of %d member_of inspected ' ...
+        '(framed at all %d; epoch documents in batch %d); ' ...
+        'directed_relation with epoch_id %d of %d directed_relation inspected\n'], ...
+        r.epoch_scoped_edges, r.member_of_minted, ...
+        r.census_member_of_framed_by_epoch, r.census_member_of_inspected, ...
+        r.census_member_of_framed, r.census_epoch_documents_seen, ...
+        r.census_directed_relations_with_epoch_id, r.census_directed_relations_inspected);
 end
 
 function e = secondPassErrorReport(stepErrors, labelReport, ensembleReport)

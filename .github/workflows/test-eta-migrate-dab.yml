@@ -41,6 +41,7 @@ on:
       - 'tests/*ndi/*unittest/*migrate/TestMigrateLocalEtaDab.m'
       - 'tests/*ndi/*unittest/*migrate/corpusObjectEquivalence.m'
       - 'tests/*ndi/*unittest/*migrate/verifyObjectEquivalence.m'
+      - 'tests/*ndi/*unittest/*migrate/verifyHeldEpochsFolderEmpty.m'
   workflow_dispatch:
     inputs:
       ref:

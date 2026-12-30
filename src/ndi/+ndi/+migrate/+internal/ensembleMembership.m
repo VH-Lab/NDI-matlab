@@ -388,6 +388,18 @@ report.carry_rows = struct('id', {}, 'row', {});
 report.combined_bytes_dropped           = 0;  % carriers dropped with their map
 report.dropped_carrier_ids              = {};
 report.changed                  = false;
+% THE RELATION EPOCH CENSUS (report only; changes nothing). Over the batch
+% this pass hands on (KEPT plus MINTED), each count with its denominator:
+% how many `member_of` relations are framed by an epoch (a `frame_id` edge
+% to an epoch document in the batch), and how many directed_relation
+% documents still carry the retired `epoch_id` ([the epoch of a relation is
+% its time's frame], Jess Haley, 2026-12-27). Set by relationEpochCensus.
+report.census_directed_relations_inspected   = 0;
+report.census_directed_relations_with_epoch_id = 0;
+report.census_member_of_inspected            = 0;
+report.census_member_of_framed               = 0;   % any frame_id edge
+report.census_member_of_framed_by_epoch      = 0;   % ... to an epoch document in the batch
+report.census_epoch_documents_seen           = 0;
 
 if isempty(structs)
     return;
@@ -631,6 +643,96 @@ report.verify_before_delete_clear = ...
     report.neuron_trains_other_epoch_only == 0;
 
 report.changed = ~isempty(minted) || ~isempty(report.dissolved_map_ids);
+report = relationEpochCensus([reshape(kept, 1, []), reshape(minted, 1, [])], report);
+end
+
+function report = relationEpochCensus(bodies, report)
+%RELATIONEPOCHCENSUS Count, over BODIES, the directed_relation documents and
+%   those still carrying an `epoch_id` edge or field, and the `member_of`
+%   relations and those framed by an epoch. Every count states what it
+%   inspected (report.census_*_inspected). Reads only; changes nothing.
+epochIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for i = 1:numel(bodies)
+    if isEpochBody(bodies{i})
+        bid = baseField(bodies{i}, 'id', '');
+        if ~isempty(bid)
+            epochIds(char(bid)) = true;
+        end
+    end
+end
+report.census_epoch_documents_seen = double(epochIds.Count);
+for i = 1:numel(bodies)
+    s = bodies{i};
+    if ~isDirectedRelation(s)
+        continue;
+    end
+    report.census_directed_relations_inspected = ...
+        report.census_directed_relations_inspected + 1;
+    if carriesEpochId(s)
+        report.census_directed_relations_with_epoch_id = ...
+            report.census_directed_relations_with_epoch_id + 1;
+    end
+    if ~isMemberOf(s)
+        continue;
+    end
+    report.census_member_of_inspected = report.census_member_of_inspected + 1;
+    frames = ndi.v2.edgeIds(s, 'frame_id');
+    if isempty(frames)
+        continue;
+    end
+    report.census_member_of_framed = report.census_member_of_framed + 1;
+    if any(cellfun(@(f) isKey(epochIds, char(f)), frames))
+        report.census_member_of_framed_by_epoch = ...
+            report.census_member_of_framed_by_epoch + 1;
+    end
+end
+end
+
+function tf = isDirectedRelation(s)
+tf = strcmp(classNameOf(s), 'directed_relation');
+if ~tf && isfield(s, 'document_class') && isstruct(s.document_class) ...
+        && isfield(s.document_class, 'superclasses') ...
+        && isstruct(s.document_class.superclasses) ...
+        && isfield(s.document_class.superclasses, 'class_name')
+    tf = any(strcmp({s.document_class.superclasses.class_name}, 'directed_relation'));
+end
+end
+
+function tf = carriesEpochId(s)
+% an `epoch_id` depends_on edge with a value, or an `epoch_id` field in the
+% directed_relation block (either layout)
+tf = ~isempty(ndi.v2.edgeIds(s, 'epoch_id'));
+if ~tf
+    v = ndi.v2.blockOf(s, 'directed_relation', 'epoch_id', []);
+    tf = ~isempty(v);
+end
+end
+
+function tf = isMemberOf(s)
+tf = false;
+t = ndi.v2.blockOf(s, 'directed_relation', 'relation', []);
+if ~isempty(t)
+    try
+        tf = any(logical(ndi.v2.vocabIs('relation', t, 'member_of')));
+    catch
+        tf = false;
+    end
+end
+end
+
+function tf = isEpochBody(s)
+% an `epoch` document, or an `entity` whose type is epoch (as epochMint and
+% ndi.migrate.internal.expectedEpochPairs read it)
+c = classNameOf(s);
+tf = strcmp(c, 'epoch');
+if ~tf && strcmp(c, 'entity')
+    try
+        t = ndi.v2.blockOf(s, 'entity', 'type', []);
+        tf = ~isempty(t) && any(logical(did2.build.isVocabulary(t, 'entity_type', 'epoch')));
+    catch
+        tf = false;
+    end
+end
 end
 
 % ===================== builders ========================================

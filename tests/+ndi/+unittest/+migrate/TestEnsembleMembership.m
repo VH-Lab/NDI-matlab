@@ -627,6 +627,68 @@ classdef TestEnsembleMembership < matlab.unittest.TestCase
             testCase.verifyEqual(report.ensemble_maps_seen, 0);
         end
 
+        % ============ the relation epoch census (report only) ==============
+        % report.census_*: over the batch the pass hands on (kept + minted),
+        % member_of relations framed by an epoch out of member_of inspected,
+        % and directed_relation documents carrying `epoch_id` out of
+        % directed_relation inspected. Counts, each with its denominator.
+
+        function testCensusCountsFramedMemberOfOutOfInspected(testCase)
+            % two scoped edges, both framed; the frame is an epoch document
+            % in the batch, so both count as framed by an epoch
+            structs = ensembleCorpus('ens_1', 'epoch_a', {'nrn_1', 'nrn_2'});
+            structs{end+1} = trainBody('nrn_1', 'epoch_a');
+            structs{end+1} = trainBody('nrn_2', 'epoch_a');
+            structs{end+1} = epochEntityBody('epochdoc_epoch_a');
+            [~, ~, report] = ndi.migrate.internal.ensembleMembership( ...
+                structs, 'EpochDocumentIdFor', @(e, sid) ['epochdoc_' e]);
+            testCase.verifyEqual(report.epoch_scoped_edges, 2);
+            testCase.verifyEqual(report.census_epoch_documents_seen, 1);
+            testCase.verifyEqual(report.census_directed_relations_inspected, 2);
+            testCase.verifyEqual(report.census_member_of_inspected, 2);
+            testCase.verifyEqual(report.census_member_of_framed, 2);
+            testCase.verifyEqual(report.census_member_of_framed_by_epoch, 2);
+            testCase.verifyEqual(report.census_directed_relations_with_epoch_id, 0);
+        end
+
+        function testCensusFrameNotAnEpochInTheBatchIsFramedOnly(testCase)
+            % the resolver names an id no document in the batch has: framed,
+            % but not counted as framed BY AN EPOCH
+            structs = ensembleCorpus('ens_1', 'epoch_a', {'nrn_1', 'nrn_2'});
+            [~, ~, report] = ndi.migrate.internal.ensembleMembership( ...
+                structs, 'EpochDocumentIdFor', @(e, sid) ['epochdoc_' e]);
+            testCase.verifyEqual(report.census_member_of_inspected, 2);
+            testCase.verifyEqual(report.census_member_of_framed, 2);
+            testCase.verifyEqual(report.census_member_of_framed_by_epoch, 0);
+            testCase.verifyEqual(report.census_epoch_documents_seen, 0);
+        end
+
+        function testCensusUnscopedEdgesAreInspectedNotFramed(testCase)
+            structs = ensembleCorpus('ens_1', 'epoch_a', {'nrn_1', 'nrn_2'});
+            [~, ~, report] = ndi.migrate.internal.ensembleMembership(structs);
+            testCase.verifyEqual(report.census_member_of_inspected, 2);
+            testCase.verifyEqual(report.census_member_of_framed, 0);
+            testCase.verifyEqual(report.census_member_of_framed_by_epoch, 0);
+        end
+
+        function testCensusCountsARelationStillCarryingEpochId(testCase)
+            % a directed_relation already in the batch with an `epoch_id`
+            % edge is counted, out of every directed_relation inspected
+            structs = ensembleCorpus('ens_1', 'epoch_a', {'nrn_1', 'nrn_2'});
+            structs{end+1} = oldEpochIdRelation('rel_old', 'nrn_1', 'ens_1', 'epochdoc_x');
+            [~, ~, report] = ndi.migrate.internal.ensembleMembership(structs);
+            testCase.verifyEqual(report.census_directed_relations_inspected, 3);
+            testCase.verifyEqual(report.census_directed_relations_with_epoch_id, 1);
+            testCase.verifyEqual(report.census_member_of_inspected, 3);
+        end
+
+        function testCensusOnAnEmptyBatchInspectsNothing(testCase)
+            [~, ~, report] = ndi.migrate.internal.ensembleMembership({});
+            testCase.verifyEqual(report.census_directed_relations_inspected, 0);
+            testCase.verifyEqual(report.census_member_of_inspected, 0);
+            testCase.verifyEqual(report.census_directed_relations_with_epoch_id, 0);
+        end
+
         % ============ the gate must REACH a log ============================
         % ndi.migrate.internal.ensembleGateReport is the renderer. Before it
         % existed the gate was computed on every run and printed by nothing:
@@ -816,6 +878,27 @@ x = struct('definition', ['$NDIDOCUMENTPATH/' definition], ...
     'superclasses', struct('definition', ...
         cellfun(@(d) ['$NDIDOCUMENTPATH/' d], superDefinitions, 'UniformOutput', false)), ...
     'schema_version', 'did_v1');
+end
+
+function b = epochEntityBody(id)
+% an epoch document as epochMint mints it: an `entity` whose type is the
+% {node, name} term DID-matlab did2.convert.epochMint writes (registeredTerm
+% of the epoch node, 'recording epoch'). did2.build.vocabulary returns the
+% NODE only, not a term.
+b = subjectBody(id);
+b.entity = struct('type', did2.convert.registeredTerm( ...
+    did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch'), ...
+    'local_identifier', id);
+end
+
+function b = oldEpochIdRelation(id, childId, parentId, epochDocId)
+% a member_of directed_relation in the retired shape: an `epoch_id` edge
+b = struct();
+b.document_class = dc('directed_relation', {'base'});
+b.depends_on = [dep('child_id', childId), dep('parent_id', parentId), ...
+    dep('epoch_id', epochDocId)];
+b.base = base(id);
+b.directed_relation = struct('relation', ndi.v2.vocabTerm('relation', 'member_of'));
 end
 
 function b = subjectBody(id)
