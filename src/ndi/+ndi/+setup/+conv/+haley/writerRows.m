@@ -1,15 +1,19 @@
 function [rows, out] = writerRows(sessions, S, options)
-%WRITERROWS Stages 3, 4 and 7 (Haley) as rows of the v2 writer.
+%WRITERROWS Stages 3, 4, 6 and 7 (Haley) as rows of the v2 writer.
 %
 %   [ROWS, OUT] = ndi.setup.conv.haley.writerRows(SESSIONS, S) turns the
 %   session table SESSIONS (ndi.setup.conv.haley.sessionList) and the
 %   subject table S (ndi.setup.conv.haley.subjectList) into the rows of one
 %   ndi.v2.batch call: the sessions, the subjects, the "participates in"
-%   relation that places each subject in its session, and the stage 7
-%   assertions about the subjects. ROWS is the ndi.v2.batch input (fields
-%   `entities`, `relations`, `statements`: cell arrays of parts, each
+%   relation that places each subject in its session, with 'Recordings' the
+%   stage 6 relations among the subjects, and the stage 7 assertions about
+%   the subjects. ROWS is the ndi.v2.batch input (fields
+%   `entities`, `relations`, `statements`, `time_references`: cell arrays
+%   of parts, each
 %   `rows` (a sheet), `spec` and, for statements with conditions, `sheets`).
-%   Nothing is written here.
+%   Nothing is written here. Before ROWS go to ndi.v2.batch, pass them
+%   through ndi.setup.conv.haley.nameTimes (it fills in the ids of the
+%   relations' times).
 %
 %   This is the first slice of VH-Lab/NDI-matlab#1463 (the Haley import on
 %   the v2 writer, with stable ids). The writer gives every document an id
@@ -36,7 +40,22 @@ function [rows, out] = writerRows(sessions, S, options)
 %     relations    "participates in" from each organism or culture subject
 %                  to its session (ndi.setup.V2.sessionParticipation;
 %                  [every subject states its session]); "instance of" its
-%                  strain where 'StrainIds' names the strain's document
+%                  strain where 'StrainIds' names the strain's document;
+%                  with 'Recordings', stage 6 as relationDocuments builds
+%                  it (run with placeholder ids, its relations transcribed:
+%                  a worm "member of" its cohort, a patch "located in" its
+%                  plate, a cohort "located in" each plate it was on,
+%                  distributive). A relation with a time names its time by
+%                  `time_reference_id`, and that time is a `time_references`
+%                  row: a shared bare date-time with no frame, transcribed
+%                  from the builder's document as it is (no frame is added;
+%                  the writer takes a frameless date-time row and finds it
+%                  by its reading, VH-Lab/NDI-matlab#1531). Two of the
+%                  builder's times with the same reading are one row (the
+%                  writer keys a frameless time by its reading). The
+%                  relation's `time_reference_id` cell holds '@time:<label
+%                  of the time row>' until ndi.setup.conv.haley.nameTimes
+%                  replaces it with the id the writer gives that row
 %     statements   assertionDocuments: a plate's material type; a cohort's
 %                  or a seeded patch's species (when no strain document is
 %                  known) and sex (from the strain entry), distributive on a
@@ -48,10 +67,10 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  to metres through the registry, [units convert through
 %                  the registry])
 %
-%   Not in this slice (VH-Lab/NDI-matlab#1463): the studies and the
-%   sessions' isPartOf, the subjects' relations to each other (stage 6), the
-%   acquisition, manipulations, observations, calculations, encounters,
-%   density and the dataset metadata (stages 2, 5, 8-13).
+%   Not yet (VH-Lab/NDI-matlab#1463): the studies and the sessions'
+%   included_in, the acquisition,
+%   manipulations, observations, calculations, encounters, density and the
+%   dataset metadata (stages 2, 5, 8-13).
 %
 %   Options:
 %     'Strains'          the spec's `strains` entries (as assertionDocuments)
@@ -62,8 +81,15 @@ function [rows, out] = writerRows(sessions, S, options)
 %                        false when the sessions are already in the database
 %                        (written another way): the subjects' relations then
 %                        name them by local_identifier
+%     'Recordings'       the recording table (ndi.setup.conv.haley.recordingList)
+%                        of SESSIONS: builds stage 6 (default [], none). S then
+%                        needs subjectList's stage 6 columns (cohort, plate,
+%                        folder, acclimation, deprivation, worms_placed)
+%     'Protocol'         the spec's `transfer_protocol` (relationDocuments)
 %
 %   OUT: counts (rows per kind), skipped (cellstr: a row not made, and why),
+%   waiting (cellstr: a row not made yet because a writer feature or a
+%   decision it needs is missing, and which),
 %   parts (an N x 2 cell: each part's label in a writer report, as
 %   ndi.v2.batch names it, and what it holds; the legend of the refusal
 %   report).
@@ -77,10 +103,13 @@ arguments
     options.Strains = struct([])
     options.StrainIds = containers.Map()
     options.IncludeSessions (1,1) logical = true
+    options.Recordings = []
+    options.Protocol = struct()
 end
 
 out = struct('counts', struct('sessions', 0, 'subjects', 0, 'participates_in', 0, ...
-    'instance_of', 0, 'term', 0, 'logical', 0, 'length', 0), 'skipped', {{}}, 'parts', {cell(0, 2)});
+    'instance_of', 0, 'term', 0, 'logical', 0, 'length', 0, 'member_of', 0, 'contained_in', 0, ...
+    'timed', 0, 'time_references', 0), 'skipped', {{}}, 'waiting', {{}}, 'parts', {cell(0, 2)});
 known = sessions.local_identifier;
 inSession = ismember(S.session, known);
 for k = find(~inSession)'
@@ -99,6 +128,7 @@ end
 E = parts();      % entity parts
 R = parts();      % relation parts
 T = parts();      % statement parts
+TR = parts();     % time_reference parts (stage 6's shared times)
 
 % ---- sessions ---------------------------------------------------------------
 if options.IncludeSessions
@@ -114,6 +144,9 @@ end
 
 % ---- subjects, one part per entity type -------------------------------------
 datasetKeyed = containers.Map();   % local_identifier -> keyed by dataset
+stage6Parts = containers.Map();    % relation node (+ '|time') -> struct label, part (stage 6)
+timeParts = containers.Map();      % a time row's columns -> struct label, part
+timeRowOf = containers.Map();      % a time's reading (canonical) -> its row label
 types = unique(S.type, 'stable');
 for t = 1:numel(types)
     spec = ndi.v2.writer.kindSpec('entity', ndi.v2.vocabTerm('entity_type', types{t}));
@@ -150,6 +183,22 @@ end
 R = addPart(R, 'participates in', p);
 out.counts.participates_in = size(p.rows.cells, 1);
 
+% ---- stage 6: how the subjects are related (relationDocuments, transcribed) --
+% relationDocuments holds the stage's rules (which relations, which times);
+% it is run here with placeholder ids and its relations are transcribed into
+% rows, each end named by its local_identifier, so the rows say what the
+% builder says and nothing is re-derived. A relation with a time names a
+% time row, its time transcribed as the builder wrote it: a bare date-time
+% with no frame (ndi.setup.V2.utcReference without 'Frame'), which the
+% writer takes and finds by its reading (VH-Lab/NDI-matlab#1531).
+timeSpec = [];
+timeColumns = {};
+if istable(options.Recordings)
+    timeSpec = ndi.v2.writer.kindSpec('time_reference');
+    timeColumns = {timeSpec.main.path};
+    transcribeRelations();
+end
+
 % ---- stage 7: assertions (assertionDocuments, transcribed) ------------------
 dayReason = containers.Map();
 for k = 1:height(sessions)
@@ -171,7 +220,11 @@ termRows = containers.Map();      % variable node -> {variable, part}
 strainPart = newPart(ndi.v2.writer.kindSpec('relation', ndi.v2.vocabTerm('relation', 'instance_of')), ...
     {'@row', 'child', 'child_session', 'parent_id', 'distributive'});
 logicalPart = newPart(ndi.v2.writer.kindSpec('statement', 'assertion', 'logical'), ...
-    {'@row', 'entity', 'entity_session', 'variable.node', 'variable.name', 'logical.logical', 'notes'});
+    {'@row', 'entity', 'entity_session', 'variable.node', 'variable.name', 'notes'});
+% the logical value cell's `logical` is declared a list (mustBeScalar
+% false: a logical series), so the writer's template puts it on the list
+% sheet `logical.logical`, one entry per position: here one entry
+logicalValues = newSheet('logical.logical', {'@row', '@index', 'value'});
 lengthPart = newPart(ndi.v2.writer.kindSpec('statement', 'assertion', 'length'), ...
     {'@row', 'entity', 'entity_session', 'variable.node', 'variable.name', ...
      'length.source_numeric', 'length.source_unit.node', 'length.source_unit.name'});
@@ -208,6 +261,17 @@ for k = 1:height(S)
             end
     end
 end
+relNodes = stage6Parts.keys;
+for k = 1:numel(relNodes)
+    e = stage6Parts(relNodes{k});
+    R = addPart(R, e.label, e.part);
+end
+timeSets = timeParts.keys;
+for k = 1:numel(timeSets)
+    e = timeParts(timeSets{k});
+    TR = addPart(TR, e.label, e.part);
+    out.counts.time_references = out.counts.time_references + size(e.part.rows.cells, 1);
+end
 R = addPart(R, 'instance of', strainPart);
 out.counts.instance_of = size(strainPart.rows.cells, 1);
 nodes = termRows.keys;
@@ -216,6 +280,7 @@ for k = 1:numel(nodes)
     T = addPart(T, ['term: ' e.variable.name], e.part);
     out.counts.term = out.counts.term + size(e.part.rows.cells, 1);
 end
+logicalPart.sheets = logicalValues;
 T = addPart(T, 'logical', logicalPart);
 out.counts.logical = size(logicalPart.rows.cells, 1);
 lengthPart.sheets = lengthConditions;
@@ -226,7 +291,11 @@ rows = struct();
 rows.entities = finishParts(E);
 rows.relations = finishParts(R);
 rows.statements = finishParts(T);
-out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('statements', T)];
+if ~isempty(TR)
+    rows.time_references = finishParts(TR);
+end
+out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('statements', T); ...
+    partLegend('time_references', TR)];
 
     function s = scopeOf(id)
         % the owning session, for a subject keyed by its session; '' for one
@@ -235,6 +304,127 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
         if ~datasetKeyed(id)
             s = sessionOf(id);
         end
+    end
+
+    function transcribeRelations()
+        % stage 6 for every session in SESSIONS, as relationDocuments builds it
+        local = containers.Map();     % placeholder id -> local_identifier
+        counter = containers.Map({'RO:0002350', 'RO:0001025'}, {'member_of', 'contained_in'});
+        for s = 1:height(sessions)
+            % the subjects of this session only, as sessionDocuments' subjectIds
+            % (a relation to a subject of another session is skipped there)
+            ids = containers.Map();   % local_identifier -> placeholder id
+            for i = find(strcmp(S.session, sessions.local_identifier{s}))'
+                pid = did.ido.unique_id();
+                ids(S.local_identifier{i}) = pid;
+                local(pid) = S.local_identifier{i};
+            end
+            ses = table({did.ido.unique_id()}, sessions.local_identifier(s), ...
+                'VariableNames', {'session_id', 'local_identifier'});
+            built = ndi.setup.conv.haley.relationDocuments(ses, S, options.Recordings, ids, ...
+                'Protocol', options.Protocol);
+            out.skipped = [out.skipped, reshape(built.skipped, 1, [])];
+            timeDocs = containers.Map();   % placeholder id -> a time's properties
+            for d = 1:numel(built.documents)
+                q = ndi.v2.props(built.documents{d});
+                if strcmp(char(q.document_class.class_name), 'time_reference')
+                    timeDocs(ndi.document.idOf(q)) = q;
+                end
+            end
+            for d = 1:numel(built.documents)
+                q = ndi.v2.props(built.documents{d});
+                if ~strcmp(char(q.document_class.class_name), 'directed_relation')
+                    continue;   % a time_reference: written with its relation
+                end
+                child = local(oneEdge(q, 'child_id'));
+                parent = local(oneEdge(q, 'parent_id'));
+                rel = ndi.v2.blockOf(q, 'directed_relation', 'relation');
+                rel = struct('node', char(rel.node), 'name', char(rel.name));
+                label = sprintf('%s %s %s', child, rel.name, parent);
+                dist = ndi.v2.blockOf(q, 'directed_relation', 'distributive', false);
+                if isempty(dist), dist = false; end
+                relVals = {label, child, scopeOf(child), parent, scopeOf(parent), flag(logical(dist))};
+                relCols = {'@row', 'child', 'child_session', 'parent', 'parent_session', 'distributive'};
+                partKey = rel.node;
+                partLabel = rel.name;
+                tid = ndi.v2.edgeIds(q, 'time_reference_id');
+                if ~isempty(tid)
+                    if numel(tid) ~= 1 || ~isKey(timeDocs, tid{1})
+                        error('ndi:setup:conv:haley:relationTime', ...
+                            '%s: its time is not one of the documents relationDocuments built.', label);
+                    end
+                    relVals{end+1} = ['@time:' timeRow(timeDocs(tid{1}), label)]; %#ok<AGROW>
+                    relCols{end+1} = 'time_reference_id'; %#ok<AGROW>
+                    partKey = [rel.node '|time'];
+                    partLabel = [rel.name ' (with a time)'];
+                    out.counts.timed = out.counts.timed + 1;
+                end
+                if isKey(stage6Parts, partKey)
+                    e = stage6Parts(partKey);
+                else
+                    e = struct('label', partLabel, 'part', newPart( ...
+                        ndi.v2.writer.kindSpec('relation', rel), relCols));
+                end
+                e.part = addRow(e.part, relVals);
+                stage6Parts(partKey) = e;
+                if isKey(counter, rel.node)
+                    c = counter(rel.node);
+                    out.counts.(c) = out.counts.(c) + 1;
+                end
+            end
+        end
+    end
+
+    function rowLabel = timeRow(q, relationLabel)
+        % the label of the time_references row for the builder's time Q
+        % (made on first use): its `value` transcribed leaf by leaf, as the
+        % builder wrote it. A time with anything else (a frame, an origin,
+        % an origin relation, a repeat, a clock tolerance) is not what stage
+        % 6 builds, and is an error here, not dropped.
+        for tOther = {'frame_id', 'origin_id', 'clock_owner_id'}
+            if ~isempty(ndi.v2.edgeIds(q, tOther{1}))
+                error('ndi:setup:conv:haley:timeShape', ...
+                    '%s: its time has a %s; stage 6 times are bare date-times.', relationLabel, tOther{1});
+            end
+        end
+        for tOther = {'origin_relation', 'repeat', 'clock_tolerance'}
+            tv = ndi.v2.blockOf(q, 'time_reference', tOther{1}, []);
+            if ~isEmptyLeaf(tv)
+                error('ndi:setup:conv:haley:timeShape', ...
+                    '%s: its time has a %s; stage 6 times are bare date-times.', relationLabel, tOther{1});
+            end
+        end
+        [tPaths, tValues] = leaves(ndi.v2.blockOf(q, 'time_reference', 'value', struct()), 'value');
+        if isempty(tPaths)
+            error('ndi:setup:conv:haley:timeShape', '%s: its time has no reading.', relationLabel);
+        end
+        [tPaths, tOrder] = sort(tPaths);
+        tValues = tValues(tOrder);
+        tMissing = setdiff(tPaths, timeColumns);
+        if ~isempty(tMissing)
+            error('ndi:setup:conv:haley:timeColumn', ...
+                '%s: the writer''s time row has no column %s.', relationLabel, strjoin(tMissing, ', '));
+        end
+        tReading = jsonencode(struct('paths', {tPaths}, 'values', {tValues}));
+        if isKey(timeRowOf, tReading)
+            rowLabel = timeRowOf(tReading);   % the same reading: one time
+            return;
+        end
+        rowLabel = sprintf('time %d', timeRowOf.Count + 1);
+        tStart = find(strcmp(tPaths, 'value.start.datetime'), 1);
+        if ~isempty(tStart)
+            rowLabel = sprintf('%s: %s', rowLabel, tValues{tStart});
+        end
+        tSetKey = strjoin(tPaths, ',');
+        if isKey(timeParts, tSetKey)
+            te = timeParts(tSetKey);
+        else
+            te = struct('label', sprintf('times (%s)', tSetKey), ...
+                'part', newPart(timeSpec, [{'@row'}, tPaths]));
+        end
+        te.part = addRow(te.part, [{rowLabel}, tValues]);
+        timeParts(tSetKey) = te;
+        timeRowOf(tReading) = rowLabel;
     end
 
     function organismAssertions(id, strainKey, distributive)
@@ -282,8 +472,10 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
 
     function logicalAssertion(id, variable, notes)
         % a false logical assertion: the plate is NOT what VARIABLE names
-        logicalPart = addRow(logicalPart, {[id ': ' char(variable.name)], id, scopeOf(id), ...
-            char(variable.node), char(variable.name), 'false', char(notes)});
+        label = [id ': ' char(variable.name)];
+        logicalPart = addRow(logicalPart, {label, id, scopeOf(id), ...
+            char(variable.node), char(variable.name), char(notes)});
+        logicalValues = addSheetRow(logicalValues, {label, 1, 'false'});
     end
 
     function targetAssertion(id, name, value)
@@ -372,4 +564,49 @@ f = '';
 if tf
     f = 'true';
 end
+end
+
+function [paths, values] = leaves(v, prefix)
+% the leaves of struct V as dotted PATHS under PREFIX and their cell
+% VALUES (text as text, a logical as 'true' / 'false', a number as itself);
+% empty leaves are left out
+paths = {};
+values = {};
+if isstruct(v) && isscalar(v)
+    f = fieldnames(v);
+    for k = 1:numel(f)
+        [p, x] = leaves(v.(f{k}), [prefix '.' f{k}]);
+        paths = [paths, p]; %#ok<AGROW>
+        values = [values, x]; %#ok<AGROW>
+    end
+    return;
+end
+if isEmptyLeaf(v)
+    return;
+end
+if isstring(v), v = char(v); end
+if islogical(v) && isscalar(v)
+    x = 'false';
+    if v, x = 'true'; end
+elseif ischar(v) || (isnumeric(v) && isscalar(v))
+    x = v;
+else
+    error('ndi:setup:conv:haley:timeShape', 'The time leaf %s is not one value.', prefix);
+end
+paths = {prefix};
+values = {x};
+end
+
+function tf = isEmptyLeaf(v)
+tf = isempty(v) || (isstruct(v) && isscalar(v) && isempty(fieldnames(v))) || ...
+    ((ischar(v) || isstring(v)) && strlength(strtrim(string(v))) == 0);
+end
+
+function id = oneEdge(p, name)
+% the one target of edge NAME of document properties P
+ids = ndi.v2.edgeIds(p, name);
+if numel(ids) ~= 1
+    error('ndi:setup:conv:haley:edge', 'Expected one %s edge, found %d.', name, numel(ids));
+end
+id = ids{1};
 end
