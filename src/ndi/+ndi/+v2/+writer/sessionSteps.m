@@ -24,13 +24,22 @@ function [steps, where] = sessionSteps(parts, varargin)
 %     'epochs'              an entity part of the recording epoch type
 %                           (epochs from a table: [epochs from a table])
 %     'rig matching'        a clock_alignment part
-%     'rows naming epochs'  any other part whose main sheet has an `epoch`
-%                           or `epoch_id` column with a value
+%     'rows naming epochs'  any other part whose main sheet has an `epoch`,
+%                           `epoch_id` or `frame_session` column with a
+%                           value: a per-epoch fact names its epoch by
+%                           session + epoch name ([epochs from a table],
+%                           Jess Haley, 2026-12-27: "per-epoch facts name
+%                           their epoch by session + epoch name"), and a
+%                           frame named within a session is an epoch (or
+%                           a group of epochs): sessions, studies and the
+%                           dataset are keyed by dataset, with no
+%                           `frame_session`
 %     'entities and rigs'   every other part
 %   'stimulus decoding' holds no parts: decoding is a step the runner calls
 %   (ndi.v2.writer.runSession's 'StimulusDecoding'); no writer template
-%   decodes stimuli yet. A statement about an epoch whose header has no
-%   `epoch` column is not seen to name one; give its step with 'Steps', or
+%   decodes stimuli yet. A statement about an epoch whose header has none
+%   of those columns (its frame given by `frame_id` alone) is not seen to
+%   name one; give its step with 'Steps', or
 %   it is planned in the first step, where the epoch is not there yet and
 %   the row is refused ('unresolved'), never guessed.
 %
@@ -114,7 +123,7 @@ if strcmp(spec.kind, 'entity')
 end
 m = mainSheet(part);
 if ~isempty(m)
-    for c = find(ismember(m.columns, {'epoch', 'epoch_id'}))
+    for c = find(ismember(m.columns, {'epoch', 'epoch_id', 'frame_session'}))
         if any(cellfun(@hasValue, m.cells(:, c)))
             s = 'rows naming epochs';
             return;

@@ -1847,10 +1847,14 @@ classdef TestWriterPlan < matlab.unittest.TestCase
         end
 
         function id = seedStatement(testCase, id)
-            % a stored observation, an input a calculation may name
+            % a stored observation, an input a calculation may name, timed
+            % during session_2026_12_01 (seedMiceAndSession): a calculation
+            % that names it, and gives no time of its own, takes that time
+            % ([a calculation's time is its data's extent], Jess Haley,
+            % 2026-12-27)
             testCase.Store(id) = struct('document_class', struct('class_name', 'observation', ...
                 'superclasses', struct('class_name', {'interaction', 'statement', 'document'})), ...
-                'depends_on', struct('name', {}, 'document_id', {}), 'id', id, ...
+                'depends_on', struct('name', 'frame_id', 'document_id', testCase.idOfSession('session_2026_12_01')), 'id', id, ...
                 'document_creation_timestamp', '2026-12-21T09:00:00.000Z', 'version', 1, ...
                 'variable', struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
         end
