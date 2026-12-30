@@ -21,7 +21,8 @@ classdef TestCalculationTimes < matlab.unittest.TestCase
 %     - calc_two, whose inputs are framed during E1 and during E2, takes one
 %       time framed by both epochs, sorted, with no reading;
 %     - calc_none, with no input, keeps the session's time and is listed.
-%   Every report check starts with the denominators.
+%   Every report check starts with the denominators; the first test also
+%   reads the line ndi.migrate.local prints for the pass.
 %
 %   Tests run with Validate=false, as TestMigrateLocal's do, so they assert
 %   the wiring and the transform, not the schema. The mksqlite gate lives in
@@ -84,7 +85,8 @@ classdef TestCalculationTimes < matlab.unittest.TestCase
                 calc(CALC_NONE(), {}, idOf(sessionTimeDoc()))}];
             writeV2Database(testCase, docs);
 
-            result = ndi.migrate.local(testCase.SessionRoot, 'Validate', false);
+            sessionRoot = testCase.SessionRoot; %#ok<NASGU> read by evalc
+            logText = evalc('result = ndi.migrate.local(sessionRoot, ''Validate'', false);');
             verifyTrue(testCase, result.alreadyMigrated, ...
                 'the fixture database was not read as the session''s v2 database');
             verifyTrue(testCase, isfield(result.secondPass, 'calculationTimeFold'), ...
@@ -112,6 +114,15 @@ classdef TestCalculationTimes < matlab.unittest.TestCase
             verifyEqual(testCase, rep.not_found, 1);
             verifyEqual(testCase, rep.not_found_no_input, 1);
             verifyEqual(testCase, rep.not_found_ids, {CALC_NONE()});
+
+            % the log line, denominators first
+            verifyTrue(testCase, contains(logText, ['[migrate step]   ' ...
+                'resolveCalculationTimes calculation times: ']), logText);
+            verifyTrue(testCase, contains(logText, ['5 calculation(s) seen, ' ...
+                '2 already framed, 3 on the session''s time; re-framed by their ' ...
+                'inputs'' extent 2 (inputs'' own time 1, during one epoch 0, ' ...
+                'during several epochs 1']), logText);
+            verifyTrue(testCase, contains(logText, 'not found 1 (no input 1, '), logText);
         end
 
         function testASessionWithNoCalculationRunsThePassOverNothing(testCase)
