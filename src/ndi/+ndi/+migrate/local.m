@@ -492,6 +492,7 @@ function result = local(path, options)
     genericFileFoldReport = [];
     validIntervalReport = [];
     clockAlignmentReport = [];
+    calculationTimeReport = [];   % [] = not measured (the pass did not report)
     softwareDedupReport = [];
     dimensionTermReport = [];   % [] = not measured
     ontologyRowReport = [];
@@ -833,6 +834,20 @@ function result = local(path, options)
         %       it writes the statement against the element the source named,
         %       leaves `derived_from_#` empty, and REPORTS
         %       `inheritance_candidates` so the decision has a size attached.
+        %  (7g) CALCULATION TIMES ([a calculation's time is its data's
+        %       extent], Decided by Jess Haley, 2026-12-27; VH-Lab/DID-matlab#741,
+        %       built in DID-matlab #767): pass 1 times every calculation
+        %       "during the session" (jCalculation, jSessionAnchor), because a
+        %       single-document migrator cannot see its inputs. Each one is
+        %       re-pointed at the time of the data it was computed from: its
+        %       inputs' own time when they share one, else "during the epoch"
+        %       for one epoch, else one time framed by all their epochs. One
+        %       whose inputs' extent is not found keeps the session's time and
+        %       is listed in the migration report. Lives DID-side
+        %       (did2.convert.resolveCalculationTimes); ORDER: after
+        %       resolveClockAlignment, as in DID-matlab's corpus harness, so
+        %       every pass that adds or changes a calculation or a time has
+        %       run.
         %   (6) SOFTWARE DEDUP (#25), run TWICE: right after pass 1 (Decided
         %       by Jess Haley, 2026-10-22 [software dedup after pass one]; see
         %       above) and again here, LAST. Pass 1 mints one `software` entity per
@@ -1271,12 +1286,17 @@ function result = local(path, options)
         end
         tStep = migrateStepMark('resolveStimulatorEvents', tStart, tStep, convertResult);
         %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c).
+        %   A calculation whose rebuild does not match is carried whole as v1
+        %   and leaves the batch, but its class is a CHANGE here, not a
+        %   removal, in DID-matlab tools/batch_pass_order.py's own terms: "a
+        %   pass that folds the documents of a class it can handle and leaves
+        %   the rest for a later pass CHANGES that class". The calculations it
+        %   keeps are read later, by did2.convert.resolveCalculationTimes.
         %   BATCH-PASS-READS: calculation(hartley receptive field),
         %       ndi.stimulus_event_plans
         %   BATCH-PASS-ADDS: NONE -- it builds no document
         %   BATCH-PASS-CHANGES: calculation(hartley receptive field)
-        %   BATCH-PASS-REMOVES: calculation(hartley receptive field),
-        %       sampled_body(hartley receptive field)
+        %   BATCH-PASS-REMOVES: sampled_body(hartley receptive field)
         % [hartley frame times rebuilt once the file is readable] (Jess Haley,
         % 2026-12-12, did-schema did_v2_go_forward_class_audit.md): a Hartley
         % calculation's frame-time copy is dropped where the presentation's
@@ -1847,6 +1867,39 @@ function result = local(path, options)
                  'is in without this pass.'], ME.message);
         end
         tStep = migrateStepMark('resolveClockAlignment', tStart, tStep, convertResult);
+        try
+            % [a calculation's time is its data's extent] (Decided by Jess
+            % Haley, 2026-12-27, did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#741,
+            % built in DID-matlab #767): each calculation pass 1 timed "during
+            % the session" is framed by the epoch(s) its inputs' data come
+            % from; one whose inputs' extent is not found keeps the session's
+            % time and is listed in the migration report (inputs_not_found).
+            % THE SAME FUNCTION, AT THE SAME PLACE, as DID-matlab's corpus
+            % harness (runCorpusDiscovery): after resolveClockAlignment and
+            % every pass that adds or changes a calculation or a time
+            % (epochMint, resolveEpochProbemap, resolveResponseParameters),
+            % and before carryUnnamedEntities (below, after the v1 stamp).
+            % IT RE-POINTS AND NEVER REMOVES: only a calculation's
+            % time_reference_id changes, and the session's time stays, so a
+            % failure here leaves every calculation on the session's time,
+            % which is the state without this pass.
+            [convertResult, calculationTimeReport] = ...
+                did2.convert.resolveCalculationTimes( ...
+                convertResult, ...
+                'Validate',      options.Validate, ...
+                'SchemaCache',   options.SchemaCache, ...
+                'TargetVersion', options.TargetVersion);
+        catch ME
+            stepErrors(end+1) = struct('step', 'calculationTimeFoldFailed', 'message', ME.message); %#ok<AGROW>
+            warning('NDI:migrate:calculationTimeFoldFailed', ...
+                ['Second-pass calculation-time fold failed (%s); leaving every ' ...
+                 'calculation on the session''s time, which is the state it is ' ...
+                 'in without this pass.'], ME.message);
+        end
+        fprintf('[migrate step]   resolveCalculationTimes %s\n', ...
+            ndi.migrate.internal.calculationTimeLine(calculationTimeReport));
+        tStep = migrateStepMark('resolveCalculationTimes', tStart, tStep, convertResult);
         %   WHAT THIS STEP READS AND WRITES: [migration reliability practices] (c),
         %   Jess Haley, 2026-10-26; DID-matlab tools/batch_pass_order.py derives the
         %   second pass's order from these and checks it.
@@ -2398,6 +2451,7 @@ function result = local(path, options)
         'genericFileFold',     genericFileFoldReport, ...
         'validIntervalDecompose', validIntervalReport, ...
         'clockAlignmentFold',  clockAlignmentReport, ...
+        'calculationTimeFold', calculationTimeReport, ...
         'softwareDedupAfterPassOne', softwareDedupEarlyReport, ...
         'softwareDedup',       softwareDedupReport, ...
         'dimensionTerms',      dimensionTermReport, ...
