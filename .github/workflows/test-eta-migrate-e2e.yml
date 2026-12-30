@@ -29,6 +29,7 @@ on:
       - 'tests/*ndi/*unittest/*migrate/TestMigrateLocalEta.m'
       - 'tests/*ndi/*unittest/*migrate/TestMigrateLocalEtaPRED.m'
       - 'tests/*ndi/*unittest/*migrate/TestMigrateLocalEta20211116.m'
+      - 'tests/*ndi/*unittest/*migrate/TestCalculationTimes.m'
       - 'src/ndi/*ndi/*migrate/**'
       # THE READ PATH. TestMigrateLocalEtaPRED now opens the migrated
       # database through `ndi.session.dir`, so it is the covering test for
@@ -338,6 +339,10 @@ jobs:
                 ... % TestMigrateLocal runs the V_eta path and belongs here,
                 ... % where mksqlite, DID-matlab and the schema are installed.
                 'ndi.unittest.migrate.TestMigrateLocal', ...
+                ... % [a calculation's time is its data's extent] (Jess Haley,
+                ... % 2026-12-27; DID-matlab #767): ndi.migrate.local frames a
+                ... % calculation by its inputs' epoch(s)
+                'ndi.unittest.migrate.TestCalculationTimes', ...
                 ... % [carry register] (Jess Haley, 2026-10-26): every carry
                 ... % register row the second pass cites is a row of the
                 ... % register in the did-schema checked out above.
