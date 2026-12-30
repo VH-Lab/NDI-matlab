@@ -79,7 +79,8 @@ classdef TestWriterDatasetRecord < matlab.unittest.TestCase
             % dataset's id and no local_identifier (Haley decision #115)
             id = testCase.Ctx.datasetId;
             testCase.Store(id) = entityBody(id, '', 'Haley dataset');
-            [r, w] = testCase.plan(testCase.datasetPart({'haley'}));
+            % (a new version needs a reason, so the call gives one)
+            [r, w] = testCase.plan(testCase.datasetPart({'haley'}), 'Reason', 'the writer''s metadata');
             testCase.assertEmpty(r.refusals);
             testCase.verifyEqual(r.per_row(1).id, id);
             testCase.verifyEqual(r.outcomes.new_version, 1, 'the record gains its local_identifier');
@@ -100,9 +101,12 @@ classdef TestWriterDatasetRecord < matlab.unittest.TestCase
         function testAReferenceDatasetIsMintedAsBefore(testCase)
             id = testCase.Ctx.datasetId;
             testCase.Store(id) = entityBody(id, 'haley', 'Haley dataset');
-            [r, w] = testCase.plan(testCase.datasetPart({'haley'; 'annotation'}));
+            % (the record's name changes: a new version, with a reason)
+            [r, w] = testCase.plan(testCase.datasetPart({'haley'; 'annotation'}), 'Reason', 'renamed');
             testCase.assertEmpty(r.refusals);
             testCase.verifyEqual(r.per_row(1).id, id);
+            testCase.verifyEqual(r.outcomes.new_version, 1);
+            testCase.verifyEqual(r.outcomes.create, 1);
             testCase.verifyNotEqual(r.per_row(2).id, id, ...
                 'a Data Set the record is not (a gene list''s annotation) is its own document');
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);

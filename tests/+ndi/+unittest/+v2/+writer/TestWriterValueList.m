@@ -77,13 +77,15 @@ classdef TestWriterValueList < matlab.unittest.TestCase
 
         function testSeveralTermsArePlannedInIndexOrder(testCase)
             sp = ndi.v2.writer.kindSpec('statement', 'assertion', 'term');
+            % twoTerms(2, 1): NCBITaxon:10090 at @index 2, NCBITaxon:1 at
+            % @index 1, given in that sheet order
             [r, w] = testCase.plan(part('statements', sp, testCase.twoTerms(2, 1)));
             testCase.assertEmpty(r.refusals);
             testCase.assertNumElements(w.adds, 1, 'one statement for the two terms');
             t = w.adds{1}.term;
             testCase.verifyNumElements(t, 2);
-            testCase.verifyEqual({t.node}, {'NCBITaxon:10090', 'NCBITaxon:1'}, 'in @index order');
-            testCase.verifyEqual({t.name}, {'Mus musculus', 'species'}, 'names filled from the registry');
+            testCase.verifyEqual({t.node}, {'NCBITaxon:1', 'NCBITaxon:10090'}, 'in @index order, not sheet order');
+            testCase.verifyEqual({t.name}, {'species', 'Mus musculus'}, 'names filled from the registry');
         end
 
         function testAReRunIsUnchangedAndTheKeyHoldsTheList(testCase)
@@ -107,7 +109,9 @@ classdef TestWriterValueList < matlab.unittest.TestCase
             [r, w] = testCase.plan(part('statements', sp, testCase.twoTerms(1, 2)));
             testCase.assertEmpty(r.refusals);
             ndi.unittest.v2.writer.fakeApply(testCase.Store, w);
-            r = testCase.plan(part('statements', sp, testCase.twoTerms(2, 1)));
+            % (a new version needs a reason, so the call gives one)
+            r = testCase.plan(part('statements', sp, testCase.twoTerms(2, 1)), 'Reason', 'reordered');
+            testCase.verifyEmpty(r.refusals);
             testCase.verifyEqual(r.outcomes.create, 0);
             testCase.verifyEqual(r.outcomes.unchanged + r.outcomes.new_version, 1, ...
                 'the same set of entries is the same statement');
@@ -131,7 +135,8 @@ classdef TestWriterValueList < matlab.unittest.TestCase
             testCase.verifyEqual(r.per_row(1).id, id);
             changed = sheet('main', {'entity', 'variable.name', 'term.node'}, ...
                 {'mouse_0001', 'species', 'NCBITaxon:1'});
-            r = testCase.plan(part('statements', sp, changed));
+            r = testCase.plan(part('statements', sp, changed), 'Reason', 'corrected');
+            testCase.verifyEmpty(r.refusals);
             testCase.verifyEqual(r.outcomes.new_version, 1, ...
                 'a changed single entry is a new version of the same statement, as before');
             testCase.verifyEqual(r.per_row(1).id, id);
@@ -189,11 +194,16 @@ classdef TestWriterValueList < matlab.unittest.TestCase
             testCase.assumeTrue(ismember('stagedBindings', methods(db)), ...
                 'the database keeps no staged-binding list');
             ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            % the staged variable is confirmed as not the registered
+            % "Keyword" (EDAM:data_0968), which the writer finds like it
+            % ([any field can take a suggested term]): this case is about
+            % the list, not the variable
             spec = ndi.v2.writer.kindSpec('statement', 'assertion', 'text');
             main = sheet('main', {'@row', 'entity', 'variable.name'}, {'s1', 'mouse_0001', 'lab keyword'});
             texts = sheet('text', {'@row', '@index', 'text'}, {'s1', 2, 'foraging'; 's1', 1, 'chemotaxis'});
             r = ndi.v2.batch(db, struct('statements', struct('rows', main, 'sheets', texts, 'spec', spec)), ...
-                'StagedTerms', struct('label', 'lab keyword', 'definition', 'a keyword the lab gives'), ...
+                'StagedTerms', struct('label', 'lab keyword', 'definition', 'a keyword the lab gives', ...
+                    'no_registered_match', true), ...
                 'StagedBindings', struct('variable', 'lab keyword', 'value_kind', 'text'), 'By', 'tester');
             testCase.verifyEmpty(r.refusals, 'did2.build takes the texts');
             testCase.assertTrue(r.committed);
