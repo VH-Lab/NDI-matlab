@@ -249,13 +249,20 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
                 'concentration_assayPlate0011_worms'});
             testCase.verifyEqual(column(io, 'parent'), {'OP50'; 'N2'});
             testCase.verifyEqual(column(io, 'parent_id'), {''; ''});
-            testCase.verifyEmpty(partWith(rows.statements, 'variable', 'NCIT:C45293'), ...
-                'the species is the strain''s (decision #112)');
+            % the species is the strain's (decision #112): stated on the
+            % strain rows of stage 2, not on the subjects
+            sp = partWith(rows.statements, 'variable', 'NCIT:C45293');
+            about = column(sp, 'entity');
+            testCase.verifyEmpty(intersect(about, S.local_identifier), ...
+                'no species is stated on a subject that is an instance of its strain');
+            sv = column(sp, 'term.node');
+            testCase.verifyEqual(sv(strcmp(about, 'N2')), {'NCBITaxon:6239'});
+            testCase.verifyEqual(sv(strcmp(about, 'OP50')), {'NCBITaxon:562'});
             % the studies, each included_in the dataset or its parent study,
             % and each session included_in its study
             studies = numel(asCell(spec.studies));
-            sp = partWith(rows.entities, 'entity_type', node('entity_type', 'study'));
-            testCase.verifyNumElements(column(sp, 'local_identifier'), studies);
+            sy = partWith(rows.entities, 'entity_type', node('entity_type', 'study'));
+            testCase.verifyNumElements(column(sy, 'local_identifier'), studies);
             testCase.verifyEqual(out.counts.studies, studies);
             inc = partWith(rows.relations, 'relation', node('relation', 'included_in'));
             child = column(inc, 'child');

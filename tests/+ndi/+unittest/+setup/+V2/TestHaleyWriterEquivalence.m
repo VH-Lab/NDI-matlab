@@ -178,8 +178,12 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
                 'every study is included_in the dataset or its parent study');
             testCase.verifyEqual(out.counts.session_included_in, height(sessions), ...
                 'each session is included_in its study');
-            testCase.verifyEqual(out.counts.instance_of, 2, ...
-                'the seeded patch and the cohort are instances of their strains, written here');
+            % every seeded patch (two: the assay plate's and the acclimation
+            % plate's) and every cohort is an instance of its strain, a row
+            % of this call; counted from the fixture
+            seeded = strcmp(S.kind, 'patch') & ~cellfun(@isempty, S.bacteria);
+            testCase.verifyEqual(out.counts.instance_of, nnz(seeded) + nnz(strcmp(S.kind, 'cohort')), ...
+                'each seeded patch and each cohort is an instance of its strain, written here');
         end
 
         function testStageSixRowsAreStableAcrossReRuns(testCase)
