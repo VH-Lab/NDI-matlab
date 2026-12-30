@@ -501,10 +501,13 @@ try
     for d = 1:numel(devs)
         dev = devs{d};
         nav = dev.filenavigator;
-        docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), nav.acquisitionSystemId()));
-        if isempty(docs); continue; end
         cls = nav.epochprobemap_class;
-        E = ndi.vintage.ingestedEpochs(S, docs, cls);
+        % the manifests, or, with none (VH-Lab/DID-matlab#741), the
+        % epoch entities the rig holds
+        [docs, args] = ndi.unittest.vintage.ingestedEpochDocs(S, nav.id(), ...
+            nav.acquisitionSystemId(), cls);
+        if isempty(docs); continue; end
+        E = ndi.vintage.ingestedEpochs(S, docs, cls, args{:});
         v2 = strcmp({E.vintage}, 'V_eta');
         if ~any(v2); continue; end
         ids = {E(v2).epoch_id};
@@ -512,8 +515,8 @@ try
         n = min(20, numel(docs));
         sample = docs(1:n);
         sampleIds = {E(1:n).epoch_id};
-        one = @() readOneAtATime(S, sample, cls, rid, sampleIds);
-        batched = @() readBatched(S, docs, cls, rid, ids);
+        one = @() readOneAtATime(S, sample, cls, rid, sampleIds, args);
+        batched = @() readBatched(S, docs, cls, rid, ids, args);
         t = tic; one(); tOne = toc(t);
         t = tic; batched(); tAll = toc(t);
         nOne = searchesIn(one);
@@ -529,10 +532,10 @@ catch ME
 end
 end
 
-function readOneAtATime(S, docs, cls, rid, ids)
+function readOneAtATime(S, docs, cls, rid, ids, args)
 % as the epoch tables read them before the batched reads: the navigator's
 % probe maps per epoch, each epoch's clock read twice (epochclock, t0_t1)
-ndi.vintage.ingestedEpochs(S, docs, cls, 'Batch', false);
+ndi.vintage.ingestedEpochs(S, docs, cls, args{:}, 'Batch', false);
 for k = 1:numel(ids)
     for twice = 1:2
         try
@@ -543,8 +546,8 @@ for k = 1:numel(ids)
 end
 end
 
-function readBatched(S, docs, cls, rid, ids)
-ndi.vintage.ingestedEpochs(S, docs, cls, 'Batch', true);
+function readBatched(S, docs, cls, rid, ids, args)
+ndi.vintage.ingestedEpochs(S, docs, cls, args{:}, 'Batch', true);
 ndi.vintage.ingestedArchives(S, rid, ids);
 end
 

@@ -179,9 +179,12 @@ for k = 1:numel(devs)
     dev = devs{k};
     nav = dev.filenavigator;
     cls = nav.epochprobemap_class;
-    docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), nav.acquisitionSystemId()));
-    [E, err] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, cls, 'UseIndex', false));
-    [EI, ~] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, cls));
+    % the manifests, or, with none (VH-Lab/DID-matlab#741, [ingested epochs
+    % keep their source files]), the epoch entities the rig holds
+    [docs, args] = ndi.unittest.vintage.ingestedEpochDocs(S, nav.id(), ...
+        nav.acquisitionSystemId(), cls);
+    [E, err] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, cls, args{:}, 'UseIndex', false));
+    [EI, ~] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, cls, args{:}));
     epochs = epochRows(E);
     clocks = {}; clockErr = '';
     if isempty(err) && (isa(dev, 'ndi.daq.system.mfdaq') || isa(dev, 'ndi.daq.system.image'))

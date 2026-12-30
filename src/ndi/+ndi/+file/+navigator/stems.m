@@ -105,12 +105,21 @@ classdef stems < ndi.file.navigator
             % (ndi.file.navigator/databaseHeldEpochs), they are put with the
             % epochs found only on disk in stem order, the order
             % ndi.file.pattern.stemGroups gives the folder's epochs. A file
-            % list the patterns give no stem (an ingested epoch whose list
-            % holds no recorded file) goes by its epoch id.
+            % list the patterns give no stem goes by its epoch id.
+            %
+            % AN INGESTED EPOCH GOES BY ITS EPOCH ID, as v1's navigator
+            % ordered every ingested epoch (ndi.file.navigator/selectfilegroups:
+            % unique() of the epoch ids), whatever its files. Since
+            % [ingested epochs keep their source files] (Jess Haley,
+            % 2026-12-29; VH-Lab/DID-matlab#741) an ingested epoch lists its
+            % original files, whose stems are not in epoch-id order: keyed by
+            % stem, Dab's epochs were renumbered (651 of 1,604 daq epochs,
+            % NDI-matlab run 52552261759, testTheSameObjectsBeforeAndAfterMigration).
             key = '';
             files = cellstr(epochfiles);
             if ndi.file.navigator.isingested(files)
-                files = files(2:end);
+                key = char(epoch_id);
+                return;
             end
             if ~isempty(files)
                 key = obj.stemOf(files);

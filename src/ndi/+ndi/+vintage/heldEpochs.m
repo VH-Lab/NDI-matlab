@@ -67,6 +67,20 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %                   `ingestion_manifest` retires (did-schema #655, [files
 %                   belong to the data they hold]; Proposed, not decided:
 %                   the archive series as the mark of an ingested epoch).
+%                   AN INGESTED EPOCH'S FILES ARE NOT RESOLVED: each is
+%                   listed at the location its body records, verbatim, as
+%                   v1's ingested list held the original paths; it is not
+%                   looked for in the database or on this computer
+%                   (no ndi.session/database_existbinarydoc, no stat) and
+%                   nothing is staged. Every reader of an ingested epoch
+%                   reads the archive through the 'epochid://' entry, so
+%                   the files are names, never opened. Since [ingested
+%                   epochs keep their source files] (Jess Haley,
+%                   2026-12-29; VH-Lab/DID-matlab#741) every ingested epoch
+%                   has such bodies, and resolving them cost a database
+%                   search and a stat each: Dab's 1,604 epochs, 3,208
+%                   files, read their probes in 48.0 s against 14.9 s
+%                   (NDI-matlab run 52552261759, testReadPhasesAreNoSlowerThanV1).
 %     probemap      the epoch's probe map, put back together from the
 %                   database as ndi.vintage.ingestedEpochs does for a
 %                   migrated epoch (rows of this rig only, 'PatternId'
@@ -104,9 +118,27 @@ function H = heldEpochs(S, deviceId, probemapClass, options)
 %   stages nothing, builds no probe map, and H is empty. A kept answer is
 %   then not checked by loading its documents: the index drops it when any
 %   of them is removed (below).
-%   ndi.vintage.epochIndexBuild calls it so after migration or import: the
-%   index keeps which epochs are held, and the files and probe maps are
-%   read when a navigator asks for them.
+%   H = ndi.vintage.heldEpochs(..., 'IndexOnly', true) walks (or reads the
+%   kept answer) and keeps it, and builds and keeps each held epoch's probe
+%   map (its entry, ndi.vintage.ingestedEpochs), as a navigator's read
+%   would; it resolves no file and stages nothing. H holds every held
+%   epoch with its epoch_id, epoch_doc_id, ingested and probemap; an
+%   ingested epoch's files are listed (they are never resolved, above), a
+%   folder epoch's FILES is {}. ndi.vintage.epochIndexBuild calls it after
+%   migration or import, so the index ships with the held epochs' probe
+%   maps as it shipped with the manifests' (and the build reads the
+%   ingested ones' clocks with ndi.vintage.ingestedArchives). Until
+%   2026-12-29 the build called it with 'PlanOnly', which keeps no probe
+%   map: while every ingested epoch had a manifest the manifests' entries
+%   were built, but once VH-Lab/DID-matlab#741 wrote none ([ingested epochs
+%   keep their source files], Jess Haley, 2026-12-29) Dab's index held 25
+%   epochs' entries of 1,604 and the first read rebuilt the rest from their
+%   statements: probes v2 66.0 s against v1 21.1 s (NDI-matlab run
+%   52571953141, testReadPhasesAreNoSlowerThanV1).
+%
+%   ndi.vintage.epochIndexBuild used to call it with 'PlanOnly' after
+%   migration or import (see 'IndexOnly'): the index kept which epochs are
+%   held, and the files and probe maps were read when a navigator asked.
 %
 %   On a session that is not on a v2 database, or with DEVICEID '', H is
 %   empty.
@@ -122,6 +154,7 @@ arguments
     options.StageRoot (1,:) char = defaultStageRoot()
     options.UseIndex (1,1) logical = true
     options.PlanOnly (1,1) logical = false
+    options.IndexOnly (1,1) logical = false
 end
 
 H = struct('epoch_id', {}, 'epoch_doc_id', {}, 'files', {}, 'ingested', {}, 'probemap', {}, ...
@@ -164,8 +197,11 @@ if useIndex
             return;   % kept and current (THE KEPT ANSWER'S DOCUMENTS, above)
         end
         if ok
-            docs = ndi.vintage.docsById(S, planDocIds(plan));
-            if ~all(isKey(docs, planDocIds(plan)))
+            % an ingested epoch's listing is kept in the row (AN INGESTED
+            % EPOCH'S LISTING IS KEPT, below): its bodies are not loaded
+            need = planNeededIds(plan);
+            docs = ndi.vintage.docsById(S, need);
+            if ~all(isKey(docs, need))
                 docs = [];   % a kept document is gone: walk again
             end
         end
@@ -173,6 +209,7 @@ if useIndex
 end
 if ~isa(docs, 'containers.Map')
     [plan, deps, docs] = walkPlan(S, deviceId, exclude);
+    plan = withListing(plan, docs);
     if useIndex
         ndi.vintage.epochIndex('put', S, 'ndi.epochs.navigator', INDEX_SCOPE, {key}, ...
             {struct('iv', ROW_VERSION, 'epochs', plan)}, {deps});
@@ -187,10 +224,18 @@ epochDocs = {};
 for k = 1:numel(plan)
     d = docs(plan(k).epoch_doc_id);
     p = ndi.v2.props(d);
-    mine = cellfun(@(i) docs(i), plan(k).body_ids, 'UniformOutput', false);
     lid = localIdentifier(p);
-    series = ndi.vintage.ingestedArchiveSeries(mine);
-    isIngested = series.Count > 0;
+    if plan(k).ingested
+        % AN INGESTED EPOCH'S LISTING IS KEPT: its files from the plan,
+        % never resolved or staged, no body loaded
+        files = [{['epochid://' lid]}; reshape(plan(k).files, [], 1)];
+        H(end+1) = struct('epoch_id', lid, 'epoch_doc_id', plan(k).epoch_doc_id, 'files', {files}, ...
+            'ingested', true, 'probemap', {[]}, 'staging', struct('made', 0, 'reused', 0, 'folder', '')); %#ok<AGROW>
+        epochDocs{end+1} = d; %#ok<AGROW>
+        continue;
+    end
+    mine = cellfun(@(i) docs(i), plan(k).body_ids, 'UniformOutput', false);
+    isIngested = false;   % (an ingested epoch is listed above, from its plan)
     names = {};
     files = {};
     shown = {};   % the name each file is presented under
@@ -201,7 +246,16 @@ for k = 1:numel(plan)
         if isIngested && ~isByLocation(bp)
             continue;   % the ingested archive: read through the epoch id
         end
-        [here, name, asName, isHere, hash] = bodyFiles(S, mine{b});
+        if isIngested
+            % listed, not resolved (AN INGESTED EPOCH'S FILES ARE NOT
+            % RESOLVED, above): never found here, so never staged
+            [here, name, asName, hash] = recordedFiles(mine{b});
+            isHere = false(numel(here), 1);
+        elseif options.IndexOnly
+            continue;   % a folder epoch's files: not resolved here
+        else
+            [here, name, asName, isHere, hash] = bodyFiles(S, mine{b});
+        end
         files = [files; here(:)]; %#ok<AGROW>
         names = [names; repmat({name}, numel(here), 1)]; %#ok<AGROW>
         shown = [shown; asName(:)]; %#ok<AGROW>
@@ -222,7 +276,7 @@ for k = 1:numel(plan)
     if isIngested
         files = [{['epochid://' lid]}; files]; %#ok<AGROW>
     end
-    if isempty(files)
+    if isempty(files) && ~options.IndexOnly
         continue;
     end
     H(end+1) = struct('epoch_id', lid, 'epoch_doc_id', plan(k).epoch_doc_id, 'files', {files}, ...
@@ -257,7 +311,9 @@ end
 
 function v = ROW_VERSION()
 % the version of a kept row's shape; a row of another version is walked again
-v = 1;
+% (2 since 2026-12-29: each epoch's `ingested` and, for an ingested one, its
+% listed `files`; withListing)
+v = 2;
 end
 
 function key = indexKey(deviceId, exclude)
@@ -265,18 +321,60 @@ function key = indexKey(deviceId, exclude)
 key = [char(deviceId) '|' ndi.v2.writer.sha256hex(strjoin(sort(exclude), char(10)))];
 end
 
-function ids = planDocIds(plan)
-% every document a plan names: its epoch entities and their bodies
+function plan = withListing(plan, docs)
+% AN INGESTED EPOCH'S LISTING IS KEPT (in the walk's row): whether each
+% held epoch is ingested (its bodies hold a v1 ingested archive series) and,
+% for an ingested one, its files as they are listed (the locations its
+% by-location bodies record, sorted by file name: recordedFiles, never
+% resolved). A read of the kept answer then loads no body of an ingested
+% epoch. The row's dependencies are every body, so a changed body drops it.
+% Since [ingested epochs keep their source files] (Jess Haley, 2026-12-29;
+% VH-Lab/DID-matlab#741) each Dab epoch has its archive's bodies and two
+% source-file bodies; loading them on every read kept Dab's probe read at
+% 23.0 s against v1's 13.1 s (limit 15.4 s; NDI-matlab run 52589507533)
+% after the index kept the probe maps.
+out = struct('epoch_doc_id', {}, 'body_ids', {}, 'ingested', {}, 'files', {});
+for k = 1:numel(plan)
+    mine = cellfun(@(i) docs(i), plan(k).body_ids, 'UniformOutput', false);
+    series = ndi.vintage.ingestedArchiveSeries(mine);
+    isIngested = series.Count > 0;
+    files = {};
+    if isIngested
+        names = {};
+        for b = 1:numel(mine)
+            if ~isByLocation(mine{b}.document_properties)
+                continue;   % the ingested archive: read through the epoch id
+            end
+            [here, name] = recordedFiles(mine{b});
+            files = [files; here(:)]; %#ok<AGROW>
+            names = [names; repmat({name}, numel(here), 1)]; %#ok<AGROW>
+        end
+        [~, order] = sort(names);   % stable: a body's own files keep their order
+        files = files(order);
+    end
+    out(end+1) = struct('epoch_doc_id', plan(k).epoch_doc_id, 'body_ids', {plan(k).body_ids}, ...
+        'ingested', isIngested, 'files', {reshape(files, 1, [])}); %#ok<AGROW>
+end
+plan = out;
+end
+
+function ids = planNeededIds(plan)
+% the documents a read of a kept plan loads: every epoch entity, and the
+% bodies of the epochs that are not ingested (an ingested one is listed
+% from the plan)
 ids = {};
 for k = 1:numel(plan)
-    ids = [ids, {plan(k).epoch_doc_id}, reshape(plan(k).body_ids, 1, [])]; %#ok<AGROW>
+    ids{end+1} = plan(k).epoch_doc_id; %#ok<AGROW>
+    if ~plan(k).ingested
+        ids = [ids, reshape(plan(k).body_ids, 1, [])]; %#ok<AGROW>
+    end
 end
 ids = reshape(unique(ids), 1, []);
 end
 
 function [plan, ok] = planFromRow(v)
 % a kept row (decoded JSON) as a plan; OK false for a row of another shape
-plan = struct('epoch_doc_id', {}, 'body_ids', {});
+plan = struct('epoch_doc_id', {}, 'body_ids', {}, 'ingested', {}, 'files', {});
 ok = isstruct(v) && isscalar(v) && isfield(v, 'iv') && isfield(v, 'epochs') ...
     && isequal(double(v.iv), ROW_VERSION());
 if ~ok
@@ -289,7 +387,8 @@ end
 if iscell(e)
     e = [e{:}];
 end
-if ~isstruct(e) || ~isfield(e, 'epoch_doc_id') || ~isfield(e, 'body_ids')
+if ~isstruct(e) || ~isfield(e, 'epoch_doc_id') || ~isfield(e, 'body_ids') ...
+        || ~isfield(e, 'ingested') || ~isfield(e, 'files')
     ok = false;
     return;
 end
@@ -298,8 +397,15 @@ for k = 1:numel(e)
     if ischar(b) || isstring(b)
         b = cellstr(b);   % one body: decoded as a char
     end
+    f = e(k).files;
+    if isempty(f)
+        f = {};
+    elseif ischar(f) || isstring(f)
+        f = cellstr(f);   % one file: decoded as a char
+    end
     plan(end+1) = struct('epoch_doc_id', char(e(k).epoch_doc_id), ...
-        'body_ids', {reshape(cellstr(b), 1, [])}); %#ok<AGROW>
+        'body_ids', {reshape(cellstr(b), 1, [])}, 'ingested', logical(e(k).ingested), ...
+        'files', {reshape(cellstr(f), 1, [])}); %#ok<AGROW>
 end
 end
 
@@ -470,6 +576,34 @@ for f = 1:numel(list)
         files{f} = char(where);
         isHere(f) = true;
         continue;
+    end
+    files{f} = recordedLocation(p, list{f});
+    if isempty(files{f})
+        files{f} = name;
+    end
+end
+end
+
+function [files, name, asName, hash] = recordedFiles(body)
+% a body's files at the locations it records, without resolving them (an
+% ingested epoch's files: AN INGESTED EPOCH'S FILES ARE NOT RESOLVED, in the
+% header); a file with no recorded location is listed by its file name.
+% The names and hashes are bodyFiles'.
+p = body.document_properties;
+name = char(ndi.v2.blockOf(p, 'data_body', 'filename', ''));   % either layout
+hash = char(ndi.v2.blockOf(p, 'data_body', 'content_hash', ''));
+list = {};
+if isfield(p, 'files') && isstruct(p.files) && isfield(p.files, 'file_list')
+    list = cellstr(p.files.file_list);
+end
+files = cell(numel(list), 1);
+asName = cell(numel(list), 1);
+hash = repmat({hash}, numel(list), 1);
+for f = 1:numel(list)
+    asName{f} = name;
+    if numel(list) > 1 || isempty(name)
+        asName{f} = [name '_' list{f}];   % (Proposed, not decided), as bodyFiles
+        hash{f} = '';
     end
     files{f} = recordedLocation(p, list{f});
     if isempty(files{f})

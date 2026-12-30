@@ -33,7 +33,8 @@ function report = epochIndexBuild(root)
 %
 %   See also ndi.vintage.epochIndex.
 
-report = struct('sessions', 0, 'systems', 0, 'epochs', 0, 'elements', 0, 'rows', NaN, 'built', false, ...
+report = struct('sessions', 0, 'systems', 0, 'epochs', 0, 'held_epochs', 0, ...
+    'held_ingested_epochs', 0, 'elements', 0, 'rows', NaN, 'built', false, ...
     'probeTypes', ndi.vintage.probeTypeCensus('empty'));
 ndiDir = fullfile(char(root), '.ndi');
 S0 = [];
@@ -100,16 +101,27 @@ for i = 1:numel(sids)
         E = ndi.vintage.ingestedEpochs(S, docs, cls);
         % a stated rig's navigator: the epochs the database holds besides
         % those the manifests list, the walk ndi.file.navigator/
-        % selectfilegroups asks for with the same ids left out. Only the
-        % walk's answer is kept here ('PlanOnly'): no file is read or
-        % staged and no probe map is built until a navigator asks.
+        % selectfilegroups asks for with the same ids left out. The walk's
+        % answer and each held epoch's probe map are kept ('IndexOnly'),
+        % as the manifests' are above: no file is resolved or staged. With
+        % no manifest written (VH-Lab/DID-matlab#741, [ingested epochs keep
+        % their source files]) every migrated ingested epoch is held, and
+        % keeping only the walk ('PlanOnly', before 2026-12-29) left the
+        % first read to build every probe map (Dab: NDI-matlab run
+        % 52571953141, probes 66.0 s against v1's 21.1 s).
+        heldIngested = {};
         if isa(nav, 'ndi.file.navigator') && ~isempty(nav.acquisitionSystemId())
             ingestedIds = {};
             if ~isempty(E)
                 ingestedIds = {E.epoch_id};
             end
-            ndi.vintage.heldEpochs(S, nav.acquisitionSystemId(), cls, ...
-                'ExcludeEpochIds', ingestedIds, 'PlanOnly', true);
+            H = ndi.vintage.heldEpochs(S, nav.acquisitionSystemId(), cls, ...
+                'ExcludeEpochIds', ingestedIds, 'IndexOnly', true);
+            report.held_epochs = report.held_epochs + numel(H);
+            if ~isempty(H)
+                heldIngested = {H([H.ingested]).epoch_id};
+            end
+            report.held_ingested_epochs = report.held_ingested_epochs + numel(heldIngested);
         end
         if isa(dev, 'ndi.daq.system.mfdaq') || isa(dev, 'ndi.daq.system.image')
             ids = {};
@@ -117,6 +129,9 @@ for i = 1:numel(sids)
                 ids = {E(strcmp({E.vintage}, 'V_eta')).epoch_id};
                 ids = ids(~cellfun(@isempty, ids));
             end
+            % the held ingested epochs' clocks too: their archives are
+            % read as a manifest's are
+            ids = unique([reshape(ids, 1, []), reshape(heldIngested, 1, [])], 'stable');
             if ~isempty(ids)
                 ndi.vintage.ingestedArchives(S, dev.daqreader.id(), ids, 'ClocksOnly', true);
             end

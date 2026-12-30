@@ -297,6 +297,91 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
             testCase.verifyEqual(files, [{'epochid://e5'}; testCase.dataFiles('e5', {'r_e5.dat'})]);
         end
 
+        function testIngestedEpochsKeepTheirEpochIdOrderWhenTheyGainSourceFiles(testCase)
+            % [ingested epochs keep their source files] (Jess Haley,
+            % 2026-12-29; VH-Lab/DID-matlab#741): every ingested epoch now
+            % lists its original files after 'epochid://'. v1's navigator
+            % ordered ingested epochs by epoch id; ordering them by their
+            % files' stems renumbered Dab's epochs (NDI-matlab run
+            % 52552261759: 651 of 1,604 daq epochs). Here the stems run the
+            % other way round from the ids (e1's files under zz_, e2's under
+            % aa_), so a stem order reads e2 first.
+            % CONTROL: the same two epochs NOT ingested go in stem order.
+            specs = {};
+            for c = {{'e1', 'zz_folder'}, {'e2', 'aa_folder'}}
+                lid = c{1}{1};
+                spec = testCase.heldEpoch(lid, {});
+                spec.files = {fullfile(testCase.DataDir, c{1}{2}, ['r_' lid '.dat'])};
+                testCase.touch(spec.files{1});
+                spec.ingestedFiles = {'channel_list.bin'};
+                specs{end+1} = spec; %#ok<AGROW>
+            end
+            S = testCase.write(specs);
+            nav = testCase.navigator(S);
+            et = nav.epochtable();
+            fprintf('  DENOMINATOR: 2 ingested epochs written; epochs read in order: %s\n', ...
+                strjoin({et.epoch_id}, ', '));
+            testCase.assertNumElements(et, 2);
+            testCase.verifyTrue(all(arrayfun(@(e) ndi.file.navigator.isingested( ...
+                e.underlying_epochs.underlying), et)), 'premise: both epochs are ingested');
+            testCase.verifyEqual({et.epoch_id}, {'e1', 'e2'}, ...
+                'ingested epochs are not in epoch-id order (v1''s) once they list their source files');
+            testCase.verifyEqual([et.epoch_number], [1 2]);
+            % the control: not ingested, the stems order them (aa_ before zz_)
+            key1 = nav.epochSortKey(specs{1}.files, 'e1');
+            key2 = nav.epochSortKey(specs{2}.files, 'e2');
+            testCase.assertTrue(issorted({key2, key1}) && ~strcmp(key1, 'e1'), ...
+                'the control: a folder epoch of these files is not ordered by its stem (e2 first)');
+        end
+
+        function testAnIngestedEpochsFilesAreListedNotResolved(testCase)
+            % [ingested epochs keep their source files]: an ingested epoch's
+            % by-location files are its names only (readers read the archive
+            % through 'epochid://'), so they are listed at the locations
+            % their bodies record, verbatim, as v1's list held them: never
+            % looked for in the database or on this computer, never staged.
+            % Resolving them cost a search and a stat each and made Dab's
+            % probe read 48.0 s against v1's 15.6 s (limit 18.2 s; run
+            % 52552261759). Here the two files are on this computer in two
+            % folders, which a resolved epoch would stage into one folder.
+            % CONTROL: the same files of a NOT ingested epoch are resolved
+            % and staged.
+            files = {fullfile(testCase.DataDir, 'one', 'r_e7.dat'); ...
+                fullfile(testCase.DataDir, 'two', 'r_e7.txt')};
+            ing = testCase.heldEpoch('e7', {});
+            ing.files = files;
+            ing.ingestedFiles = {'channel_list.bin'};
+            for k = 1:numel(files); testCase.touch(files{k}); end
+            S = testCase.write({ing});
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            stage = fullfile(testCase.Dir, 'stage');
+            [H, nResolved] = ndi.unittest.file.TestDatabaseHeldEpochs.countResolves(@() ...
+                ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'UseIndex', false, 'StageRoot', stage));
+            fprintf('  DENOMINATOR: 1 ingested epoch, %d by-location file(s); %d database_existbinarydoc call(s)\n', ...
+                numel(files), nResolved);
+            testCase.assertNumElements(H, 1);
+            testCase.assertTrue(H(1).ingested, 'premise: the epoch is ingested');
+            testCase.verifyEqual(H(1).files, [{'epochid://e7'}; sort(files)], ...
+                'the files are not the recorded locations, verbatim, after the epoch id');
+            testCase.verifyEqual(nResolved, 0, 'an ingested epoch''s files were looked for');
+            testCase.verifyEqual(H(1).staging.made, 0, 'an ingested epoch''s files were staged');
+            testCase.verifyEqual(H(1).staging.folder, '');
+            % the control, in a session of its own: not ingested, resolved and staged
+            plain = testCase.heldEpoch('e8', {});
+            plain.files = {fullfile(testCase.DataDir, 'three', 'r_e8.dat'); ...
+                fullfile(testCase.DataDir, 'four', 'r_e8.txt')};
+            for k = 1:numel(plain.files); testCase.touch(plain.files{k}); end
+            testCase.Sid = char(ndi.ido.unique_id());
+            testCase.SessionDir = fullfile(testCase.Dir, 'session_control');
+            mkdir(testCase.SessionDir);
+            S2 = testCase.write({plain});
+            [H2, n2] = ndi.unittest.file.TestDatabaseHeldEpochs.countResolves(@() ...
+                ndi.vintage.heldEpochs(S2, testCase.DeviceId, cls, 'UseIndex', false, 'StageRoot', stage));
+            testCase.assertNumElements(H2, 1);
+            testCase.verifyGreaterThan(n2, 0, 'the control: a folder epoch''s files were not resolved');
+            testCase.verifyNotEmpty(H2(1).staging.folder, 'the control: two folders were not staged into one');
+        end
+
         function testTheWalksAnswerIsKeptInTheEpochIndex(testCase)
             % the walk's answer (which epochs are held, which bodies are
             % each one's) is a row of the epoch-table index, read by the
@@ -372,6 +457,79 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
                 numel(first.files), numel(later.files));
             testCase.assertNumElements(later, 1);
             testCase.verifyEqual(later.files, testCase.dataFiles('e1', {'a_e1.txt'}));
+        end
+
+        function testTheIndexBuildKeepsTheHeldEpochsProbeMaps(testCase)
+            % ndi.vintage.epochIndexBuild calls heldEpochs with 'IndexOnly'
+            % after migration, so the index ships with every held epoch's
+            % probe-map entry, as it shipped with the manifests'. With
+            % 'PlanOnly' (before 2026-12-29) no entry was kept, and once
+            % VH-Lab/DID-matlab#741 wrote no manifest the first read built
+            % all of Dab's (probes v2 66.0 s against v1 21.1 s, NDI-matlab
+            % run 52571953141). 'IndexOnly' keeps one entry per held epoch,
+            % ingested or not, resolves no file (0
+            % database_existbinarydoc calls) and stages nothing; a
+            % navigator's read after it keeps no new entry (it reads them).
+            % CONTROL: 'PlanOnly' keeps none.
+            ing = testCase.heldEpoch('e1', {'a_e1.txt'});
+            ing.ingestedFiles = {'channel_list.bin'};
+            S = testCase.write({ing, testCase.heldEpoch('e2', {'a_e2.txt'})});
+            testCase.assumeTrue(ndi.vintage.epochIndex('available', S), ...
+                'this database keeps no derived rows (did2 derivedRowsAvailable)');
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            ns = 'ndi.epochs.entity';
+            n0 = S.database_derived('count', ns);
+            ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'PlanOnly', true);
+            n1 = S.database_derived('count', ns);
+            stage = fullfile(testCase.Dir, 'stage_index_only');
+            [H, nResolved] = ndi.unittest.file.TestDatabaseHeldEpochs.countResolves(@() ...
+                ndi.vintage.heldEpochs(S, testCase.DeviceId, cls, 'IndexOnly', true, 'StageRoot', stage));
+            n2 = S.database_derived('count', ns);
+            read = ndi.vintage.heldEpochs(S, testCase.DeviceId, cls);
+            n3 = S.database_derived('count', ns);
+            fprintf(['  DENOMINATOR: 2 held epochs written (1 ingested); probe-map entries %d -> %d ' ...
+                '(PlanOnly) -> %d (IndexOnly) -> %d (a read); %d file(s) resolved by IndexOnly\n'], ...
+                n0, n1, n2, n3, nResolved);
+            testCase.verifyEqual(n1, n0, 'the control: PlanOnly kept a probe-map entry');
+            testCase.assertEqual({H.epoch_id}, {'e1', 'e2'}, 'IndexOnly does not answer every held epoch');
+            testCase.verifyEqual([H.ingested], [true false]);
+            testCase.verifyEqual(n2, n0 + 2, 'IndexOnly did not keep one probe-map entry per held epoch');
+            testCase.verifyEqual(nResolved, 0, 'IndexOnly resolved a file');
+            testCase.verifyFalse(isfolder(stage), 'IndexOnly staged files');
+            testCase.verifyEmpty(H(2).files, 'IndexOnly listed a folder epoch''s files');
+            testCase.verifyEqual(n3, n2, 'the read after IndexOnly kept another entry: it rebuilt a probe map');
+            testCase.verifyEqual({read.probemap}, {H.probemap});
+        end
+
+        function testAKeptAnswerListsAnIngestedEpochWithoutItsBodies(testCase)
+            % the walk's kept row holds each held epoch's `ingested` and, for
+            % an ingested one, its listed files (heldEpochs, AN INGESTED
+            % EPOCH'S LISTING IS KEPT), so a read of the kept answer loads
+            % no body of an ingested epoch: since [ingested epochs keep
+            % their source files] each Dab epoch has two source-file bodies
+            % beside its archive's, and loading them on every read kept the
+            % probe read at 23.0 s against v1's 13.1 s (limit 15.4 s; run
+            % 52589507533). The listing is read from bodies once, by the walk
+            % (CONTROL), and the kept read lists the same files; a folder
+            % epoch's bodies are still loaded and resolved.
+            ing = testCase.heldEpoch('e1', {'r_e1.dat', 'a_e1.txt'});
+            ing.ingestedFiles = {'channel_list.bin'};
+            S = testCase.write({ing, testCase.heldEpoch('e2', {'a_e2.txt'})});
+            testCase.assumeTrue(ndi.vintage.epochIndex('available', S), ...
+                'this database keeps no derived rows (did2 derivedRowsAvailable)');
+            cls = 'ndi.epoch.epochprobemap_daqsystem';
+            P = ndi.unittest.file.TestDatabaseHeldEpochs;
+            [walked, nWalk] = P.countCalls(@() ndi.vintage.heldEpochs(S, testCase.DeviceId, cls), 'recordedFiles');
+            [kept, nKept] = P.countCalls(@() ndi.vintage.heldEpochs(S, testCase.DeviceId, cls), 'recordedFiles');
+            fprintf(['  DENOMINATOR: 2 held epochs (1 ingested, 2 source files); bodies listed ' ...
+                'by the walk %d, by the kept read %d\n'], nWalk, nKept);
+            testCase.assertEqual({walked.epoch_id}, {'e1', 'e2'});
+            testCase.verifyGreaterThan(nWalk, 0, 'the control: the walk did not list the ingested epoch''s bodies');
+            testCase.verifyEqual(nKept, 0, 'the kept read loaded the ingested epoch''s bodies to list them');
+            testCase.verifyEqual({kept.epoch_id}, {walked.epoch_id});
+            testCase.verifyEqual({kept.files}, {walked.files}, 'the kept listing differs from the walk''s');
+            testCase.verifyEqual([kept.ingested], [true false]);
+            testCase.verifyEqual(kept(1).files, [{'epochid://e1'}; testCase.dataFiles('e1', {'a_e1.txt', 'r_e1.dat'})]);
         end
 
         function testAHeldEpochsProbeMapIsReadFromItsIndexEntry(testCase)
@@ -586,6 +744,35 @@ classdef TestDatabaseHeldEpochs < matlab.unittest.TestCase
     end
 
     methods (Static)
+        function [out, n] = countCalls(f, name)
+            % F's output, and the calls it made to functions whose name ends
+            % in NAME (the profiler)
+            profile('clear');
+            profile('on');
+            c = onCleanup(@() profile('off'));
+            out = f();
+            profile('off');
+            info = profile('info');
+            names = {info.FunctionTable.FunctionName};
+            hit = endsWith(names, name);
+            n = sum([info.FunctionTable(hit).NumCalls]);
+        end
+
+        function [out, n] = countResolves(f)
+            % F's output, and the ndi.session/database_existbinarydoc calls
+            % it made (the profiler, as ndi.unittest.vintage.TestIngestedReadsBatched
+            % counts searches)
+            profile('clear');
+            profile('on');
+            c = onCleanup(@() profile('off'));
+            out = f();
+            profile('off');
+            info = profile('info');
+            names = {info.FunctionTable.FunctionName};
+            hit = endsWith(names, 'database_existbinarydoc');
+            n = sum([info.FunctionTable(hit).NumCalls]);
+        end
+
         function removeIf(d)
             % teardown: remove folder D if it is there
             if isfolder(d)

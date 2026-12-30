@@ -61,7 +61,7 @@ classdef TestMigrationReportLines < matlab.unittest.TestCase
                 'archive_files_unowned', 2, 'archive_kept_clock_not_carried', 0, ...
                 'archive_kept_referenced', 0, 'archives_kept_carry_noted', 1);
             lines = ndi.migrate.internal.epochProbemapKeepLines(rep);
-            testCase.verifyNumElements(lines, 2);
+            testCase.verifyNumElements(lines, 3);
             testCase.verifyTrue(startsWith(lines{1}, ['epochfiles_ingested: 1604 seen, ' ...
                 '1579 renamed to ingestion_manifest; kept whole: refused_no_epoch 3']), lines{1});
             testCase.verifyTrue(contains(lines{1}, 'rename_skipped_rows_without_home 22'), lines{1});
@@ -71,12 +71,40 @@ classdef TestMigrationReportLines < matlab.unittest.TestCase
             testCase.verifyTrue(endsWith(lines{2}, 'carry notes written 1'), lines{2});
         end
 
+        function testTheRetireCountersArePrinted(testCase)
+            % [ingested epochs keep their source files] (Jess Haley,
+            % 2026-12-29; VH-Lab/DID-matlab#741): no manifest is written, so
+            % the report says how many epochfiles_ingested retired, how many
+            % were kept and why, and the source-file bodies made, denominators
+            % first; a 0 is printed as 0, never as `not measured`
+            rep = struct('epochfiles_ingested_seen', 1604, 'manifests_renamed', 0, ...
+                'epochfiles_retire_candidates', 1579, 'epochfiles_retired', 1570, ...
+                'retire_kept_files_not_carried', 4, 'retire_kept_nothing_made', 5, ...
+                'source_files_inspected', 3200, 'ingested_epochs_source_files', 3100, ...
+                'ingested_source_file_bodies', 3090, 'source_file_bodies_by_presentation', 12, ...
+                'source_file_bodies_role_recorded', 1570, 'source_file_bodies_role_probe_map', 1520, ...
+                'source_file_bodies_role_other', 0, 'source_file_bodies_role_not_placed', 10);
+            lines = ndi.migrate.internal.epochProbemapKeepLines(rep);
+            testCase.verifyNumElements(lines, 3);
+            testCase.verifyTrue(contains(lines{1}, '0 renamed to ingestion_manifest'), lines{1});
+            testCase.verifyTrue(startsWith(lines{3}, ['epochfiles_ingested retired: 1579 ' ...
+                'candidate(s), 1570 retired; kept whole: retire_kept_files_not_carried 4, ' ...
+                'retire_kept_nothing_made 5']), lines{3});
+            testCase.verifyTrue(contains(lines{3}, ['source files: 3200 inspected (3100 of ' ...
+                'ingested epochs), 3090 ingested-epoch by-location bodies, 12 owned by a ' ...
+                'presentation']), lines{3});
+            testCase.verifyTrue(endsWith(lines{3}, ['by role: recorded 1570, probe map 1520, ' ...
+                'other 0, not placed 10']), lines{3});
+        end
+
         function testAMissingCounterIsNotMeasured(testCase)
             % a DID-matlab from before the carry-note counters: never a 0
             lines = ndi.migrate.internal.epochProbemapKeepLines( ...
                 struct('epochfiles_ingested_seen', 2, 'manifests_renamed', 2));
             testCase.verifyTrue(contains(lines{1}, 'carry notes written not measured'), lines{1});
             testCase.verifyTrue(startsWith(lines{2}, 'ingested archives: not measured inspected'), lines{2});
+            testCase.verifyTrue(startsWith(lines{3}, ['epochfiles_ingested retired: ' ...
+                'not measured candidate(s), not measured retired']), lines{3});
             none = ndi.migrate.internal.epochProbemapKeepLines([]);
             testCase.verifyNumElements(none, 1);
             testCase.verifyTrue(contains(none{1}, 'not measured'), none{1});

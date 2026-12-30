@@ -21,6 +21,15 @@ classdef TestIngestedReadsBatched < matlab.unittest.TestCase
 %   compares the batched read with the per-epoch read on that session, and
 %   first checks that there is something to compare.
 %
+%   THE DOCUMENTS READ. Until VH-Lab/DID-matlab#741 each ingested epoch was
+%   an `ingestion_manifest`. Since [ingested epochs keep their source files]
+%   (Jess Haley, 2026-12-29, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md) migration writes none: each
+%   ingested epoch is its `recording epoch` entity, which the navigator finds
+%   through ndi.vintage.heldEpochs and reads with ndi.vintage.ingestedEpochs
+%   ('PatternId' the rig's device). EPOCHDOCS gives whichever the session
+%   holds, one per epoch, so the comparisons are the same either way.
+%
 %   Filtered (never passed) when mksqlite, DID-matlab's did2 converter, a v2
 %   schema set with `entity`, or NDI-compress is missing.
 %   test-eta-migrate-e2e.yml runs it with all four.
@@ -61,14 +70,14 @@ classdef TestIngestedReadsBatched < matlab.unittest.TestCase
         function testProbeMapsAreTheSame(testCase)
             [S, dev] = testCase.migrated();
             nav = dev.filenavigator;
-            docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), nav.acquisitionSystemId()));
+            [docs, args, how] = ndi.unittest.vintage.TestIngestedReadsBatched.epochDocs(S, nav);
             testCase.assertNumElements(docs, numel(testCase.Epochs), ...
-                'the migrated session does not hold one ingestion manifest per epoch');
-            one = ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, 'Batch', false);
-            batch = ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, 'Batch', true);
+                ['the migrated session does not hold one ingested epoch (' how ') per epoch']);
+            one = ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, args{:}, 'Batch', false);
+            batch = ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, args{:}, 'Batch', true);
             testCase.assertNumElements(batch, numel(one));
             testCase.verifyEqual(unique({one.vintage}), {'V_eta'}, ...
-                'the epochs were not read from migrated manifests');
+                ['the epochs were not read from migrated documents (' how ')']);
             rows = 0;
             for k = 1:numel(one)
                 testCase.verifyEqual(batch(k).epoch_id, one(k).epoch_id);
@@ -121,6 +130,7 @@ classdef TestIngestedReadsBatched < matlab.unittest.TestCase
             et = dev.epochtable();
             testCase.assertNumElements(et, numel(testCase.Epochs));
             nav = dev.filenavigator;
+            [docs, args, how] = ndi.unittest.vintage.TestIngestedReadsBatched.epochDocs(S, nav);
             for i = 1:numel(et)
                 ec = dev.epochclock(i);
                 testCase.verifyEqual(cellfun(@(c) c.type, et(i).epoch_clock, 'UniformOutput', false), ...
@@ -128,10 +138,24 @@ classdef TestIngestedReadsBatched < matlab.unittest.TestCase
                     sprintf('epoch %s: the clocks differ', et(i).epoch_id));
                 testCase.verifyEqual(et(i).t0_t1, dev.t0_t1(i), ...
                     sprintf('epoch %s: t0_t1 differs', et(i).epoch_id));
-                d = nav.getepochingesteddoc(et(i).underlying_epochs(1).underlying);
-                one = ndi.vintage.ingestedEpochs(S, {d}, nav.epochprobemap_class, 'Batch', false);
-                testCase.verifyEqual(one.epoch_id, et(i).epoch_id, ...
-                    'getepochingesteddoc found another epoch''s manifest');
+                if strcmp(how, 'ingestion_manifest')
+                    d = nav.getepochingesteddoc(et(i).underlying_epochs(1).underlying);
+                    one = ndi.vintage.ingestedEpochs(S, {d}, nav.epochprobemap_class, 'Batch', false);
+                    testCase.verifyEqual(one.epoch_id, et(i).epoch_id, ...
+                        'getepochingesteddoc found another epoch''s manifest');
+                else
+                    % no manifest: the epoch's own entity, read one epoch at a time
+                    everyEpoch = ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, args{:}, ...
+                        'Batch', false, 'UseIndex', false);
+                    at = find(strcmp({everyEpoch.epoch_id}, et(i).epoch_id));
+                    testCase.assertNumElements(at, 1, sprintf( ...
+                        'epoch %s: not one epoch entity of the rig', et(i).epoch_id));
+                    d = docs{at};
+                    one = ndi.vintage.ingestedEpochs(S, {d}, nav.epochprobemap_class, args{:}, ...
+                        'Batch', false, 'UseIndex', false);
+                    testCase.verifyEqual(one.epoch_id, et(i).epoch_id, ...
+                        'the epoch entity read is another epoch''s');
+                end
                 testCase.verifyEqual( ...
                     ndi.unittest.vintage.TestIngestedReadsBatched.rowsOf(et(i).epochprobemap), ...
                     ndi.unittest.vintage.TestIngestedReadsBatched.rowsOf(one.probemap), ...
@@ -144,11 +168,11 @@ classdef TestIngestedReadsBatched < matlab.unittest.TestCase
             % batched; the batched count does not grow with the epochs
             [S, dev] = testCase.migrated();
             nav = dev.filenavigator;
-            docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(nav.id(), S.id(), nav.acquisitionSystemId()));
+            [docs, args] = ndi.unittest.vintage.TestIngestedReadsBatched.epochDocs(S, nav);
             ids = testCase.ingestedIds(dev);
             P = ndi.unittest.vintage.TestIngestedReadsBatched;
-            nOne = P.countSearches(@() P.readOneAtATime(S, docs, nav, dev, ids));
-            nAll = P.countSearches(@() P.readBatched(S, docs, nav, dev, ids));
+            nOne = P.countSearches(@() P.readOneAtATime(S, docs, nav, dev, ids, args));
+            nAll = P.countSearches(@() P.readBatched(S, docs, nav, dev, ids, args));
             fprintf('  database_search calls for %d epoch(s): %d one epoch at a time, %d batched\n', ...
                 numel(docs), nOne, nAll);
             testCase.verifyGreaterThan(nOne, 0, 'the profiler counted no searches');
@@ -221,15 +245,25 @@ classdef TestIngestedReadsBatched < matlab.unittest.TestCase
             S = ndi.session.dir(root);
         end
 
-        function readOneAtATime(S, docs, nav, dev, ids)
-            ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, 'Batch', false);
+        function [docs, args, how] = epochDocs(S, nav)
+            % NAV's ingested epochs' documents and the arguments
+            % ndi.vintage.ingestedEpochs reads them with
+            % (ndi.unittest.vintage.ingestedEpochDocs)
+            [docs, args, how] = ndi.unittest.vintage.ingestedEpochDocs(S, nav.id(), ...
+                nav.acquisitionSystemId(), nav.epochprobemap_class);
+        end
+
+        function readOneAtATime(S, docs, nav, dev, ids, args)
+            if nargin < 6; args = {}; end
+            ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, args{:}, 'Batch', false);
             for k = 1:numel(ids)
                 ndi.vintage.ingestedArchive(S, dev.daqreader.id(), ids{k}, 'Channels', false);
             end
         end
 
-        function readBatched(S, docs, nav, dev, ids)
-            ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, 'Batch', true);
+        function readBatched(S, docs, nav, dev, ids, args)
+            if nargin < 6; args = {}; end
+            ndi.vintage.ingestedEpochs(S, docs, nav.epochprobemap_class, args{:}, 'Batch', true);
             ndi.vintage.ingestedArchives(S, dev.daqreader.id(), ids);
         end
 

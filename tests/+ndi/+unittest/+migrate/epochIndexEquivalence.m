@@ -137,10 +137,12 @@ function R = compareOnce(R, S, sys, when)
 % Each side's answer, or the error it raises: a change can leave the
 % documents in a state the reader refuses (a removed system leaves a probe
 % map row without a devicestring), and then the index must refuse it too.
-docs = ndi.vintage.ingestedSearch(S, ndi.vintage.ingestedQuery(sys.nav, S.id(), sys.rig));
-[fresh, freshErr] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls, 'UseIndex', false));
+% the manifests, or, with none (VH-Lab/DID-matlab#741, [ingested epochs keep
+% their source files]), the epoch entities the rig holds
+[docs, args] = ndi.unittest.vintage.ingestedEpochDocs(S, sys.nav, sys.rig, sys.cls);
+[fresh, freshErr] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls, args{:}, 'UseIndex', false));
 for pass = 1:2
-    [viaIndex, err] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls));
+    [viaIndex, err] = attempt(@() ndi.vintage.ingestedEpochs(S, docs, sys.cls, args{:}));
     R = record(R, isequal(fresh, viaIndex) && isequal(freshErr, err), ...
         sprintf('%s navigator %s, read %d (%d epochs%s)', sys.id, when, pass, numel(fresh), errNote(freshErr)));
 end
@@ -253,6 +255,17 @@ for k = 1:numel(docs)
     T.manifest = char(ndi.document.idOf(p));
     T.epoch = char(docs{k}.dependency_value('epoch_id', 'ErrorIfNotFound', 0));
     break;
+end
+% no manifest names an epoch of this system: since [ingested epochs keep
+% their source files] (Jess Haley, 2026-12-29, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md) migration writes no
+% ingestion_manifest (VH-Lab/DID-matlab#741), so the epoch to change is one
+% the database holds for the system's rig (ndi.vintage.heldEpochs); without
+% this every target below would read `not measured` on a corpus with no
+% manifest
+if isempty(T.epoch) && ~isempty(sys.rig)
+    H = ndi.vintage.heldEpochs(S, sys.rig, sys.cls, 'UseIndex', false);
+    if ~isempty(H); T.epoch = char(H(1).epoch_doc_id); end
 end
 if isempty(T.epoch); return; end
 a = db.searchIds(did2.query('', 'isa', 'relative_time_reference') & ...
