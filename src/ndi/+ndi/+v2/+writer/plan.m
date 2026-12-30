@@ -1244,7 +1244,8 @@ function out = keepEntry(out, e)
 if isempty(out)
     out = e;
 else
-    out = appendStruct(out, e);
+    % appendStruct moved to joinEntries (#1540); join through it.
+    out = ndi.v2.writer.joinEntries([num2cell(out), {e}]);
 end
 end
 
