@@ -56,7 +56,11 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %   the chain's root-first order, then the edge columns. LISTS is a struct
 %   array, one per list sheet: `name` (the field path), `parent` ('main' or
 %   the outer list's name), `columns` (records; paths relative to the list
-%   entry, after `@row` and `@index`).
+%   entry, after `@row` and `@index`). On the sheet of a list inside a list
+%   entry (a fit coefficient's `statistics`, parent
+%   `model_fit.coefficients`), `@row` is the number of a row of the outer
+%   sheet, counted from 1 (writer spec section 9.3), and `@index` the
+%   entry's position in that outer entry's list (ndi.v2.writer.plan).
 %
 %   A record (every field always present, so a record is the same shape in
 %   any language):
