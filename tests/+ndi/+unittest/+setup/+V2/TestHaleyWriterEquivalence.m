@@ -6,8 +6,8 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 %   its patch, an acclimation plate and its patch, a cohort, a worm), the
 %   CURRENT path builds its documents as import_V2 does (the session entity
 %   as sessionRecord builds it, sessionDocuments' subjects, relationDocuments,
-%   assertionDocuments, and createSession's sessionParticipation), with
-%   random ids; the WRITER path turns the same tables into rows
+%   assertionDocuments, manipulationDocuments with import_V2's options, and
+%   createSession's sessionParticipation), with random ids; the WRITER path turns the same tables into rows
 %   (ndi.setup.conv.haley.writerRows) and commits them with ndi.v2.batch
 %   (ndi.v2.writer.run), with ids from natural keys.
 %
@@ -33,14 +33,32 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 %   The stage 6 relations WITH a time, and their shared bare date-time
 %   time_references (no frame: [a bare date-time has no frame and no origin
 %   relation]), are compared too: since VH-Lab/NDI-matlab#1531 the writer
-%   takes a frameless date-time row and finds it by its reading.
+%   takes a frameless date-time row and finds it by its reading. So are the
+%   stage 8 manipulations (temperatures, the transfer onto the acclimation
+%   plate) and the developmental-stage observation at the pick, with their
+%   times, which they share with stage 6 (Q1 of VH-Lab/NDI-matlab#1532,
+%   Jess Haley, 2026-12-29: no frame is added), and the time "before" the
+%   incubator's start that the acclimation plate's pour would name (framed
+%   by the session, its origin the incubator's time: manipulationDocuments
+%   beforeTime). The fixture has no stage 2 documents, so the pour is
+%   skipped on both paths, for the same reason, and its time is still
+%   built, on both.
 %
-%   One difference is expected and is set aside BY NAME, counted:
+%   Two differences are expected and are set aside BY NAME, counted:
 %     - the writer writes `participates in` from every session-keyed entity
 %       that is not a group (a plate) to its session (writer spec 5.3; [time
 %       places statements, participation places entities], Jess Haley,
 %       2026-12-22), where the current path writes it for organisms and
-%       cultures only ([every subject states its session]).
+%       cultures only ([every subject states its session]);
+%     - the current path writes one time_reference per builder call, so a
+%       moment two builders read from one source cell (the pick: the
+%       cohort's stay on its acclimation plate, the incubator's start and
+%       the developmental stage) is several documents with one key; the
+%       writer finds a time by its key (frame, origin, origin_relation and
+%       reading; a frameless date-time by its reading, VH-Lab/NDI-matlab#1531),
+%       so it writes one, and every record names it. The current path's
+%       copies after the first are set aside; the records that name them
+%       are compared, each edge by its target's form.
 %   Anything else that differs fails the test, listed.
 %
 %   testDatasetLevelDocumentsAndStudiesMatchTheCurrentPath adds stage 2 and
@@ -84,7 +102,7 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             R = noRecordings();
             current = currentPath(testCase, sessions, S, R, strains);
             [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, ...
-                'Recordings', R);
+                'Recordings', R, 'Manipulations', stageEight());
             db = testCase.newDb('haley.sqlite');
             rows = ndi.setup.conv.haley.nameTimes(db, rows);
             r = ndi.v2.batch(db, rows, 'By', 'test');
@@ -96,13 +114,17 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 
             % set aside what is expected to differ, by name
             [written, placements] = withoutWriterPlacements(written, current);
-            a = comparable(current);
+            [a, sameTime] = comparable(current);
             b = comparable(written);
             [timedRelations, times] = timedCounts(current);
+            [manipulations, observations] = statementCounts(current);
             denominator = sprintf(['DENOMINATOR: %d current-path document(s) compared (of them %d ' ...
-                'relation(s) with a time and %d time_reference(s)); %d writer document(s) ' ...
+                'relation(s) with a time, %d time_reference(s) named by those relations, %d ' ...
+                'manipulation(s) and %d observation(s) of stage 8, and %d time_reference(s) in all; ' ...
+                '%d more set aside: copies of a time with one key); %d writer document(s) ' ...
                 'compared (%d more set aside: the writer''s participates in for %s)'], ...
-                numel(a), timedRelations, times, numel(b), numel(placements), ...
+                numel(a), timedRelations, times, manipulations, observations, timeForms(a), ...
+                sameTime, numel(b), numel(placements), ...
                 strjoin(cellfun(@(p) placementChild(p, written), placements, 'UniformOutput', false), ', '));
             testCase.log(1, denominator);
             testCase.assertGreaterThan(numel(a), 0, ['nothing was compared. ' denominator]);
@@ -113,25 +135,37 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
                 denominator, strjoin(onlyWriter, newline)));
             testCase.verifyEqual(numel(a), numel(b), denominator);
 
-            % the timed relations are rows now, none waits
+            % the timed relations and stage 8 are rows now, none waits
             testCase.verifyEqual(timedRelations, out.counts.timed, ...
                 'every timed relation of the current path is a writer row');
-            testCase.verifyEqual(times, out.counts.time_references, ...
-                'every time of the current path is a time_reference row');
+            testCase.verifyEqual(timeForms(a), out.counts.time_references, ...
+                'every time of the current path (one per key) is a time_reference row');
+            testCase.verifyEqual(manipulations, out.counts.manipulations, ...
+                'every manipulation of the current path is a writer row');
+            testCase.verifyEqual(observations, out.counts.observations, ...
+                'every stage 8 observation of the current path is a writer row');
             testCase.verifyEmpty(out.waiting);
             testCase.verifyGreaterThan(out.counts.timed, 0, ...
                 'the fixture has a timed relation (the cohort on its acclimation plate)');
+            testCase.verifyGreaterThan(out.counts.manipulations, 0, ...
+                'the fixture has manipulations (the temperatures, the transfer at the pick)');
+            testCase.verifyGreaterThan(out.counts.observations, 0, ...
+                'the fixture has the developmental stage at the pick');
         end
 
         function testDatasetLevelDocumentsAndStudiesMatchTheCurrentPath(testCase)
             % stage 2 (the dataset-level documents) and stage 3's studies and
-            % their included_in relations, from the import's own spec
+            % their included_in relations, from the import's own spec, with
+            % stage 6 and stage 8 as in the test above. Stage 8 gets no
+            % stage 2 ids on either path ('Ids' empty, stageEight): the
+            % formulations its doses name wait (writerRows OUT.waiting), so
+            % the doses are skipped on both paths, for the same reason
             [sessions, S] = fixtureTables();
             spec = haleySpec();
             R = noRecordings();
-            current = currentPath(testCase, sessions, S, R, spec.strains, spec);
+            [current, metaIds] = currentPath(testCase, sessions, S, R, spec.strains, spec);
             [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', spec.strains, ...
-                'Recordings', R, 'Metadata', spec);
+                'Recordings', R, 'Manipulations', stageEight(), 'Metadata', spec);
             db = testCase.newDb('haley.sqlite');
             rows = ndi.setup.conv.haley.nameTimes(db, rows);
             r = ndi.v2.batch(db, rows, 'By', 'test');
@@ -142,16 +176,17 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             written = reshape(written, 1, []);
 
             % set aside what is expected to differ, by name
-            [current, waiting] = withoutWaiting(current);
+            [current, waiting] = withoutWaiting(current, metaIds);
             [written, placements] = withoutWriterPlacements(written, current);
             [written, keyed] = withoutWriterKeys(written, current);
-            a = comparable(current);
+            [a, sameTime] = comparable(current);
             b = comparable(written);
             denominator = sprintf(['DENOMINATOR: %d current-path document(s) compared (%d more set ' ...
-                'aside: not writer rows yet, writerRows OUT.waiting); %d writer document(s) compared ' ...
+                'aside: not writer rows yet, writerRows OUT.waiting; %d more: copies of a time with ' ...
+                'one key); %d writer document(s) compared ' ...
                 '(%d more set aside: the writer''s participates in for %s); of the compared writer ' ...
                 'entities, %d compared without the local_identifier the writer requires and the ' ...
-                'current path does not give: %s'], numel(a), numel(waiting), numel(b), ...
+                'current path does not give: %s'], numel(a), numel(waiting), sameTime, numel(b), ...
                 numel(placements), strjoin(cellfun(@(p) placementChild(p, written), placements, ...
                 'UniformOutput', false), ', '), numel(keyed), strjoin(keyed, ', '));
             testCase.log(1, denominator);
@@ -186,13 +221,13 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
                 'each seeded patch and each cohort is an instance of its strain, written here');
         end
 
-        function testStageSixRowsAreStableAcrossReRuns(testCase)
+        function testStageSixAndEightRowsAreStableAcrossReRuns(testCase)
             % [documents are versioned] (vii), "importers mint stable ids":
             % the same tables written again find every key; the same tables in
             % another database mint the same ids
             [sessions, S, strains] = fixtureTables();
             rows = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, ...
-                'Recordings', noRecordings());
+                'Recordings', noRecordings(), 'Manipulations', stageEight());
             db = testCase.newDb('haley.sqlite');
             rows = ndi.setup.conv.haley.nameTimes(db, rows);
             r1 = ndi.v2.batch(db, rows, 'By', 'test');
@@ -260,14 +295,14 @@ end
 
 % ---------------------------------------------------------------------------
 
-function docs = currentPath(testCase, sessions, S, R, strains, spec)
+function [docs, metaIds] = currentPath(testCase, sessions, S, R, strains, spec)
 % the current import's documents for SESSIONS, built as import_V2 builds them
-% (stages 3, 4, 6, 7, and createSession's participation), with random ids;
+% (stages 3, 4, 6, 7, 8, and createSession's participation), with random ids;
 % with SPEC, stage 2 and stage 3's studies too (datasetMetadata, as
 % import_V2's metadata and sessions stages run it), each session
 % included_in its study (as ndi.setup.V2 private sessionRecord states it),
 % and the strains' ids given to assertionDocuments (import_V2 passes stage
-% 2's ids)
+% 2's ids). METAIDS: the ids of the documents datasetMetadata built
 root = tempname;
 mkdir(root);
 testCase.addTeardown(@() rmdir(root, 's'));
@@ -282,6 +317,7 @@ if nargin >= 6
     strainIds = meta.ids;
     studyIds = studies.ids;
 end
+metaIds = cellfun(@(d) ndi.document.idOf(ndi.v2.props(d)), docs, 'UniformOutput', false);
 for k = 1:height(sessions)
     sid = did.ido.unique_id();
     row = sessions(k, :);
@@ -301,8 +337,15 @@ for k = 1:height(sessions)
         sdocs{end+1} = did2.build.directedRelation(sid, studyIds(row.study_key{1}), ...
             ndi.v2.vocabTerm('relation', 'included_in'), 'SessionId', sid); %#ok<AGROW>
     end
+    % stage 8 as import_V2 builds it: its options, its 'Relations' the
+    % stage 6 output (no stage 2 ids, even with SPEC: 'Ids' empty, no
+    % suspensions; the writer path's formulations wait)
+    m = stageEight();
+    ma = ndi.setup.conv.haley.manipulationDocuments(row, S, built.subjectIds, ...
+        'Preparation', m.Preparation, 'Seeding', m.Seeding, 'Ids', containers.Map(), ...
+        'Names', m.Names, 'Suspensions', table(), 'Relations', rel, 'HandTolerance', m.HandTolerance);
     here = [reshape(sdocs, 1, []), reshape(built.documents, 1, []), ...
-        reshape(rel.documents, 1, []), reshape(as.documents, 1, [])];
+        reshape(rel.documents, 1, []), reshape(as.documents, 1, []), reshape(ma.documents, 1, [])];
     here = [here, reshape(ndi.setup.V2.sessionParticipation(here, sid), 1, [])]; %#ok<AGROW>
     docs = [docs, here]; %#ok<AGROW>
 end
@@ -388,15 +431,45 @@ for k = 1:numel(docs)
 end
 end
 
-function c = comparable(docs)
+function [c, sameTime] = comparable(docs)
 % each document's comparison form: class chain, fields and edges with ids
-% replaced by what identifies their targets (see the class help)
+% replaced by what identifies their targets (see the class help). A
+% time_reference whose form an earlier one has (one key: see the class
+% help) is set aside; SAMETIME counts them
 byId = containers.Map();
 for k = 1:numel(docs)
     byId(ndi.document.idOf(docs{k})) = docs{k};
 end
 c = cellfun(@(p) formOf(p, byId, 0), docs, 'UniformOutput', false);
-c = sort(c);
+isTime = cellfun(@(p) strcmp(className(p), 'time_reference'), docs);
+[~, first] = unique(c, 'stable');
+copy = true(1, numel(c));
+copy(first) = false;
+drop = copy & isTime;
+sameTime = sum(drop);
+c = sort(c(~drop));
+end
+
+function n = timeForms(forms)
+% how many of the comparison FORMS are time_references
+n = sum(cellfun(@(f) any(strcmp(jsondecode(f).classes, 'time_reference')), forms));
+end
+
+function [manipulations, observations] = statementCounts(docs)
+% the stage 8 statements of DOCS: manipulations, and observations (the
+% current path's other statements are stage 7 assertions)
+manipulations = sum(cellfun(@(p) strcmp(className(p), 'manipulation'), docs));
+observations = sum(cellfun(@(p) strcmp(className(p), 'observation'), docs));
+end
+
+function m = stageEight()
+% the options import_V2 gives manipulationDocuments, from the import's spec
+% (stage 2 not built: no 'Ids', no suspensions)
+spec = jsondecode(fileread(fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), ...
+    'import_V2_spec.json')));
+m = struct('Preparation', spec.preparation, 'Seeding', spec.seeding, ...
+    'Names', ndi.setup.conv.haley.doseNames(spec), ...
+    'HandTolerance', reshape(double(spec.transfer_protocol.hand_written_tolerance_seconds), 1, 2));
 end
 
 function s = formOf(p, byId, depth)
@@ -568,7 +641,12 @@ end
 function [sessions, S, strains] = fixtureTables()
 % one C. elegans day: an assay plate (not filmed, so no transfer time) and its
 % patch; an acclimation plate (worms put on at a written time) and its patch;
-% the cohort that moved from one to the other; one worm of it
+% the cohort that moved from one to the other; one worm of it. Each row's
+% `prep` (subjectList's, stage 8): the assay plate into the cold room and
+% out to room temperature at written times; nothing else written (no
+% seeding time, so stage 6's patch stays have no time; the acclimation
+% plate's growth columns blank, so its pour is placed "before" the
+% incubator's start)
 c = 'concentration_0001';
 sessions = table({c}, {'Concentration, experiment 1'}, {'notebook 3'}, true, {''}, ...
     {'single_density_multi_patch'}, ...
@@ -599,11 +677,23 @@ S = table(repmat({c}, n, 1), ...
     'VariableNames', {'session', 'kind', 'local_identifier', 'name', 'description', 'type', ...
     'strain', 'bacteria', 'exclude', 'filmed', 'lawn_diameter_mm', 'lawn_spacing_mm', ...
     'cohort', 'plate', 'folder', 'acclimation', 'deprivation', 'worms_placed'});
+prep = repmat(blankPrep(), n, 1);
+prep(1).cold_room = datetime(2023, 5, 1, 16, 0, 0);
+prep(1).room_temp = datetime(2023, 5, 2, 8, 0, 0);
+S.prep = prep;
 strains = {struct('key', 'OP50', 'name', 'OP50', 'species', ...
                struct('node', 'NCBITaxon:562', 'name', 'Escherichia coli')), ...
            struct('key', 'N2', 'name', 'N2', 'species', ...
                struct('node', 'NCBITaxon:6239', 'name', 'Caenorhabditis elegans'), ...
                'biological_sex', struct('node', 'PATO:0001340', 'name', 'hermaphrodite'))};
+end
+
+function p = blankPrep()
+% a subject's preparation with nothing written, as subjectList's blankPrep
+% (NaT / NaN / '' where the source has nothing)
+p = struct('seeded', NaT, 'cold_room', NaT, 'room_temp', NaT, 'room_temp_note', '', ...
+    'poured', NaT, 'poured_cold_room', NaT, 'peptone', '', 'peptone_note', '', 'od600', NaN, ...
+    'volume_ul', NaN, 'room_temp_by_rule', false, 'seeded_spread_s', 0);
 end
 
 function R = noRecordings()
@@ -649,17 +739,19 @@ else
 end
 end
 
-function [kept, aside] = withoutWaiting(docs)
+function [kept, aside] = withoutWaiting(docs, metaIds)
 % the current-path documents writerRows does not make rows of yet (its
-% OUT.waiting), found by its rules: a standalone value (a chemical, a
+% OUT.waiting), found by its rules among the documents datasetMetadata
+% built (METAIDS; no other document waits): a standalone value (a chemical, a
 % formulation); a dataset-level device (an instrument: the writer keys a
 % device by its owning session, and the fixture's subjects hold none); a
 % statement or relation with an end among those; an assertion whose value
 % has more than one entry
 device = ndi.v2.vocabTerm('entity_type', 'device');
 deviceNode = char(device.node);
+isMeta = cellfun(@(p) any(strcmp(ndi.document.idOf(p), metaIds)), docs);
 held = containers.Map();
-for k = 1:numel(docs)
+for k = find(isMeta)
     p = docs{k};
     chain = ndi.v2.classChain(p);
     if strcmp(className(p), 'entity')
@@ -672,7 +764,7 @@ for k = 1:numel(docs)
     end
 end
 drop = false(1, numel(docs));
-for k = 1:numel(docs)
+for k = find(isMeta)
     p = docs{k};
     if isKey(held, ndi.document.idOf(p))
         drop(k) = true;

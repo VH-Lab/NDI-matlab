@@ -1,11 +1,12 @@
 function result = writerImport(dataParentDir, options)
-%WRITERIMPORT The Haley import's sessions, subjects, their relations and assertions, through the v2 writer.
+%WRITERIMPORT The Haley import's sessions, subjects, their relations, assertions and manipulations, through the v2 writer.
 %
 %   RESULT = ndi.setup.conv.haley.writerImport(DATAPARENTDIR) lists the
 %   sessions, subjects and (with 'Relations') recordings from the raw data
 %   in DATAPARENTDIR/haley (the import's stages 3, 4 and 5,
 %   ndi.setup.conv.haley.import_V2 with nothing written), turns them, their
-%   stage 6 relations and their stage 7 assertions into writer rows
+%   stage 6 relations, their stage 7 assertions and (with 'Manipulations')
+%   their stage 8 manipulations into writer rows
 %   (ndi.setup.conv.haley.writerRows) and PREVIEWS them with the v2 writer:
 %   the refusals are written to 'ReportFile', sorted by their hint, for
 %   Jess Haley to review before the import runs (Jess Haley, 2026-12-21,
@@ -42,6 +43,17 @@ function result = writerImport(dataParentDir, options)
 %                        and their shared times (writerRows 'Recordings';
 %                        ndi.setup.conv.haley.nameTimes gives each relation
 %                        its time's id)
+%     'Manipulations'    default true: with 'Relations', add stage 8 (writerRows
+%                        'Manipulations'), with the options import_V2 gives
+%                        ndi.setup.conv.haley.manipulationDocuments: the spec's
+%                        `preparation` and `seeding`, the dose names
+%                        (ndi.setup.conv.haley.doseNames), the hand-written
+%                        tolerance of its `transfer_protocol`, and 'StrainIds'
+%                        as its 'Ids' (import_V2 gives it one map for both).
+%                        Stage 2 is not on the writer yet, so no seeding
+%                        suspensions are listed: a dose whose formulation has
+%                        no id is skipped, with its reason, as the builder
+%                        skips it
 %     'ReadVideos'       as import_V2 (default true): the lawn clips' length,
 %                        the end of a patch's or cohort's stay
 %     'Metadata'         default true: add stage 2 (the dataset-level
@@ -70,6 +82,7 @@ arguments
     options.StrainIds = containers.Map()
     options.IncludeSessions (1,1) logical = true
     options.Relations (1,1) logical = true
+    options.Manipulations (1,1) logical = true
     options.ReadVideos (1,1) logical = true
     options.Metadata (1,1) logical = true
     options.Reason (1,:) char = ''
@@ -107,6 +120,15 @@ if options.Relations
     protocol = struct();
     if isfield(spec, 'transfer_protocol'), protocol = spec.transfer_protocol; end
     more = {'Recordings', recordings, 'Protocol', protocol};
+    if options.Manipulations && isfield(spec, 'preparation')
+        m = struct('Preparation', spec.preparation, 'Ids', options.StrainIds, ...
+            'Names', ndi.setup.conv.haley.doseNames(spec));
+        if isfield(spec, 'seeding'), m.Seeding = spec.seeding; end
+        if isfield(protocol, 'hand_written_tolerance_seconds')
+            m.HandTolerance = reshape(double(protocol.hand_written_tolerance_seconds), 1, 2);
+        end
+        more = [more, {'Manipulations', m}];
+    end
 end
 if options.Metadata
     more = [more, {'Metadata', spec}];
@@ -130,7 +152,7 @@ end
 args = {'Reason', options.Reason, 'By', options.By, 'StagedTerms', options.StagedTerms};
 rows = ndi.setup.conv.haley.nameTimes(where, rows);
 [preview, report] = ndi.v2.previewReport(where, rows, file, args{:}, ...
-    'Title', 'Haley import (sessions, subjects, relations, assertions): v2 writer preview', ...
+    'Title', 'Haley import (sessions, subjects, relations, assertions, manipulations): v2 writer preview', ...
     'Legend', built.parts);
 fprintf('writer preview: %d refusal(s); report: %s\n', preview.refusals, file);
 if ~options.Preview && preview.refusals == 0
