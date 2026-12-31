@@ -61,6 +61,16 @@ function result = writerImport(dataParentDir, options)
 %                        the sessions' included_in them (writerRows
 %                        'Metadata'); the spec's strains are then rows, and
 %                        the subjects' instance of names them
+%     'Epochs'           default true: with 'Relations', add stage 5 (writerRows
+%                        'Epochs'): the rig, the recording epochs, their times
+%                        and the recordings, each file recorded where it is
+%                        (@location); ndi.setup.conv.haley.nameEpochs gives
+%                        each epoch-clock time its epoch's id. Stage 2's
+%                        dataset-level instruments are not rows yet (they
+%                        wait: writerRows OUT.waiting), so each system is a
+%                        rig device of its session (no 'InstrumentIds')
+%     'Checksums'        as import_V2 (default true): stage 5 reads each
+%                        recording's MD5, as the current path does
 %     'Reason', 'By'     of any new version (ndi.v2.batch)
 %     'StagedTerms'      as ndi.v2.batch
 %
@@ -85,6 +95,8 @@ arguments
     options.Manipulations (1,1) logical = true
     options.ReadVideos (1,1) logical = true
     options.Metadata (1,1) logical = true
+    options.Epochs (1,1) logical = true
+    options.Checksums (1,1) logical = true
     options.Reason (1,:) char = ''
     options.By (1,:) char = ''
     options.StagedTerms = struct('label', {}, 'definition', {})
@@ -129,6 +141,10 @@ if options.Relations
         end
         more = [more, {'Manipulations', m}];
     end
+    if options.Epochs
+        more = [more, {'Epochs', struct('DataParentDir', dataParentDir, ...
+            'Checksums', options.Checksums, 'ReadVideos', options.ReadVideos)}];
+    end
 end
 if options.Metadata
     more = [more, {'Metadata', spec}];
@@ -150,9 +166,10 @@ if isempty(where)
     cleanup = onCleanup(@() closeAndRemove(where, d)); %#ok<NASGU> (removed on return)
 end
 args = {'Reason', options.Reason, 'By', options.By, 'StagedTerms', options.StagedTerms};
+rows = ndi.setup.conv.haley.nameEpochs(where, rows);
 rows = ndi.setup.conv.haley.nameTimes(where, rows);
 [preview, report] = ndi.v2.previewReport(where, rows, file, args{:}, ...
-    'Title', 'Haley import (sessions, subjects, relations, assertions, manipulations): v2 writer preview', ...
+    'Title', 'Haley import (sessions, subjects, rig and recordings, relations, assertions, manipulations): v2 writer preview', ...
     'Legend', built.parts);
 fprintf('writer preview: %d refusal(s); report: %s\n', preview.refusals, file);
 if ~options.Preview && preview.refusals == 0

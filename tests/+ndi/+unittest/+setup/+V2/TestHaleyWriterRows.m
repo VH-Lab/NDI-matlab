@@ -437,6 +437,95 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
                 'each names its time row until nameTimes gives the id');
         end
 
+        function testStageFiveIsBuiltAndMintsTheSameIds(testCase)
+            % stage 5 (VH-Lab/NDI-matlab#1463; ndi.setup.conv.haley.epochRows):
+            % the rig, the recording epochs (keyed by session +
+            % local_identifier, [recording epochs are keyed by session]),
+            % their times as separate rows framed by frame + frame_session,
+            % and the recordings with @location; previewed in two empty
+            % databases, every stage 5 row is accepted and mints the same id
+            testCase.needDatabase();
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+            ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
+            specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), 'import_V2_spec.json');
+            spec = jsondecode(fileread(specFile));
+            listed = ndi.setup.conv.haley.import_V2(root, 'Stages', ["sessions", "subjects", "acquisition"], ...
+                'Sessions', "concentration_0001", 'OutputRoot', fullfile(root, 'haley_V2'), ...
+                'Spec', specFile, 'Write', false, 'ReadVideos', false);
+            [rows, out] = ndi.setup.conv.haley.writerRows(listed.sessions, listed.subjects, ...
+                'Strains', spec.strains, 'Recordings', listed.recordings, ...
+                'Protocol', spec.transfer_protocol, ...
+                'Epochs', struct('DataParentDir', root, 'Checksums', false, 'ReadVideos', false));
+            R = listed.recordings(strcmp(listed.recordings.session, 'concentration_0001'), :);
+            fprintf(['stage 5 DENOMINATOR: %d recording(s) listed for the session; %d epoch row(s), ' ...
+                '%d recording row(s), %d rig row(s), %d rig file format row(s), %d time row(s); ' ...
+                '%d skipped\n'], height(R), out.counts.epochs, out.counts.recordings, out.counts.rigs, ...
+                out.counts.rig_file_formats, out.counts.epoch_times, numel(out.skipped));
+            testCase.assertGreaterThan(height(R), 0, 'the fixture lists recordings');
+            testCase.verifyGreaterThan(out.counts.epochs, 0, 'stage 5 was built');
+            testCase.verifyEqual(out.counts.recordings, out.counts.epochs, 'one recording per epoch');
+            testCase.verifyEqual(out.counts.rigs, numel(unique(R.system)), 'a rig per system');
+            testCase.verifyEqual(out.counts.rig_file_formats, out.counts.rigs, 'a file format per rig');
+            testCase.verifyGreaterThanOrEqual(out.counts.epoch_times, 2 * out.counts.epochs + 1, ...
+                'per epoch its UTC start and its own clock; the session''s extent');
+            ep = partWith(rows.entities, 'entity_type', 'EMPTY:0000383');
+            testCase.assertNotEmpty(ep, 'an epoch part');
+            testCase.verifyTrue(all(ismember(column(ep, 'local_identifier'), R.epoch)), ...
+                'each epoch is a recording of the table');
+            testCase.verifyEqual(unique(column(ep, 'session')), {'concentration_0001'}, ...
+                'keyed by its session');
+            rec = {};
+            for k = 1:numel(rows.statements)
+                p = rows.statements{k};
+                if any(strcmp(p.rows.columns, '@location'))
+                    rec{end+1} = p; %#ok<AGROW>
+                end
+            end
+            testCase.assertNumElements(rec, 1, 'one part of recordings (camera videos)');
+            loc = column(rec{1}, '@location');
+            testCase.verifyEqual(numel(loc), out.counts.recordings);
+            testCase.verifyTrue(all(cellfun(@isfile, loc)), 'each file recorded where it is');
+            testCase.verifyEqual(unique(column(rec{1}, '@format')), {'EDAM:format_3997'}, 'MPEG-4');
+            testCase.verifyTrue(all(startsWith(column(rec{1}, 'time_reference_id'), '@time:')), ...
+                'each names its epoch''s time row until nameTimes gives the id');
+            times = rows.time_references;
+            testCase.verifyNotEmpty(timeCells(times, 'origin_id'), 'the epochs'' own clocks count from the epoch');
+            testCase.verifyTrue(all(startsWith(timeCells(times, 'origin_id'), '@entity:')), ...
+                'an origin names its epoch row until nameEpochs gives the id');
+
+            % the same rows in two empty databases: every stage 5 row is
+            % accepted, with the same id
+            five = out.parts(startsWith(out.parts(:, 2), 'stage 5:'), 1);
+            testCase.assertNotEmpty(five);
+            ids = cell(1, 2);
+            for k = 1:2
+                db = testCase.newDb('haley.sqlite');
+                named = ndi.setup.conv.haley.nameTimes(db, ndi.setup.conv.haley.nameEpochs(db, rows));
+                testCase.verifyFalse(any(startsWith(timeCells(named.time_references, 'origin_id'), '@entity:')));
+                r = ndi.v2.batch(db, named, 'Preview', true);
+                mine = r.refusals(ismember({r.refusals.part}, five));
+                testCase.verifyEmpty(mine, sprintf('stage 5 refusals:\n%s', strjoin(arrayfun(@(x) ...
+                    sprintf('%s row %d %s: %s', x.part, x.row, x.column, x.sentence), mine, ...
+                    'UniformOutput', false), newline)));
+                in5 = ismember({r.per_row.part}, five);
+                testCase.verifyEqual(sum(in5), out.counts.epochs + out.counts.recordings + ...
+                    out.counts.rigs + out.counts.rig_file_formats + out.counts.epoch_times, ...
+                    'every stage 5 row is in the report');
+                ids{k} = {r.per_row(in5).id};
+                testCase.verifyFalse(any(cellfun(@isempty, ids{k})), 'every stage 5 row has an id');
+            end
+            testCase.verifyEqual(ids{2}, ids{1}, 'another database, the same ids');
+
+            % writerImport builds stage 5 by default
+            result = ndi.setup.conv.haley.writerImport(root, 'Sessions', "concentration_0001", ...
+                'ReportFile', fullfile(root, 'out', 'preview.md'), ...
+                'OutputRoot', fullfile(root, 'haley_V2'), 'ReadVideos', false, 'Checksums', false, ...
+                'Manipulations', false);
+            testCase.verifyEqual(result.counts.epochs, out.counts.epochs);
+        end
+
         function testWritingNeedsADatabase(testCase)
             root = tempname;
             mkdir(root);
