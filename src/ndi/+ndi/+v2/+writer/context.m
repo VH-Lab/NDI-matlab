@@ -65,6 +65,15 @@ function [ctx, db] = context(where)
 %   template an epoch row's `session` column writes ([recording epochs are
 %   keyed by session], Jess Haley, 2026-12-27).
 %
+%   SOFTWARE: CTX.buildDatabase is the database CTX.build passes to
+%   did2.build.document as 'Database', so did2.build warns
+%   (did2:build:softwareDiffers, never a refusal) when an interaction's
+%   software and its shared method's name different programs ([two software
+%   links], Jess Haley, 2026-12-27; VH-Lab/DID-matlab#783): DB, the
+%   dataset's own database, when the DID-matlab on the path declares the
+%   option, else [] and no option is passed. A method or software written
+%   in the same call is not stored yet, and is not compared.
+%
 %   DATA BODIES: CTX.build builds an @file's opaque_body and an @data
 %   array's sampled_body, and each pyramid level's (ndi.v2.writer.plan);
 %   CTX.conditionProblems checks a body's conditions against the
@@ -150,7 +159,17 @@ ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 % Haley, 2026-12-21): the registry's canonical_unit and factor, into the
 % value kind's canonical column; a refusal is returned, not thrown
 ctx.toCanonical = @(v, u, kind) did2.convert.toCanonical(v, u, kind, 'OnRefusal', 'empty');
-ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
+% where did2.build looks up the method and software of an interaction it
+% builds ([two software links], Jess Haley, 2026-12-27: "the builder warns
+% when the programs differ"; VH-Lab/DID-matlab#783): the dataset's own
+% database, when the DID-matlab on the path declares did2.build.document's
+% 'Database' option; [] otherwise, and nothing is passed
+ctx.buildDatabase = [];
+if buildTakesDatabase()
+    ctx.buildDatabase = db;
+end
+lookIn = ctx.buildDatabase;
+ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(lookIn, spec, fields, edges, id, ts, body, varargin{:});
 % the shared "during the epoch(s)" time of a calculation whose inputs come
 % from those epochs ([a calculation's time is its data's extent], Jess
 % Haley, 2026-12-27; ndi.v2.writer.plan calculationTime): the document
@@ -416,7 +435,9 @@ end
 [ok, why] = did2.schema.termRegistered(t, ix);
 end
 
-function [doc, code, msg] = build(spec, fields, edges, id, ts, body, scope)
+function [doc, code, msg] = build(lookIn, spec, fields, edges, id, ts, body, scope)
+% LOOKIN: the database did2.build.document reads an interaction's method and
+% software from ('Database'), or [] to pass none (ctx.buildDatabase).
 % SCOPE: what the call stages, as did2.schema.stagedScope takes it (`labels`,
 % `bindings`; a cellstr is taken as the labels). did2.build's TermRegistry
 % check stays on for every other term: while it builds, unregistered terms
@@ -424,20 +445,20 @@ function [doc, code, msg] = build(spec, fields, edges, id, ts, body, scope)
 % ({node: "", name: <label>}) refuses the row as the armed check would
 % have. The scope is set while it builds, so a staged term passes a
 % node_form "curie" binding and a staged source unit passes UnitBindings.
-if nargin < 7 || isempty(scope)
+if nargin < 8 || isempty(scope)
     scope = struct('labels', {{}}, 'bindings', struct('variable', {}, 'units', {}));
 elseif iscell(scope)
     scope = struct('labels', {scope}, 'bindings', struct('variable', {}, 'units', {}));
 end
 if ~isempty(scope.labels) || ~isempty(scope.bindings)
     % a row's own document, or an @file body whose format the call stages
-    [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope, body);
+    [doc, code, msg] = buildStaged(lookIn, spec, fields, edges, id, ts, scope, body);
     return;
 end
-[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body);
+[doc, code, msg] = buildPlain(lookIn, spec, fields, edges, id, ts, body);
 end
 
-function [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope, body)
+function [doc, code, msg] = buildStaged(lookIn, spec, fields, edges, id, ts, scope, body)
 staged = scope.labels;
 hasScope = ~isempty(which('did2.schema.stagedScope'));
 if hasScope
@@ -449,7 +470,7 @@ before = did2.build.unregisteredTerms();
 prevCollect = did2.build.unregisteredTerms('-collect', true);
 did2.schema.cache.strictMode('TermRegistry', false);
 restore = onCleanup(@() restoreTermModes(armed, prevCollect, isempty(before)));
-[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body);
+[doc, code, msg] = buildPlain(lookIn, spec, fields, edges, id, ts, body);
 after = did2.build.unregisteredTerms();
 clear restore
 if isempty(code) && isstruct(doc)
@@ -533,7 +554,7 @@ if wasEmpty && ~prevCollect
 end
 end
 
-function [doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body)
+function [doc, code, msg] = buildPlain(lookIn, spec, fields, edges, id, ts, body)
 doc = [];
 code = '';
 msg = '';
@@ -580,11 +601,34 @@ try
             args = [args, {'Edges', edges}];
         end
     end
+    if ~isempty(lookIn)
+        % did2.build warns (did2:build:softwareDiffers), never refuses, when
+        % an interaction's software and its shared method's name different
+        % programs; it looks only at interactions, and compares nothing
+        % when the method or a software is not stored yet
+        args = [args, {'Database', lookIn}];
+    end
     doc = did2.build.document(spec.className, fields, args{:});
 catch err
     doc = [];
     code = 'invalid';
     msg = sprintf('%s (%s)', err.message, err.identifier);
+end
+end
+
+function tf = buildTakesDatabase()
+% whether the did2.build.document on the path declares a 'Database' option
+% (VH-Lab/DID-matlab#783), read from its arguments block: an older
+% DID-matlab refuses an option it does not declare, so none is passed there
+tf = false;
+f = which('did2.build.document');
+if isempty(f) || ~isfile(f)
+    return;
+end
+try
+    tf = ~isempty(regexp(fileread(f), '^\s*options\.Database\s*=', 'once', 'lineanchors'));
+catch
+    tf = false;
 end
 end
 
