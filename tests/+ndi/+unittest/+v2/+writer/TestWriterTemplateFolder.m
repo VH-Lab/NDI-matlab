@@ -76,7 +76,7 @@ classdef TestWriterTemplateFolder < matlab.unittest.TestCase
             testCase.verifyEqual(h.columns, {specs{1}.main.path}, 'the header is the template''s columns');
             testCase.verifySize(h.cells, [0 numel(specs{1}.main)]);
             w = ndi.v2.writer.csvSheet('read', fullfile(folder, 'wiring.csv'), 'wiring');
-            testCase.verifyEqual(w.columns, {'probe', 'channels', 'subject', 'epoch'});
+            testCase.verifyEqual(w.columns, {'probe', 'channels', 'subject', 'epoch', 'session'});
             % read back: one part per table, each with its template
             [parts, info] = ndi.v2.writer.readFolder(folder);
             testCase.verifyNumElements(parts, 5);

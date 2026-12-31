@@ -87,6 +87,24 @@ function [ctx, db] = context(where)
 %   (ndi.v2.linkedHomes). DB (the second output) is the dataset's own
 %   database; the staged-term and staged-binding lists are read from it.
 %
+%   A SESSION MAY STAND ALONE (did-schema did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-27 [a session may stand alone]; VH-Lab/NDI-matlab#1505):
+%   the writer never creates a dataset, and a session written with none is
+%   its own scope (CTX.scopeId). CTX.standaloneHolders(LOCAL) lists the
+%   current entities, in the databases the call reads (CTX.stores), whose
+%   local_identifier is LOCAL and that are members (CTX.sessionsOf) of a
+%   session other than CTX.scopeId that stands alone: no dataset entity
+%   (Data Set, or the `dataset` class) is reached from the session by
+%   `included_in` (schema:isPartOf), up 8 levels, in those databases. A
+%   struct array: `id`, `session` (the session's id) and `local_identifier`
+%   of the session. ndi.v2.writer.plan warns when a row writes such a
+%   local_identifier. A session whose dataset is held in a database the call
+%   does not read (a session opened alone, whose dataset keeps its
+%   `included_in`) counts as standing alone here. CTX.datasetOf(SID) is the
+%   dataset entity session SID is filed in, read the same way ('' when it
+%   stands alone), and CTX.isDatasetEntity(ID) whether ID is a dataset
+%   entity; ndi.v2.fileSessions reads both.
+%
 %   PROVENANCE: CTX.by is who writes when a call names no one (its 'By'):
 %   the Writer.By setting (ndi.preferences.get('Writer.By')), a name or an
 %   ORCID iD, empty until it is filled in (did-schema
@@ -167,6 +185,13 @@ if isscalar(stores)
 else
     ctx.sessionsOf = @(id) sessionsOfAll({stores.db}, id);
 end
+% (each session's answer is kept for the call: a containers.Map is a handle)
+aloneCache = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+ctx.standaloneHolders = @(local) standaloneHolders({stores.db}, local, scopeId, aloneCache);
+% the dataset a session is filed in ('' when it stands alone), and whether
+% a document is a dataset entity (ndi.v2.fileSessions)
+ctx.datasetOf = @(sid) datasetOf({stores.db}, sid);
+ctx.isDatasetEntity = @(id) isDatasetEntity({stores.db}, id);
 ctx.participation = participationSpec();
 ctx.groupTypes = {'NCIT:C43359'};
 ctx.membership = 'RO:0002350';
@@ -300,6 +325,109 @@ for k = 1:numel(docs)
     end
     if keep
         out(end+1).id = id; %#ok<AGROW>
+    end
+end
+end
+
+function out = standaloneHolders(dbs, local, scopeId, alone)
+% the current entities of DBS whose local_identifier is LOCAL and that are
+% members of a session other than SCOPEID that stands alone ([a session may
+% stand alone]; see the help). ALONE keeps each session's answer.
+out = struct('id', {}, 'session', {}, 'local_identifier', {});
+local = char(local);
+if isempty(local), return; end
+q = and(did2.query('', 'isa', 'entity'), did2.query('local_identifier', 'exact_string', local));
+for k = 1:numel(dbs)
+    docs = dbs{k}.search(q);
+    for m = 1:numel(docs)
+        id = char(did2.document.idOf(docs{m}.toStruct()));
+        if any(strcmp({out.id}, id)), continue; end
+        sids = cellstr(dbs{k}.sessionsOf(id));
+        for j = 1:numel(sids)
+            sid = char(sids{j});
+            if isempty(sid) || strcmp(sid, scopeId) || strcmp(sid, id), continue; end
+            if ~isKey(alone, sid)
+                % a dataset itself is not a session standing alone
+                alone(sid) = ~isDatasetEntity(dbs, sid) && standsAlone(dbs, sid);
+            end
+            if alone(sid)
+                out(end+1) = struct('id', id, 'session', sid, ...
+                    'local_identifier', sessionLocal(dbs, sid)); %#ok<AGROW>
+                break;
+            end
+        end
+    end
+end
+end
+
+function tf = standsAlone(dbs, sid)
+% true when no dataset entity is reached from the session SID by
+% `included_in` (schema:isPartOf), up 8 levels, in DBS
+tf = isempty(datasetOf(dbs, sid));
+end
+
+function id = datasetOf(dbs, sid)
+% the first dataset entity reached from the session SID by `included_in`
+% (schema:isPartOf), up 8 levels, in DBS; '' when none is
+id = '';
+frontier = {sid};
+seen = {sid};
+for depth = 1:8
+    if isempty(frontier), return; end
+    next = {};
+    for f = 1:numel(frontier)
+        q = and(did2.query('', 'isa', 'directed_relation'), ...
+            did2.query('', 'depends_on', 'child_id', frontier{f}));
+        for k = 1:numel(dbs)
+            rels = dbs{k}.search(q);
+            for m = 1:numel(rels)
+                p = rels{m}.toStruct();
+                if ~ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'directed_relation', 'relation', ''), ...
+                        'included_in')   % by node (L1)
+                    continue;
+                end
+                for parent = reshape(ndi.v2.edgeIds(p, 'parent_id'), 1, [])
+                    if any(strcmp(seen, parent{1})), continue; end
+                    seen{end+1} = parent{1}; %#ok<AGROW>
+                    if isDatasetEntity(dbs, parent{1})
+                        id = parent{1};
+                        return;
+                    end
+                    next{end+1} = parent{1}; %#ok<AGROW>
+                end
+            end
+        end
+    end
+    frontier = next;
+end
+end
+
+function tf = isDatasetEntity(dbs, id)
+% a Data Set entity, or a document of the `dataset` class
+tf = false;
+for k = 1:numel(dbs)
+    if ~dbs{k}.has(id), continue; end
+    p = dbs{k}.get(id).toStruct();
+    if any(strcmp(ndi.v2.classChain(p), 'dataset'))
+        tf = true;
+        return;
+    end
+    t = ndi.v2.blockOf(p, 'entity', 'type', []);
+    if (isstruct(t) && ~isempty(t)) || ischar(t)
+        tf = ndi.v2.vocabIs('entity_type', t, 'dataset');
+    end
+    return;
+end
+end
+
+function l = sessionLocal(dbs, sid)
+% the session's local_identifier ('' when it is not held)
+l = '';
+for k = 1:numel(dbs)
+    if dbs{k}.has(sid)
+        p = dbs{k}.get(sid).toStruct();
+        if isfield(p, 'local_identifier'), l = char(p.local_identifier); end
+        return;
     end
 end
 end
@@ -608,6 +736,10 @@ if ~isempty(body.datumOrder)
 end
 if ~isempty(body.byteOrder)
     args = [args, {'ByteOrder', body.byteOrder}];
+end
+if isfield(body, 'fillValue') && ~isempty(body.fillValue)
+    % the row's @fill_value, checked by ndi.v2.writer.fillLiteral
+    args = [args, {'FillValue', body.fillValue}];
 end
 if ~isempty(body.conditions)
     conds = cell(1, numel(body.conditions));
