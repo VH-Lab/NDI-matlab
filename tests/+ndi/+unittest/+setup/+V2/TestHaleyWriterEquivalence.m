@@ -401,6 +401,120 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             testCase.assertTrue(r3.committed, refusalText(r3));
             testCase.verifyEqual({r3.per_row.id}, {r1.per_row.id}, 'another database, the same ids');
         end
+
+        function testStageNineGivesTheCurrentPathsDocuments(testCase)
+            % STAGE 9 (VH-Lab/NDI-matlab#1463; ndi.setup.conv.haley.observationRows):
+            % each filmed plate's ambient temperature and relative humidity,
+            % the probe's means (`aggregate` Arithmetic Mean, no method:
+            % did-schema [Haley's means are aggregates], Jess Haley,
+            % 2026-12-27; Q2 of VH-Lab/NDI-matlab#1532), compared document by
+            % document with the current path's (observationDocuments, as
+            % import_V2 runs it, after sessionDocuments). The day of the
+            % stage 5 test, with the probe's readings on the acclimation
+            % plate's one video (so its observations are timed by that
+            % video's UTC time, stage 5's row) and two more videos of the
+            % assay plate (a window of its own, a frameless time row).
+            % Compared: the stage 9 statements and every time they name, each
+            % edge by its target's form. The other stages are compared by the
+            % tests above. The probe is a stage 2 dataset-level device, not a
+            % row yet: both paths are built without it ('InstrumentId' ''),
+            % and the writer path lists each row's instrument edge as
+            % waiting; those are counted, and nothing else waits.
+            [sessions, S, strains] = fixtureTables();
+            S.filmed(strcmp(S.kind, 'assay_plate')) = true;
+            root = testCase.newRoot();
+            R = stageNineRecordings(root);
+            env = haleySpec().environment;
+            current = stageNineCurrentPath(sessions, S, R, env, root);
+            [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, ...
+                'Recordings', R, 'Epochs', stageFive(root), 'Observations', struct('Environment', env));
+            db = testCase.newDb('haley.sqlite');
+            rows = ndi.setup.conv.haley.nameEpochs(db, rows);
+            rows = ndi.setup.conv.haley.nameTimes(db, rows);
+            r = ndi.v2.batch(db, rows, 'By', 'test');
+            testCase.assertEmpty(r.refusals, refusalText(r));
+            testCase.assertTrue(r.committed);
+            written = cellfun(@(i) stored(db.get(i)), db.allIds(), 'UniformOutput', false);
+            written = reshape(written, 1, []);
+
+            [a, ca] = stageNineForms(current.documents);
+            [b, cb] = stageNineForms(written);
+            waiting9 = out.waiting(startsWith(out.waiting, 'stage 9: '));
+            denominator = sprintf(['DENOMINATOR: %d current-path stage 9 document(s) compared: ' ...
+                '%d temperature and %d humidity observation(s), %d window time(s) of their own, ' ...
+                '%d recording UTC time(s) they name (stage 5''s); observationDocuments skipped %d. ' ...
+                '%d writer document(s) compared: %d temperature, %d humidity, %d window(s), %d ' ...
+                'recording time(s). Set aside by name: none. Waiting, counted: %d instrument ' ...
+                'edge(s) (the probe, a stage 2 dataset-level device)'], ...
+                numel(a), ca.temperature, ca.humidity, ca.windows, ca.recording_times, ...
+                numel(current.skipped), numel(b), cb.temperature, cb.humidity, cb.windows, ...
+                cb.recording_times, numel(waiting9));
+            testCase.log(1, denominator);
+            testCase.assertGreaterThan(numel(a), 0, ['nothing was compared. ' denominator]);
+            testCase.assertGreaterThan(ca.windows, 0, ['the fixture has a window. ' denominator]);
+            testCase.assertGreaterThan(ca.recording_times, 0, ...
+                ['the fixture has a plate filmed once. ' denominator]);
+            [onlyCurrent, onlyWriter] = multisetDiff(a, b);
+            testCase.verifyEmpty(onlyCurrent, sprintf('%s\nIn the current path only:\n%s', ...
+                denominator, strjoin(onlyCurrent, newline)));
+            testCase.verifyEmpty(onlyWriter, sprintf('%s\nIn the writer path only:\n%s', ...
+                denominator, strjoin(onlyWriter, newline)));
+            testCase.verifyEqual(numel(a), numel(b), denominator);
+
+            % every stage 9 statement of the current path is a writer row
+            testCase.verifyEqual(out.counts.ambient_temperature, ca.temperature, denominator);
+            testCase.verifyEqual(out.counts.ambient_humidity, ca.humidity, denominator);
+            testCase.verifyEqual(ca.temperature, 2, 'the acclimation plate and the assay plate');
+            testCase.verifyEqual(ca.humidity, 2, 'the acclimation plate and the assay plate');
+            testCase.verifyGreaterThan(out.counts.observation_times, 0, 'the window is a row');
+            testCase.verifyLessThanOrEqual(out.counts.observation_times, ca.windows, ...
+                'a row per window at most (a window with a stage 6 time''s reading is that row)');
+            testCase.verifyEqual(numel(waiting9), ca.temperature + ca.humidity, ...
+                'each row''s instrument edge is listed as waiting');
+            testCase.verifyEqual(out.counts.waiting_observations, numel(waiting9));
+            testCase.verifyEqual(numel(out.waiting), numel(waiting9), ...
+                ['nothing else waits: ' strjoin(out.waiting, newline)]);
+            testCase.verifyEmpty(current.skipped);
+        end
+
+        function testStageNineRowsAreStableAcrossReRuns(testCase)
+            % [documents are versioned] (vii), "importers mint stable ids":
+            % stage 9 written again finds every key (a statement by its
+            % entity, variable, aggregate and time; a window by its reading);
+            % another database mints the same ids
+            [sessions, S, strains] = fixtureTables();
+            S.filmed(strcmp(S.kind, 'assay_plate')) = true;
+            root = testCase.newRoot();
+            R = stageNineRecordings(root);
+            [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, ...
+                'Recordings', R, 'Epochs', stageFive(root), ...
+                'Observations', struct('Environment', haleySpec().environment));
+            testCase.assertGreaterThan(out.counts.ambient_temperature + out.counts.ambient_humidity, 0, ...
+                'stage 9 was built');
+            db = testCase.newDb('haley.sqlite');
+            named = ndi.setup.conv.haley.nameTimes(db, ndi.setup.conv.haley.nameEpochs(db, rows));
+            r1 = ndi.v2.batch(db, named, 'By', 'test');
+            testCase.assertEmpty(r1.refusals, refusalText(r1));
+            testCase.assertTrue(r1.committed);
+            nine = out.parts(startsWith(out.parts(:, 2), 'stage 9'), 1);
+            testCase.assertNotEmpty(nine, 'stage 9 parts');
+            in9 = ismember({r1.per_row.part}, nine);
+            testCase.verifyEqual(sum(in9), out.counts.ambient_temperature + ...
+                out.counts.ambient_humidity + out.counts.observation_times, ...
+                'every stage 9 row is in the report');
+            n = db.count();
+            again = ndi.setup.conv.haley.nameTimes(db, ndi.setup.conv.haley.nameEpochs(db, rows));
+            r2 = ndi.v2.batch(db, again, 'By', 'test');
+            testCase.verifyEmpty(r2.refusals, refusalText(r2));
+            testCase.verifyEqual(r2.outcomes.unchanged, numel(r2.per_row), 'a re-run writes nothing');
+            testCase.verifyEqual(db.count(), n, 'no duplicates');
+            testCase.verifyEqual({r2.per_row.id}, {r1.per_row.id}, 'the same ids');
+            db3 = testCase.newDb('haley.sqlite');
+            r3 = ndi.v2.batch(db3, ndi.setup.conv.haley.nameTimes(db3, ...
+                ndi.setup.conv.haley.nameEpochs(db3, rows)), 'By', 'test');
+            testCase.assertTrue(r3.committed, refusalText(r3));
+            testCase.verifyEqual({r3.per_row.id}, {r1.per_row.id}, 'another database, the same ids');
+        end
     end
 
     methods
@@ -1531,5 +1645,102 @@ function t = entityType(p)
 t = ndi.v2.blockOf(p, 'entity', 'entity_type', struct('node', '', 'name', ''));
 if ~isstruct(t)
     t = ndi.v2.blockOf(p, 'entity', 'type', struct('node', '', 'name', ''));
+end
+end
+
+function out = stageNineCurrentPath(sessions, S, R, env, root)
+% the current path's stage 9 for SESSIONS, as import_V2 builds it: each
+% session's sessionDocuments (stage 4 and 5: its subjects, epochs and
+% recordings' times, the ids observationDocuments names) and then
+% observationDocuments with that run's recordingRefs and no probe id. OUT:
+% documents (both builders' documents, so every edge has its target) and
+% skipped (observationDocuments')
+out = struct('documents', {{}}, 'skipped', {{}});
+for k = 1:height(sessions)
+    sid = did.ido.unique_id();
+    row = sessions(k, :);
+    row.session_id = {sid};
+    row.session_doc_id = {sid};
+    built = ndi.setup.conv.haley.sessionDocuments(root, row, S, R, 'Checksums', false, ...
+        'ReadVideos', false);
+    ob = ndi.setup.conv.haley.observationDocuments(row, R, built.subjectIds, 'Environment', env, ...
+        'InstrumentId', '', 'RecordingRefs', built.recordingRefs);
+    out.documents = [out.documents, reshape(built.documents, 1, []), reshape(ob.documents, 1, [])];
+    out.skipped = [out.skipped, reshape(ob.skipped, 1, [])];
+end
+out.documents = cellfun(@stored, out.documents, 'UniformOutput', false);
+end
+
+function [forms, c] = stageNineForms(docs)
+% the comparison forms of the stage 9 statements of DOCS (observations of
+% value kind temperature or humidity) and of every time they name, each
+% once; C counts them: temperature, humidity, windows (a named time with no
+% frame), recording_times (a named time framed by an epoch)
+byId = containers.Map();
+for k = 1:numel(docs)
+    byId(ndi.document.idOf(docs{k})) = docs{k};
+end
+c = struct('temperature', 0, 'humidity', 0, 'windows', 0, 'recording_times', 0);
+forms = {};
+named = {};
+for k = 1:numel(docs)
+    p = docs{k};
+    if ~strcmp(className(p), 'observation')
+        continue;
+    end
+    chain = ndi.v2.classChain(p);
+    kind = intersect({'temperature', 'humidity'}, chain);
+    if isempty(kind)
+        continue;
+    end
+    c.(kind{1}) = c.(kind{1}) + 1;
+    forms{end+1} = formOf(p, byId, 0); %#ok<AGROW>
+    named = [named, reshape(ndi.v2.edgeIds(p, 'time_reference_id'), 1, [])]; %#ok<AGROW>
+end
+named = unique(named(~cellfun(@isempty, named)), 'stable');
+for k = 1:numel(named)
+    if ~isKey(byId, named{k})
+        forms{end+1} = ['a named time outside the set: ' named{k}]; %#ok<AGROW>
+        continue;
+    end
+    t = byId(named{k});
+    frames = ndi.v2.edgeIds(t, 'frame_id');
+    frames = frames(~cellfun(@isempty, frames));
+    if isempty(frames)
+        c.windows = c.windows + 1;
+    elseif isKey(byId, frames{1}) && strcmp(className(byId(frames{1})), 'entity') && ...
+            strcmp(termNode(entityType(byId(frames{1}))), 'EMPTY:0000383')
+        c.recording_times = c.recording_times + 1;
+    end
+    forms{end+1} = formOf(t, byId, 0); %#ok<AGROW>
+end
+forms = sort(forms);
+end
+
+function R = stageNineRecordings(root)
+% the stage 5 day's recordings (stageFiveRecordings), the probe's readings
+% on the acclimation plate's video (21.62 C, 52 %RH: a plate filmed once),
+% and two behaviour videos of the assay plate on camera1 with one reading
+% (21.5 C, 50 %RH: a plate filmed twice, so a window of its own); the
+% placeholder videos under ROOT/haley
+R = stageFiveRecordings(root);
+behaviour = strcmp(R.kind, 'behaviour');
+R.temp(behaviour) = 21.62;
+R.humidity(behaviour) = 52;
+c = 'concentration_0001';
+ap = 'concentration_assayPlate0011';
+vdir = fullfile('celegans', 'foragingConcentration', 'videos', '23-05-02');
+names = {'2023-05-02_12-00-00_1', '2023-05-02_12-05-00_1'};
+t = [datetime(2023, 5, 2, 12, 0, 0); datetime(2023, 5, 2, 12, 5, 0)];
+t.Format = R.local_start.Format;
+for k = 1:numel(names)
+    video = fullfile(vdir, [names{k} '.mp4']);
+    fid = fopen(fullfile(root, 'haley', video), 'w');
+    fwrite(fid, uint8(1:100));
+    fclose(fid);
+    more = table({c}, {'behaviour'}, {[c '_' names{k}]}, {'camera1'}, {ap}, {video}, ...
+        {[names{k} '.avi']}, 100, t(k), 180, 3, 60, {''}, 21.5, 50, {[]}, {''}, ...
+        'VariableNames', R.Properties.VariableNames);
+    R = [R; more]; %#ok<AGROW>
 end
 end
