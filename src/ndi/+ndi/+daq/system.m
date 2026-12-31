@@ -593,7 +593,12 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             % {} (no ndi.document is made). An epoch the reader cannot read
             % is written without its data and named in a warning; a
             % refused write is an error (ndi:daq:system:ingestV2Refused)
-            % naming its first refusals, and nothing is written.
+            % naming its first refusals, and nothing is written. A system
+            % with metadata readers (DAQMETADATAREADER) and an epoch not
+            % ingested yet is refused this way: the v2 shape of a natively
+            % ingested metadata file is not decided, and the file is never
+            % dropped in silence (ndi.v2.writer.epochSync, METADATA
+            % READERS; VH-Lab/NDI-matlab#1270).
             %
             % See also: ndi.v2.writer.epochSync, ndi.v2.ingest.epochData
             S = ndi_daqsystem_obj.session;
