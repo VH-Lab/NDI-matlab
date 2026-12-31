@@ -125,7 +125,27 @@ function spec = kindSpec(kind, varargin)
 %   2026-12-27; ndi.v2.writer.plan calculationTime).
 %
 %   Builder's choice: `data_type`, `source_data_type` and `external` are
-%   derived (left out).
+%   derived (left out), except that a statement template with the file
+%   columns has an optional `data_type` column: the element type of a
+%   value whose bytes are in the attached file (a recording's pixel type,
+%   uint8 or uint16). did-schema value.json declares `data_type` (its enum)
+%   and its rule data_type_when_bytes needs none for an opaque body, so it
+%   is never asked for; a row gives it only with @file or @location
+%   (ndi.v2.writer.plan). An @data array's type is the array's, and an
+%   inline value's is its value kind's: neither has the column's value.
+%
+%   A statement template with the file columns also has one optional
+%   control column per descriptive field of the attached file's body that
+%   did-schema's data_body class declares (read from the loaded class
+%   files, so a field the schema does not declare has no column):
+%   `@file_name`, `@size_bytes`, `@file_creation_timestamp`,
+%   `@file_modification_timestamp`, `@notes`, `@content_hash` and
+%   `@hash_algorithm`, each parsed by its declared type and written onto
+%   the opaque_body (ndi.v2.writer.plan; Builder's choice: the names, the
+%   field's own name after '@', so the body's `notes` is never the
+%   statement's). The writer derives none of them from the file, except
+%   the hash: a row that gives @hash_algorithm (MD5 or SHA-256) and no
+%   @content_hash gets the file's hash computed.
 %
 %   See also ndi.v2.writer.template, ndi.v2.writer.columns.
 
@@ -189,6 +209,12 @@ switch spec.kind
         copts.data = logical(a.Data);
         copts.keyFirst = {'entity_id', 'entity', 'entity_session'};
         derived = {'data_type', 'source_data_type', 'external'};
+        if copts.file
+            % a value in an attached file: its element type is a column
+            % (did-schema value.json `data_type`)
+            derived = {'source_data_type', 'external'};
+            copts.bodyFields = bodyFieldDefs(c);
+        end
         for k = 1:numel(derived)
             spec.fixed(end+1) = struct('path', derived{k}, 'value', []);
         end
@@ -431,5 +457,25 @@ elseif iscell(x)
     c = reshape(x, 1, []);
 else
     c = num2cell(reshape(x, 1, []));
+end
+end
+
+function defs = bodyFieldDefs(c)
+% the declarations of the attached file's descriptive fields, as the
+% opaque_body chain declares them (did-schema data_body.json); a name the
+% loaded schema does not declare is left out
+names = ndi.v2.writer.bodyFieldNames();
+defs = {};
+if ~c.hasClass('opaque_body')
+    return;
+end
+chain = c.documentChain('opaque_body', '');
+for k = 1:numel(chain)
+    own = asCell(fieldOr(c.getClass(chain{k}), 'fields'));
+    for m = 1:numel(own)
+        if any(strcmp(char(own{m}.name), names))
+            defs{end+1} = own{m}; %#ok<AGROW>
+        end
+    end
 end
 end
