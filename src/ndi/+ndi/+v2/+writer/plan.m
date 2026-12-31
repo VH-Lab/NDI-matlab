@@ -110,8 +110,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             converted to the canonical column of value
 %                             kind KIND, as did2.convert.toCanonical with
 %                             'OnRefusal', 'empty' (CONVERSION.field,
-%                             .factor, .reason, .identifier); the writer
-%                             refuses what it refuses
+%                             .factor, .offset, .reason, .identifier); the
+%                             writer refuses what it refuses, and a
+%                             statistic in a unit with an offset
 %     build(SPEC, FIELDS, EDGES, ID, TS, BODY, STAGED)  [DOC, CODE, MSG]:
 %                             the built, validated document (BODY: the @file
 %                             body's options, [] for a row's own document;
@@ -158,6 +159,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             conditionBindingProblems); optional, but a
 %                             body with conditions (a pyramid level) is
 %                             refused without it
+%     kindDefining            the registry's kind-defining variables
+%                             (ndi.v2.writer.kindDefining; optional:
+%                             without it kind_statements is not measured)
 %     standaloneHolders(LOCAL)  the current entities whose local_identifier
 %                             is LOCAL in a session, other than the call's
 %                             scope, that stands alone (no dataset): a
@@ -257,6 +261,25 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 a corrected time is shown beside the statement it
 %                 corrects. Nothing is retracted: a person retracts with
 %                 a reason.
+%     kind_statements  the entities the call writes of a kind-defined
+%                 type with no kind statement ([kind-defining statements],
+%                 Jess Haley, 2026-12-27: "the writer and the corpus checks
+%                 warn, never refuse, on an entity of such a type with no
+%                 kind statement"; VH-Lab/NDI-matlab#1501), the denominator
+%                 first: measured (false, with `why`, when CTX has no
+%                 kindDefining, the registry flags no kind row, or the call
+%                 is a retraction), kinds (the kind rows read), inspected
+%                 (the entity rows the call creates or versions), kind_defined
+%                 (those of a type a kind row names), count (those with no
+%                 kind statement), flag (the registry's spelling:
+%                 'kind_defining', 'subject_defining', 'both', 'none'),
+%                 entities (part, row, label: the entity's local_identifier,
+%                 id, entity_type, variable: the kind variable expected). A
+%                 kind statement is a current assertion about the entity
+%                 whose variable is the kind row's: a row of the call, or one
+%                 the store holds. It is a warning: no row is refused for
+%                 it, and a commit goes ahead (ndi.v2.writer.run also raises
+%                 the MATLAB warning ndi:v2:writer:noKindStatement).
 %   WRITES: `adds` (bodies), `updates` (struct: doc, BasedOn, Reason, By),
 %   `retracts` (struct: id, BasedOn, Reason, By).
 %
@@ -325,6 +348,9 @@ report.held_elsewhere = st.heldElsewhere;
 % the report's warnings (writer spec 7.2): one entry per warning, never a
 % refusal
 report.warnings = st.warnings;
+% an entity of a kind-defined type with no kind statement: a warning, never
+% a refusal ([kind-defining statements])
+report.kind_statements = kindStatements(st);
 end
 
 % ======================================================================
@@ -1787,7 +1813,13 @@ function [fields, st] = deriveStatistics(st, i, spec, fields)
 % the unit's own canonical unit; a source_numeric with no unit is a
 % unitless statistic (numeric is the number as written); an entry that
 % gives only numeric (and its unit) is kept. An entry giving numeric and
-% source_numeric must agree. A unit that does not convert is refused.
+% source_numeric must agree. A unit that does not convert is refused, and
+% so is a unit that converts with an offset (kelvin, degree Fahrenheit:
+% did2.convert.toCanonical's 'offsetStatistic' refusal, VH-Lab/DID-matlab#779),
+% unless the entry gives its numeric in the canonical unit too: a spread
+% takes the factor alone, a level the offset too, and an entry does not say
+% which. The value itself (a mean, the cell's `aggregate`) converts with
+% its offset as any value does (deriveCanonical).
 %
 % A list entry inside the value cell may carry its own `statistics` too: a
 % fit coefficient's ([a value carries its statistics]: "Fit coefficients
@@ -1890,6 +1922,29 @@ for k = 1:numel(entries)
                 st = refuse(st, i, sheet, 'source_unit', termText(e.source_unit), 'no conversion', ...
                     sprintf(['%sStatistic %d: no conversion for its source_unit %s: %s. Give numeric ' ...
                     'with its unit directly.'], where, k, termText(e.source_unit), c.reason));
+                return;
+            end
+            if ~isempty(c.factor) && isfield(c, 'offset') && ~isempty(c.offset) && c.offset ~= 0
+                % a unit with an offset (kelvin, degree Fahrenheit), as
+                % did2.convert.toCanonical's 'Statistics' refuses it
+                % (did2:convert:toCanonical:offsetStatistic): a spread (a
+                % standard deviation, a standard error) converts with the
+                % factor alone, a level (a confidence limit) with the
+                % offset too, and the entry does not say which. Nothing is
+                % guessed: ctx.toCanonical applied the offset, so its number
+                % is not used
+                if hasLeaf(e, 'numeric')
+                    % the numeric (and unit) given are kept, as for a unit
+                    % with no conversion
+                    out = keepEntry(out, e);
+                    continue;
+                end
+                st = refuse(st, i, sheet, 'source_unit', termText(e.source_unit), 'offset statistic', ...
+                    sprintf(['%sStatistic %d: its source_unit %s converts with an offset (%g), and a ' ...
+                    'statistic does not say whether it is a spread (factor only: a standard deviation, ' ...
+                    'a standard error) or a level (factor and offset: a confidence limit). Give numeric ' ...
+                    'with its unit in the canonical unit (did2:convert:toCanonical:offsetStatistic).'], ...
+                    where, k, termText(e.source_unit), c.offset));
                 return;
             end
             if isstruct(c.source_unit) && ~isempty(c.source_unit)
@@ -4192,6 +4247,106 @@ for p = 1:numel(st.parts)
     L.count = L.count + m;
 end
 st.left = L;
+end
+
+function K = kindStatements(st)
+% REPORT.kind_statements (see the help): the entity rows the call creates or
+% versions whose type a kind row names, and which of them has no kind
+% statement in the call or in the store
+K = struct('measured', false, 'why', '', 'kinds', 0, 'inspected', 0, 'kind_defined', 0, ...
+    'count', 0, 'flag', 'none', ...
+    'entities', struct('part', {}, 'row', {}, 'label', {}, 'id', {}, 'entity_type', {}, 'variable', {}));
+if ~isfield(st.ctx, 'kindDefining') || isempty(st.ctx.kindDefining)
+    K.why = 'the context gives no kind-defining rows (CTX.kindDefining)';
+    return;
+end
+kd = st.ctx.kindDefining;
+K.flag = kd.flag;
+K.kinds = numel(kd.kinds);
+if isempty(kd.kinds)
+    K.why = sprintf(['the binding registry flags no kind_defining (or subject_defining) ' ...
+        'row that names an entity type (%d rows read, %d flagged)'], kd.rows_read, kd.flagged);
+    return;
+end
+if strcmp(st.opts.Mode, 'retract')
+    K.why = 'a retraction writes no entity';
+    return;
+end
+K.measured = true;
+kindTypes = cellfun(@(x) lower(strtrim(x)), {kd.kinds.entity_type}, 'UniformOutput', false);
+for i = 1:numel(st.R)
+    r = st.R(i);
+    spec = st.parts(r.part).spec;
+    if ~strcmp(spec.kind, 'entity') || r.refused || ~any(strcmp(r.outcome, {'create', 'new version'}))
+        continue;
+    end
+    K.inspected = K.inspected + 1;
+    t = r.typeNode;
+    et = fieldOf(r.body, 'entity_type');
+    if isstruct(et) && isfield(et, 'node') && ~isempty(et.node)
+        t = char(et.node);
+    end
+    at = find(strcmp(kindTypes, lower(strtrim(t))));
+    if isempty(at)
+        continue;
+    end
+    K.kind_defined = K.kind_defined + 1;
+    for a = at
+        v = kd.kinds(a).variable;
+        if hasKindStatement(st, r.id, v)
+            continue;
+        end
+        K.count = K.count + 1;
+        % the entity is named by its local_identifier (the row's key, as
+        % stored_not_in_input names a stored one); the row's @row label (by
+        % default its number, already in `row`) only when it has none
+        lab = r.local;
+        if isempty(lab)
+            lab = labelOf(r.body);
+        end
+        if isempty(lab)
+            lab = r.label;
+        end
+        K.entities(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', lab, ...
+            'id', r.id, 'entity_type', t, 'variable', v); %#ok<AGROW>
+    end
+end
+end
+
+function tf = hasKindStatement(st, id, v)
+% a current assertion about ID whose variable is V: a row of the call that
+% is not refused or retracted, or a stored one that is not retracted
+tf = false;
+for i = 1:numel(st.R)
+    r = st.R(i);
+    if ~strcmp(st.parts(r.part).spec.kind, 'statement') || r.refused || isempty(r.body) ...
+            || any(strcmp(r.outcome, {'refused', 'retract'}))
+        continue;
+    end
+    if isKindAssertion(r.body, id, v)
+        tf = true;
+        return;
+    end
+end
+if isempty(id)
+    return;
+end
+cands = st.ctx.candidates('statement', id);
+if isstruct(cands)
+    cands = num2cell(cands);
+end
+for k = 1:numel(cands)
+    b = cands{k};
+    if ~isRetractedBody(b) && isKindAssertion(b, id, v)
+        tf = true;
+        return;
+    end
+end
+end
+
+function tf = isKindAssertion(b, id, v)
+tf = any(strcmp(bodyChain(b), 'assertion')) && strcmp(edgeTarget(b, 'entity_id'), id) ...
+    && strcmpi(termKey(fieldOf(b, 'variable')), strtrim(char(v.node)));
 end
 
 function ids = callIds(st)

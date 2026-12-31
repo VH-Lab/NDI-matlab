@@ -532,9 +532,471 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             testCase.addTeardown(@() db.close());
         end
     end
+
+    methods (Test)
+        function testStageTwelveGivesTheCurrentPathsDocuments(testCase)
+            % STAGE 12 (VH-Lab/NDI-matlab#1463; ndi.setup.conv.haley.densityRows):
+            % the E. coli border amplitude fits, each about a group of
+            % patches, and the estimates made from them, document by
+            % document. The fixture is TestHaleyRecordings' E. coli and C.
+            % elegans sessions (ecoli_0001, concentration_0001), with
+            % stages 6 and 8 written by the writer and the stages that are
+            % not writer rows yet by import_V2, into one dataset
+            % (stageTwelveSources): the store holds one time per key, as a
+            % Haley import through the writer will, so the pick time
+            % stage 12's estimates name is found once. The documents stage
+            % 12 names (the patches, stage 2's run environment, stage 8's
+            % seeding doses, stage 10's border amplitudes, stage 11's
+            % encounter lists and plate windows) are stored under the ids
+            % import_V2 or the writer gave them.
+            % The CURRENT path is densityDocuments, run as import_V2 runs it
+            % over that run's stage outputs; the WRITER path is densityRows,
+            % nameTimes, nameCalculations and ndi.v2.batch into that dataset.
+            % Compared as the other stages are (class chain, fields, every
+            % edge by its target's form; a stored target by its id).
+            % Set aside BY NAME, counted, and checked against densityRows'
+            % counts.waiting_density: a fit whose value cell holds more
+            % than one number in a leaf, or a NaN (a model_fit's numbers
+            % are not series columns), every document that names one, and
+            % a time only those name. An estimate along its encounters
+            % ([encounter axis]) and its relative density are COMPARED: the
+            % writer takes an inline series (VH-Lab/NDI-matlab#1561:
+            % intensity and concentration are series columns, NaN in
+            % place), and the test fails if none is compared. Copies of a time with one key are set
+            % aside as in the other stages; so is the current path's own
+            % copy of a time stages 6 and 8 hold (the pick: the writer's
+            % stage 12 time row finds the stored one, as a stage 8 time
+            % row finds stage 6's), counted and checked against the stage
+            % 12 time rows the writer found stored. Anything else that
+            % differs fails, listed.
+            testCase.needDensitySources();
+            f = ndi.unittest.setup.V2.TestHaleyWriterEquivalence.stageTwelveSources(testCase, true);
+            % densityDocuments as import_V2 runs it ('Subjects': each assay
+            % plate's acclimation plate and its pick time)
+            current = ndi.setup.conv.haley.densityDocuments(f.root, f.sessions, f.built, f.args{:}, ...
+                'Subjects', f.subjects);
+            current = [current.datasetDocuments, current.sessionDocuments{:}];
+            current = cellfun(@ndi.v2.props, reshape(current, 1, []), 'UniformOutput', false);
+            [P, out] = ndi.setup.conv.haley.densityRows(f.root, f.sessions, f.subjects, f.built, ...
+                f.args{:});
+            rows = densityRowsOf(P);
+            before = datasetIds(f.where);
+            rows = ndi.setup.conv.haley.nameTimes(f.where, rows);
+            rows = ndi.setup.conv.haley.nameCalculations(f.where, rows);
+            r = ndi.v2.batch(f.where, rows, 'By', 'test');
+            testCase.assertEmpty(r.refusals, refusalText(r));
+            testCase.assertTrue(r.committed);
+            [ids, dbOf] = datasetIds(f.where);
+            fresh = setdiff(ids, before, 'stable');
+            written = cellfun(@(i) stored(dbOf(i).get(i)), fresh, 'UniformOutput', false);
+            written = reshape(written, 1, []);
+
+            % the rules read the builder's documents as built (a NaN does
+            % not survive JSON), then both sets are compared as stored
+            c12 = densityCounts(current);
+            [current, aside] = densityWaiting(current);
+            seriesCompared = sum(cellfun(@isSeriesValue, current));
+            current = cellfun(@stored, current, 'UniformOutput', false);
+            % the times stages 6 and 8 hold: edges to them are compared by
+            % their form, and the current path's copy of one is set aside
+            held = cellfun(@(i) stored(dbOf(i).get(i)), f.heldTimes, 'UniformOutput', false);
+            [a, sameTime, heldCopies] = comparable(current, held);
+            [b, ~, writerCopies] = comparable(written, held);
+            isTimeRow = startsWith({r.per_row.part}, 'time_references');
+            foundStored = sum(isTimeRow & strcmp({r.per_row.outcome}, 'unchanged'));
+            denominator = sprintf(['DENOMINATOR: %d current-path document(s) compared, of %d ' ...
+                'stage 12 document(s): %d group(s), %d member of, %d fit(s), %d estimate(s), %d ' ...
+                'relative densit(ies), %d time_reference(s); %d more set aside: copies of a time ' ...
+                'with one key (%d of them copies of a time stages 6 and 8 hold, of %d such ' ...
+                'time(s)). Set aside by name: %d calculation(s) whose value holds a series ' ...
+                'or a NaN, %d document(s) that name one, %d time(s) only those name. %d writer ' ...
+                'document(s) compared; %d stage 12 time row(s) found stored; %d current-path ' ...
+                'calculation(s) compared whose value is a series'], numel(a), c12.total, ...
+                c12.groups, c12.members, c12.fits, c12.estimates, c12.relative, c12.times, sameTime, ...
+                heldCopies, numel(held), aside.value, aside.naming, aside.times, numel(b), foundStored, ...
+                seriesCompared);
+            testCase.log(1, denominator);
+            testCase.assertGreaterThan(numel(a), 0, ['nothing was compared. ' denominator]);
+            testCase.assertGreaterThan(c12.fits, 0, ['the fixture has fits. ' denominator]);
+            testCase.assertGreaterThan(seriesCompared, 0, ['an estimate along its encounters ' ...
+                'is compared. ' denominator]);
+            [onlyCurrent, onlyWriter] = multisetDiff(a, b);
+            testCase.verifyEmpty(onlyCurrent, sprintf('%s\nIn the current path only:\n%s', ...
+                denominator, strjoin(onlyCurrent, newline)));
+            testCase.verifyEmpty(onlyWriter, sprintf('%s\nIn the writer path only:\n%s', ...
+                denominator, strjoin(onlyWriter, newline)));
+            testCase.verifyEqual(numel(a), numel(b), denominator);
+
+            % one key, one time: the current path's copies of a time stages
+            % 6 and 8 hold are the stage 12 time rows the writer found
+            % stored, and the writer wrote no copy
+            testCase.verifyGreaterThan(numel(held), 0, ['stages 6 and 8 wrote times. ' denominator]);
+            testCase.verifyGreaterThan(heldCopies, 0, ['the pick is a time stages 6 and 8 hold. ' ...
+                denominator]);
+            testCase.verifyEqual(heldCopies, foundStored, denominator);
+            testCase.verifyEqual(writerCopies, 0, denominator);
+            % the estimates name their patches' seeding doses (stage 8)
+            testCase.verifyGreaterThan(f.seedCount, 0, 'the writer wrote seeding doses');
+            testCase.verifyGreaterThan(namesAny(written, 'input_id', f.seedIds), 0, ...
+                ['a stage 12 estimate names its patch''s seeding dose. ' denominator]);
+
+            % every stage 12 document of the current path is a row, or waits
+            testCase.verifyEqual(aside.value + aside.naming + aside.times, ...
+                out.counts.waiting_density, [denominator newline strjoin(out.waiting, newline)]);
+            testCase.verifyEqual(numel(out.waiting), out.counts.waiting_density);
+            testCase.verifyEqual(out.counts.density_groups, c12.groups, denominator);
+            testCase.verifyEqual(out.counts.density_members, c12.members, denominator);
+            testCase.verifyEqual(out.counts.density_fits, c12.fits, denominator);
+            testCase.verifyFalse(any(contains(out.waitingReasons, 'sessions (')), ...
+                'the fixture''s groups each have their members in one session');
+            testCase.verifyGreaterThan(out.counts.density_groups, 0, denominator);
+            testCase.verifyGreaterThan(out.counts.density_members, 0, denominator);
+        end
+    end
+
+    methods
+        function needDensitySources(testCase)
+            testCase.assumeTrue(~isempty(which('mksqlite')), 'mksqlite is not on the path');
+            testCase.assumeTrue(ismember('commitBatch', methods('did2.database.sqlitedb')), ...
+                'the database has no commitBatch (DID-matlab V2 after the writer)');
+        end
+    end
+
+    methods (Static)
+        function f = stageTwelveSources(testCase, sixAndEight)
+            %STAGETWELVESOURCES Stage 12's sources in one dataset, stages 6 and 8 by the writer.
+            %   F = stageTwelveSources(TESTCASE, SIXANDEIGHT): TestHaleyRecordings'
+            %   fixture (ecoli_0001, concentration_0001). The stages that
+            %   are not writer rows yet on V2 (10 and 11:
+            %   VH-Lab/NDI-matlab#1562 is open), and those their documents
+            %   name by id (2's run environment and formulations, 4's
+            %   subjects, 5's recordings), are imported by import_V2
+            %   ('Write' true, the 'dataset' stage: one dataset holding
+            %   both sessions). Stage 9 is a writer row since
+            %   VH-Lab/NDI-matlab#1558, but writerRows builds it only
+            %   after stage 5 ('Observations' needs 'Epochs': a plate
+            %   filmed once is timed by its video's time row), and stage 5
+            %   stays with import_V2 here because stages 10 and 11 name
+            %   its recordings by id; and stage 11's encounter lists and
+            %   stage 12's estimates name stage 9's plate windows by the
+            %   ids import_V2 gives them (encounterDocuments
+            %   'PlateWindows'). So stage 9 is imported by import_V2 too. With SIXANDEIGHT true,
+            %   stages 6 and 8 are then written by the WRITER
+            %   (ndi.setup.conv.haley.writerRows 'Recordings' and
+            %   'Manipulations', with the options import_V2 gives
+            %   manipulationDocuments; their relation, statement and time
+            %   rows, committed with ndi.v2.batch), so the store holds one
+            %   time per key, as the Haley import through the writer will:
+            %   the current path writes one time_reference per builder
+            %   call, so its stages 6 and 8 store the pick (the cohort's
+            %   stay on its acclimation plate, the transfer, the
+            %   developmental stage) as several frameless times with one
+            %   reading, and the writer refuses a row with that key as
+            %   `ambiguous` (CI run of #1559, job 163777798294). The
+            %   seeding doses the writer wrote are each patch's
+            %   manipulations.seedIds in F.built (by the writer's ids), as
+            %   import_V2 keeps the current path's. With SIXANDEIGHT false,
+            %   nothing is written by the writer: F holds what a writer
+            %   call with stages 6, 8 and 12 together needs.
+            %   Session membership is stated ([participation places
+            %   entities]): the current path places an organism or a
+            %   culture by its participates in and the other subjects
+            %   (plates, patches of LB alone, cohorts) through stage 6's
+            %   relations, which are now the writer's, and the writer
+            %   finds a session-keyed entity only among its session's
+            %   members. So, before stage 6, each of those subjects gets
+            %   the writer's `participates in` its session, its child by
+            %   the id import_V2 gave it (the placement a writer-path
+            %   entity row writes, writer spec 5.3); F.placed counts them.
+            %   F: root, result, spec, sessions, subjects, recordings,
+            %   built, path, where, args (import_V2's stage 12 options),
+            %   manipulations (writerRows 'Manipulations'), and with
+            %   SIXANDEIGHT: stageSixAndEight (the writer's report),
+            %   heldTimes (the ids of its time rows), seedRows (writerRows
+            %   OUT.seedRows), seedIds (the dose ids), seedCount.
+            f.root = tempname;
+            mkdir(f.root);
+            testCase.addTeardown(@() rmdir(f.root, 's'));
+            ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(f.root);
+            specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), ...
+                'import_V2_spec.json');
+            result = ndi.setup.conv.haley.import_V2(f.root, 'Stages', ["sessions", "subjects", ...
+                "acquisition", "metadata", "observations", "calculations", "encounters", ...
+                "dataset"], 'Sessions', ["ecoli_0001", "concentration_0001"], ...
+                'OutputRoot', fullfile(f.root, 'haley_V2'), 'Spec', specFile, 'Write', true, ...
+                'Overwrite', true, 'ReadVideos', false);
+            f.result = result;
+            f.spec = jsondecode(fileread(specFile));
+            f.sessions = result.sessions;
+            f.subjects = result.subjects;
+            f.recordings = result.recordings;
+            f.built = result.written;
+            f.path = result.dataset.path;
+            f.where = ndi.dataset.dir(f.path);
+            % import_V2's stage 12 options: the run environment from stage
+            % 2's ids, the spec's corrections
+            f.args = {'DatasetSessionId', result.datasetSessionId};
+            run = {'SoftwareId', 'haley_analysis'; 'InterpreterId', 'matlab'; ...
+                'OperatingSystemId', 'macos'};
+            ids = containers.Map();
+            if isfield(result, 'metadata') && isfield(result.metadata, 'ids')
+                ids = result.metadata.ids;
+            end
+            for k = 1:size(run, 1)
+                if isKey(ids, run{k, 2})
+                    f.args = [f.args, {run{k, 1}, ids(run{k, 2})}];
+                end
+            end
+            corrections = struct([]);
+            if isfield(f.spec, 'corrections'), corrections = f.spec.corrections; end
+            f.args = [f.args, {'Corrections', corrections}];
+            % import_V2's stage 8 options (manipulationDocuments): stage 2's
+            % ids and the seeding suspensions
+            index = table();
+            if isfield(result, 'suspensions'), index = result.suspensions.index; end
+            f.manipulations = struct('Preparation', f.spec.preparation, ...
+                'Seeding', f.spec.seeding, 'Ids', ids, ...
+                'Names', ndi.setup.conv.haley.doseNames(f.spec), 'Suspensions', index, ...
+                'HandTolerance', reshape(double( ...
+                f.spec.transfer_protocol.hand_written_tolerance_seconds), 1, 2));
+            f.heldTimes = {};
+            f.seedRows = containers.Map();
+            f.seedIds = {};
+            f.seedCount = 0;
+            % each session-keyed subject the current path does not place
+            % (plates, patches of LB alone, cohorts) is placed in its
+            % session by the writer's `participates in`, child by its
+            % stored id, as the writer's own entity rows place it
+            f.placed = placeSubjects(testCase, f);
+            if ~sixAndEight
+                return;
+            end
+            [rows, out] = ndi.setup.conv.haley.writerRows(f.sessions, f.subjects, ...
+                'Strains', f.spec.strains, 'IncludeSessions', false, 'Recordings', f.recordings, ...
+                'Protocol', f.spec.transfer_protocol, 'Manipulations', f.manipulations);
+            mine = ndi.unittest.setup.V2.TestHaleyWriterEquivalence.partsWhere(rows, out.parts, ...
+                @ndi.unittest.setup.V2.TestHaleyWriterEquivalence.stageSixOrEight);
+            testCase.assertGreaterThan(mine.parts, 0, 'stages 6 and 8 were built');
+            r = ndi.v2.batch(f.where, ndi.setup.conv.haley.nameTimes(f.where, mine.rows), ...
+                'By', 'test');
+            testCase.assertEmpty(r.refusals, ['stages 6 and 8 through the writer: ' refusalText(r)]);
+            testCase.assertTrue(r.committed, 'stages 6 and 8 through the writer');
+            f.stageSixAndEight = r;
+            isTime = startsWith({r.per_row.part}, 'time_references');
+            f.heldTimes = {r.per_row(isTime).id};
+            % each patch's seeding dose: the id the writer gave its row
+            f.seedRows = out.seedRows;
+            labels = {r.per_row.label};
+            for k = 1:numel(f.built)
+                if isempty(f.built{k}) || ~isfield(f.built{k}, 'subjectIds')
+                    continue;
+                end
+                seeds = containers.Map();
+                names = f.built{k}.subjectIds.keys;
+                for j = 1:numel(names)
+                    if ~isKey(out.seedRows, names{j})
+                        continue;
+                    end
+                    at = find(strcmp(labels, out.seedRows(names{j})));
+                    testCase.assertNumElements(at, 1, sprintf( ...
+                        'one writer row is the seeding dose of %s', names{j}));
+                    seeds(f.built{k}.subjectIds(names{j})) = r.per_row(at).id;
+                    f.seedIds{end+1} = r.per_row(at).id;
+                end
+                f.built{k}.manipulations.seedIds = seeds;
+            end
+            f.seedCount = numel(f.seedIds);
+        end
+
+        function mine = partsWhere(rows, legend, keep)
+            %PARTSWHERE The parts of writer ROWS that KEEP(field, label) keeps, as rows of their own.
+            %   LEGEND is writerRows' OUT.parts. MINE: rows, parts (how many kept).
+            mine = struct('rows', struct(), 'parts', 0);
+            for fld = {'entities', 'relations', 'statements', 'time_references'}
+                if ~isfield(rows, fld{1})
+                    continue;
+                end
+                kept = {};
+                for k = 1:numel(rows.(fld{1}))
+                    name = fld{1};
+                    if numel(rows.(fld{1})) > 1
+                        name = sprintf('%s{%d}', fld{1}, k);
+                    end
+                    at = find(strcmp(legend(:, 1), name), 1);
+                    if ~isempty(at) && keep(fld{1}, legend{at, 2})
+                        kept{end+1} = rows.(fld{1}){k}; %#ok<AGROW>
+                    end
+                end
+                if ~isempty(kept)
+                    mine.rows.(fld{1}) = kept;
+                    mine.parts = mine.parts + numel(kept);
+                end
+            end
+        end
+
+        function tf = stageSixOrEight(field, label)
+            %STAGESIXOREIGHT A writerRows part of stage 6 or 8 (by its legend LABEL).
+            %   Stage 6's relations (not stage 7's instance of, nor the
+            %   subjects' participates in, which name the subjects import_V2
+            %   wrote), stage 8's statements and the times they share.
+            switch field
+                case 'relations'
+                    tf = ~any(strcmp(label, {'participates in', 'instance of'})) && ...
+                        ~startsWith(label, 'stage 12:');
+                case 'statements'
+                    tf = startsWith(label, 'stage 8:');
+                case 'time_references'
+                    tf = ~startsWith(label, 'stage 12:');
+                otherwise
+                    tf = false;
+            end
+        end
+    end
 end
 
 % ---------------------------------------------------------------------------
+
+function rows = densityRowsOf(P)
+% densityRows' parts as ndi.v2.batch's rows (as writerRows finishes them)
+rows = struct();
+for fld = {'entities', 'relations', 'statements', 'time_references'}
+    L = P.(fld{1});
+    c = cell(1, numel(L));
+    for k = 1:numel(L)
+        item = struct('rows', L(k).part.rows, 'spec', L(k).part.spec);
+        if ~isempty(L(k).part.sheets)
+            item.sheets = L(k).part.sheets;
+        end
+        c{k} = item;
+    end
+    if ~isempty(c)
+        rows.(fld{1}) = c;
+    end
+end
+end
+
+function [ids, dbOf] = datasetIds(ds)
+% every document id in the databases the writer writes for dataset DS, and
+% (DBOF) the database that holds each
+stores = ds.v2WriterStores();
+ids = {};
+dbOf = containers.Map();
+for k = 1:numel(stores)
+    these = reshape(stores(k).db.allIds(), 1, []);
+    for j = 1:numel(these)
+        dbOf(these{j}) = stores(k).db;
+    end
+    ids = [ids, these]; %#ok<AGROW>
+end
+end
+
+function c = densityCounts(docs)
+% the stage 12 documents of DOCS, by kind
+c = struct('total', numel(docs), 'groups', 0, 'members', 0, 'fits', 0, 'estimates', 0, ...
+    'relative', 0, 'times', 0);
+for k = 1:numel(docs)
+    switch densityKind(docs{k})
+        case 'entity', c.groups = c.groups + 1;
+        case 'directed_relation', c.members = c.members + 1;
+        case 'time_reference', c.times = c.times + 1;
+        case 'model_fit', c.fits = c.fits + 1;
+        case 'intensity', c.estimates = c.estimates + 1;
+        case 'concentration', c.relative = c.relative + 1;
+    end
+end
+end
+
+function k = densityKind(p)
+% a stage 12 document's kind: its class, or a statement's value kind
+k = className(p);
+chain = ndi.v2.classChain(p);
+for v = {'model_fit', 'intensity', 'concentration'}
+    if any(strcmp(chain, v{1}))
+        k = v{1};
+        return;
+    end
+end
+end
+
+function [kept, aside] = densityWaiting(docs)
+% the stage 12 documents densityRows lists as waiting, found here by its
+% rules (see the test's help): a fit whose value cell holds more than one
+% number in a leaf or a NaN (intensity and concentration, the estimates
+% and relative densities, are series columns: VH-Lab/NDI-matlab#1561);
+% every document that names one; a time only those name
+ids = cellfun(@(p) ndi.document.idOf(p), docs, 'UniformOutput', false);
+waits = false(1, numel(docs));
+for k = 1:numel(docs)
+    kind = densityKind(docs{k});
+    if strcmp(kind, 'model_fit')
+        [many, hasNaN] = numbersIn(ndi.v2.valueCell(docs{k}, kind));
+        waits(k) = many > 1 || hasNaN;
+    end
+end
+aside = struct('value', sum(waits), 'naming', 0, 'times', 0);
+isTime = cellfun(@(p) strcmp(className(p), 'time_reference'), docs);
+changed = true;
+while changed
+    changed = false;
+    for k = find(~waits & ~isTime)
+        dep = {};
+        if isfield(docs{k}, 'depends_on'), dep = asCell(docs{k}.depends_on); end
+        t = cellfun(@(e) edgeTarget(e), dep, 'UniformOutput', false);
+        if any(ismember(t, ids(waits)))
+            waits(k) = true;
+            aside.naming = aside.naming + 1;
+            changed = true;
+        end
+    end
+end
+for k = find(isTime)
+    by = cellfun(@(p) any(strcmp(ndi.v2.edgeIds(p, 'time_reference_id'), ids{k})), docs);
+    if any(by) && all(waits(by))
+        waits(k) = true;
+        aside.times = aside.times + 1;
+    end
+end
+kept = docs(~waits);
+end
+
+function tf = isSeriesValue(p)
+% an estimate or relative density whose value holds more than one number
+kind = densityKind(p);
+tf = false;
+if any(strcmp(kind, {'intensity', 'concentration'}))
+    tf = numbersIn(ndi.v2.valueCell(p, kind)) > 1;
+end
+end
+
+function id = edgeTarget(e)
+id = '';
+if isfield(e, 'document_id'), id = char(e.document_id); elseif isfield(e, 'value'), id = char(e.value); end
+end
+
+function [many, hasNaN] = numbersIn(v)
+% the most numbers any numeric leaf of V holds, and whether any is NaN
+many = 0;
+hasNaN = false;
+if isstruct(v)
+    for i = 1:numel(v)
+        f = fieldnames(v(i));
+        for j = 1:numel(f)
+            [m, n] = numbersIn(v(i).(f{j}));
+            many = max(many, m);
+            hasNaN = hasNaN || n;
+        end
+    end
+elseif iscell(v)
+    for i = 1:numel(v)
+        [m, n] = numbersIn(v{i});
+        many = max(many, m);
+        hasNaN = hasNaN || n;
+    end
+elseif isnumeric(v)
+    many = numel(v);
+    hasNaN = any(isnan(v(:)));
+end
+end
 
 function [docs, metaIds] = currentPath(testCase, sessions, S, R, strains, spec, root)
 % the current import's documents for SESSIONS, built as import_V2 builds them
@@ -678,23 +1140,96 @@ for k = 1:numel(docs)
 end
 end
 
-function [c, sameTime] = comparable(docs)
+function [c, sameTime, heldCopies] = comparable(docs, held)
 % each document's comparison form: class chain, fields and edges with ids
 % replaced by what identifies their targets (see the class help). A
 % time_reference whose form an earlier one has (one key: see the class
-% help) is set aside; SAMETIME counts them
+% help) is set aside; SAMETIME counts them. HELD (default none): stored
+% documents written before (stage 12: the times stages 6 and 8 hold), not
+% compared themselves; an edge to one is compared by its form, and a time
+% of DOCS with a held time's form is a copy of it, set aside by the same
+% rule (one key, one time) and counted in SAMETIME and in HELDCOPIES
+if nargin < 2
+    held = {};
+end
 byId = containers.Map();
+for k = 1:numel(held)
+    byId(ndi.document.idOf(held{k})) = held{k};
+end
 for k = 1:numel(docs)
     byId(ndi.document.idOf(docs{k})) = docs{k};
 end
 c = cellfun(@(p) formOf(p, byId, 0), docs, 'UniformOutput', false);
 isTime = cellfun(@(p) strcmp(className(p), 'time_reference'), docs);
+heldForms = {};
+for k = 1:numel(held)
+    if strcmp(className(held{k}), 'time_reference')
+        heldForms{end+1} = formOf(held{k}, byId, 0); %#ok<AGROW>
+    end
+end
 [~, first] = unique(c, 'stable');
 copy = true(1, numel(c));
 copy(first) = false;
-drop = copy & isTime;
+isHeld = isTime & ismember(c, heldForms);
+drop = (copy & isTime) | isHeld;
 sameTime = sum(drop);
+heldCopies = sum(isHeld);
 c = sort(c(~drop));
+end
+
+function n = placeSubjects(testCase, f)
+% the writer's `participates in` from each session-keyed subject of F that
+% the store does not list as a member of its session (the current path
+% places a subject by its participates in or by a placed statement that
+% names it; plates, cohorts and the patches no stage 9-11 statement names
+% are placed only through stage 6) to that session, its child by the id
+% import_V2 gave it; committed; N rows
+rel = ndi.v2.vocabTerm('relation', 'participates_in');
+spec = ndi.v2.writer.kindSpec('relation', rel);
+stores = f.where.v2WriterStores();
+cells = cell(0, 3);
+S = f.subjects;
+already = {};
+for k = 1:height(S)
+    t = ndi.v2.writer.kindSpec('entity', ndi.v2.vocabTerm('entity_type', S.type{k}));
+    if t.datasetKeyed
+        continue;
+    end
+    at = find(strcmp(f.sessions.local_identifier, S.session{k}), 1);
+    testCase.assertNotEmpty(at, sprintf('the session of %s was imported', S.local_identifier{k}));
+    ids = f.built{at}.subjectIds;
+    testCase.assertTrue(isKey(ids, S.local_identifier{k}), ...
+        sprintf('import_V2 wrote %s', S.local_identifier{k}));
+    id = ids(S.local_identifier{k});
+    sesId = char(f.sessions.session_id{at});
+    member = false;
+    for j = 1:numel(stores)
+        if stores(j).db.has(id)
+            member = member || any(strcmp(stores(j).db.sessionsOf(id), sesId));
+        end
+    end
+    if member
+        already{end+1} = S.local_identifier{k}; %#ok<AGROW>
+        continue;
+    end
+    cells(end+1, :) = {[S.local_identifier{k} ' participates in ' S.session{k}], ...
+        id, S.session{k}}; %#ok<AGROW>
+end
+n = size(cells, 1);
+fprintf(['stage 12 fixture: %d session-keyed subject(s) already members of their session ' ...
+    '(%s); %d placed by the writer''s participates in (%s)\n'], numel(already), ...
+    strjoin(already, ', '), n, strjoin(reshape(cells(:, 1), 1, []), ', '));
+testCase.assertGreaterThan(n, 0, 'the fixture has subjects the current path does not place');
+part = struct('rows', struct('name', 'main', 'columns', {{'@row', 'child_id', 'parent'}}, ...
+    'cells', {cells}), 'spec', spec);
+r = ndi.v2.batch(f.where, struct('relations', {{part}}), 'By', 'test');
+testCase.assertEmpty(r.refusals, ['placing the subjects: ' refusalText(r)]);
+testCase.assertTrue(r.committed, 'placing the subjects');
+end
+
+function n = namesAny(docs, edge, targets)
+% how many of DOCS name any of TARGETS (ids) by EDGE
+n = sum(cellfun(@(p) any(ismember(ndi.v2.edgeIds(p, edge), targets)), docs));
 end
 
 function n = timeForms(forms)
