@@ -36,8 +36,9 @@ function [steps, where] = sessionSteps(parts, varargin)
 %                           `frame_session`
 %     'entities and rigs'   every other part
 %   'stimulus decoding' holds no parts: decoding is a step the runner calls
-%   (ndi.v2.writer.runSession's 'StimulusDecoding'); no writer template
-%   decodes stimuli yet. A statement about an epoch whose header has none
+%   (ndi.v2.writer.runSession's 'StimulusDecoding', built by
+%   ndi.v2.writer.decodeStimuli from each epoch's stimulus records); no
+%   writer template decodes stimuli. A statement about an epoch whose header has none
 %   of those columns (its frame given by `frame_id` alone) is not seen to
 %   name one; give its step with 'Steps', or
 %   it is planned in the first step, where the epoch is not there yet and

@@ -40,7 +40,10 @@ function report = runSession(where, source, varargin)
 %                         table, not both (ndi:v2:writer:twoEpochModes)
 %     'StimulusDecoding'  the stimulus decoding step: a function handle of
 %                         the same form, called after the rows naming
-%                         epochs; not called in a preview
+%                         epochs; not called in a preview. The decided
+%                         step is ndi.v2.writer.decodeStimuli:
+%                         @(w, s) ndi.v2.writer.decodeStimuli(w, s, 'Reader', F)
+%                         (VH-Lab/NDI-matlab#1537)
 %     'Steps'             a part's step, where the rule does not see it
 %                         (ndi.v2.writer.sessionSteps)
 %     'Preview'           true: plan the first step that has parts and
@@ -76,7 +79,8 @@ function report = runSession(where, source, varargin)
 %             'Session', sessionId, 'By', '0000-0002-1825-0097');
 %     {r.steps.name; r.steps.status}
 %
-%   See also ndi.v2.writer.sessionSteps, ndi.v2.writer.readFolder, ndi.v2.writer.run.
+%   See also ndi.v2.writer.sessionSteps, ndi.v2.writer.readFolder, ndi.v2.writer.run,
+%   ndi.v2.writer.decodeStimuli.
 
 p = inputParser;
 p.addParameter('Session', '');
