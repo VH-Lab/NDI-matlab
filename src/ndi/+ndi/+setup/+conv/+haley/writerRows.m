@@ -194,12 +194,31 @@ function [rows, out] = writerRows(sessions, S, options)
 %   ndi.v2.batch names it, and what it holds; the legend of the refusal
 %   report).
 %
+%   'Calculations' (with 'Recordings' and 'Epochs') builds stages 10-11:
+%   the coordinate systems, masks, nearest-patch maps, registrations,
+%   tracks, E. coli images and profiles, and the encounters, as
+%   geometryDocuments, trackDocuments, ecoliDocuments and
+%   encounterDocuments build them (ndi.setup.conv.haley.calculationRows:
+%   run with placeholder ids, every document transcribed; its help lists
+%   the rows and what waits). A struct of calculationRows' options:
+%   `DataParentDir` (the folder import_V2 reads, required), and any of
+%   `Strains`, `Environment`, `EcoliProfilesFile`, `PatchLayout`,
+%   `Encounters`, `SoftwareKeys`; `ReadVideos` is 'Epochs'' own. Its rows
+%   name documents as '@doc:<row label>' until
+%   ndi.setup.conv.haley.nameDocuments gives them their ids. Its counts are
+%   OUT.counts.calculation_* (calculationRows' counts, prefixed), its waits
+%   in OUT.waiting, OUT.calculation_labels its rows' labels, and
+%   OUT.calculation_parts the legend of its method and coordinate system
+%   parts (OUT.parts has its statement and time parts). Default struct():
+%   no stages 10-11.
+%
 %   See also ndi.v2.batch, ndi.v2.previewReport,
 %   ndi.setup.conv.haley.writerImport, ndi.setup.conv.haley.assertionDocuments.
 
 arguments
     sessions table
     S table
+    options.Calculations (1,1) struct = struct()
     options.Strains = struct([])
     options.StrainIds = containers.Map()
     options.IncludeSessions (1,1) logical = true
@@ -443,6 +462,10 @@ rows.statements = finishParts(T);
 if ~isempty(TR)
     rows.time_references = finishParts(TR);
 end
+% stages 10-11 (calculationRows), after every stage whose rows they name
+if ~isempty(fieldnames(options.Calculations))
+    stage10();
+end
 out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('statements', T); ...
     partLegend('time_references', TR)];
 
@@ -472,6 +495,46 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
         if ~datasetKeyed(id)
             s = sessionOf(id);
         end
+    end
+
+    function stage10()
+        % stages 10-11 as their builders build them, transcribed by
+        % calculationRows; after stages 5 and 9, whose rows they name
+        if isempty(fieldnames(options.Epochs)) || ~isfield(options.Calculations, 'DataParentDir')
+            error('ndi:setup:conv:haley:noCalculationSource', ['''Calculations'' needs ' ...
+                '''Epochs'' (stage 5: the recordings each calculation takes as input) and ' ...
+                '`DataParentDir`.']);
+        end
+        a10 = namedArgs(rmfield(options.Calculations, 'DataParentDir'));
+        if isfield(options.Epochs, 'ReadVideos')
+            a10 = [a10, {'ReadVideos', options.Epochs.ReadVideos}];
+        end
+        [p10, o10] = ndi.setup.conv.haley.calculationRows(options.Calculations.DataParentDir, ...
+            sessions, S, options.Recordings, TR, T, a10{:});
+        T = [T, p10.statements];
+        TR = [TR, p10.time_references];
+        M10 = p10.methods;
+        C10 = p10.coordinate_systems;
+        for c10 = reshape(fieldnames(o10.counts), 1, [])
+            out.counts.(['calculation_' c10{1}]) = o10.counts.(c10{1});
+        end
+        out.skipped = [out.skipped, o10.skipped];
+        out.waiting = [out.waiting, o10.waiting];
+        out.calculation_untimed = o10.untimed;
+        out.calculation_labels = o10.labels;
+        rows.statements = finishParts(T);
+        if ~isempty(TR)
+            rows.time_references = finishParts(TR);
+        end
+        if ~isempty(M10)
+            rows.methods = finishParts(M10);
+        end
+        if ~isempty(C10)
+            rows.coordinate_systems = finishParts(C10);
+        end
+        % the legend of the two kinds only stages 10-11 make (out.parts,
+        % made next, has the others)
+        out.calculation_parts = [partLegend('methods', M10); partLegend('coordinate_systems', C10)];
     end
 
     function transcribeRelations()

@@ -66,11 +66,20 @@ function out = ecoliDocuments(dataParentDir, session, R, subjectIds, options)
 %   and per matched detected patch, about its patch subject, from the image
 %   and the mask, each `fluorescence intensity` in background-normalized
 %   arbitrary units, told apart by method and conditions:
-%     intensity calculation  yPeak: method `maximum`
+%     intensity calculation  yPeak: aggregate `maximum`, no method
 %                            yOuterEdge: condition `location` = `bacterial
 %                            patch edge`
-%                            centerAmplitude: method `mean`, condition
-%                            `location` = `bacterial patch center`
+%                            centerAmplitude: aggregate `mean`, no method,
+%                            condition `location` = `bacterial patch center`
+%                            (the mean and the maximum are the value's
+%                            `aggregate`, Arithmetic Mean NCIT:C53319 and
+%                            maximum observed value STATO:0000151, not its
+%                            method: did-schema
+%                            did_v2_go_forward_class_audit.md [Haley's
+%                            summaries are aggregates], Jess Haley,
+%                            2026-12-29, and [Haley's means are
+%                            aggregates], 2026-12-27; a real method term
+%                            stays the method)
 %                            borderAmplitude (the basis of the paper's
 %                            relative density; yPeak - yOuterEdge): method
 %                            `peak amplitude` (EMPTY:0000349), method
@@ -174,15 +183,18 @@ else
 end
 fi = haleyTerm('fluorescence intensity');
 patchEdge = haleyTerm('bacterial patch edge');
-% each lawnAnalysis intensity column and the method / conditions that tell its
-% `fluorescence intensity` statement from the others on the same patch
+% each lawnAnalysis intensity column, the value's aggregate ('' for none) and
+% the method / conditions that tell its `fluorescence intensity` statement
+% from the others on the same patch. A mean or a maximum is the value's
+% aggregate, not its method ([Haley's summaries are aggregates], Jess Haley,
+% 2026-12-29)
 intensityValues = {
-    'borderAmplitude', {'Method', haleyTerm('peak amplitude'), 'MethodParameters', did2.build.list( ...
+    'borderAmplitude', '', {'Method', haleyTerm('peak amplitude'), 'MethodParameters', did2.build.list( ...
         did2.build.parameter(haleyTerm('reference point'), 'Term', patchEdge))}
-    'centerAmplitude', {'Method', haleyTerm('mean'), 'Conditions', did2.build.list( ...
+    'centerAmplitude', 'mean', {'Conditions', did2.build.list( ...
         did2.build.condition(haleyTerm('location'), 'Term', haleyTerm('bacterial patch center')))}
-    'yPeak',           {'Method', haleyTerm('maximum')}
-    'yOuterEdge',      {'Conditions', did2.build.list( ...
+    'yPeak',           'maximum', {}
+    'yOuterEdge',      '', {'Conditions', did2.build.list( ...
         did2.build.condition(haleyTerm('location'), 'Term', patchEdge))}
     };
 
@@ -388,9 +400,13 @@ for k = 1:height(R)
         for q = 1:size(intensityValues, 1)
             col = intensityValues{q, 1};
             if ~ismember(col, r.Properties.VariableNames) || isnan(r.(col)), continue; end
-            v = did2.build.valueCell('intensity', double(r.(col)));
+            agg = {};
+            if ~isempty(intensityValues{q, 2})
+                agg = {'Aggregate', haleyTerm(intensityValues{q, 2})};
+            end
+            v = did2.build.valueCell('intensity', double(r.(col)), agg{:});
             docs{end+1} = did2.build.statement('calculation', patch, fi, v, ...
-                intensityValues{q, 2}{:}, fromCurve{:}, calc{:}, match{:}, 'ValueKind', 'intensity'); %#ok<AGROW>
+                intensityValues{q, 3}{:}, fromCurve{:}, calc{:}, match{:}, 'ValueKind', 'intensity'); %#ok<AGROW>
             out.counts.patch_values = out.counts.patch_values + 1;
             if strcmp(col, 'borderAmplitude')
                 out.borderValues(end+1) = struct('imageNum', n, 'row', j, 'patchId', patch, ...

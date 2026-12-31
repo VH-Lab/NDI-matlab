@@ -40,14 +40,14 @@ function out = encounterDocuments(dataParentDir, session, R, subjectIds, options
 %                       schema has `item`. Inputs also the worm's per-frame
 %                       nearest-patch tracks (stage 10 part B), which the
 %                       patch was read from (decision #122)
-%     velocity calculation  `speed`, method `median`, dimensions [encounter x
+%     velocity calculation  `speed`, aggregate `median`, dimensions [encounter x
 %                       `encounter period`] (`during the encounter`:
 %                       velocityOn; `after the encounter`: velocityOff, NaN
 %                       after the last encounter when the track ends first),
 %                       its `datum_order` 'F' (the encounter fastest)
 %                       (decision #120); um/s
 %                       -> m/s throughout
-%     velocity calculation  `speed`, method `minimum`, condition `patch
+%     velocity calculation  `speed`, aggregate `minimum`, condition `patch
 %                       encounter period` = during (velocityOnMin)
 %     velocity calculation  `speed`, method `peak speed before an event`
 %                       (velocityBeforeEnter), conditions `reference
@@ -65,9 +65,9 @@ function out = encounterDocuments(dataParentDir, session, R, subjectIds, options
 %                       decision #119), the region the condition Location =
 %                       bacterial patch, whose mask the per-frame distance
 %                       this is computed from takes as input; condition the
-%                       period: during, method `maximum`
+%                       period: during, aggregate `maximum`
 %                       (distanceOnMax, analyzeEncounters line 273, whose own
-%                       header misnames it); after, method `minimum`, the
+%                       header misnames it); after, aggregate `minimum`, the
 %                       SIGNED value -distanceOffMax (the source stores
 %                       abs(min(distanceLawnEdge)) between encounters, lines
 %                       309-310); mm -> m
@@ -88,9 +88,18 @@ function out = encounterDocuments(dataParentDir, session, R, subjectIds, options
 %                       encounter's distance rule (0 m into the patch),
 %                       decision #127.
 %   For the gap before the first encounter (the source's id 0 row): one
-%   `speed`, method `median`, and one signed patch-edge distance, method
-%   `minimum` (-distanceOffMax), each with condition `encounter period` =
-%   `before the first encounter`.
+%   `speed`, aggregate `median`, and one signed patch-edge distance,
+%   aggregate `minimum` (-distanceOffMax), each with condition `encounter
+%   period` = `before the first encounter`.
+%   A median, minimum or maximum is the value's `aggregate` (Median
+%   NCIT:C28007, minimum observed value STATO:0000150, maximum observed
+%   value STATO:0000151), not its method, and those statements have no
+%   method: did-schema did_v2_go_forward_class_audit.md [Haley's summaries
+%   are aggregates] (Jess Haley, 2026-12-29: the Haley import's values that
+%   are a median, minimum or maximum use `aggregate` ([a value carries its
+%   statistics]) as its means do ([Haley's means are aggregates]); a real
+%   method term stays the method). The peak speed before an event, the
+%   minimum speed after an event and the deceleration keep their methods.
 %   Inputs: the worm's midpoint speed and patch-edge distance tracks (stage 10
 %   part B) for each of the plate's videos; the per-encounter values also take
 %   the encounter list.
@@ -268,13 +277,13 @@ for g = 1:max(G)
     if height(gap0) == 1
         if ~isnan(gap0.velocityOff)
             docs{end+1} = did2.build.statement('calculation', wormId, haleyTerm('speed'), ...
-                speed(gap0.velocityOff), 'Method', haleyTerm('median'), ...
+                speed(gap0.velocityOff, 'median'), ...
                 'Conditions', did2.build.list(before), 'InputIds', inputs, calc{:}, 'ValueKind', 'velocity'); %#ok<AGROW>
         end
         if ~isnan(gap0.distanceOffMax)
             % the source's abs(min(distanceLawnEdge)): the minimum, signed
             docs{end+1} = did2.build.statement('calculation', wormId, edgeDistance, ...
-                mm(-gap0.distanceOffMax), 'Method', haleyTerm('minimum'), ...
+                mm(-gap0.distanceOffMax, 'minimum'), ...
                 'Conditions', did2.build.list(before, region), 'InputIds', inputs, calc{:}, 'ValueKind', 'length'); %#ok<AGROW>
         end
     end
@@ -328,7 +337,7 @@ for g = 1:max(G)
         byPeriod = keysWith({haleyTerm('encounter period'), 2, 'Term', ...
             haleyTerm({'during the encounter', 'after the encounter'})});
         docs{end+1} = did2.build.statement('calculation', wormId, haleyTerm('speed'), ...
-            speed(x), 'Method', haleyTerm('median'), byPeriod{:}, order{:}, ...
+            speed(x, 'median'), byPeriod{:}, order{:}, ...
             'Notes', 'After the last encounter: NaN when the track ends first.', ...
             per{:}, 'ValueKind', 'velocity'); %#ok<AGROW>
     elseif any(ismember({'velocityOn', 'velocityOff'}, enc.Properties.VariableNames))
@@ -336,10 +345,12 @@ for g = 1:max(G)
             worm);
     end
 
-    % the other per-encounter values, each with its own method and conditions
+    % the other per-encounter values, each with its own method (or, for a
+    % minimum or maximum, its aggregate: [Haley's summaries are aggregates])
+    % and conditions
     q = {
-        'velocity', 'speed', 'velocityOnMin', @speed, ...
-            {'Method', haleyTerm('minimum')}, {during}, ''
+        'velocity', 'speed', 'velocityOnMin', @(x) speed(x, 'minimum'), ...
+            {}, {during}, ''
         'velocity', 'speed', 'velocityBeforeEnter', @speed, ...
             {'Method', haleyTerm('peak speed before an event')}, ...
             eventWindow(-10, 0), ''
@@ -347,10 +358,10 @@ for g = 1:max(G)
             {'Method', haleyTerm('minimum speed after an event')}, eventWindow(0, 10), ''
         'acceleration', 'acceleration', 'decelerate', @accel, ...
             {'Method', haleyTerm('ordinary least squares estimation')}, eventWindow(-1.5, 6.5), ''
-        'length', edgeDistance, 'distanceOnMax', @mm, ...
-            {'Method', haleyTerm('maximum')}, {during, region}, ''
-        'length', edgeDistance, 'distanceOffMax', @(x) mm(-x), ...
-            {'Method', haleyTerm('minimum')}, {after, region}, ''};
+        'length', edgeDistance, 'distanceOnMax', @(x) mm(x, 'maximum'), ...
+            {}, {during, region}, ''
+        'length', edgeDistance, 'distanceOffMax', @(x) mm(-x, 'minimum'), ...
+            {}, {after, region}, ''};
     for j = 1:size(q, 1)
         if ~ismember(q{j, 3}, enc.Properties.VariableNames), continue; end
         x = double(enc.(q{j, 3}));
@@ -430,11 +441,17 @@ else
 end
 end
 
-function v = speed(x)
+function v = speed(x, statistic)
+% speeds in um/s as a velocity value; STATISTIC (a haleyTerm handle:
+% 'median', 'minimum', 'maximum'), when given, is the value's `aggregate`
+% ([Haley's summaries are aggregates])
 arguments
     x
+    statistic {mustBeText} = ''
 end
-v = did2.build.valueCell('velocity', x(:)' * 1e-6, 'SourceValue', x(:)', 'SourceUnit', ndi.setup.V2.sourceUnit('um/s'));
+agg = aggregateOf(statistic);
+v = did2.build.valueCell('velocity', x(:)' * 1e-6, 'SourceValue', x(:)', ...
+    'SourceUnit', ndi.setup.V2.sourceUnit('um/s'), agg{:});
 end
 
 function v = accel(x)
@@ -444,11 +461,28 @@ end
 v = did2.build.valueCell('acceleration', x(:)' * 1e-6, 'SourceValue', x(:)', 'SourceUnit', ndi.setup.V2.sourceUnit('um/s^2'));
 end
 
-function v = mm(x)
+function v = mm(x, statistic)
+% lengths in mm as a length value; STATISTIC as speed's
 arguments
     x
+    statistic {mustBeText} = ''
 end
-v = did2.build.valueCell('length', x(:)' * 1e-3, 'SourceValue', x(:)', 'SourceUnit', ndi.setup.V2.sourceUnit('mm'));
+agg = aggregateOf(statistic);
+v = did2.build.valueCell('length', x(:)' * 1e-3, 'SourceValue', x(:)', ...
+    'SourceUnit', ndi.setup.V2.sourceUnit('mm'), agg{:});
+end
+
+function a = aggregateOf(statistic)
+% the valueCell options that make STATISTIC (a haleyTerm handle) the value's
+% `aggregate`; none for ''. did-schema did_v2_go_forward_class_audit.md
+% [Haley's summaries are aggregates] (Jess Haley, 2026-12-29)
+arguments
+    statistic {mustBeText}
+end
+a = {};
+if ~isempty(statistic)
+    a = {'Aggregate', haleyTerm(char(statistic))};
+end
 end
 
 function v = prob(x)

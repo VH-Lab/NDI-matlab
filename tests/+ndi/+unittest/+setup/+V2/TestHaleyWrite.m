@@ -1539,8 +1539,11 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
 
             % velocityOn + velocityOff: one median speed, keyed [encounter x period]
             speeds = named('velocity_calculation', 'concentration_worm0121', 'speed');
-            sp = speeds(cellfun(@(d) strcmp(methodOf(d), 'Median') && ...
+            % a median, minimum or maximum is the value's aggregate, not its
+            % method ([Haley's summaries are aggregates], Jess Haley, 2026-12-29)
+            sp = speeds(cellfun(@(d) strcmp(aggregateOf(d, 'velocity'), 'Median') && ...
                 isempty(conditionTerms(d)), speeds));
+            testCase.verifyEqual(methodOf(sp{1}), '', 'a median has no method');
             testCase.verifyNumElements(sp, 1);
             v = numbers(ndi.v2.valueCell(sp{1}, 'velocity'), 'meters_per_second');
             testCase.verifyEqual(v(1:3), [10 20 60] * 1e-6, 'AbsTol', 1e-15, ...
@@ -1555,7 +1558,8 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyFalse(contains(ndi.v2.blockOf(sp{1}, 'statement', 'notes'), 'column-major'));
             testCase.verifyTrue(ismember(ndi.document.idOf(list{1}), edgeAll(sp{1}, 'input_id')), ...
                 'a per-encounter value is computed over the encounter list');
-            mn = speeds(cellfun(@(d) strcmp(methodOf(d), 'minimum observed value'), speeds));
+            mn = speeds(cellfun(@(d) strcmp(aggregateOf(d, 'velocity'), 'minimum observed value'), speeds));
+            testCase.verifyEqual(methodOf(mn{1}), '', 'a minimum has no method');
             testCase.verifyEqual(numbers(ndi.v2.valueCell(mn{1}, 'velocity'), 'meters_per_second'), [5 6] * 1e-6, 'AbsTol', 1e-15);
             testCase.verifyEqual(conditionTerms(mn{1}), {'during the encounter'});
             pk = speeds(cellfun(@(d) strcmp(methodOf(d), 'peak speed before an event'), speeds));
@@ -1578,17 +1582,20 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             on = dist(cellfun(@(d) isequal(conditionTerms(d), {'during the encounter', 'bacterial patch'}), dist));
             testCase.verifyNumElements(on, 1);
             testCase.verifyEqual(numbers(ndi.v2.valueCell(on{1}, 'length'), 'meters'), [0.1 0.2] * 1e-3, 'AbsTol', 1e-15);
-            testCase.verifyEqual(methodOf(on{1}), 'maximum observed value');
+            testCase.verifyEqual(aggregateOf(on{1}, 'length'), 'maximum observed value');
+            testCase.verifyEqual(methodOf(on{1}), '');
             off = dist(cellfun(@(d) isequal(conditionTerms(d), {'after the encounter', 'bacterial patch'}), dist));
             testCase.verifyNumElements(off, 1);
             offV = numbers(ndi.v2.valueCell(off{1}, 'length'), 'meters');
             testCase.verifyEqual(offV(1), -1.1e-3, 'AbsTol', 1e-15, '-distanceOffMax: outside the patch');
             testCase.verifyTrue(isnan(offV(2)), 'nothing after the last encounter');
-            testCase.verifyEqual(methodOf(off{1}), 'minimum observed value');
+            testCase.verifyEqual(aggregateOf(off{1}, 'length'), 'minimum observed value');
+            testCase.verifyEqual(methodOf(off{1}), '');
             gd = dist(cellfun(@(d) isequal(conditionTerms(d), {'before the first encounter', 'bacterial patch'}), dist));
             testCase.verifyNumElements(gd, 1);
             testCase.verifyEqual(ndi.v2.valueCell(gd{1}, 'length').meters, -1.0e-3, 'AbsTol', 1e-15);
-            testCase.verifyEqual(methodOf(gd{1}), 'minimum observed value');
+            testCase.verifyEqual(aggregateOf(gd{1}, 'length'), 'minimum observed value');
+            testCase.verifyEqual(methodOf(gd{1}), '');
             testCase.verifyFalse(any(cellfun(@(d) isfield(ndi.v2.blockStruct(d, 'statement'), 'notes') && ...
                 ~isempty(ndi.v2.blockOf(d, 'statement', 'notes')), dist)), 'no sign convention in notes');
 
@@ -1645,7 +1652,8 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             g0 = speeds(cellfun(@(d) isequal(conditionTerms(d), {'before the first encounter'}), speeds));
             testCase.verifyNumElements(g0, 1);
             testCase.verifyEqual(ndi.v2.valueCell(g0{1}, 'velocity').meters_per_second, 50e-6, 'AbsTol', 1e-15);
-            testCase.verifyEqual(methodOf(g0{1}), 'Median');
+            testCase.verifyEqual(aggregateOf(g0{1}, 'velocity'), 'Median');
+            testCase.verifyEqual(methodOf(g0{1}), '');
 
             % the encounter covariate takes its positions from the list
             % (`key` 0 into key_id, [covariate key]; data_body plan
@@ -1698,7 +1706,10 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
                 sort({result.written{1}.ecoli.borderValues.statementId}), ...
                 'stage 12 finds the border values by statement id');
             center = ic(cellfun(@(d) strcmp(conditionTerm(d, 'Location'), 'bacterial patch center'), ic));
-            testCase.verifyTrue(all(cellfun(@(d) strcmp(methodOf(d), 'Arithmetic Mean'), center)));
+            % the centre's mean is the value's aggregate, not its method
+            % ([Haley's summaries are aggregates], Jess Haley, 2026-12-29)
+            testCase.verifyTrue(all(cellfun(@(d) strcmp(aggregateOf(d, 'intensity'), 'Arithmetic Mean') && ...
+                isempty(methodOf(d)), center)));
             testCase.verifyNumElements(center, numel(border));
             slot = intensitySlot();
             amp = @(local) cellfun(@(d) ndi.v2.valueCell(d, 'intensity').(slot), border(cellfun(@(d) ...
@@ -2403,6 +2414,21 @@ name = '';
 if ndi.v2.hasBlock(doc, 'interaction') && isfield(ndi.v2.blockStruct(doc, 'interaction'), 'method') && isstruct(ndi.v2.blockOf(doc, 'interaction', 'method')) ...
         && isfield(ndi.v2.blockOf(doc, 'interaction', 'method'), 'term')   % did-schema #88: method {term, parameters}
     name = ndi.v2.blockOf(doc, 'interaction', 'method').term.name;
+end
+end
+
+function name = aggregateOf(doc, kind)
+% the name of the `aggregate` of a statement's value cell of value kind
+% KIND ([a value carries its statistics]), '' when it has none
+arguments
+    doc struct
+    kind {mustBeText}
+end
+name = '';
+v = ndi.v2.valueCell(doc, kind);
+if isstruct(v) && isscalar(v) && isfield(v, 'aggregate') && isstruct(v.aggregate) ...
+        && isfield(v.aggregate, 'name')
+    name = char(v.aggregate.name);
 end
 end
 
