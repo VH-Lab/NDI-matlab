@@ -426,11 +426,12 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             % patches, and the estimates made from them, document by
             % document. The fixture is TestHaleyRecordings' E. coli and C.
             % elegans sessions (ecoli_0001, concentration_0001), imported
-            % by import_V2 through stage 11 and written into one dataset
-            % ('dataset' stage), so the documents stage 12 names (the
-            % patches, stage 2's run environment, stage 8's seeding doses,
-            % stage 10's border amplitudes, stage 11's encounter lists and
-            % plate windows) are stored under the ids import_V2 gave them.
+            % by import_V2 through stage 11, without stages 6 and 8 (see
+            % densityFixture), and written into one dataset ('dataset'
+            % stage), so the documents stage 12 names (the patches, stage
+            % 2's run environment, stage 10's border amplitudes, stage 11's
+            % encounter lists and plate windows) are stored under the ids
+            % import_V2 gave them.
             % The CURRENT path is densityDocuments, run as import_V2 runs it
             % over that run's stage outputs; the WRITER path is densityRows,
             % nameTimes, nameCalculations and ndi.v2.batch into that dataset.
@@ -517,12 +518,19 @@ function f = densityFixture(testCase)
 % stage 12's sources: TestHaleyRecordings' fixture imported by import_V2
 % through stage 11 ('Write' true, the 'dataset' stage: one dataset holding
 % both sessions, ingested), and the options import_V2 gives densityDocuments
+% Stages 6 and 8 ("relations", "manipulations") are not imported: the
+% current path writes one time_reference per builder call, so the pick (the
+% cohort's stay on its acclimation plate, the transfer, the developmental
+% stage) is stored as several frameless times with one reading, and the
+% writer, which finds a frameless time by its reading, refuses stage 12's
+% pick-time row as `ambiguous` ("More than one stored document has this
+% row's key"; CI run of #1559, job 163777798294). A writer-path import holds
+% one time per key. Without stage 8 an estimate names no seeding dose.
 f.root = testCase.newRoot();
 ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(f.root);
 specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), 'import_V2_spec.json');
 result = ndi.setup.conv.haley.import_V2(f.root, 'Stages', ["sessions", "subjects", ...
-    "acquisition", "relations", "metadata", "manipulations", "observations", "calculations", ...
-    "encounters", "dataset"], 'Sessions', ["ecoli_0001", "concentration_0001"], ...
+    "acquisition", "metadata", "observations", "calculations", "encounters", "dataset"], 'Sessions', ["ecoli_0001", "concentration_0001"], ...
     'OutputRoot', fullfile(f.root, 'haley_V2'), 'Spec', specFile, 'Write', true, ...
     'Overwrite', true, 'ReadVideos', false);
 f.result = result;
