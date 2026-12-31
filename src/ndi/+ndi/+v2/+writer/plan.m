@@ -235,13 +235,13 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 (those of a type a kind row names), count (those with no
 %                 kind statement), flag (the registry's spelling:
 %                 'kind_defining', 'subject_defining', 'both', 'none'),
-%                 entities (part, row, label, id, entity_type, variable: the
-%                 kind variable expected). A kind statement is a current
-%                 assertion about the entity whose variable is the kind
-%                 row's: a row of the call, or one the store holds. It is a
-%                 warning: no row is refused for it, and a commit goes ahead
-%                 (ndi.v2.writer.run also raises the MATLAB warning
-%                 ndi:v2:writer:noKindStatement).
+%                 entities (part, row, label: the entity's local_identifier,
+%                 id, entity_type, variable: the kind variable expected). A
+%                 kind statement is a current assertion about the entity
+%                 whose variable is the kind row's: a row of the call, or one
+%                 the store holds. It is a warning: no row is refused for
+%                 it, and a commit goes ahead (ndi.v2.writer.run also raises
+%                 the MATLAB warning ndi:v2:writer:noKindStatement).
 %   WRITES: `adds` (bodies), `updates` (struct: doc, BasedOn, Reason, By),
 %   `retracts` (struct: id, BasedOn, Reason, By).
 %
@@ -4120,7 +4120,17 @@ for i = 1:numel(st.R)
             continue;
         end
         K.count = K.count + 1;
-        K.entities(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', r.label, ...
+        % the entity is named by its local_identifier (the row's key, as
+        % stored_not_in_input names a stored one); the row's @row label (by
+        % default its number, already in `row`) only when it has none
+        lab = r.local;
+        if isempty(lab)
+            lab = labelOf(r.body);
+        end
+        if isempty(lab)
+            lab = r.label;
+        end
+        K.entities(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', lab, ...
             'id', r.id, 'entity_type', t, 'variable', v); %#ok<AGROW>
     end
 end
