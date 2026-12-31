@@ -303,10 +303,26 @@ order = [rowsWhere(st, @(r) isEntity(st, r) && ~needsSession(st, r)), ...
          rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && isEpochRow(st, r)), ...
          rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && ~isEpochRow(st, r)), ...
          rowsWhere(st, @(r) isTimeRow(st, r)), ...
-         rowsWhere(st, @(r) isKind(st, r, {'method'})), ...
-         rowsWhere(st, @(r) isKind(st, r, {'coordinate_system'})), ...
-         rowsWhere(st, @(r) isKind(st, r, {'value'}))];
+         rowsWhere(st, @(r) isKind(st, r, {'method'}))];
 for i = order
+    st = planRow(st, i);
+end
+% a coordinate system whose referent_id names a statement of this call (a
+% video's frame, the recording a calculation is drawn in:
+% ndi.setup.conv.haley.calculationRows) is planned with the statements, in
+% dependency order, after the statement it names; one that names a stored
+% document or none keeps its place here
+csNow = [];
+csLater = [];
+seen = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for i = rowsWhere(st, @(r) isKind(st, r, {'coordinate_system'}))
+    if idsKnown(st, i, seen)
+        csNow(end+1) = i; %#ok<AGROW>
+    else
+        csLater(end+1) = i; %#ok<AGROW>
+    end
+end
+for i = [csNow, rowsWhere(st, @(r) isKind(st, r, {'value'}))]
     st = planRow(st, i);
 end
 % the statements and relations, in the order given, but a row naming by id
@@ -315,8 +331,8 @@ end
 % part: [a value carries its statistics], "A test result (a p-value) is ...
 % its own `calculation`, inputs = the statements compared";
 % VH-Lab/NDI-matlab#1500) waits until the rows it names are planned
-st = planInDependencyOrder(st, rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r) ...
-    && ~isKind(st, r, {'method', 'coordinate_system', 'value', 'clock_alignment'})));
+st = planInDependencyOrder(st, [csLater, rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r) ...
+    && ~isKind(st, r, {'method', 'coordinate_system', 'value', 'clock_alignment'}))]);
 for i = rowsWhere(st, @(r) isKind(st, r, {'clock_alignment'}))
     st = planRow(st, i);
 end
@@ -448,7 +464,7 @@ r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
     'changed', struct('path', {}, 'old', {}, 'new', {}), ...
     'dependents', {{}}, 'extra', {{}}, 'fields', [], 'unit', '', 'unitLocal', '', 'placedBy', '', ...
-    'fillValue', '');
+    'fillValue', '', 'scaleDerived', []);
 end
 
 function st = heldElsewhere(st)
@@ -1183,6 +1199,12 @@ end
 st = resolveEdges(st, i, spec);
 if st.R(i).refused
     return;
+end
+if ~isempty(st.R(i).scaleDerived)
+    st = checkScaleDerived(st, i);
+    if st.R(i).refused
+        return;
+    end
 end
 if strcmp(spec.kind, 'undirected_relation')
     st = checkPair(st, i);
@@ -2153,6 +2175,18 @@ if given
     if isempty(code)
         [code, sentence] = ndi.v2.writer.canonicalAgreement(cellv, spec.valueCell, leaf, value);
     end
+    if strcmp(code, 'wrong unit') && isPixelLength(cellv, kind)
+        [ok, why, given] = scaleDerivedShape(cellv, spec.valueCell, leaves);
+        if ok
+            % a length counted in pixels and given in metres: checked
+            % against the image scale it names once its edges are
+            % resolved (checkScaleDerived)
+            st.R(i).scaleDerived = struct('cell', spec.valueCell, 'leaf', given, 'value', cellv, ...
+                'sentence', sentence);
+            return;
+        end
+        sentence = [sentence ' ' why];
+    end
     if ~isempty(code)
         st = refuse(st, i, 'main', [spec.valueCell '.source_unit'], cellv.source_unit, code, sentence);
     end
@@ -2177,6 +2211,133 @@ if ~isempty(code)
 end
 cellv.(leaf) = value;
 fields.(spec.valueCell) = cellv;
+end
+
+% ---- a length derived from an image scale --------------------------
+% Jess Haley, 2026-12-31: a length counted in pixels (a bacterial patch's
+% radius) is written in metres (the pixel count times the image's scale),
+% marked approximate, with the source in pixels. The writer accepts a
+% length in metres whose source_unit is pixel (om:pixel) when the value is
+% marked approximate AND names the image scale it used; every other source
+% unit that does not convert stays refused.
+%
+% Builder's choice: the value names its scale by the statement's
+% `coordinate_system_id`: the image's coordinate system (the pixel grid,
+% ndi.setup.conv.haley.geometryDocuments), whose axes' `spacing` is the
+% length of one pixel. The axes must share one spacing in metres, and the
+% value must be source_numeric times that spacing (within a relative 1e-9,
+% as ndi.v2.writer.canonicalAgreement), so the scale named is the scale
+% used.
+
+function tf = isPixelLength(cellv, kind)
+% a length cell whose source_unit is the pixel count unit
+tf = strcmp(char(kind), 'length') && isfield(cellv, 'source_unit') && ...
+    isstruct(cellv.source_unit) && isscalar(cellv.source_unit) && ...
+    isfield(cellv.source_unit, 'node') && strcmp(strtrim(char(cellv.source_unit.node)), 'om:pixel');
+end
+
+function [ok, why, leaf] = scaleDerivedShape(cellv, cellName, leaves)
+% the value's own half of the rule: a number in its canonical column
+% (LEAF, metres), a number of pixels, and approximate true
+ok = false;
+leaf = '';
+why = sprintf(['A length counted in pixels is written in metres only when it is marked ' ...
+    'approximate (%s.approximate true) and names the image scale it used (coordinate_system_id: ' ...
+    'the image''s coordinate system, whose axes'' spacing is one pixel).'], char(cellName));
+given = leaves(cellfun(@(l) isfield(cellv, l), leaves));
+if numel(given) ~= 1 || ~isnumeric(cellv.(given{1})) || ~isnumeric(cellv.source_numeric)
+    return;
+end
+if ~isfield(cellv, 'approximate') || isempty(cellv.approximate) || ...
+        ~(islogical(cellv.approximate) || isnumeric(cellv.approximate)) || ...
+        ~isscalar(cellv.approximate) || ~logical(cellv.approximate)
+    why = sprintf('%s is not marked approximate. %s', char(cellName), why);
+    return;
+end
+ok = true;
+why = '';
+leaf = given{1};
+end
+
+function st = checkScaleDerived(st, i)
+sd = st.R(i).scaleDerived;
+cellv = sd.value;
+column = [sd.cell '.source_unit'];
+rule = sprintf(['A length counted in pixels is written in metres only when it is marked ' ...
+    'approximate and names the image scale it used (coordinate_system_id: the image''s ' ...
+    'coordinate system, whose axes'' spacing is one pixel).']);
+edges = st.R(i).edges;
+at = [];
+if ~isempty(edges)
+    at = find(strcmp(edges(:, 1), 'coordinate_system_id'), 1);
+end
+if isempty(at)
+    st = refuse(st, i, 'main', column, cellv.source_unit, 'wrong unit', ...
+        sprintf('%s %s This row names no coordinate system.', sd.sentence, rule));
+    return;
+end
+csId = edges{at, 2};
+[spacing, why] = pixelSpacing(st, csId);
+if ~isempty(why)
+    st = refuse(st, i, 'main', column, cellv.source_unit, 'wrong unit', ...
+        sprintf('%s %s The coordinate system %s %s', sd.sentence, rule, csId, why));
+    return;
+end
+[code, sentence] = ndi.v2.writer.canonicalAgreement(cellv, sd.cell, sd.leaf, ...
+    double(cellv.source_numeric) * spacing);
+if ~isempty(code)
+    st = refuse(st, i, 'main', column, cellv.source_unit, code, sprintf( ...
+        '%s (the coordinate system %s gives one pixel = %s m)', sentence, csId, mat2str(spacing, 15)));
+end
+end
+
+function [spacing, why] = pixelSpacing(st, csId)
+% the one spacing, in metres, of the axes of the coordinate system CSID
+% (a row of this call, else stored); WHY says what is wrong ('' when fine)
+spacing = [];
+why = '';
+doc = [];
+if isKey(st.idIndex, csId)
+    doc = st.R(st.idIndex(csId)).body;
+end
+if isempty(doc)
+    doc = st.ctx.get(csId);
+end
+if isempty(doc) || ~isstruct(doc)
+    why = 'is not a document of this call or the store.';
+    return;
+end
+if ~any(strcmp(bodyChain(doc), 'coordinate_system'))
+    why = 'is not a coordinate_system.';
+    return;
+end
+axesList = ndi.v2.blockOf(doc, 'coordinate_system', 'axes', []);
+if isempty(axesList) && isfield(doc, 'axes')
+    axesList = doc.axes;
+end
+if iscell(axesList)
+    axesList = [axesList{:}];
+end
+if isempty(axesList) || ~isstruct(axesList) || ~isfield(axesList, 'spacing')
+    why = 'gives no axes with a spacing.';
+    return;
+end
+m = zeros(1, numel(axesList));
+for k = 1:numel(axesList)
+    sp = axesList(k).spacing;
+    if ~isstruct(sp) || ~isscalar(sp) || ~isfield(sp, 'meters') || ~isnumeric(sp.meters) || ...
+            ~isscalar(sp.meters) || ~isfinite(sp.meters) || sp.meters <= 0
+        why = sprintf('gives axis %d no spacing in metres.', k);
+        return;
+    end
+    m(k) = double(sp.meters);
+end
+if any(abs(m - m(1)) > 1e-9 * m(1))
+    why = sprintf(['gives its axes different spacings (%s m): a length counted in pixels has no ' ...
+        'one scale there.'], mat2str(m, 15));
+    return;
+end
+spacing = m(1);
 end
 
 % ---- entities -------------------------------------------------------
@@ -3315,6 +3476,14 @@ if strcmp(st.opts.Mode, 'retract')
 end
 files = items(isFiles);
 for k = 1:numel(files)
+    if isfield(files{k}, 'missing') && ~isempty(files{k}.missing)
+        % Missing marks positions of an array of values, where the writer
+        % writes the fill value; a body given as files takes no fill value
+        st = refuse(st, i, 'main', '@data', '', 'bad data', sprintf(['@data{%d} is a body ' ...
+            'given as files and gives Missing; Missing goes with an array of values ' ...
+            '(ndi.v2.writer.sampledData), whose fill value the writer writes.'], k));
+        return;
+    end
     [f, why] = readDataFiles(files{k}, sprintf('@data{%d}', k));
     if isempty(why) && ~isempty(f.key)
         [f.key, why] = readDataFiles(f.key, sprintf('@data{%d}.key', k));
@@ -3349,8 +3518,8 @@ end
 d = items{~isFiles};
 if isstruct(d) && isscalar(d) && isfield(d, 'files')
     st = refuse(st, i, 'main', '@data', '', 'bad data', ['An array of values takes only ' ...
-        'Covariates and Pyramid; DataType, Format, Compression, Conditions, Fields, Notes, ' ...
-        'Share and Key go with a body given as Files (ndi.v2.writer.sampledData).']);
+        'Covariates, Pyramid, Notes and Missing; DataType, Format, Compression, Conditions, ' ...
+        'Fields, Share and Key go with a body given as Files (ndi.v2.writer.sampledData).']);
     return;
 end
 [d, why] = readData(d);
@@ -3367,6 +3536,12 @@ if ~isempty(st.R(i).fillValue)
         return;
     end
     st.R(i).fillValue = lit;
+end
+if ~isempty(d.missing)
+    [st, d, ok] = missingPositions(st, i, d);
+    if ~ok
+        return;
+    end
 end
 if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fields.(spec.valueCell))
     st = refuse(st, i, 'main', spec.valueCell, fields.(spec.valueCell), 'value and data', sprintf( ...
@@ -3505,6 +3680,60 @@ for k = 1:numel(d.covariates)
 end
 end
 
+function [st, d, ok] = missingPositions(st, i, d)
+% @data's Missing (ndi.v2.writer.sampledData): the positions where no value
+% was obtained hold the row's fill value (did-schema T14, "Missing is not a
+% value": "in an array, NaN (or the body's fill_value) at that position,
+% integer slots included"). The fill value must not be a value the array
+% holds anywhere else: an integer array has no NaN, so a real value equal
+% to the fill value would read as missing (Jess Haley, 2026-12-31: the
+% Haley nearest-patch track stays integer with fill_value 255 or 65535).
+ok = false;
+if isempty(st.R(i).fillValue)
+    st = refuse(st, i, 'main', '@data', '', 'missing without fill value', ...
+        ['@data marks missing positions (Missing), and the row gives no @fill_value: give the ' ...
+         'value those positions hold, a literal of the array''s type ("255" for uint8, "NaN" ' ...
+         'for float64).']);
+    return;
+end
+f = fillNumber(st.R(i).fillValue, class(d.values));
+if isnan(f)
+    hit = isnan(d.values);
+else
+    hit = d.values == f;
+end
+clash = find(hit(:) & ~d.missing(:));
+if ~isempty(clash)
+    st = refuse(st, i, 'main', '@fill_value', st.R(i).fillValue, 'fill value collides', sprintf( ...
+        ['@fill_value %s is a real value of the array at %d position(s) Missing does not mark ' ...
+         '(the first at linear index %d): written, it would read as missing. Give a fill value ' ...
+         'no real value takes.'], st.R(i).fillValue, numel(clash), clash(1)));
+    return;
+end
+d.values(d.missing) = f;
+ok = true;
+end
+
+function f = fillNumber(lit, cls)
+% the fill literal (ndi.v2.writer.fillLiteral's spelling) as a value of
+% class CLS; exact for int64 and uint64 beyond 2^53, read from the digits
+x = str2double(lit);
+switch cls
+    case 'logical'
+        f = logical(x);
+    case {'int64', 'uint64'}
+        if abs(x) < 2^53
+            f = cast(x, cls);
+        elseif strcmp(cls, 'int64')
+            f = int64(sscanf(lit, '%ld'));
+        else
+            f = uint64(sscanf(lit, '%lu'));
+        end
+    otherwise
+        f = cast(x, cls);
+end
+end
+
 function [d, why] = readData(d)
 % the @data cell, checked: values (a real numeric or logical array),
 % dimensions (one per array dimension, each with its `n`), covariates,
@@ -3515,10 +3744,20 @@ if ~isstruct(d) || ~isscalar(d) || ~isfield(d, 'values') || ~isfield(d, 'dimensi
            'array dimension, did2.build.dimension): ndi.v2.writer.sampledData makes it.'];
     return;
 end
-for f = {'covariates', 'pyramid'}
+for f = {'covariates', 'pyramid', 'missing'}
     if ~isfield(d, f{1})
         d.(f{1}) = [];
     end
+end
+if ~isfield(d, 'notes') || isempty(d.notes)
+    d.notes = '';
+end
+if isstring(d.notes) && isscalar(d.notes)
+    d.notes = char(d.notes);
+end
+if ~ischar(d.notes)
+    why = '@data''s notes are text (ndi.v2.writer.sampledData ''Notes'').';
+    return;
 end
 v = d.values;
 if ~(isnumeric(v) || islogical(v)) || ~isreal(v) || isempty(v)
@@ -3562,6 +3801,11 @@ at = find(strcmp(types(:, 1), class(v)), 1);
 d.data_type = types{at, 2};
 d.dimensions = dims;
 d.covariates = asCells(d.covariates);
+if ~isempty(d.missing) && (~islogical(d.missing) || ~isequal(size(d.missing), size(v)))
+    why = sprintf(['@data''s Missing is a logical array the size of the values (%s), true where ' ...
+        'no value was obtained (ndi.v2.writer.sampledData ''Missing'').'], mat2str(size(v)));
+    return;
+end
 end
 
 function [d, why] = readDataFiles(d, label)
@@ -3844,7 +4088,7 @@ end
 d = st.R(i).data;
 plans = struct('role', 'body', 'values', {d.values}, 'dimensions', {d.dimensions}, ...
     'covariates', {d.covariates}, 'conditions', {{}}, 'redundant', false, 'envelope', false, ...
-    'notes', '', 'label', '@data');
+    'notes', d.notes, 'label', '@data');
 levels = st.R(i).levels;
 for k = 1:numel(levels)
     lv = levels(k);

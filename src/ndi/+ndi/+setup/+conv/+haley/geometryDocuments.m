@@ -39,7 +39,13 @@ function out = geometryDocuments(dataParentDir, session, R, subjectIds, options)
 %                         are at 1, 2, ..., the system's origin is the image's
 %                         corner, so a center at column x is x - 0.5 pixels
 %                         from it
-%     length calculation  `radius` (`lawnRadii`, pixels -> metres)
+%     length calculation  `radius` (`lawnRadii`, pixels -> metres): marked
+%                         approximate, its source in pixels, and naming the
+%                         scale it used by `coordinate_system_id` (the
+%                         video's coordinate system, whose axes' spacing is
+%                         one pixel; Jess Haley, 2026-12-31: a scale-derived
+%                         length in metres from pixels is accepted when it
+%                         is approximate and names the image scale)
 %     score calculation   `circularity` (`lawnCircularity`, 0-1)
 %   (doImport's patch table had these; decision #70)
 %   The arena mask's method parameter is the plate or arena diameter (PATO:0001334
@@ -190,7 +196,7 @@ for k = 1:height(R)
     % ---- masks ---------------------------------------------------------------
     arenaParams = did2.build.list(did2.build.parameter(haleyTerm('diameter'), ...
         'Value', colOr(d, 'arenaDiameter', NaN) * 1e-3, 'Unit', haleyTerm('meter'), ...
-        'SourceValue', num2str(colOr(d, 'arenaDiameter', NaN)), 'SourceUnit', ndi.setup.V2.sourceUnit('mm')));
+        'SourceValue', colOr(d, 'arenaDiameter', NaN), 'SourceUnit', ndi.setup.V2.sourceUnit('mm')));
     [docs, n] = mask(docs, d, 'arenaMask', 'arena', ...
         [calc, {'MethodParameters', arenaParams}]);
     out.counts.arena = out.counts.arena + n;
@@ -330,7 +336,8 @@ end
                 v = did2.build.valueCell('length', double(radii(j)) * pixel, ...
                     'SourceValue', double(radii(j)), 'SourceUnit', ndi.setup.V2.sourceUnit('pixel'), 'Approximate', true);
                 docs{end+1} = did2.build.statement('calculation', pIds{j}, ...
-                    haleyTerm('radius'), v, pc{:}, 'ValueKind', 'length'); %#ok<AGROW>
+                    haleyTerm('radius'), v, 'Edges', struct('coordinate_system_id', csId), ...
+                    pc{:}, 'ValueKind', 'length'); %#ok<AGROW>
                 out.counts.patch_radius = out.counts.patch_radius + 1;
             end
             if numel(circ) == n && isfinite(circ(j))

@@ -632,6 +632,110 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
         end
     end
 
+    methods (Test)
+        function testStagesTenAndElevenAreBuiltAndMintTheSameIds(testCase)
+            % stages 10-11 (VH-Lab/NDI-matlab#1463; ndi.setup.conv.haley.
+            % calculationRows): the coordinate systems, masks, maps, tracks,
+            % E. coli images and profiles, and the encounters of a C. elegans
+            % day and an E. coli day, as rows. Every document the builders
+            % build is a row or waits (listed, with its reason); written
+            % into an empty database, every row is accepted; written again,
+            % nothing changes and the ids are the same; in a second
+            % database, the same ids
+            testCase.needDatabase();
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+            ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
+            [rows, out] = calculationFixtureRows(root);
+            c = out.counts;
+            denominator = sprintf(['stages 10-11 DENOMINATOR: %d document(s) built by the ' ...
+                'builders; rows: %d method(s), %d coordinate system(s), %d calculation(s) ' ...
+                '(%d geometry, %d tracks, %d E. coli, %d encounters; %d with @data, %d with ' ...
+                '@location); %d new time row(s), %d time(s) named by a stage 5 or 9 row; ' ...
+                '%d untimed; %d waiting'], c.calculation_documents, c.calculation_methods, ...
+                c.calculation_coordinate_systems, c.calculation_calculations, ...
+                c.calculation_geometry, c.calculation_tracks, c.calculation_ecoli, ...
+                c.calculation_encounters, c.calculation_data, c.calculation_files, ...
+                c.calculation_calculation_times, c.calculation_calculation_times_shared, ...
+                c.calculation_untimed, c.calculation_waiting);
+            % the waiting reasons, counted, so a message shows what waits
+            denominator = sprintf('%s\nwaiting, by reason:\n%s', denominator, ...
+                waitingReasons(out.waiting, {out.calculation_labels.label}));
+            fprintf('%s\n', denominator);
+            fprintf('  waiting: %s\n', out.waiting{startsWith(out.waiting, 'stage 1')});
+            testCase.assertGreaterThan(c.calculation_documents, 0, ['the builders built nothing. ' denominator]);
+            testCase.verifyGreaterThan(c.calculation_coordinate_systems, 0, denominator);
+            testCase.verifyGreaterThan(c.calculation_calculations, 0, denominator);
+            testCase.verifyGreaterThan(c.calculation_geometry, 0, denominator);
+            testCase.verifyGreaterThan(c.calculation_tracks, 0, denominator);
+            testCase.verifyGreaterThan(c.calculation_ecoli, 0, denominator);
+            % [a calculation's time is its data's extent]: every row names one
+            testCase.verifyEqual(c.calculation_untimed, 0, strjoin(out.calculation_untimed, newline));
+            % every document calculationRows labelled is a row, or waits
+            labels = {out.calculation_labels.label};
+            made = rowLabels(rows);
+            waits = cellfun(@(l) any(startsWith(out.waiting, [l ': '])), labels);
+            testCase.verifyTrue(all(ismember(labels, made) | waits), ...
+                sprintf('%s\nneither a row nor waiting:\n%s', denominator, ...
+                strjoin(labels(~ismember(labels, made) & ~waits), newline)));
+            testCase.verifyEqual(sum(waits), c.calculation_waiting, denominator);
+            % the inline series are rows (VH-Lab/NDI-matlab#1561), and so are
+            % the nearest-patch tracks with their fill value (Jess Haley,
+            % 2026-12-31: uint8 or uint16 with fill_value 255 or 65535):
+            % nothing of stages 10-11 waits
+            testCase.verifyEmpty(out.waiting(contains(out.waiting, 'series of')), ...
+                strjoin(out.waiting, newline));
+            testCase.verifyGreaterThan(c.calculation_encounters, 0, ['the encounters are rows. ' denominator]);
+            stage10 = out.waiting(startsWith(out.waiting, {'stage 10', 'stage 11'}));
+            testCase.verifyEmpty(stage10, strjoin(stage10, newline));
+            testCase.verifyEqual(c.calculation_waiting, 0, denominator);
+
+            ids = cell(1, 2);
+            for k = 1:2
+                db = testCase.newDb('haley.sqlite');
+                [named, naming] = ndi.setup.conv.haley.nameDocuments(db, ndi.setup.conv.haley.nameTimes(db, ...
+                    ndi.setup.conv.haley.nameEpochs(db, rows)));
+                left = docCells(named);
+                % the naming preview's refusals say why a row got no id
+                why = '';
+                if ~isempty(left) && ~isempty(naming)
+                    why = sprintf('\nthe last naming preview refused:\n%s', refusalText(naming));
+                end
+                testCase.verifyEmpty(left, sprintf('every document named has its id:\n%s%s', ...
+                    strjoin(left, newline), why));
+                r = ndi.v2.batch(db, named, 'By', 'test');
+                testCase.assertEmpty(r.refusals, refusalText(r));
+                testCase.assertTrue(r.committed);
+                mine = startsWith({r.per_row.label}, {'stage 10', 'stage 11', 'stages 10-11'});
+                testCase.verifyEqual(sum(mine), sum(ismember(labels, made)) + ...
+                    c.calculation_calculation_times, ['every stages 10-11 row is in the report. ' denominator]);
+                ids{k} = {r.per_row(mine).id};
+                testCase.verifyFalse(any(cellfun(@isempty, ids{k})), 'every stages 10-11 row has an id');
+                if k == 1
+                    n = db.count();
+                    again = ndi.setup.conv.haley.nameDocuments(db, ndi.setup.conv.haley.nameTimes(db, ...
+                        ndi.setup.conv.haley.nameEpochs(db, rows)));
+                    r2 = ndi.v2.batch(db, again, 'By', 'test');
+                    testCase.verifyEmpty(r2.refusals, refusalText(r2));
+                    testCase.verifyEqual(r2.outcomes.unchanged, numel(r2.per_row), 'a re-run writes nothing');
+                    testCase.verifyEqual(db.count(), n, 'no duplicates');
+                    testCase.verifyEqual({r2.per_row.id}, {r.per_row.id}, 'the same ids');
+                end
+            end
+            testCase.verifyEqual(ids{2}, ids{1}, 'another database, the same ids');
+        end
+
+        function testCalculationsNeedStageFive(testCase)
+            % 'Calculations' names stage 5's recordings: without 'Epochs' it
+            % is an error, never rows that name nothing
+            [sessions, S] = fixtureTables();
+            testCase.verifyError(@() ndi.setup.conv.haley.writerRows(sessions, S, ...
+                'Calculations', struct('DataParentDir', tempdir)), ...
+                'ndi:setup:conv:haley:noCalculationSource');
+        end
+    end
+
     methods
         function needDatabase(testCase)
             testCase.assumeTrue(~isempty(which('mksqlite')), 'mksqlite is not on the path');
@@ -1064,10 +1168,95 @@ else
 end
 end
 
+function t = waitingReasons(waiting, labels)
+% each reason WAITING gives (an entry is '<label>: <reason>'), with how many
+% entries give it, most first
+reasons = cell(1, numel(waiting));
+for k = 1:numel(waiting)
+    w = waiting{k};
+    reasons{k} = w;
+    for j = 1:numel(labels)
+        if startsWith(w, [labels{j} ': '])
+            reasons{k} = w(numel(labels{j}) + 3:end);
+            break;
+        end
+    end
+end
+if isempty(reasons)
+    t = '  (none)';
+    return;
+end
+[u, ~, at] = unique(reasons);
+n = accumarray(at(:), 1);
+[n, o] = sort(n, 'descend');
+t = strjoin(arrayfun(@(k) sprintf('  %d x %s', n(k), u{o(k)}), 1:numel(o), ...
+    'UniformOutput', false), newline);
+end
+
 function t = refusalText(r)
 t = '';
 for k = 1:numel(r.refusals)
     x = r.refusals(k);
     t = sprintf('%s\n%s row %d %s: %s', t, x.code, x.row, x.column, x.sentence);
+end
+end
+
+function [rows, out] = calculationFixtureRows(root)
+% writerRows over the fixture's C. elegans and E. coli days with stage 2
+% (the software rows the calculations name), stage 5 (the recordings they
+% take as input), stage 9 (the plate windows the encounters reuse) and
+% stages 10-11, with the spec's environment and E. coli
+% patch layout, as writerImport 'Calculations' gives them
+specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), 'import_V2_spec.json');
+spec = jsondecode(fileread(specFile));
+listed = ndi.setup.conv.haley.import_V2(root, 'Stages', ["sessions", "subjects", "acquisition"], ...
+    'Sessions', ["concentration_0001", "ecoli_0001"], 'OutputRoot', fullfile(root, 'haley_V2'), ...
+    'Spec', specFile, 'Write', false, 'ReadVideos', false);
+% {}: the spec's strains are a cell (jsondecode of entries with different
+% fields), which struct() would otherwise spread into a struct array
+calc = struct('DataParentDir', root, 'Strains', {spec.strains}, 'Environment', {spec.environment});
+if isfield(spec, 'ecoli_patch_layout'), calc.PatchLayout = spec.ecoli_patch_layout; end
+[rows, out] = ndi.setup.conv.haley.writerRows(listed.sessions, listed.subjects, ...
+    'Strains', spec.strains, 'Recordings', listed.recordings, 'Protocol', spec.transfer_protocol, ...
+    'Metadata', spec, 'Epochs', struct('DataParentDir', root, 'Checksums', false, 'ReadVideos', false), ...
+    'Observations', struct('Environment', spec.environment), 'Calculations', calc);
+end
+
+function labels = rowLabels(rows)
+% the @row labels of every main row of ROWS' statement, method and
+% coordinate system parts
+labels = {};
+for f = {'statements', 'methods', 'coordinate_systems'}
+    if ~isfield(rows, f{1})
+        continue;
+    end
+    for k = 1:numel(rows.(f{1}))
+        p = rows.(f{1}){k};
+        at = find(strcmp(p.rows.columns, '@row'), 1);
+        if ~isempty(at)
+            labels = [labels, reshape(p.rows.cells(:, at), 1, [])]; %#ok<AGROW>
+        end
+    end
+end
+end
+
+function left = docCells(rows)
+% every cell of ROWS still naming a document by its row label ('@doc:')
+left = {};
+for f = reshape(fieldnames(rows), 1, [])
+    for k = 1:numel(rows.(f{1}))
+        p = rows.(f{1}){k};
+        sheets = p.rows;
+        if isfield(p, 'sheets') && ~isempty(p.sheets)
+            sheets = [{p.rows}, num2cell(reshape(p.sheets, 1, []))];
+        else
+            sheets = {sheets};
+        end
+        for s = 1:numel(sheets)
+            c = sheets{s}.cells(:);
+            hit = cellfun(@(x) ischar(x) && startsWith(x, '@doc:'), c);
+            left = [left, reshape(c(hit), 1, [])]; %#ok<AGROW>
+        end
+    end
 end
 end

@@ -63,7 +63,8 @@ function d = sampledData(values, dimensions, varargin)
 %                    `variable` and one of `term`, `count`, or `numeric`
 %                    (with `unit`)
 %     'Fields'       struct of other declared body fields (e.g. its filename)
-%     'Notes'        the body's notes
+%     'Notes'        the body's notes (an array of values takes Notes too,
+%                    and Missing: below)
 %     'Share'        text: every row of one call whose @data gives a body
 %                    with this Share is ONE body, its `owner_id` repeating,
 %                    one per row (owner_id repeats, T15; [ingest observation
@@ -95,10 +96,28 @@ function d = sampledData(values, dimensions, varargin)
 %             'filter', {[], [], struct('type', 'Butterworth filter', 'order', 4, 'cutoff', 40)}));
 %     rows = struct('entity', 'mouse_0001', 'at_data', d);
 %
+%   'Notes'     the body's notes (text): what the array holds and, for a
+%               fill value, why a position holds it ("the source did not
+%               track the worm"). T14 ("Missing is not a value"): "in an
+%               array, NaN (or the body's fill_value) at that position,
+%               integer slots included ... the reason is in notes".
+%   'Missing'   a logical array the size of VALUES, true where no value
+%               was obtained. The writer writes the row's fill value at
+%               those positions and refuses the row when any other
+%               position already holds the fill value (a real value the
+%               fill value would hide: `fill value collides`), or when the
+%               row gives no @fill_value (`missing without fill value`).
+%               Left out, every position equal to the fill value is
+%               missing.
+%
 %   The body's fill value (did-schema sampled_body `fill_value`: what a
 %   missing chunk holds) is the row's own `@fill_value` column
 %   (at_fill_value), a literal of the array's type: '255' for a uint8
 %   map whose missing positions hold 255 (ndi.v2.writer.fillLiteral).
+%   An integer array keeps its type and declares its fill value (Jess
+%   Haley, 2026-12-31: the Haley nearest-patch track stays uint8, or
+%   uint16, with fill_value 255 or 65535 for untracked frames and the
+%   reason in notes).
 %
 %   See also ndi.v2.writer.pyramidLevels, ndi.v2.writer.plan.
 
@@ -117,6 +136,7 @@ p.addParameter('Notes', '');
 p.addParameter('Share', '');
 p.addParameter('Key', []);
 p.addParameter('KeyKind', 'time');
+p.addParameter('Missing', []);
 p.parse(varargin{:});
 r = p.Results;
 d = struct('values', {values}, 'dimensions', {dimensions}, ...
@@ -128,11 +148,19 @@ extra = {'Files', 'files', cellstr(r.Files); 'DataType', 'data_type_given', char
     'Notes', 'notes', char(r.Notes); 'Share', 'share', char(r.Share); 'Key', 'key', r.Key; ...
     'KeyKind', 'key_kind', char(r.KeyKind)};
 used = ~ismember(extra(:, 1), p.UsingDefaults);
-if any(used)
+filesOnly = ~strcmp(extra(:, 1), 'Notes');
+if any(used & filesOnly)
     % only a body that uses them carries these fields, so a plain array's
     % @data cell is what it was
     for k = 1:size(extra, 1)
         d.(extra{k, 2}) = extra{k, 3};
     end
+elseif used(strcmp(extra(:, 1), 'Notes'))
+    % an array of values takes Notes (and Missing) as well: the reason a
+    % fill value is there (Jess Haley, 2026-12-31)
+    d.notes = char(r.Notes);
+end
+if ~ismember('Missing', p.UsingDefaults)
+    d.missing = r.Missing;
 end
 end

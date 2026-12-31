@@ -257,9 +257,17 @@ for k = 1:height(R)
                     id(logical(W1{j}.noTrack), j) = NaN;   % read at pixel (1,1): meaningless
                 end
             end
+            % the fill value marks the untracked frames, so no patch's
+            % index may be it (Jess Haley, 2026-12-31: the track stays
+            % uint8, or uint16 for 255 or more patches, with fill_value 255
+            % or 65535 and the reason in notes)
             if isempty(pIds) || any(id(:) > numel(pIds) | id(:) < 1)
                 out.skipped{end+1} = sprintf('%s: %s names patches the plate %s does not have; no nearest patch', ...
                     epoch, worm, plate);
+            elseif numel(pIds) > 65535
+                out.skipped{end+1} = sprintf(['%s: %s: the plate %s has %d patches; a uint16 index ' ...
+                    'with fill value 65535 holds at most 65535; no nearest patch'], ...
+                    epoch, worm, plate, numel(pIds));
             else
                 dt = 'uint8'; fill = 255;
                 if numel(pIds) >= 255, dt = 'uint16'; fill = 65535; end

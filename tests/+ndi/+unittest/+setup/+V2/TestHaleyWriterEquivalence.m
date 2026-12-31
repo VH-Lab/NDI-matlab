@@ -16,7 +16,10 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 %   fields (terms by node, as the writer compares them, writer spec 4.1;
 %   empty fields and root bookkeeping dropped, and a field at its schema
 %   blank dropped, below), and every edge by its target (an entity by type
-%   and local_identifier, any other document by its own comparison form).
+%   and local_identifier, any other document by its own comparison form,
+%   followed four edges deep; past that, a target in either set is its own
+%   classes, fields and edge names, its edges not followed, since the two
+%   paths mint different ids and an id could never match).
 %   The denominator, each set's size, is stated first in the test's
 %   diagnostic.
 %
@@ -75,9 +78,11 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 %       against counts.waiting_metadata;
 %     - the local_identifier the writer requires on every entity row ([every
 %       entity row has a local identifier]) where the current path builds a
-%       dataset-level entity with none: the writer's entity is compared
-%       without it, and an edge to an entity with no local_identifier names
-%       it by type and name.
+%       dataset-level entity, or a rig device, with none: the writer's
+%       entity is compared without it (its counterpart found by type and
+%       name, so the rig device camera1 is not taken for the instrument
+%       whose local_identifier is camera1), and an edge to an entity with no
+%       local_identifier names it by type and name.
 %
 %   STAGE 5 (the rig, the recording epochs, their times and the recordings;
 %   ndi.setup.conv.haley.epochRows) is compared on the same day with two
@@ -306,6 +311,82 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             % without the recordings, stage 6 is not built (the first slice)
             [~, none] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains);
             testCase.verifyEqual(none.counts.member_of + none.counts.contained_in, 0);
+        end
+    end
+
+    methods (Test)
+        function testStagesTenAndElevenGiveTheCurrentPathsDocuments(testCase)
+            % stages 10-11 (VH-Lab/NDI-matlab#1463; ndi.setup.conv.haley.
+            % calculationRows), document by document, over the synthetic
+            % fixture of TestHaleyRecordings: a C. elegans day (coordinate
+            % systems, masks, maps, registrations, tracks, encounters) and
+            % an E. coli day (normalized images, masks, profiles, per-patch
+            % values). The current path is the builders as import_V2 runs
+            % them (stage 2's software, interpreter and operating system;
+            % stage 7's targets; stage 9's plate windows); the writer path
+            % is writerRows 'Calculations', then nameEpochs, nameTimes and
+            % nameDocuments, written into an empty database. Set aside BY
+            % NAME, and counted: the documents calculationRows lists as
+            % waiting, found here by its rules (none since the writer writes
+            % a body's fill value, Jess Haley, 2026-12-31) and checked
+            % against its count; the body fields the writer's bodies do not write
+            % (compression, content hash and its algorithm, size, notes,
+            % file name and dates; a NaN fill value); the data_type of a
+            % value in an opaque body (stage 5's set-aside); the
+            % local_identifier the writer requires on stage 2's entities
+            % (withoutWriterKeys). The bodies' bytes are not compared.
+            root = testCase.newRoot();
+            ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
+            [rows, out, listed, spec] = calculationRowsOf(root);
+            [current, mineCurrent] = calculationCurrentPath(root, listed, spec);
+            db = testCase.newDb('haley.sqlite');
+            rows = ndi.setup.conv.haley.nameDocuments(db, ndi.setup.conv.haley.nameTimes(db, ...
+                ndi.setup.conv.haley.nameEpochs(db, rows)));
+            r = ndi.v2.batch(db, rows, 'By', 'test');
+            testCase.assertEmpty(r.refusals, refusalText(r));
+            testCase.assertTrue(r.committed);
+            written = cellfun(@(i) stored(db.get(i)), db.allIds(), 'UniformOutput', false);
+            written = reshape(written, 1, []);
+            mineWritten = {r.per_row(startsWith({r.per_row.label}, {'stage 10', 'stage 11'})).id};
+            mineWritten = [mineWritten, bodiesOf(written, mineWritten)];
+
+            % set aside what is expected to differ, by name
+            [current, held] = calculationWaiting(current, mineCurrent);
+            mineCurrent = setdiff(mineCurrent, held, 'stable');
+            [current, asideC] = calculationSetAside(current, mineCurrent, true);
+            [written, asideW] = calculationSetAside(written, mineWritten, false);
+            [written, keyed] = withoutWriterKeys(written, current);
+            a = formsIn(current, mineCurrent);
+            b = formsIn(written, mineWritten);
+            series = sum(cellfun(@inlineSeries, docsWith(current, mineCurrent)));
+            heldStatements = sum(cellfun(@(p) ~any(strcmp(className(p), {'sampled_body', 'opaque_body'})), ...
+                docsWith(current, held)));
+            denominator = sprintf(['DENOMINATOR: %d current-path stages 10-11 document(s) compared ' ...
+                '(classes: %s); %d more set aside as waiting (%d statement(s) and their bodies; ' ...
+                'calculationRows counts %d waiting); of those compared, %d statement(s) whose ' ...
+                'value is a series given inline. Set aside by name: %d body field(s) on %d ' ...
+                'current-path bod(ies) (%s) and %d on %d writer bod(ies) (%s); %d data_type(s) ' ...
+                'of a value in an opaque body; the writer''s local_identifier of %s. %d writer ' ...
+                'document(s) compared'], numel(a), classCensus(docsWith(current, mineCurrent)), ...
+                numel(held), heldStatements, out.counts.calculation_waiting, series, asideC.body_fields, ...
+                asideC.bodies, strjoin(asideC.names, ', '), asideW.body_fields, asideW.bodies, ...
+                strjoin(asideW.names, ', '), asideC.data_types, strjoin(keyed, ', '), numel(b));
+            testCase.log(1, denominator);
+            fprintf('%s\n', denominator);
+            testCase.assertGreaterThan(numel(a), 0, ['nothing was compared. ' denominator]);
+            testCase.verifyGreaterThan(series, 0, ['the encounters'' series values are compared. ' denominator]);
+            testCase.verifyEmpty(out.waiting(contains(out.waiting, 'series of')), ...
+                'no inline series waits (VH-Lab/NDI-matlab#1561)');
+            testCase.verifyEqual(heldStatements, out.counts.calculation_waiting, ...
+                sprintf('%s\nwaiting (calculationRows):\n%s', denominator, strjoin(out.waiting, newline)));
+            [onlyCurrent, onlyWriter] = multisetDiff(a, b);
+            testCase.verifyEmpty(onlyCurrent, sprintf('%s\nIn the current path only:\n%s', ...
+                denominator, strjoin(onlyCurrent, newline)));
+            testCase.verifyEmpty(onlyWriter, sprintf('%s\nIn the writer path only:\n%s', ...
+                denominator, strjoin(onlyWriter, newline)));
+            testCase.verifyEqual(numel(a), numel(b), denominator);
+            testCase.verifyEqual(out.counts.calculation_untimed, 0, ...
+                strjoin(out.calculation_untimed, newline));
         end
     end
 
@@ -1297,10 +1378,52 @@ for k = 1:numel(dep)
     end
     if isKey(byId, id) && depth < 4
         target = formOf(byId(id), byId, depth + 1);
+    elseif isKey(byId, id)
+        % past the depth the forms expand to, a target in the set is its
+        % own form with its edges named but not followed (bareForm): its
+        % id is minted differently by each path (placeholders on the
+        % current path, keys on the writer's), so an id here could never
+        % match, and the form compares more than the id did
+        target = bareForm(byId(id));
     else
         target = ['outside the set: ' id];
     end
     edges{end+1} = [char(e.name) ' -> ' target]; %#ok<AGROW>
+end
+edges = sort(edges);
+s = jsonencode(struct('classes', {chain}, 'fields', body, 'edges', {edges}));
+end
+
+function s = bareForm(p)
+% the form of P (formOf at depth 1) with each edge named, its target not
+% followed: an entity by its type and local_identifier (or name), any
+% other document by its classes, fields and edge names
+if strcmp(className(p), 'entity')
+    s = formOf(p, containers.Map(), 1);
+    return;
+end
+chain = sort(ndi.v2.classChain(p));
+body = p;
+drop = {'id', 'document_creation_timestamp', 'version', 'version_reason', 'version_by', ...
+    'retracted', 'document_class', 'depends_on', 'files'};
+gone = intersect(fieldnames(body), drop);
+if ~isempty(gone)
+    body = rmfield(body, gone);
+end
+body = withoutSchemaBlanks(normal(body), chain);
+edges = {};
+dep = {};
+if isfield(p, 'depends_on') && ~isempty(p.depends_on)
+    dep = p.depends_on;
+    if isstruct(dep), dep = num2cell(dep); end
+end
+for k = 1:numel(dep)
+    e = dep{k};
+    id = '';
+    if isfield(e, 'document_id'), id = char(e.document_id); elseif isfield(e, 'value'), id = char(e.value); end
+    if ~isempty(id)
+        edges{end+1} = [char(e.name) ' -> (not followed)']; %#ok<AGROW>
+    end
 end
 edges = sort(edges);
 s = jsonencode(struct('classes', {chain}, 'fields', body, 'edges', {edges}));
@@ -1418,6 +1541,242 @@ for k = 1:numel(r.refusals)
     x = r.refusals(k);
     t = sprintf('%s\n%s row %d %s: %s', t, x.code, x.row, x.column, x.sentence);
 end
+end
+
+function [rows, out, listed, spec] = calculationRowsOf(root)
+% writerRows over the fixture's C. elegans and E. coli days with stage 2,
+% stage 5, stage 9 (the plate windows the encounters reuse) and stages
+% 10-11, as writerImport 'Calculations' gives them
+specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), 'import_V2_spec.json');
+spec = jsondecode(fileread(specFile));
+listed = ndi.setup.conv.haley.import_V2(root, 'Stages', ["sessions", "subjects", "acquisition"], ...
+    'Sessions', ["concentration_0001", "ecoli_0001"], 'OutputRoot', fullfile(root, 'haley_V2'), ...
+    'Spec', specFile, 'Write', false, 'ReadVideos', false);
+% {}: the spec's strains are a cell (jsondecode of entries with different
+% fields), which struct() would otherwise spread into a struct array
+calc = struct('DataParentDir', root, 'Strains', {spec.strains}, 'Environment', {spec.environment});
+if isfield(spec, 'ecoli_patch_layout'), calc.PatchLayout = spec.ecoli_patch_layout; end
+[rows, out] = ndi.setup.conv.haley.writerRows(listed.sessions, listed.subjects, ...
+    'Strains', spec.strains, 'Recordings', listed.recordings, 'Protocol', spec.transfer_protocol, ...
+    'Metadata', spec, 'Epochs', struct('DataParentDir', root, 'Checksums', false, 'ReadVideos', false), ...
+    'Observations', struct('Environment', spec.environment), 'Calculations', calc);
+end
+
+function [docs, mine] = calculationCurrentPath(root, listed, spec)
+% the current path's documents for LISTED's sessions as import_V2 builds
+% them for stages 10-11: stage 2 (the software, interpreter and operating
+% system, and the probe), each session entity, stages 4-5 (sessionDocuments),
+% stage 7 (assertionDocuments: the targets), stage 9 (observationDocuments:
+% the plate windows), then geometryDocuments, trackDocuments,
+% ecoliDocuments and encounterDocuments; MINE the ids of the stages 10-11
+% documents (not their times: those are compared as the edges' targets)
+ds = did.ido.unique_id();
+meta = ndi.setup.V2.datasetMetadata(spec, ds, 'DatasetId', ds, 'Studies', "exclude");
+docs = reshape(meta.documents, 1, []);
+run = {'', '', ''};
+keys = {'haley_analysis', 'matlab', 'macos'};
+for j = 1:3
+    if isKey(meta.ids, keys{j}), run{j} = meta.ids(keys{j}); end
+end
+probe = '';
+if isKey(meta.ids, spec.environment.instrument), probe = meta.ids(spec.environment.instrument); end
+runArgs = {'SoftwareId', run{1}, 'InterpreterId', run{2}, 'OperatingSystemId', run{3}};
+layout = struct([]);
+if isfield(spec, 'ecoli_patch_layout'), layout = spec.ecoli_patch_layout; end
+lawn = containers.Map();
+mine = {};
+R = listed.recordings;
+for k = 1:height(listed.sessions)
+    sid = did.ido.unique_id();
+    row = listed.sessions(k, :);
+    row.session_id = {sid};
+    row.session_doc_id = {sid};
+    f = struct('local_identifier', row.local_identifier{1});
+    if ~isempty(row.name{1}), f.name = row.name{1}; end
+    if ~isempty(row.description{1}), f.notes = row.description{1}; end
+    sdocs = ndi.setup.V2.entityDocuments('session', f, struct(), 'SessionId', sid, 'Id', sid);
+    built = ndi.setup.conv.haley.sessionDocuments(root, row, listed.subjects, R, ...
+        'Checksums', false, 'ReadVideos', false);
+    as = ndi.setup.conv.haley.assertionDocuments(row, listed.subjects, built.subjectIds, ...
+        'Strains', spec.strains, 'StrainIds', meta.ids);
+    ob = ndi.setup.conv.haley.observationDocuments(row, R, built.subjectIds, ...
+        'Environment', spec.environment, 'InstrumentId', probe, 'RecordingRefs', built.recordingRefs);
+    ge = ndi.setup.conv.haley.geometryDocuments(root, row, R, built.subjectIds, ...
+        'TargetIds', as.targetIds, 'RecordingStatements', built.recordingStatements, ...
+        'RecordingRefs', built.recordingRefs, runArgs{:}, 'LawnMethodIds', lawn, 'MethodSessionId', ds);
+    tr = ndi.setup.conv.haley.trackDocuments(root, row, R, built.subjectIds, 'Geometry', ge.byEpoch, ...
+        'RecordingStatements', built.recordingStatements, 'RecordingRefs', built.recordingRefs, runArgs{:});
+    ec = ndi.setup.conv.haley.ecoliDocuments(root, row, R, built.subjectIds, ...
+        'RecordingStatements', built.recordingStatements, 'RecordingRefs', built.recordingRefs, ...
+        runArgs{:}, 'PatchLayout', layout);
+    en = ndi.setup.conv.haley.encounterDocuments(root, row, R, built.subjectIds, ...
+        'Tracks', tr.byWorm, 'PlateWindows', ob.windows, 'PlateWindowStarts', ob.windowStarts, ...
+        'RecordingRefs', built.recordingRefs, runArgs{:});
+    calc = [reshape(ge.methodDocuments, 1, []), reshape(ge.documents, 1, []), ...
+        reshape(tr.documents, 1, []), reshape(ec.documents, 1, []), reshape(en.documents, 1, [])];
+    for j = 1:numel(calc)
+        p = ndi.v2.props(calc{j});
+        if ~strcmp(className(p), 'time_reference')
+            mine{end+1} = ndi.document.idOf(p); %#ok<AGROW>
+        end
+    end
+    docs = [docs, reshape(sdocs, 1, []), reshape(built.documents, 1, []), ...
+        reshape(as.documents, 1, []), reshape(ob.documents, 1, []), calc]; %#ok<AGROW>
+end
+docs = cellfun(@stored, docs, 'UniformOutput', false);
+end
+
+function ids = bodiesOf(docs, owners)
+% the ids of the data bodies in DOCS owned by a document of OWNERS
+ids = {};
+for k = 1:numel(docs)
+    p = docs{k};
+    if any(strcmp(className(p), {'sampled_body', 'opaque_body'})) && ...
+            any(ismember(ndi.v2.edgeIds(p, 'owner_id'), owners))
+        ids{end+1} = ndi.document.idOf(p); %#ok<AGROW>
+    end
+end
+end
+
+function d = docsWith(docs, ids)
+d = docs(cellfun(@(p) any(strcmp(ndi.document.idOf(p), ids)), docs));
+end
+
+function f = formsIn(docs, ids)
+% the comparison forms of the documents of DOCS with ids IDS, each edge by
+% its target's form among all of DOCS
+byId = containers.Map();
+for k = 1:numel(docs)
+    byId(ndi.document.idOf(docs{k})) = docs{k};
+end
+f = cellfun(@(p) formOf(p, byId, 0), docsWith(docs, ids), 'UniformOutput', false);
+f = sort(f);
+end
+
+function t = classCensus(docs)
+% '<class> <count>' for each class of DOCS
+c = cellfun(@className, docs, 'UniformOutput', false);
+[u, ~, j] = unique(c);
+n = accumarray(j(:), 1);
+t = strjoin(arrayfun(@(k) sprintf('%s %d', u{k}, n(k)), 1:numel(u), 'UniformOutput', false), ', ');
+end
+
+function [docs, held] = calculationWaiting(docs, mine)
+% the stages 10-11 documents of DOCS (ids MINE) that calculationRows lists
+% as waiting, by its rules: none waits by its own value. A sampled_body
+% with a fill value other than NaN (the nearest-patch tracks' 255 and
+% 65535) is written with it (`@fill_value`; Jess Haley, 2026-12-31), and a
+% value given inline as a series is '<type> series' columns
+% (VH-Lab/NDI-matlab#1561); both are compared. Kept: any document naming
+% a held one, and the bodies of all of those.
+% HELD: their ids (DOCS is returned unchanged)
+own = docsWith(docs, mine);
+held = {};
+changed = true;
+while changed
+    changed = false;
+    for k = 1:numel(own)
+        p = own{k};
+        id = ndi.document.idOf(p);
+        if any(strcmp(held, id)) || any(strcmp(className(p), {'sampled_body', 'opaque_body'}))
+            continue;
+        end
+        targets = {};
+        dep = {};
+        if isfield(p, 'depends_on') && ~isempty(p.depends_on)
+            dep = p.depends_on;
+            if isstruct(dep), dep = num2cell(dep); end
+        end
+        for j = 1:numel(dep)
+            targets = [targets, reshape(ndi.v2.edgeIds(p, char(dep{j}.name)), 1, [])]; %#ok<AGROW>
+        end
+        if any(ismember(targets, held))
+            held{end+1} = id; %#ok<AGROW>
+            changed = true;
+        end
+    end
+end
+held = unique([held, bodiesOf(own, held)], 'stable');
+end
+
+function tf = inlineSeries(p)
+% the statement's value cell (its value kind's field) holds a number
+% series inline: a numeric leaf with more than one element (counted in the
+% denominator: these are compared)
+tf = false;
+if isExternal(p)
+    return;
+end
+chain = ndi.v2.classChain(p);
+for c = reshape(chain, 1, [])
+    if isfield(p, c{1}) && hasSeries(p.(c{1}))
+        tf = true;
+        return;
+    end
+end
+end
+
+function tf = hasSeries(v)
+tf = false;
+if (isnumeric(v) || islogical(v)) && numel(v) > 1
+    tf = true;
+elseif isstruct(v)
+    for k = 1:numel(v)
+        f = fieldnames(v(k));
+        for j = 1:numel(f)
+            if hasSeries(v(k).(f{j}))
+                tf = true;
+                return;
+            end
+        end
+    end
+elseif iscell(v)
+    tf = any(cellfun(@hasSeries, v));
+end
+end
+
+function [docs, aside] = calculationSetAside(docs, mine, isCurrent)
+% the stages 10-11 differences set aside by name (see the test): on the
+% bodies of MINE, the descriptive fields the writer's bodies do not write
+% and a NaN fill value; on the current path (ISCURRENT), the data_type of
+% a statement whose value is in an opaque body
+fields = {'compression', 'content_hash', 'hash_algorithm', 'size_bytes', 'notes', ...
+    ndi.v2.fieldName('filename'), ndi.v2.fieldName('file_modified'), 'file_name', ...
+    'file_creation_timestamp', 'file_modification_timestamp'};
+aside = struct('bodies', 0, 'body_fields', 0, 'names', {{}}, 'data_types', 0);
+opaqueOwners = {};
+for k = 1:numel(docs)
+    p = docs{k};
+    if ~any(strcmp(ndi.document.idOf(p), mine)) || ...
+            ~any(strcmp(className(p), {'sampled_body', 'opaque_body'}))
+        continue;
+    end
+    if strcmp(className(p), 'opaque_body')
+        opaqueOwners = [opaqueOwners, reshape(ndi.v2.edgeIds(p, 'owner_id'), 1, [])]; %#ok<AGROW>
+    end
+    gone = intersect(fieldnames(p), fields);
+    if isfield(p, 'fill_value') && strcmpi(strtrim(char(string(p.fill_value))), 'NaN')
+        gone{end+1} = 'fill_value'; %#ok<AGROW>
+    end
+    if ~isempty(gone)
+        p = rmfield(p, gone);
+        aside.bodies = aside.bodies + 1;
+        aside.body_fields = aside.body_fields + numel(gone);
+        aside.names = union(aside.names, gone);
+    end
+    docs{k} = p;
+end
+if isCurrent
+    for k = 1:numel(docs)
+        p = docs{k};
+        if any(strcmp(ndi.document.idOf(p), opaqueOwners)) && isfield(p, 'data_type') && ...
+                ~isEmptyValue(p.data_type)
+            docs{k} = rmfield(p, 'data_type');
+            aside.data_types = aside.data_types + 1;
+        end
+    end
+end
+aside.names = reshape(aside.names, 1, []);
 end
 
 function [sessions, S, strains] = fixtureTables()
@@ -1576,14 +1935,30 @@ end
 
 function [written, keyed] = withoutWriterKeys(written, current)
 % the local_identifier of each writer entity whose current-path counterpart
-% has none (a dataset-level entity datasetMetadata builds without one),
-% dropped, and listed: the writer requires one on every entity row
-known = {};
+% has none, dropped, and listed: the writer requires one on every entity
+% row. A counterpart with none is a dataset-level entity datasetMetadata
+% builds without one (its local_identifier is no current-path entity's), or
+% a rig device sessionDocuments names only by its system (epochRows gives
+% it that name as its local_identifier): a current-path entity of the same
+% type, with no local_identifier, whose name is the writer entity's. A
+% writer entity whose type, local_identifier and name a current-path entity
+% has keeps its local_identifier, and is compared. Not by local_identifier
+% alone: the rig device "camera1" (no local_identifier, name camera1) and
+% the dataset's instrument (local_identifier camera1, name "Camera 1") are
+% two entities of the current path.
+known = {};       % the current path's local_identifiers
+keyedAs = {};     % '<type node>|<local_identifier>|<name>' of its keyed entities
+bareName = {};    % '<type node>|<name>' of its entities with no local_identifier
 for k = 1:numel(current)
     if strcmp(className(current{k}), 'entity')
+        t = entityTypeNode(current{k});
         li = char(ndi.v2.blockOf(current{k}, 'entity', 'local_identifier', ''));
+        name = char(ndi.v2.blockOf(current{k}, 'entity', 'name', ''));
         if ~isempty(li)
             known{end+1} = li; %#ok<AGROW>
+            keyedAs{end+1} = [t '|' li '|' name]; %#ok<AGROW>
+        else
+            bareName{end+1} = [t '|' name]; %#ok<AGROW>
         end
     end
 end
@@ -1594,7 +1969,12 @@ for k = 1:numel(written)
         continue;
     end
     li = char(ndi.v2.blockOf(p, 'entity', 'local_identifier', ''));
-    if isempty(li) || any(strcmp(li, known))
+    t = entityTypeNode(p);
+    name = char(ndi.v2.blockOf(p, 'entity', 'name', ''));
+    if isempty(li) || any(strcmp([t '|' li '|' name], keyedAs))
+        continue;
+    end
+    if any(strcmp(li, known)) && ~any(strcmp([t '|' name], bareName))
         continue;
     end
     if isfield(p, 'local_identifier')
@@ -1604,6 +1984,18 @@ for k = 1:numel(written)
     end
     written{k} = p;
     keyed{end+1} = li; %#ok<AGROW>
+end
+end
+
+function n = entityTypeNode(p)
+% the entity's type node ('' when it has none)
+t = ndi.v2.blockOf(p, 'entity', 'entity_type', []);
+if ~isstruct(t)
+    t = ndi.v2.blockOf(p, 'entity', 'type', []);
+end
+n = '';
+if isstruct(t) && isfield(t, 'node')
+    n = char(t.node);
 end
 end
 

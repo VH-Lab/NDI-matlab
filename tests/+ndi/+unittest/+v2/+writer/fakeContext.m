@@ -29,7 +29,8 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   definition); ctx.similar ranks the registry's terms with
 %   ndi.v2.writer.similarTerms, "body mass" being a synonym of Body Weight.
 %   Bindings: Body Weight takes mass, observations, in gram or milligram;
-%   species takes a term, assertions, from NCBITaxon; fasting has none.
+%   species takes a term, assertions, from NCBITaxon; fasting has none;
+%   radius (PATO:0002390) takes a length, observations, in pixel or second.
 %   STAGEDBINDINGS (optional) is the database's staged-binding list.
 %   ctx.ontologyLookup knows NCBITaxon's "house mouse" (NCBITaxon:10090) and
 %   finds several "zebra mouse"; everything else is not found.
@@ -91,7 +92,7 @@ ctx.dependents = @(id) dependents(store, id);
 % dimension terms the tests name are registered too, but kept out of ctx.similar's list, so the similar-term
 % cases are unchanged
 ctx.terms = @(t) terms([reg; pyramidTerms(); shapedTerms(); dataBodyTerms(); unitTerms(); timeTerms(); ...
-    furtherKindTerms()], t);
+    furtherKindTerms(); scaleTerms()], t);
 ctx.stagedTerms = @() staged;
 regTerms = struct('node', reg(:, 1)', 'name', reg(:, 2)', 'synonyms', {{}});
 regTerms(strcmp({regTerms.name}, 'Body Weight')).synonyms = {'body mass'};
@@ -488,6 +489,12 @@ switch strtrim(char(v.node))
         R = struct('found', true, 'value_kind', 'mass', 'class', {{'observation'}}, ...
             'units', {{struct('node', 'om:gram', 'name', 'gram'), ...
                        struct('node', 'om:milligram', 'name', 'milligram')}}, 'ontologies', {{}});
+    case 'PATO:0002390'
+        % a radius, counted in pixels or given in seconds (a unit that
+        % does not convert to a length, for the refused case)
+        R = struct('found', true, 'value_kind', 'length', 'class', {{'observation'}}, ...
+            'units', {{struct('node', 'om:pixel', 'name', 'pixel'), ...
+                       struct('node', 'om:second-Time', 'name', 'second')}}, 'ontologies', {{}});
     case 'NCBITaxon:1'
         R = struct('found', true, 'value_kind', 'term', 'class', {{'assertion'}}, ...
             'units', {{}}, 'ontologies', {{'NCBITaxon'}});
@@ -580,6 +587,13 @@ r = {'EMPTY:0000380', 'paired with'; 'owl:sameAs', 'sameAs'; ...
     'NCIT:C179711', 'Cannot Be Determined'; 'EMPTY:0000310', 'image upper-left corner'; ...
     'STATO:0000006', 'x-axis'; 'STATO:0000008', 'y-axis'; 'EMPTY:0000311', 'image right'; ...
     'EMPTY:0000312', 'image down'; 'STATO:0000657', 'intercept'; 'STATO:0000656', 'slope'};
+end
+
+function r = scaleTerms()
+% a length counted in pixels (TestWriterScaleDerivedLength: the Haley patch
+% radius, did-schema main schemas/registry/did_v2_term_registry.json), kept
+% out of ctx.similar's list
+r = {'PATO:0002390', 'radius'; 'om:pixel', 'pixel'};
 end
 
 function r = unitTerms()

@@ -56,6 +56,21 @@ function result = writerImport(dataParentDir, options)
 %                        skips it
 %     'ReadVideos'       as import_V2 (default true): the lawn clips' length,
 %                        the end of a patch's or cohort's stay
+%     'Calculations'     default false: with 'Relations' and 'Epochs', add
+%                        stages 10-11 (writerRows 'Calculations'): the
+%                        coordinate systems, masks, nearest-patch maps,
+%                        registrations, tracks, E. coli images and
+%                        profiles, and the encounters, as their builders
+%                        build them (ndi.setup.conv.haley.calculationRows),
+%                        with the spec's `environment` (the plate windows
+%                        the encounters are timed by) and
+%                        `ecoli_patch_layout`;
+%                        ndi.setup.conv.haley.nameDocuments gives each row
+%                        the ids of the documents it names. Off by default
+%                        because part of it waits (RESULT.waiting): the
+%                        nearest-patch maps, whose "no patch" marker (255,
+%                        65535) is a fill value the writer's @data does not
+%                        write yet, and every row that names one of those
 %     'Metadata'         default true: add stage 2 (the dataset-level
 %                        documents, from the spec) and stage 3's studies and
 %                        the sessions' included_in them (writerRows
@@ -103,6 +118,7 @@ arguments
     options.Relations (1,1) logical = true
     options.Manipulations (1,1) logical = true
     options.ReadVideos (1,1) logical = true
+    options.Calculations (1,1) logical = false
     options.Metadata (1,1) logical = true
     options.Epochs (1,1) logical = true
     options.Checksums (1,1) logical = true
@@ -162,6 +178,12 @@ end
 if options.Metadata
     more = [more, {'Metadata', spec}];
 end
+if options.Calculations && options.Relations && options.Epochs
+    calc = struct('DataParentDir', dataParentDir, 'Strains', {strains});   % {}: the strains are a cell (jsondecode of entries with different fields)
+    if isfield(spec, 'environment'), calc.Environment = spec.environment; end
+    if isfield(spec, 'ecoli_patch_layout'), calc.PatchLayout = spec.ecoli_patch_layout; end
+    more = [more, {'Calculations', calc}];
+end
 [rows, built] = ndi.setup.conv.haley.writerRows(listed.sessions, listed.subjects, ...
     'Strains', strains, 'StrainIds', options.StrainIds, 'IncludeSessions', options.IncludeSessions, ...
     more{:});
@@ -181,9 +203,10 @@ end
 args = {'Reason', options.Reason, 'By', options.By, 'StagedTerms', options.StagedTerms};
 rows = ndi.setup.conv.haley.nameEpochs(where, rows);
 rows = ndi.setup.conv.haley.nameTimes(where, rows);
+rows = ndi.setup.conv.haley.nameDocuments(where, rows);
 [preview, report] = ndi.v2.previewReport(where, rows, file, args{:}, ...
     'Title', 'Haley import (sessions, subjects, rig and recordings, relations, assertions, manipulations): v2 writer preview', ...
-    'Legend', built.parts);
+    'Legend', legendOf(built));
 fprintf('writer preview: %d refusal(s); report: %s\n', preview.refusals, file);
 if ~options.Preview && preview.refusals == 0
     report = ndi.v2.batch(where, rows, args{:});
@@ -202,5 +225,14 @@ catch
 end
 if isfolder(d)
     rmdir(d, 's');
+end
+end
+
+function L = legendOf(built)
+% writerRows' part legend, with stages 10-11's method and coordinate
+% system parts when it made them
+L = built.parts;
+if isfield(built, 'calculation_parts')
+    L = [L; built.calculation_parts];
 end
 end
