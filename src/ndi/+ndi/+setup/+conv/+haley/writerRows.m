@@ -135,6 +135,29 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  included_in the dataset or its parent study, and each
 %                  session included_in its study (SESSIONS' `study_key`,
 %                  as the session's record states it)
+%     stage 12     with 'Density', the E. coli border amplitude fits and the
+%                  estimates made from them, as densityDocuments builds them
+%                  (ndi.setup.conv.haley.densityRows: run once, every
+%                  document transcribed; its help lists the rows): each
+%                  fit's group of patches (a Group entity row, keyed by its
+%                  members' session) and their member of rows, the fits
+%                  (model_fit calculations about the groups), the estimates
+%                  about the patches and their relative densities, and the
+%                  times they name. Inputs from stages 8, 10 and 11 are
+%                  named by the ids 'Density''s `Built` gives; a fit row an
+%                  estimate names is '@row:<label>' until
+%                  ndi.setup.conv.haley.nameCalculations gives it the id
+%                  (pass ROWS through nameTimes, then nameCalculations). An
+%                  estimate along its encounters (a series value) and one of
+%                  NaN are rows (inline series, VH-Lab/NDI-matlab#1561). A
+%                  fit whose numbers are not one per leaf, a group with
+%                  members in several sessions, and what names them, wait (OUT.waiting; counts.waiting_density). With
+%                  stages 6 and 8 in the same call, one key is one time: a
+%                  stage 12 time with the same cells as a stage 6 or 8 time
+%                  row is not made again, and the stage 12 rows name that
+%                  row (counts.density_times_shared); and an estimate names
+%                  its patch's seeding dose by its stage 8 row
+%                  ('@row:<label>', OUT.seedRows), not by `Built`'s id
 %   What stage 2 and 3 build that the writer cannot take yet is listed in
 %   OUT.waiting, with the reason, and counted in counts.waiting_metadata
 %   (one per document not transcribed): a dataset-level instrument (a
@@ -160,8 +183,8 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  without it and that edge is listed in OUT.waiting
 %                  (counts.waiting_observations)
 %
-%   Not yet (VH-Lab/NDI-matlab#1463): calculations, encounters and density
-%   (stages 10-13).
+%   Not yet (VH-Lab/NDI-matlab#1463): calculations and encounters (stages
+%   10 and 11) and the dataset stage (13).
 %
 %   Options:
 %     'Strains'          the spec's `strains` entries (as assertionDocuments)
@@ -184,6 +207,16 @@ function [rows, out] = writerRows(sessions, S, options)
 %                        stage 2 and stage 3's studies (default [], none)
 %     'DatasetLocalIdentifier'  the dataset entity's local_identifier
 %                        (default 'dataset'; builder's choice)
+%     'Density'          builds stage 12. A struct: `DataParentDir` (the
+%                        folder import_V2 reads) and `Built` (each session's
+%                        stage outputs, aligned with SESSIONS, as import_V2
+%                        returns them in RESULT.written: the ids of the
+%                        stage 8, 10 and 11 documents the rows name),
+%                        both required, and any of densityRows' options
+%                        (`DatasetSessionId`, `SoftwareId`, `InterpreterId`,
+%                        `OperatingSystemId`, `FitsFile`, `Corrections`).
+%                        S is densityDocuments' 'Subjects'. Default
+%                        struct(): no stage 12
 %     'Manipulations'    with 'Recordings': builds stage 8. A struct of
 %                        manipulationDocuments' options, passed to it as
 %                        they are: `Preparation` (the spec's `preparation`,
@@ -213,6 +246,8 @@ function [rows, out] = writerRows(sessions, S, options)
 %   skipped (cellstr: a row not made, and why), waiting (cellstr: a row
 %   not made yet because a writer feature or a decision it needs is
 %   missing, and which),
+%   seedRows (containers.Map, with 'Manipulations': a patch's
+%   local_identifier -> the label of its seeding dose's stage 8 row),
 %   parts (an N x 2 cell: each part's label in a writer report, as
 %   ndi.v2.batch names it, and what it holds; the legend of the refusal
 %   report).
@@ -247,6 +282,7 @@ arguments
     options.IncludeSessions (1,1) logical = true
     options.Recordings = []
     options.Protocol = struct()
+    options.Density (1,1) struct = struct()
     options.Metadata = []
     options.DatasetLocalIdentifier (1,:) char = ''
     options.Manipulations (1,1) struct = struct()
@@ -263,6 +299,8 @@ out = struct('counts', struct('sessions', 0, 'subjects', 0, 'participates_in', 0
     'instance_of', 0, 'term', 0, 'logical', 0, 'length', 0, 'member_of', 0, 'contained_in', 0, ...
     'timed', 0, 'time_references', 0, 'manipulations', 0, 'observations', 0), ...
     'skipped', {{}}, 'waiting', {{}}, 'parts', {cell(0, 2)});
+% stage 8: each patch's seeding dose row (local_identifier -> row label)
+out.seedRows = containers.Map();
 % stages 2 and 3 ('Metadata'): the dataset-level documents, the studies and
 % the sessions' included_in their study
 out.counts.metadata_entities = 0;
@@ -474,6 +512,11 @@ for k = 1:numel(s8)
     T = addPart(T, ['stage 8: ' e.label], rowsToPart(e.spec, e.rows));
 end
 
+% ---- stage 12: density fits and estimates (densityRows) --------------------
+if ~isempty(fieldnames(options.Density))
+    stage12();
+end
+
 % ---- stage 5: rig, recording epochs, epoch times, recordings (epochRows) ---
 if ~isempty(fieldnames(options.Epochs))
     stage5();
@@ -497,6 +540,36 @@ if ~isempty(fieldnames(options.Calculations))
 end
 out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('statements', T); ...
     partLegend('time_references', TR)];
+
+    function stage12()
+        % stage 12 as densityDocuments builds it, transcribed by densityRows
+        if ~isfield(options.Density, 'DataParentDir') || ~isfield(options.Density, 'Built')
+            error('ndi:setup:conv:haley:noDensitySource', ['''Density'' needs `DataParentDir` ' ...
+                '(the folder import_V2 reads) and `Built` (the stage outputs import_V2 returns ' ...
+                'in RESULT.written).']);
+        end
+        a12 = namedArgs(rmfield(options.Density, {'DataParentDir', 'Built'}));
+        % one key, one time: stage 12 names a time row made before it in
+        % this call (stage 6's and 8's) when the cells are the same, and an
+        % estimate names its patch's seeding dose by its stage 8 row
+        if ~isfield(options.Density, 'Times')
+            a12 = [a12, {'Times', TR}];
+        end
+        if stage8 && ~isfield(options.Density, 'SeedRows')
+            a12 = [a12, {'SeedRows', out.seedRows}];
+        end
+        [p12, o12] = ndi.setup.conv.haley.densityRows(options.Density.DataParentDir, sessions, S, ...
+            options.Density.Built, a12{:});
+        E = [E, p12.entities];
+        R = [R, p12.relations];
+        T = [T, p12.statements];
+        TR = [TR, p12.time_references];
+        for c12 = reshape(fieldnames(o12.counts), 1, [])
+            out.counts.(c12{1}) = o12.counts.(c12{1});
+        end
+        out.skipped = [out.skipped, o12.skipped];
+        out.waiting = [out.waiting, o12.waiting];
+    end
 
     function stage5()
         % stage 5 as sessionDocuments builds it, transcribed by epochRows
@@ -1026,12 +1099,21 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
         for d = find(isTime)
             timeRow(props{d}, sprintf('%s, stage 8 time %d', char(ses.local_identifier{1}), d));
         end
+        rowOf = containers.Map();   % placeholder id -> its statement row's label
         for d = find(~isTime)
-            statementRow(props{d});
+            rowOf(ndi.document.idOf(props{d})) = statementRow(props{d});
+        end
+        % each patch's seeding dose row (stage 12's estimates name it)
+        patches = built.seedIds.keys;
+        for d = 1:numel(patches)
+            dose = built.seedIds(patches{d});
+            if isKey(localOf, patches{d}) && isKey(rowOf, dose)
+                out.seedRows(localOf(patches{d})) = rowOf(dose);
+            end
         end
     end
 
-    function statementRow(q)
+    function label = statementRow(q)
         % one stage 8 statement, transcribed field by field and edge by edge
         cls = char(q.document_class.class_name);
         chain = ndi.v2.classChain(q);

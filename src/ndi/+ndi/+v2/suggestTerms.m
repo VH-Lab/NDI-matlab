@@ -38,8 +38,16 @@ function [sub, submitted] = suggestTerms(where, options)
 %   relay (403, 422) or any other failure raises an error naming the field
 %   and the reason; nothing is retried.
 %
+%   SUB = ndi.v2.suggestTerms(WHERE, 'File', PATH) also saves SUB to the
+%   file PATH, as JSON ([term suggestions go through NDI Cloud], Jess
+%   Haley, 2026-12-21: "`ndi.v2.suggestTerms` builds the submission and,
+%   for now, saves it to a file"). Saving sends nothing. A file that is
+%   already there is refused unless 'Overwrite' is true. With 'Submit' too,
+%   the file is saved first, so a refused submission is still on disk.
+%
 %   Example:
 %     sub = ndi.v2.suggestTerms(ds);
+%     ndi.v2.suggestTerms(ds, 'File', 'term_suggestions.json');
 %     struct2table(sub.terms)
 %     [~, s] = ndi.v2.suggestTerms(ds, 'Submit', true, ...
 %         'CloudDatasetId', cloudId, 'ConfirmNoPHI', true);
@@ -53,6 +61,8 @@ arguments
     options.Submit (1,1) logical = false
     options.CloudDatasetId (1,1) string = ""
     options.ConfirmNoPHI = false
+    options.File (1,1) string = ""
+    options.Overwrite (1,1) logical = false
 end
 submitted = [];
 if options.Submit
@@ -62,7 +72,14 @@ if options.Submit
             'Not sent: ''Submit'', true needs ''CloudDatasetId'', the dataset''s NDI Cloud id.');
     end
 end
+if strlength(options.File) > 0 && isfile(options.File) && ~options.Overwrite
+    error('ndi:v2:suggestTerms:fileExists', ...
+        'Not saved: %s is already there (give ''Overwrite'', true to replace it).', options.File);
+end
 sub = ndi.v2.writer.suggestTerms(where);
+if strlength(options.File) > 0
+    saveSubmission(sub, char(options.File));
+end
 if options.Submit
     [b, submitted] = ndi.cloud.api.datasets.submitTermSuggestion( ...
         options.CloudDatasetId, sub, 'ConfirmNoPHI', options.ConfirmNoPHI);
@@ -77,4 +94,19 @@ if options.Submit
             submitted.status, submitted.error, filed);
     end
 end
+end
+
+function saveSubmission(sub, file)
+% SUB as JSON in FILE (UTF-8)
+arguments
+    sub (1,1) struct
+    file (1,:) char
+end
+txt = jsonencode(sub, 'PrettyPrint', true);
+fid = fopen(file, 'w', 'n', 'UTF-8');
+if fid < 0
+    error('ndi:v2:suggestTerms:fileNotWritten', 'Not saved: %s cannot be opened for writing.', file);
+end
+closer = onCleanup(@() fclose(fid));
+fprintf(fid, '%s', txt);
 end

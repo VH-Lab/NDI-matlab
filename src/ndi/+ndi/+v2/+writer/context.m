@@ -36,6 +36,13 @@ function [ctx, db] = context(where)
 %   CTX.fixedList(FIELD) the registry's values of a fixed list ('relation':
 %   relation_bindings; 'entity_type': entity_type_bindings; `found` false
 %   for another field), for ndi.v2.writer.bindingAdmitted.
+%   KIND STATEMENTS ([kind-defining statements], Jess Haley, 2026-12-27;
+%   VH-Lab/NDI-matlab#1501): CTX.kindDefining is the registry's
+%   kind-defining variables, each with the entity type whose kind it states
+%   (ndi.v2.writer.kindDefining: `kind_defining` and `kind_of`, or the
+%   `subject_defining` spelling of a registry before the rename), for the
+%   report's kind_statements (ndi.v2.writer.plan): a warning, never a
+%   refusal.
 %   CTX.ontologyLookup(ONT, LABEL) is ndi.ontology.lookup('<ONT>:<LABEL>')
 %   (ndi-ontology-matlab), the one external-ontology lookup NDI has: an
 %   exact label match in one named ontology, not a search across them.
@@ -65,6 +72,15 @@ function [ctx, db] = context(where)
 %   template an epoch row's `session` column writes ([recording epochs are
 %   keyed by session], Jess Haley, 2026-12-27).
 %
+%   SOFTWARE: CTX.buildDatabase is the database CTX.build passes to
+%   did2.build.document as 'Database', so did2.build warns
+%   (did2:build:softwareDiffers, never a refusal) when an interaction's
+%   software and its shared method's name different programs ([two software
+%   links], Jess Haley, 2026-12-27; VH-Lab/DID-matlab#783): DB, the
+%   dataset's own database, when the DID-matlab on the path declares the
+%   option, else [] and no option is passed. A method or software written
+%   in the same call is not stored yet, and is not compared.
+%
 %   DATA BODIES: CTX.build builds an @file's opaque_body and an @data
 %   array's sampled_body, and each pyramid level's (ndi.v2.writer.plan);
 %   CTX.conditionProblems checks a body's conditions against the
@@ -86,6 +102,24 @@ function [ctx, db] = context(where)
 %   wrote to a folder; ndi.v2.writer.run writes each document to its home
 %   (ndi.v2.linkedHomes). DB (the second output) is the dataset's own
 %   database; the staged-term and staged-binding lists are read from it.
+%
+%   A SESSION MAY STAND ALONE (did-schema did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-27 [a session may stand alone]; VH-Lab/NDI-matlab#1505):
+%   the writer never creates a dataset, and a session written with none is
+%   its own scope (CTX.scopeId). CTX.standaloneHolders(LOCAL) lists the
+%   current entities, in the databases the call reads (CTX.stores), whose
+%   local_identifier is LOCAL and that are members (CTX.sessionsOf) of a
+%   session other than CTX.scopeId that stands alone: no dataset entity
+%   (Data Set, or the `dataset` class) is reached from the session by
+%   `included_in` (schema:isPartOf), up 8 levels, in those databases. A
+%   struct array: `id`, `session` (the session's id) and `local_identifier`
+%   of the session. ndi.v2.writer.plan warns when a row writes such a
+%   local_identifier. A session whose dataset is held in a database the call
+%   does not read (a session opened alone, whose dataset keeps its
+%   `included_in`) counts as standing alone here. CTX.datasetOf(SID) is the
+%   dataset entity session SID is filed in, read the same way ('' when it
+%   stands alone), and CTX.isDatasetEntity(ID) whether ID is a dataset
+%   entity; ndi.v2.fileSessions reads both.
 %
 %   PROVENANCE: CTX.by is who writes when a call names no one (its 'By'):
 %   the Writer.By setting (ndi.preferences.get('Writer.By')), a name or an
@@ -136,6 +170,10 @@ ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
 ctx.stagedBindings = @() storedBindings(db);
 ctx.fixedList = @(field) fixedList(c.bindingRegistry, field);
+% the kind-defining variables and the entity type each states the kind of
+% ([kind-defining statements], Jess Haley, 2026-12-27): `kind_defining` and
+% `kind_of`, or the old `subject_defining` (ndi.v2.writer.kindDefining)
+ctx.kindDefining = ndi.v2.writer.kindDefining(c.bindingRegistry);
 curieIndex = ndi.v2.curiePrefixes(c.schemaPath);
 spell = @(ont) ndi.v2.prefixSpelling(ont, curieIndex);
 ctx.ontologySpelling = spell;
@@ -150,7 +188,17 @@ ctx.similar = @(label) ndi.v2.writer.similarTerms(label, regTerms);
 % Haley, 2026-12-21): the registry's canonical_unit and factor, into the
 % value kind's canonical column; a refusal is returned, not thrown
 ctx.toCanonical = @(v, u, kind) did2.convert.toCanonical(v, u, kind, 'OnRefusal', 'empty');
-ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(spec, fields, edges, id, ts, body, varargin{:});
+% where did2.build looks up the method and software of an interaction it
+% builds ([two software links], Jess Haley, 2026-12-27: "the builder warns
+% when the programs differ"; VH-Lab/DID-matlab#783): the dataset's own
+% database, when the DID-matlab on the path declares did2.build.document's
+% 'Database' option; [] otherwise, and nothing is passed
+ctx.buildDatabase = [];
+if buildTakesDatabase()
+    ctx.buildDatabase = db;
+end
+lookIn = ctx.buildDatabase;
+ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(lookIn, spec, fields, edges, id, ts, body, varargin{:});
 % the shared "during the epoch(s)" time of a calculation whose inputs come
 % from those epochs ([a calculation's time is its data's extent], Jess
 % Haley, 2026-12-27; ndi.v2.writer.plan calculationTime): the document
@@ -167,6 +215,13 @@ if isscalar(stores)
 else
     ctx.sessionsOf = @(id) sessionsOfAll({stores.db}, id);
 end
+% (each session's answer is kept for the call: a containers.Map is a handle)
+aloneCache = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+ctx.standaloneHolders = @(local) standaloneHolders({stores.db}, local, scopeId, aloneCache);
+% the dataset a session is filed in ('' when it stands alone), and whether
+% a document is a dataset entity (ndi.v2.fileSessions)
+ctx.datasetOf = @(sid) datasetOf({stores.db}, sid);
+ctx.isDatasetEntity = @(id) isDatasetEntity({stores.db}, id);
 ctx.participation = participationSpec();
 ctx.groupTypes = {'NCIT:C43359'};
 ctx.membership = 'RO:0002350';
@@ -304,6 +359,109 @@ for k = 1:numel(docs)
 end
 end
 
+function out = standaloneHolders(dbs, local, scopeId, alone)
+% the current entities of DBS whose local_identifier is LOCAL and that are
+% members of a session other than SCOPEID that stands alone ([a session may
+% stand alone]; see the help). ALONE keeps each session's answer.
+out = struct('id', {}, 'session', {}, 'local_identifier', {});
+local = char(local);
+if isempty(local), return; end
+q = and(did2.query('', 'isa', 'entity'), did2.query('local_identifier', 'exact_string', local));
+for k = 1:numel(dbs)
+    docs = dbs{k}.search(q);
+    for m = 1:numel(docs)
+        id = char(did2.document.idOf(docs{m}.toStruct()));
+        if any(strcmp({out.id}, id)), continue; end
+        sids = cellstr(dbs{k}.sessionsOf(id));
+        for j = 1:numel(sids)
+            sid = char(sids{j});
+            if isempty(sid) || strcmp(sid, scopeId) || strcmp(sid, id), continue; end
+            if ~isKey(alone, sid)
+                % a dataset itself is not a session standing alone
+                alone(sid) = ~isDatasetEntity(dbs, sid) && standsAlone(dbs, sid);
+            end
+            if alone(sid)
+                out(end+1) = struct('id', id, 'session', sid, ...
+                    'local_identifier', sessionLocal(dbs, sid)); %#ok<AGROW>
+                break;
+            end
+        end
+    end
+end
+end
+
+function tf = standsAlone(dbs, sid)
+% true when no dataset entity is reached from the session SID by
+% `included_in` (schema:isPartOf), up 8 levels, in DBS
+tf = isempty(datasetOf(dbs, sid));
+end
+
+function id = datasetOf(dbs, sid)
+% the first dataset entity reached from the session SID by `included_in`
+% (schema:isPartOf), up 8 levels, in DBS; '' when none is
+id = '';
+frontier = {sid};
+seen = {sid};
+for depth = 1:8
+    if isempty(frontier), return; end
+    next = {};
+    for f = 1:numel(frontier)
+        q = and(did2.query('', 'isa', 'directed_relation'), ...
+            did2.query('', 'depends_on', 'child_id', frontier{f}));
+        for k = 1:numel(dbs)
+            rels = dbs{k}.search(q);
+            for m = 1:numel(rels)
+                p = rels{m}.toStruct();
+                if ~ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'directed_relation', 'relation', ''), ...
+                        'included_in')   % by node (L1)
+                    continue;
+                end
+                for parent = reshape(ndi.v2.edgeIds(p, 'parent_id'), 1, [])
+                    if any(strcmp(seen, parent{1})), continue; end
+                    seen{end+1} = parent{1}; %#ok<AGROW>
+                    if isDatasetEntity(dbs, parent{1})
+                        id = parent{1};
+                        return;
+                    end
+                    next{end+1} = parent{1}; %#ok<AGROW>
+                end
+            end
+        end
+    end
+    frontier = next;
+end
+end
+
+function tf = isDatasetEntity(dbs, id)
+% a Data Set entity, or a document of the `dataset` class
+tf = false;
+for k = 1:numel(dbs)
+    if ~dbs{k}.has(id), continue; end
+    p = dbs{k}.get(id).toStruct();
+    if any(strcmp(ndi.v2.classChain(p), 'dataset'))
+        tf = true;
+        return;
+    end
+    t = ndi.v2.blockOf(p, 'entity', 'type', []);
+    if (isstruct(t) && ~isempty(t)) || ischar(t)
+        tf = ndi.v2.vocabIs('entity_type', t, 'dataset');
+    end
+    return;
+end
+end
+
+function l = sessionLocal(dbs, sid)
+% the session's local_identifier ('' when it is not held)
+l = '';
+for k = 1:numel(dbs)
+    if dbs{k}.has(sid)
+        p = dbs{k}.get(sid).toStruct();
+        if isfield(p, 'local_identifier'), l = char(p.local_identifier); end
+        return;
+    end
+end
+end
+
 function c = entitiesOf(db, node, sid)
 % the stored entities of type NODE (retracted ones included): with SID ''
 % every one in the database, else those the index lists in session SID
@@ -416,7 +574,9 @@ end
 [ok, why] = did2.schema.termRegistered(t, ix);
 end
 
-function [doc, code, msg] = build(spec, fields, edges, id, ts, body, scope)
+function [doc, code, msg] = build(lookIn, spec, fields, edges, id, ts, body, scope)
+% LOOKIN: the database did2.build.document reads an interaction's method and
+% software from ('Database'), or [] to pass none (ctx.buildDatabase).
 % SCOPE: what the call stages, as did2.schema.stagedScope takes it (`labels`,
 % `bindings`; a cellstr is taken as the labels). did2.build's TermRegistry
 % check stays on for every other term: while it builds, unregistered terms
@@ -424,20 +584,20 @@ function [doc, code, msg] = build(spec, fields, edges, id, ts, body, scope)
 % ({node: "", name: <label>}) refuses the row as the armed check would
 % have. The scope is set while it builds, so a staged term passes a
 % node_form "curie" binding and a staged source unit passes UnitBindings.
-if nargin < 7 || isempty(scope)
+if nargin < 8 || isempty(scope)
     scope = struct('labels', {{}}, 'bindings', struct('variable', {}, 'units', {}));
 elseif iscell(scope)
     scope = struct('labels', {scope}, 'bindings', struct('variable', {}, 'units', {}));
 end
 if ~isempty(scope.labels) || ~isempty(scope.bindings)
     % a row's own document, or an @file body whose format the call stages
-    [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope, body);
+    [doc, code, msg] = buildStaged(lookIn, spec, fields, edges, id, ts, scope, body);
     return;
 end
-[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body);
+[doc, code, msg] = buildPlain(lookIn, spec, fields, edges, id, ts, body);
 end
 
-function [doc, code, msg] = buildStaged(spec, fields, edges, id, ts, scope, body)
+function [doc, code, msg] = buildStaged(lookIn, spec, fields, edges, id, ts, scope, body)
 staged = scope.labels;
 hasScope = ~isempty(which('did2.schema.stagedScope'));
 if hasScope
@@ -449,7 +609,7 @@ before = did2.build.unregisteredTerms();
 prevCollect = did2.build.unregisteredTerms('-collect', true);
 did2.schema.cache.strictMode('TermRegistry', false);
 restore = onCleanup(@() restoreTermModes(armed, prevCollect, isempty(before)));
-[doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body);
+[doc, code, msg] = buildPlain(lookIn, spec, fields, edges, id, ts, body);
 after = did2.build.unregisteredTerms();
 clear restore
 if isempty(code) && isstruct(doc)
@@ -533,7 +693,7 @@ if wasEmpty && ~prevCollect
 end
 end
 
-function [doc, code, msg] = buildPlain(spec, fields, edges, id, ts, body)
+function [doc, code, msg] = buildPlain(lookIn, spec, fields, edges, id, ts, body)
 doc = [];
 code = '';
 msg = '';
@@ -580,11 +740,34 @@ try
             args = [args, {'Edges', edges}];
         end
     end
+    if ~isempty(lookIn)
+        % did2.build warns (did2:build:softwareDiffers), never refuses, when
+        % an interaction's software and its shared method's name different
+        % programs; it looks only at interactions, and compares nothing
+        % when the method or a software is not stored yet
+        args = [args, {'Database', lookIn}];
+    end
     doc = did2.build.document(spec.className, fields, args{:});
 catch err
     doc = [];
     code = 'invalid';
     msg = sprintf('%s (%s)', err.message, err.identifier);
+end
+end
+
+function tf = buildTakesDatabase()
+% whether the did2.build.document on the path declares a 'Database' option
+% (VH-Lab/DID-matlab#783), read from its arguments block: an older
+% DID-matlab refuses an option it does not declare, so none is passed there
+tf = false;
+f = which('did2.build.document');
+if isempty(f) || ~isfile(f)
+    return;
+end
+try
+    tf = ~isempty(regexp(fileread(f), '^\s*options\.Database\s*=', 'once', 'lineanchors'));
+catch
+    tf = false;
 end
 end
 
@@ -608,6 +791,10 @@ if ~isempty(body.datumOrder)
 end
 if ~isempty(body.byteOrder)
     args = [args, {'ByteOrder', body.byteOrder}];
+end
+if isfield(body, 'fillValue') && ~isempty(body.fillValue)
+    % the row's @fill_value, checked by ndi.v2.writer.fillLiteral
+    args = [args, {'FillValue', body.fillValue}];
 end
 if ~isempty(body.conditions)
     conds = cell(1, numel(body.conditions));

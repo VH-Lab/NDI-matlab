@@ -55,6 +55,10 @@ function [ctx, store] = fakeContext(store, staged, stagedBindings)
 %   second to itself, metre and micrometre to om:metre, pixel to itself;
 %   frame has none.
 %
+%   ctx.kindDefining ([kind-defining statements]): species states an
+%   organism's kind and Equipment Type a device's (ndi.v2.writer.kindDefining
+%   over a literal registry in the kind_defining / kind_of spelling).
+%
 %   See also ndi.v2.writer.plan, ndi.unittest.v2.writer.fakeApply.
 
 if nargin < 1 || isempty(store)
@@ -119,12 +123,35 @@ if ~isempty(which('did2.schema.conditionBindingProblems'))
     ctx.conditionProblems = @(conds, chain, doc) ...
         did2.schema.conditionBindingProblems(conds, chain, conditionRegistry(), doc);
 end
+% the kind-defining rows ([kind-defining statements], Jess Haley,
+% 2026-12-27), read by ndi.v2.writer.kindDefining as ndi.v2.writer.context
+% reads the registry: species states an organism's kind, Equipment Type a
+% device's
+ctx.kindDefining = ndi.v2.writer.kindDefining(kindRegistry());
 ctx.now = '2026-12-21T10:00:00.000Z';
 % a calculation's shared "during the epoch(s)" time, with migration's id
 % (did2.convert.contentId, as did2.convert.epochDuringTime and
 % resolveCalculationTimes mint it) and a plain body
 ctx.epochsDuring = @(epochs, ts) epochsDuring(epochs, ts);
 ctx.by = 'tester';
+end
+
+function reg = kindRegistry()
+% a binding registry holding the two kind rows the fake's terms name, in the
+% spelling of did-schema#710 (kind_defining, kind_of), and the entity types
+% they name; Body Weight is a row that is not kind-defining
+reg = struct();
+reg.subject_statement_bindings = { ...
+    struct('variable', struct('node', 'NCBITaxon:1', 'name', 'species'), 'class', 'assertion', ...
+        'value_kind', 'term', 'kind_defining', true, 'kind_of', 'organism'), ...
+    struct('variable', struct('node', 'NCIT:C178920', 'name', 'Equipment Type'), 'class', 'assertion', ...
+        'value_kind', 'term', 'kind_defining', true, 'kind_of', 'device'), ...
+    struct('variable', struct('node', 'NCIT:C81328', 'name', 'Body Weight'), 'class', 'observation', ...
+        'value_kind', 'mass', 'kind_defining', false)};
+reg.entity_type_bindings = { ...
+    struct('type', 'organism', 'handle', 'organism', 'node', 'COB:0000022'), ...
+    struct('type', 'device', 'handle', 'device', 'node', 'COB:0001300'), ...
+    struct('type', 'Session', 'handle', 'session', 'node', 'NCIT:C67447')};
 end
 
 function [id, doc] = epochsDuring(epochs, ts)
@@ -408,6 +435,9 @@ if ~isempty(body) && isfield(body, 'class') && strcmp(body.class, 'sampled_body'
         'files', struct('file_list', {{'body_data_0'}}, 'file_info', struct('name', 'body_data_0', ...
         'locations', struct('uid', body.uid, 'location', body.file, 'ingest', 1, ...
         'delete_original', double(body.deleteOriginal), 'location_type', 'file', 'parameters', ''))));
+    if isfield(body, 'fillValue') && ~isempty(body.fillValue)
+        doc.fill_value = body.fillValue;   % as did2.build.sampledBody 'FillValue'
+    end
     return;
 end
 if ~isempty(body)
@@ -470,7 +500,7 @@ switch strtrim(char(v.node))
         row = jsondecode(['{"variable": {"node": "EMPTY:9999001", "name": "shaped test variable"}, ' ...
             '"shapes": [{"class": "assertion", "value_kind": "term"}, ' ...
             '{"class": ["observation"], "value_kind": "mass"}], ' ...
-            '"subject_defining": false, "term_valued": false}']);
+            '"kind_defining": false, "term_valued": false}']);
         shapes = ndi.v2.writer.bindingShapes(row);
         R = struct('found', true, 'value_kind', shapes(1).value_kind, 'class', {shapes(1).class}, ...
             'units', {{}}, 'ontologies', {{}}, 'shapes', shapes);

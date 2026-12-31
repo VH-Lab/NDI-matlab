@@ -43,6 +43,7 @@ classdef statement
     %   notes          - text
     %   bodies         - the data-body documents holding the value
     %   about, via     - the subject it was asked for, and how it holds of it
+    %   isOpen         - passed as context through a stay with no end yet
     %   summary        - a table, one row per statement (ndi.summary for a cell)
     %   fromDocument, search - (static) make statements
     %   template, create, preview, retract - (static) write statements with
@@ -56,6 +57,7 @@ classdef statement
         container_ = []            % the ndi.session or ndi.dataset it was read from
         about_ = ''                % the subject it was asked for (ndi.entity/statements)
         via_ = ''                  % how it holds of that subject ('own', 'member_of', ...)
+        open_ = false              % reached through an open stay (see isOpen)
     end
 
     methods
@@ -100,6 +102,19 @@ classdef statement
             if isempty(v), v = 'own'; end
         end
 
+        function tf = isOpen(obj)
+            % ISOPEN - was the statement passed through an open stay?
+            %
+            % True when the statement was read as context (ndi.entity/
+            % statements with 'context', true) through a stay in a container
+            % that has a start and no end yet. Such a stay holds from its
+            % start up to the time it is read, so what it passes may stop
+            % holding once its end is written ([an open stay passes
+            % context], Jess Haley, 2026-12-27; did-schema
+            % did_v2_go_forward_class_audit.md). False otherwise.
+            tf = obj.open_;
+        end
+
         function T = summary(obj)
             % SUMMARY - one table row per statement
             %
@@ -125,15 +140,19 @@ classdef statement
             T = ndi.statement.summaryOf(num2cell(obj));
         end
 
-        function obj = withContext(obj, aboutId, via)
+        function obj = withContext(obj, aboutId, via, open)
             % WITHCONTEXT - (internal) the same statement, read for subject ABOUTID by VIA
+            %
+            % OPEN (default false): reached through an open stay (isOpen).
             arguments
                 obj
                 aboutId char
                 via char
+                open (1,1) logical = false
             end
             obj.about_ = char(aboutId);
             obj.via_ = char(via);
+            obj.open_ = open;
         end
 
         function d = document(obj)
@@ -563,8 +582,12 @@ classdef statement
             % filters found), containers (containers matching the
             % description; NaN when none was given), kept, dropped,
             % undecided (statements with a stay or time that could not be
-            % compared), terms (what the variable and method were matched
-            % as: ndi.v2.resolveTerm's struct array, e.g. a report
+            % compared), open (statements one of whose containers was
+            % reached through an open stay, one with a start and no end
+            % yet, counted up to the time of the search: [an open stay
+            % passes context], Jess Haley, 2026-12-27; NaN when no
+            % container filter was given), terms (what the variable and
+            % method were matched as: ndi.v2.resolveTerm's struct array, e.g. a report
             % '"NCIm:CL1445492" matched as CHEBI:757169 carbogen (its
             % equivalent); ...'). With INFO asked for, also what was not
             % searched ([search reports the carried v1 it did not search],
@@ -611,7 +634,7 @@ classdef statement
                 end
             end
             info = struct('read', numel(docs), 'containers', NaN, 'kept', numel(docs), ...
-                'dropped', 0, 'undecided', 0, 'terms', {[Rv, Rm]});
+                'dropped', 0, 'undecided', 0, 'open', NaN, 'terms', {[Rv, Rm]});
             if nargout > 1
                 C1 = ndi.v2.carriedV1Census(container);
                 info.searched = C1.searched;
@@ -625,7 +648,7 @@ classdef statement
                 found = ndi.entity.search(container, desc, 'inherited', false, 'strict', false);
                 C = cellfun(@(e) e.document_id, found, 'UniformOutput', false);
                 info.containers = numel(C);
-                [held, undecided] = ndi.v2.containersDuring(container, docs);
+                [held, undecided, viaOpen] = ndi.v2.containersDuring(container, docs);
                 inOne = cellfun(@(h) any(ismember(h, C)), held);
                 if isempty(options.NotContainerAssertion)
                     keep = inOne;
@@ -633,6 +656,7 @@ classdef statement
                     keep = ~inOne;
                 end
                 docs = docs(keep);
+                info.open = sum(viaOpen);
                 info.kept = sum(keep);
                 info.dropped = info.read - info.kept;
                 info.undecided = sum(undecided);

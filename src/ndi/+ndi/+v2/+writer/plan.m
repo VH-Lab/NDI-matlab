@@ -110,8 +110,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             converted to the canonical column of value
 %                             kind KIND, as did2.convert.toCanonical with
 %                             'OnRefusal', 'empty' (CONVERSION.field,
-%                             .factor, .reason, .identifier); the writer
-%                             refuses what it refuses
+%                             .factor, .offset, .reason, .identifier); the
+%                             writer refuses what it refuses, and a
+%                             statistic in a unit with an offset
 %     build(SPEC, FIELDS, EDGES, ID, TS, BODY, STAGED)  [DOC, CODE, MSG]:
 %                             the built, validated document (BODY: the @file
 %                             body's options, [] for a row's own document;
@@ -158,6 +159,15 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             conditionBindingProblems); optional, but a
 %                             body with conditions (a pyramid level) is
 %                             refused without it
+%     kindDefining            the registry's kind-defining variables
+%                             (ndi.v2.writer.kindDefining; optional:
+%                             without it kind_statements is not measured)
+%     standaloneHolders(LOCAL)  the current entities whose local_identifier
+%                             is LOCAL in a session, other than the call's
+%                             scope, that stands alone (no dataset): a
+%                             struct array id, session, local_identifier
+%                             (optional: without it held_elsewhere is not
+%                             measured; ndi.v2.writer.context)
 %     now                     the timestamp new documents get
 %     by                      the default author
 %
@@ -195,6 +205,37 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 reason, levels (pass them back as the row's `pyramid` to
 %                 accept, or give your own list, or 'none'), accepted (true
 %                 for 'suggested': the levels are written)
+%     held_elsewhere  the entity rows whose local_identifier another session
+%                 standing alone already holds ([a session may stand
+%                 alone], Jess Haley, 2026-12-27; VH-Lab/NDI-matlab#1505),
+%                 the denominator first: measured (false when CTX has no
+%                 standaloneHolders), inspected (the entity rows the call
+%                 creates or gives a new version, with a local_identifier),
+%                 count, rows (part, row, label, local_identifier, id,
+%                 holders: CTX.standaloneHolders' id, session,
+%                 local_identifier; sentence). A warning, never a refusal:
+%                 ndi.v2.writer.run raises ndi:v2:writer:heldElsewhere for
+%                 each. The writer never creates a dataset; sessions that
+%                 share an entity are written into one dataset, and sessions
+%                 written apart are linked by sameAs (T18), which changes no
+%                 id.
+%     warnings    one entry per warning (did-schema
+%                 docs/plans/did_v2_writer_spec.md, section 7.2): part,
+%                 row, sheet, code, sentence, names. A warning refuses
+%                 nothing and does not stop the commit. Its code today:
+%                   'local identifier in another dataset-less session'
+%                   (writer spec section 4, [a session may stand alone]):
+%                   one entry per other session standing alone that holds
+%                   a held_elsewhere row's local_identifier, matched
+%                   exactly. NAMES: local_identifier; id (the row's
+%                   entity); session and session_local_identifier (the
+%                   row's scope: the session its `session` column names,
+%                   else the call's, CTX.scopeId, with '' for its
+%                   local_identifier); other_session and
+%                   other_session_local_identifier; other_ids (the
+%                   entities there that hold it, a cellstr).
+%                 The entries' denominator is held_elsewhere's (measured,
+%                 inspected).
 %     stored_not_in_input  the stored documents of the call's scope that
 %                 no row of the call matches ([rows that left the folder
 %                 are listed], Jess Haley, 2026-12-27;
@@ -220,6 +261,25 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 a corrected time is shown beside the statement it
 %                 corrects. Nothing is retracted: a person retracts with
 %                 a reason.
+%     kind_statements  the entities the call writes of a kind-defined
+%                 type with no kind statement ([kind-defining statements],
+%                 Jess Haley, 2026-12-27: "the writer and the corpus checks
+%                 warn, never refuse, on an entity of such a type with no
+%                 kind statement"; VH-Lab/NDI-matlab#1501), the denominator
+%                 first: measured (false, with `why`, when CTX has no
+%                 kindDefining, the registry flags no kind row, or the call
+%                 is a retraction), kinds (the kind rows read), inspected
+%                 (the entity rows the call creates or versions), kind_defined
+%                 (those of a type a kind row names), count (those with no
+%                 kind statement), flag (the registry's spelling:
+%                 'kind_defining', 'subject_defining', 'both', 'none'),
+%                 entities (part, row, label: the entity's local_identifier,
+%                 id, entity_type, variable: the kind variable expected). A
+%                 kind statement is a current assertion about the entity
+%                 whose variable is the kind row's: a row of the call, or one
+%                 the store holds. It is a warning: no row is refused for
+%                 it, and a commit goes ahead (ndi.v2.writer.run also raises
+%                 the MATLAB warning ndi:v2:writer:noKindStatement).
 %   WRITES: `adds` (bodies), `updates` (struct: doc, BasedOn, Reason, By),
 %   `retracts` (struct: id, BasedOn, Reason, By).
 %
@@ -295,8 +355,18 @@ st = checkDependents(st);
 % stored documents of the scope that no row names ([rows that left the
 % folder are listed]); listed, never retracted
 st = leftStored(st);
+% a local_identifier another session standing alone already holds ([a
+% session may stand alone]); warned, never refused
+st = heldElsewhere(st);
 [report, writes] = finish(st);
 report.stored_not_in_input = st.left;
+report.held_elsewhere = st.heldElsewhere;
+% the report's warnings (writer spec 7.2): one entry per warning, never a
+% refusal
+report.warnings = st.warnings;
+% an entity of a kind-defined type with no kind statement: a warning, never
+% a refusal ([kind-defining statements])
+report.kind_statements = kindStatements(st);
 end
 
 % ======================================================================
@@ -390,7 +460,111 @@ r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
     'changed', struct('path', {}, 'old', {}, 'new', {}), ...
-    'dependents', {{}}, 'extra', {{}}, 'fields', [], 'unit', '', 'unitLocal', '', 'placedBy', '');
+    'dependents', {{}}, 'extra', {{}}, 'fields', [], 'unit', '', 'unitLocal', '', 'placedBy', '', ...
+    'fillValue', '');
+end
+
+function st = heldElsewhere(st)
+% the entity rows the call creates or gives a new version whose
+% local_identifier an entity of another session that stands alone already
+% holds ([a session may stand alone], Jess Haley, 2026-12-27: "the writer
+% warns when a local identifier it writes already exists in another
+% dataset-less session"); the denominator first
+rows = struct('part', {}, 'row', {}, 'label', {}, 'local_identifier', {}, 'id', {}, ...
+    'holders', {}, 'sentence', {});
+H = struct('measured', false, 'inspected', 0, 'count', 0, 'rows', rows);
+st.warnings = emptyWarnings();
+if ~isfield(st.ctx, 'standaloneHolders') || isempty(st.ctx.standaloneHolders)
+    st.heldElsewhere = H;
+    return;
+end
+H.measured = true;
+for i = 1:numel(st.R)
+    r = st.R(i);
+    if r.refused || ~isEntity(st, i) || isempty(r.local) ...
+            || ~any(strcmp(r.outcome, {'create', 'new version'}))
+        continue;
+    end
+    H.inspected = H.inspected + 1;
+    h = st.ctx.standaloneHolders(r.local);
+    if isempty(h), continue; end
+    h = h(~strcmp({h.id}, r.id));
+    if isempty(h), continue; end
+    names = arrayfun(@(x) sessionName(x), h, 'UniformOutput', false);
+    sentence = sprintf(['The local identifier "%s" is already held in %d other session(s) ' ...
+        'that belong to no dataset (%s). If it is the same thing, sessions that share it ' ...
+        'belong in one dataset; sessions already written apart are linked by sameAs, ' ...
+        'which changes no id.'], r.local, numel(unique({h.session})), strjoin(unique(names, 'stable'), '; '));
+    H.rows(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', r.label, ...
+        'local_identifier', r.local, 'id', r.id, 'holders', h, 'sentence', sentence);
+    st.warnings = [st.warnings, standaloneWarnings(st, i, h)];
+end
+H.count = numel(H.rows);
+st.heldElsewhere = H;
+end
+
+function w = emptyWarnings()
+% REPORT.warnings with no entry, every field present (writer spec 7.2)
+w = struct('part', {}, 'row', {}, 'sheet', {}, 'code', {}, 'sentence', {}, 'names', {});
+end
+
+function w = standaloneWarnings(st, i, h)
+% the report's `warnings` entries for row I, whose local_identifier the
+% holders H (CTX.standaloneHolders, the row's own entity left out) hold: one
+% per other session standing alone (writer spec section 4: "for each one
+% found, adds an entry to the report's `warnings` (section 7.2) naming the
+% identifier and both sessions"). A warning refuses nothing.
+w = emptyWarnings();
+r = st.R(i);
+[sid, slocal] = rowSession(st, i);
+here = sid;
+if ~isempty(slocal)
+    here = sprintf('%s (%s)', slocal, sid);
+end
+others = unique({h.session}, 'stable');
+for k = 1:numel(others)
+    at = strcmp({h.session}, others{k});
+    hk = h(at);
+    olocal = '';
+    if isfield(hk, 'local_identifier') && ~isempty(hk(1).local_identifier)
+        olocal = char(hk(1).local_identifier);
+    end
+    there = sessionName(hk(1));
+    sentence = sprintf(['The local identifier "%s" written in %s is already held in session %s, ' ...
+        'which belongs to no dataset. The row is written all the same, and the two stay two ' ...
+        'entities. If they are one thing, sessions that share it belong in one dataset; ' ...
+        'sessions already written apart are joined by sameAs, which changes no id.'], ...
+        r.local, here, there);
+    names = struct('local_identifier', r.local, 'id', r.id, ...
+        'session', sid, 'session_local_identifier', slocal, ...
+        'other_session', char(others{k}), 'other_session_local_identifier', olocal, ...
+        'other_ids', {reshape(cellfun(@char, {hk.id}, 'UniformOutput', false), 1, [])});
+    w(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'sheet', 'main', ...
+        'code', 'local identifier in another dataset-less session', ...
+        'sentence', sentence, 'names', names); %#ok<AGROW>
+end
+end
+
+function [sid, local] = rowSession(st, i)
+% the session row I writes into, and its local_identifier: the one its
+% `session` column names (a session-keyed entity), else the call's scope
+% (CTX.scopeId), whose local_identifier is not looked up ('')
+sid = char(st.R(i).scope);
+local = '';
+if needsSession(st, i) && isKey(st.R(i).vals, 'session')
+    v = st.R(i).vals('session');
+    if ischar(v) || (isstring(v) && isscalar(v))
+        local = strtrim(char(v));
+    end
+end
+end
+
+function n = sessionName(h)
+% a holder's session, by its local_identifier when known, else its id
+n = char(h.session);
+if isfield(h, 'local_identifier') && ~isempty(h.local_identifier)
+    n = sprintf('%s (%s)', char(h.local_identifier), char(h.session));
+end
 end
 
 function st = planInDependencyOrder(st, rows)
@@ -598,6 +772,7 @@ for r = 1:n
     st.R(i).basedOn = 0;
     st.R(i).outcome = '';
     st.R(i).edges = cell(0, 3);
+    st.R(i).fillValue = '';
     for c = 1:numel(main.columns)
         col = colRecord(spec.main, main.columns{c});
         if isempty(col)
@@ -633,6 +808,10 @@ for r = 1:n
                 st.R(i).format = v;
             case '@data'
                 st.R(i).data = v;
+            case '@fill_value'
+                % the @data body's fill value (ndi.v2.writer.kindSpec),
+                % checked against the array's type in dataValue
+                st.R(i).fillValue = v;
             case 'id'
                 st.R(i).givenId = v;
             otherwise
@@ -921,6 +1100,14 @@ if ~isempty(st.R(i).data)
     if st.R(i).refused
         return;
     end
+elseif ~isempty(st.R(i).fillValue)
+    % a fill value is what a missing chunk of the @data array's
+    % sampled_body holds (did-schema sampled_body.json `fill_value`): a row
+    % with no array has no such body
+    st = refuse(st, i, 'main', '@fill_value', st.R(i).fillValue, 'fill value without data', ...
+        ['@fill_value is the fill value of the sampled_body an @data array writes, and this ' ...
+         'row gives no @data: give the array as @data, or leave @fill_value blank.']);
+    return;
 end
 st.R(i).fields = fields;
 if strcmp(spec.kind, 'statement')
@@ -1642,7 +1829,13 @@ function [fields, st] = deriveStatistics(st, i, spec, fields)
 % the unit's own canonical unit; a source_numeric with no unit is a
 % unitless statistic (numeric is the number as written); an entry that
 % gives only numeric (and its unit) is kept. An entry giving numeric and
-% source_numeric must agree. A unit that does not convert is refused.
+% source_numeric must agree. A unit that does not convert is refused, and
+% so is a unit that converts with an offset (kelvin, degree Fahrenheit:
+% did2.convert.toCanonical's 'offsetStatistic' refusal, VH-Lab/DID-matlab#779),
+% unless the entry gives its numeric in the canonical unit too: a spread
+% takes the factor alone, a level the offset too, and an entry does not say
+% which. The value itself (a mean, the cell's `aggregate`) converts with
+% its offset as any value does (deriveCanonical).
 %
 % A list entry inside the value cell may carry its own `statistics` too: a
 % fit coefficient's ([a value carries its statistics]: "Fit coefficients
@@ -1745,6 +1938,29 @@ for k = 1:numel(entries)
                 st = refuse(st, i, sheet, 'source_unit', termText(e.source_unit), 'no conversion', ...
                     sprintf(['%sStatistic %d: no conversion for its source_unit %s: %s. Give numeric ' ...
                     'with its unit directly.'], where, k, termText(e.source_unit), c.reason));
+                return;
+            end
+            if ~isempty(c.factor) && isfield(c, 'offset') && ~isempty(c.offset) && c.offset ~= 0
+                % a unit with an offset (kelvin, degree Fahrenheit), as
+                % did2.convert.toCanonical's 'Statistics' refuses it
+                % (did2:convert:toCanonical:offsetStatistic): a spread (a
+                % standard deviation, a standard error) converts with the
+                % factor alone, a level (a confidence limit) with the
+                % offset too, and the entry does not say which. Nothing is
+                % guessed: ctx.toCanonical applied the offset, so its number
+                % is not used
+                if hasLeaf(e, 'numeric')
+                    % the numeric (and unit) given are kept, as for a unit
+                    % with no conversion
+                    out = keepEntry(out, e);
+                    continue;
+                end
+                st = refuse(st, i, sheet, 'source_unit', termText(e.source_unit), 'offset statistic', ...
+                    sprintf(['%sStatistic %d: its source_unit %s converts with an offset (%g), and a ' ...
+                    'statistic does not say whether it is a spread (factor only: a standard deviation, ' ...
+                    'a standard error) or a level (factor and offset: a confidence limit). Give numeric ' ...
+                    'with its unit in the canonical unit (did2:convert:toCanonical:offsetStatistic).'], ...
+                    where, k, termText(e.source_unit), c.offset));
                 return;
             end
             if isstruct(c.source_unit) && ~isempty(c.source_unit)
@@ -2850,6 +3066,16 @@ if ~isempty(why)
     st = refuse(st, i, 'main', '@data', '', 'bad data', why);
     return;
 end
+if ~isempty(st.R(i).fillValue)
+    % one value of the array's type, as sampled_body.json declares
+    % `fill_value`: "a literal read according to the owner's `data_type`"
+    [lit, why] = ndi.v2.writer.fillLiteral(st.R(i).fillValue, d.data_type);
+    if ~isempty(why)
+        st = refuse(st, i, 'main', '@fill_value', st.R(i).fillValue, 'bad fill value', why);
+        return;
+    end
+    st.R(i).fillValue = lit;
+end
 if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fields.(spec.valueCell))
     st = refuse(st, i, 'main', spec.valueCell, fields.(spec.valueCell), 'value and data', sprintf( ...
         ['This row gives its value inline (%s) and as an array (@data). A value in a data ' ...
@@ -3307,8 +3533,15 @@ for k = 1:numel(plans)
     if nd > 1
         datumOrder = 'F';   % MATLAB's column-major layout, as written
     end
+    % Builder's choice: the fill value is written on the full-resolution
+    % body only; a pyramid level is computed from the full array, and a
+    % reduction of the fill value is not the fill value
+    fillValue = '';
+    if ~pl.redundant
+        fillValue = st.R(i).fillValue;
+    end
     opt = struct('class', 'sampled_body', 'owner', body.id, 'file', file, ...
-        'uid', st.ctx.fileUid(file), 'format', binaryFormat(), ...
+        'uid', st.ctx.fileUid(file), 'format', binaryFormat(), 'fillValue', fillValue, ...
         'dimensions', {pl.dimensions}, 'covariates', {pl.covariates}, ...
         'conditions', {pl.conditions}, 'redundant', pl.redundant, 'notes', pl.notes, ...
         'datumOrder', datumOrder, 'byteOrder', byteOrder, 'envelopeAxis', [], ...
@@ -4030,6 +4263,106 @@ for p = 1:numel(st.parts)
     L.count = L.count + m;
 end
 st.left = L;
+end
+
+function K = kindStatements(st)
+% REPORT.kind_statements (see the help): the entity rows the call creates or
+% versions whose type a kind row names, and which of them has no kind
+% statement in the call or in the store
+K = struct('measured', false, 'why', '', 'kinds', 0, 'inspected', 0, 'kind_defined', 0, ...
+    'count', 0, 'flag', 'none', ...
+    'entities', struct('part', {}, 'row', {}, 'label', {}, 'id', {}, 'entity_type', {}, 'variable', {}));
+if ~isfield(st.ctx, 'kindDefining') || isempty(st.ctx.kindDefining)
+    K.why = 'the context gives no kind-defining rows (CTX.kindDefining)';
+    return;
+end
+kd = st.ctx.kindDefining;
+K.flag = kd.flag;
+K.kinds = numel(kd.kinds);
+if isempty(kd.kinds)
+    K.why = sprintf(['the binding registry flags no kind_defining (or subject_defining) ' ...
+        'row that names an entity type (%d rows read, %d flagged)'], kd.rows_read, kd.flagged);
+    return;
+end
+if strcmp(st.opts.Mode, 'retract')
+    K.why = 'a retraction writes no entity';
+    return;
+end
+K.measured = true;
+kindTypes = cellfun(@(x) lower(strtrim(x)), {kd.kinds.entity_type}, 'UniformOutput', false);
+for i = 1:numel(st.R)
+    r = st.R(i);
+    spec = st.parts(r.part).spec;
+    if ~strcmp(spec.kind, 'entity') || r.refused || ~any(strcmp(r.outcome, {'create', 'new version'}))
+        continue;
+    end
+    K.inspected = K.inspected + 1;
+    t = r.typeNode;
+    et = fieldOf(r.body, 'entity_type');
+    if isstruct(et) && isfield(et, 'node') && ~isempty(et.node)
+        t = char(et.node);
+    end
+    at = find(strcmp(kindTypes, lower(strtrim(t))));
+    if isempty(at)
+        continue;
+    end
+    K.kind_defined = K.kind_defined + 1;
+    for a = at
+        v = kd.kinds(a).variable;
+        if hasKindStatement(st, r.id, v)
+            continue;
+        end
+        K.count = K.count + 1;
+        % the entity is named by its local_identifier (the row's key, as
+        % stored_not_in_input names a stored one); the row's @row label (by
+        % default its number, already in `row`) only when it has none
+        lab = r.local;
+        if isempty(lab)
+            lab = labelOf(r.body);
+        end
+        if isempty(lab)
+            lab = r.label;
+        end
+        K.entities(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', lab, ...
+            'id', r.id, 'entity_type', t, 'variable', v); %#ok<AGROW>
+    end
+end
+end
+
+function tf = hasKindStatement(st, id, v)
+% a current assertion about ID whose variable is V: a row of the call that
+% is not refused or retracted, or a stored one that is not retracted
+tf = false;
+for i = 1:numel(st.R)
+    r = st.R(i);
+    if ~strcmp(st.parts(r.part).spec.kind, 'statement') || r.refused || isempty(r.body) ...
+            || any(strcmp(r.outcome, {'refused', 'retract'}))
+        continue;
+    end
+    if isKindAssertion(r.body, id, v)
+        tf = true;
+        return;
+    end
+end
+if isempty(id)
+    return;
+end
+cands = st.ctx.candidates('statement', id);
+if isstruct(cands)
+    cands = num2cell(cands);
+end
+for k = 1:numel(cands)
+    b = cands{k};
+    if ~isRetractedBody(b) && isKindAssertion(b, id, v)
+        tf = true;
+        return;
+    end
+end
+end
+
+function tf = isKindAssertion(b, id, v)
+tf = any(strcmp(bodyChain(b), 'assertion')) && strcmp(edgeTarget(b, 'entity_id'), id) ...
+    && strcmpi(termKey(fieldOf(b, 'variable')), strtrim(char(v.node)));
 end
 
 function ids = callIds(st)

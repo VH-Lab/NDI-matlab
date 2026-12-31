@@ -139,9 +139,87 @@ classdef TestWriterImportPipeline < matlab.unittest.TestCase
             testCase.verifyEqual(r.steps(2).labels, {'entities/recording epoch'});
             testCase.verifyEqual(sum([r.folder.tables.rows]), 5, 'every row of the folder, counted');
         end
+
+        function testWiringRowsWriteOneGroupPerRigSetup(testCase)
+            % VH-Lab/NDI-matlab#1536: the wiring rows are planned after the
+            % epochs, as one rig setup group (made with its first epoch:
+            % [a rig setup's group starts with its first epoch]), its
+            % memberships and the wiring timed by it ([one epoch group per
+            % rig setup])
+            db = testCase.openDb();
+            p = testCase.rigParts({'t00001', 't00002'});
+            w = wiringSheet({'ctx_1', 'intan1:ai1-4', 'mouse_0001', 'all', 'day_1'});
+            r = ndi.v2.writer.runSession(db, p, 'Wiring', w, 'By', 'tester');
+            testCase.assertTrue(r.committed, 'the import commits');
+            testCase.verifyEqual(r.steps(3).status, 'committed');
+            testCase.verifyEqual(r.steps(3).labels, {'wiring/rig setups', 'wiring/rig setup members', ...
+                'wiring/connected to'});
+            testCase.verifyEqual([r.wiring.rows r.wiring.groups r.wiring.members r.wiring.wirings], [1 1 2 1]);
+            testCase.verifyEqual(r.steps(3).report.outcomes.create, 4, 'a group, two members, a wiring');
+            log = db.commits();
+            testCase.verifyEqual(log(end).call, 'ndi.v2.writer.runSession: rows naming epochs');
+            % the same rows again are found: nothing new
+            r = ndi.v2.writer.runSession(db, p, 'Wiring', w, 'By', 'tester');
+            testCase.verifyEqual(r.steps(3).report.outcomes.unchanged, 4, 'a re-run finds every row');
+            % a new epoch of the same setup adds one `member of`
+            p = testCase.rigParts({'t00001', 't00002', 't00003'});
+            r = ndi.v2.writer.runSession(db, p, 'Wiring', w, 'By', 'tester');
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(r.steps(3).report.outcomes.create, 1, 'the new epoch''s membership only');
+            testCase.verifyEqual(r.steps(3).report.outcomes.unchanged, 4);
+        end
+
+        function testAWiringNamingAnEpochNotThereIsRefused(testCase)
+            db = testCase.openDb();
+            p = testCase.rigParts({'t00001'});
+            w = wiringSheet({'ctx_1', 'intan1:ai1-4', '', 't00009', 'day_1'});
+            r = ndi.v2.writer.runSession(db, p, 'Wiring', w, 'By', 'tester');
+            testCase.verifyFalse(r.committed);
+            testCase.verifyEqual(r.stopped_at, 'rows naming epochs');
+            testCase.verifyNumElements(db.commits(), 2, 'nothing of the refused step is written');
+            % a malformed wiring row stops the import at the same step
+            w = wiringSheet({'ctx_1', 'intan1:dep1', '', 't00001', 'day_1'});
+            r = ndi.v2.writer.runSession(db, p, 'Wiring', w, 'By', 'tester');
+            testCase.verifyEqual(r.stopped_at, 'rows naming epochs');
+            testCase.verifyEqual(r.steps(3).report.refusals(1).code, 'wrong type');
+        end
+
+        function testWiringRowsRunFromATemplateFolder(testCase)
+            db = testCase.openDb();
+            folder = fullfile(tempname, 'session_1');
+            mkdir(folder);
+            testCase.addTeardown(@() rmdir(fileparts(folder), 's'));
+            p = testCase.rigParts({'t00001', 't00002'});
+            items = arrayfun(@(q) struct('spec', q.spec, 'rows', q.rows), p, 'UniformOutput', false);
+            ndi.v2.writer.writeFolder(folder, items, 'Wiring', wiringSheet({ ...
+                'ctx_1', 'intan1:ai1-4', '', 't00001', 'day_1'; ...
+                'ctx_1', 'intan1:ai1-4', '', 't00002', 'day_1'}));
+            r = ndi.v2.writer.runSession(db, folder, 'By', 'tester');
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(r.wiring.groups, 1, 'one setup in two epochs is one group');
+            testCase.verifyEqual(r.steps(3).rows, 2, 'the wiring rows are the step''s denominator');
+            testCase.verifyTrue(any(strcmp({r.steps(3).report.inputs.name}, 'wiring.csv')), ...
+                'the step''s commit lists wiring.csv among its inputs');
+            testCase.verifyError(@() ndi.v2.writer.runSession(db, folder, 'Wiring', ...
+                wiringSheet({'ctx_1', 'intan1:ai1', '', 't00001', 'day_1'})), 'ndi:v2:writer:twoWirings');
+        end
     end
 
     methods
+        function p = rigParts(~, epochs)
+            % a session and a mouse, the rig and a probe (device entities
+            % of the session), and the epochs EPOCHS from a table
+            p = [part('sessions', ndi.v2.writer.kindSpec('entity', 'Session'), ...
+                    sheet('main', {'local_identifier', 'name'}, {'day_1', 'Day 1'})), ...
+                 part('mice', ndi.v2.writer.kindSpec('entity', 'organism'), ...
+                    sheet('main', {'local_identifier'}, {'mouse_0001'})), ...
+                 part('devices', ndi.v2.writer.kindSpec('entity', 'device'), ...
+                    sheet('main', {'local_identifier', 'session'}, {'intan1', 'day_1'; 'ctx_1', 'day_1'})), ...
+                 part('epochs', ndi.v2.writer.kindSpec('entity', 'recording epoch'), ...
+                    sheet('main', {'local_identifier', 'session'}, ...
+                    [reshape(epochs, [], 1), repmat({'day_1'}, numel(epochs), 1)]))];
+        end
+
         function db = openDb(testCase)
             testCase.assumeTrue(~isempty(which('mksqlite')), 'mksqlite is not on the path');
             testCase.assumeTrue(ismember('commits', methods('did2.database.sqlitedb')), ...
@@ -173,6 +251,11 @@ function r = syncEpochs(where, session, epochPart, calls) %#ok<INUSD>
 % without a preview, as [epoch sync commits without a preview] allows
 calls('n') = calls('n') + 1;
 r = ndi.v2.writer.run(where, epochPart, 'By', 'tester', 'Call', 'epoch sync (test)');
+end
+
+function w = wiringSheet(cells)
+w = struct('name', 'wiring', 'columns', {{'probe', 'channels', 'subject', 'epoch', 'session'}}, ...
+    'cells', {cells});
 end
 
 function s = sheet(name, cols, cells)
