@@ -882,6 +882,92 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyEqual(r.outcomes.unchanged, 2, 'each is found again by its key');
             testCase.verifyEqual({r.per_row.id}, ids);
         end
+
+        function testDataGivenAsFilesIsOneSharedChunkedBody(testCase)
+            % ndi.v2.writer.sampledData 'Files' (VH-Lab/NDI-matlab#1270, the
+            % native v2 ingest): bytes written before the call are the
+            % members of one sampled_body, in order; a Share makes it one
+            % body whoever gives it, its owner_id repeating ([ingest
+            % observation per probe]); a Key writes the standalone value it
+            % keys to, with that value's own body ([uneven time is a keyed
+            % time value])
+            db = testCase.Db;
+            ndi.entity.create(db, struct('local_identifier', {'mouse_0001', 'mouse_0002'}), ...
+                'Type', 'organism');
+            d = tempname;
+            mkdir(d);
+            testCase.addTeardown(@() rmdir(d, 's'));
+            f = {fullfile(d, 'member0'), fullfile(d, 'member1'), fullfile(d, 'key0')};
+            writeBytes(f{1}, 'abc');
+            writeBytes(f{2}, 'def');
+            fid = fopen(f{3}, 'w', 'ieee-le');
+            fwrite(fid, [0; 0.5; 1; 2; 4; 8], 'double');
+            fclose(fid);
+            time = struct('node', 'om:Time', 'name', 'time');
+            key = ndi.v2.writer.sampledData([], did2.build.dimension(time, 6), 'Files', f(3), ...
+                'ByteOrder', 'little', 'DataType', 'float64', 'Share', 'the shared key');
+            body = ndi.v2.writer.sampledData([], did2.build.dimension(time, 6, 'Chunk', 3), ...
+                'Files', f(1:2), 'Covariates', did2.build.covariate(time, 0, 'Key', 0), ...
+                'DataType', 'uint8', 'Share', 'the shared body', 'Key', key);
+            opts = {'Direction', 'assertion', 'ValueKind', 'term'};
+            rows = struct('entity', {'mouse_0001', 'mouse_0002'}, ...
+                'variable', struct('name', 'Species'), 'at_data', {body, body});
+            r = ndi.statement.create(db, rows, opts{:}, 'By', 'tester');
+            testCase.assertEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            sids = {r.per_row.id};
+            testCase.verifyNumElements(sids, 2);
+            docs = unique([r.per_row.documents]);
+            bodies = {};
+            values = {};
+            for k = 1:numel(docs)
+                c = db.get(docs{k}).toStruct().document_class.class_name;
+                if strcmp(c, 'sampled_body'); bodies{end+1} = docs{k}; end %#ok<AGROW>
+                if strcmp(c, 'time'); values{end+1} = docs{k}; end %#ok<AGROW>
+            end
+            testCase.verifyNumElements(bodies, 2, 'the shared body and the key''s body');
+            testCase.assertNumElements(values, 1, 'one keyed time value');
+            shared = {};
+            for k = 1:numel(bodies)
+                b = db.get(bodies{k}).toStruct();
+                dep = b.depends_on;
+                if iscell(dep), dep = [dep{:}]; end
+                own = {dep(strcmp({dep.name}, 'owner_id')).document_id};
+                if numel(own) == 2
+                    shared = b;
+                    testCase.verifyEqual(sort(own), sort(sids), 'both statements own it');
+                    testCase.verifyEqual({dep(strcmp({dep.name}, 'key_id')).document_id}, values);
+                    testCase.verifyEqual(readBytes(db.filePath(bodies{k}, 'body_data_0')), 'abc');
+                    testCase.verifyEqual(readBytes(db.filePath(bodies{k}, 'body_data_1')), 'def');
+                else
+                    testCase.verifyEqual(own, values, 'the key''s body is the value''s');
+                    fid = fopen(db.filePath(bodies{k}, 'body_data_0'), 'r', 'ieee-le');
+                    x = fread(fid, Inf, 'double');
+                    fclose(fid);
+                    testCase.verifyEqual(x, [0; 0.5; 1; 2; 4; 8]);
+                end
+            end
+            testCase.verifyNotEmpty(shared, 'no body has both owners');
+            testCase.verifyTrue(logical(db.get(values{1}).get('external')));
+            testCase.verifyEqual(char(db.get(values{1}).get('data_type')), 'float64');
+            testCase.verifyEqual(char(db.get(sids{1}).get('data_type')), 'uint8');
+            testCase.verifyFalse(isfile(f{1}), 'the commit moves the files in');
+        end
+
+        function testDataFilesAndAnArrayAreNotTakenWithFile(testCase)
+            % files-form @data goes with @location only (a recording keeps its
+            % source files by location); an array of values is the value itself
+            db = testCase.Db;
+            ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            time = struct('node', 'om:Time', 'name', 'time');
+            row = struct('entity', 'mouse_0001', 'variable', struct('name', 'Species'), ...
+                'at_data', {{ndi.v2.writer.sampledData((1:3)', did2.build.dimension(time, 3)), ...
+                             ndi.v2.writer.sampledData((1:3)', did2.build.dimension(time, 3))}});
+            r = ndi.statement.create(db, row, 'Direction', 'assertion', 'ValueKind', 'term');
+            testCase.verifyFalse(r.committed);
+            testCase.assertNotEmpty(r.refusals);
+            testCase.verifyEqual(r.refusals(1).code, 'bad data', 'two arrays of values');
+        end
     end
 end
 

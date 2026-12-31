@@ -710,6 +710,21 @@ classdef element < ndi.ido & ndi.epoch.epochset & ndi.documentservice & matlab.m
             % When the document is created, it is automatically added to the session.
             %
             ndi_document_obj = ndi_element_obj.load_element_doc();
+            if isempty(ndi_document_obj) && isa(ndi_element_obj, 'ndi.probe') ...
+                    && isempty(ndi_element_obj.underlying_element) ...
+                    && ismethod(ndi_element_obj.session, 'writesV2') ...
+                    && ndi_element_obj.session.writesV2()
+                % a new probe of a v2 session is written in its final v2
+                % shape, a device entity, never a v1 `element` ([ingest
+                % writes v2 directly], Jess Haley, 2026-11-17; [the makers
+                % are row builders], 2026-12-31; VH-Lab/NDI-matlab#1264).
+                % [] for a type with no device kind: carried as v1 below,
+                % as migration carries it
+                ndi_document_obj = ndi.v2.writer.probeDocument(ndi_element_obj);
+                if ~isempty(ndi_document_obj)
+                    return;
+                end
+            end
             if isempty(ndi_document_obj)
                 ndi_document_obj = ndi.document('element',...
                     'element.ndi_element_class', class(ndi_element_obj), ...
