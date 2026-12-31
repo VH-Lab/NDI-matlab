@@ -104,6 +104,61 @@ classdef TestWriterStandaloneSession < matlab.unittest.TestCase
             testCase.verifyEqual(r.held_elsewhere.count, 0);
         end
 
+        function testTheWarningIsAnEntryOfTheReportsWarnings(testCase)
+            % writer spec 7.2: a `warnings` entry, with a code, a sentence
+            % and what it names (the identifier and both sessions)
+            testCase.Ctx.standaloneHolders = @(local) holders(local, 'plate_1');
+            [r, w] = testCase.plan(testCase.sessionParts('day_2', {'plate_1', 'plate_2'}));
+            testCase.assertEmpty(r.refusals, 'a warning, never a refusal');
+            testCase.verifyNotEmpty(w.adds, 'the rows are still written');
+            testCase.assertTrue(isfield(r, 'warnings'), 'the report has a warnings list');
+            testCase.verifyEqual(r.held_elsewhere.inspected, 3, 'the denominator: day_2, plate_1 and plate_2');
+            testCase.assertNumElements(r.warnings, 1, 'one other session holds plate_1');
+            x = r.warnings(1);
+            testCase.verifyEqual(x.code, 'local identifier in another dataset-less session');
+            testCase.verifyEqual(x.part, r.held_elsewhere.rows(1).part);
+            testCase.verifyEqual(x.row, r.held_elsewhere.rows(1).row);
+            testCase.verifyEqual(x.sheet, 'main');
+            testCase.verifyEqual(x.names.local_identifier, 'plate_1');
+            testCase.verifyEqual(x.names.id, r.held_elsewhere.rows(1).id);
+            testCase.verifyEqual(x.names.session, sessionIdOf(r, 'sessions'), 'the row''s own session');
+            testCase.verifyEqual(x.names.session_local_identifier, 'day_2');
+            testCase.verifyEqual(x.names.other_session, otherSession());
+            testCase.verifyEqual(x.names.other_session_local_identifier, 'day_1');
+            testCase.verifyEqual(x.names.other_ids, {'cccccccccccccccc_plate000000001'});
+            testCase.verifyNotEqual(x.names.id, x.names.other_ids{1}, 'two entities: no id changes');
+            testCase.verifySubstring(x.sentence, 'plate_1');
+            testCase.verifySubstring(x.sentence, 'day_1');
+            testCase.verifySubstring(x.sentence, 'day_2');
+            testCase.verifySubstring(x.sentence, 'sameAs');
+        end
+
+        function testEachOtherLoneSessionIsItsOwnWarning(testCase)
+            % "for each one found, adds an entry" (writer spec section 4)
+            testCase.Ctx.standaloneHolders = @(local) twoHolders(local, 'plate_1');
+            r = testCase.plan(testCase.sessionParts('day_3', {'plate_1'}));
+            testCase.assertEmpty(r.refusals);
+            testCase.verifyEqual(r.held_elsewhere.count, 1, 'one row is held elsewhere');
+            testCase.assertNumElements(r.warnings, 2, 'held in two other sessions: two entries');
+            testCase.verifyEqual(sort({r.warnings.code}), ...
+                repmat({'local identifier in another dataset-less session'}, 1, 2));
+            others = arrayfun(@(x) x.names.other_session, r.warnings, 'UniformOutput', false);
+            testCase.verifyEqual(sort(others), sort({otherSession(), thirdSession()}));
+            locals = arrayfun(@(x) x.names.other_session_local_identifier, r.warnings, 'UniformOutput', false);
+            testCase.verifyEqual(sort(locals), {'day_1', 'day_2'});
+        end
+
+        function testNoHolderNoWarning(testCase)
+            r = testCase.plan(testCase.sessionParts('day_1', {'plate_1'}));
+            testCase.assertEmpty(r.refusals);
+            testCase.verifyTrue(r.held_elsewhere.measured);
+            testCase.verifyGreaterThan(r.held_elsewhere.inspected, 0, 'the denominator');
+            testCase.assertTrue(isfield(r, 'warnings'));
+            testCase.verifyEmpty(r.warnings);
+            testCase.verifyTrue(all(isfield(r.warnings, {'part', 'row', 'sheet', 'code', 'sentence', 'names'})), ...
+                'an empty list still has every field');
+        end
+
         function testWithoutTheLookupItIsNotMeasured(testCase)
             testCase.Ctx = rmfield(testCase.Ctx, 'standaloneHolders');
             r = testCase.plan(testCase.sessionParts('day_1', {'plate_1'}));
@@ -132,6 +187,26 @@ end
 
 function s = otherSession()
 s = 'bbbbbbbbbbbbbbbb_session00000001';
+end
+
+function s = thirdSession()
+s = 'dddddddddddddddd_session00000002';
+end
+
+function id = sessionIdOf(r, part)
+% the id of the one row of PART in the report's per_row
+at = strcmp({r.per_row.part}, part);
+id = r.per_row(find(at, 1)).id;
+end
+
+function h = twoHolders(local, held)
+% the stand-in lookup: LOCAL is held in the lone sessions day_1 and day_2
+% when it is HELD
+h = noHolders();
+if strcmp(local, held)
+    h = struct('id', {'cccccccccccccccc_plate000000001', 'eeeeeeeeeeeeeeee_plate000000002'}, ...
+        'session', {otherSession(), thirdSession()}, 'local_identifier', {'day_1', 'day_2'});
+end
 end
 
 function h = noHolders(~)
