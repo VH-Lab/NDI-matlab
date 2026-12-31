@@ -53,7 +53,19 @@ function [P, out] = densityRows(dataParentDir, sessions, S, built, options)
 %                      '@time:<label>' until ndi.setup.conv.haley.nameTimes
 %                      gives it the id. A time densityDocuments does not
 %                      make (an estimate's plate window, from stages 9 and
-%                      11) is named by the id BUILT gives.
+%                      11) is named by the id BUILT gives. One key, one
+%                      time: a time with the same cells as a row of 'Times'
+%                      (the time rows made before it in the same writer
+%                      call: stage 6's and 8's) is not made again, and the
+%                      statements name that row (counts.density_times_shared
+%                      counts them), as ndi.setup.conv.haley.observationRows
+%                      does for stage 9; two rows of one call with the same
+%                      key would be refused as duplicates.
+%     seeding dose     an estimate's input, the patch's seeding dose
+%                      (stage 8): by the id BUILT gives
+%                      (manipulations.seedIds); with 'SeedRows' (stage 8 in
+%                      the same writer call), '@row:<the dose row's label>'
+%                      until nameCalculations gives it the id.
 %   Every calculation row gives its time (time_reference_id), so the
 %   writer keeps it ([a calculation's time is its data's extent],
 %   VH-Lab/NDI-matlab#1551: a calculation row that gives its time keeps it;
@@ -86,12 +98,21 @@ function [P, out] = densityRows(dataParentDir, sessions, S, built, options)
 %   'SoftwareId', 'InterpreterId', 'OperatingSystemId' (the run environment,
 %   stage 2's documents, named by id; densityDocuments builds nothing
 %   without 'OperatingSystemId'), 'FitsFile', 'Corrections'.
+%   Options writerRows gives when stages 6 and 8 are in the same call:
+%     'Times'      the time parts made before stage 12 (each `label`,
+%                  `part`, as writerRows keeps them; default none)
+%     'SeedRows'   containers.Map, a patch's local_identifier -> the label
+%                  of its seeding dose's stage 8 row (writerRows
+%                  OUT.seedRows; default none). Builder's choice: given, it
+%                  replaces BUILT's manipulations.seedIds, since the doses
+%                  of this call are the ones the rows write.
 %
 %   P: entities, relations, statements, time_references, each a struct
 %   array of parts (`label`, `part`: `spec`, `rows`, `sheets`), as
 %   writerRows keeps them. OUT: counts (density_groups, density_members,
 %   density_fits, density_estimates, density_relative_density,
-%   density_times, waiting_density), skipped (densityDocuments' skips, with
+%   density_times: new time rows; density_times_shared: times that are a
+%   row of 'Times'; waiting_density), skipped (densityDocuments' skips, with
 %   their reasons), waiting, waitingIds, waitingReasons, checks
 %   (densityDocuments' checks), documents (the documents densityDocuments
 %   built, the current path's stage 12).
@@ -110,11 +131,13 @@ arguments
     options.OperatingSystemId (1,:) char = ''
     options.FitsFile (1,:) char = ''
     options.Corrections = struct([])
+    options.Times = struct('label', {}, 'part', {})
+    options.SeedRows = containers.Map()
 end
 
 out = struct('counts', struct('density_groups', 0, 'density_members', 0, 'density_fits', 0, ...
     'density_estimates', 0, 'density_relative_density', 0, 'density_times', 0, ...
-    'waiting_density', 0), 'skipped', {{}}, 'waiting', {{}}, 'waitingIds', {{}}, ...
+    'density_times_shared', 0, 'waiting_density', 0), 'skipped', {{}}, 'waiting', {{}}, 'waitingIds', {{}}, ...
     'waitingReasons', {{}}, 'checks', struct(), 'documents', {{}});
 emptyParts = struct('label', {}, 'part', {});
 P = struct('entities', {emptyParts}, 'relations', {emptyParts}, 'statements', {emptyParts}, ...
@@ -123,6 +146,26 @@ P = struct('entities', {emptyParts}, 'relations', {emptyParts}, 'statements', {e
 dsid = options.DatasetSessionId;
 if isempty(dsid)
     dsid = did.ido.unique_id();
+end
+% a seeding dose of this call (stage 8, 'SeedRows'): a placeholder id in
+% BUILT's seedIds, named '@row:<its row's label>'
+rowRef = containers.Map();    % placeholder id -> a row of this call made before stage 12
+if options.SeedRows.Count > 0
+    for k = 1:numel(built)
+        if isempty(built{k}) || ~isfield(built{k}, 'subjectIds')
+            continue;
+        end
+        seeds = containers.Map();
+        names = built{k}.subjectIds.keys;
+        for j = 1:numel(names)
+            if isKey(options.SeedRows, names{j})
+                pid = did.ido.unique_id();
+                seeds(built{k}.subjectIds(names{j})) = pid;
+                rowRef(pid) = options.SeedRows(names{j});
+            end
+        end
+        built{k}.manipulations.seedIds = seeds;
+    end
 end
 de = ndi.setup.conv.haley.densityDocuments(dataParentDir, sessions, built, ...
     'DatasetSessionId', dsid, 'SoftwareId', options.SoftwareId, ...
@@ -420,7 +463,15 @@ P.time_references = collect(timeParts, order.times);
             label = timeOfKey(key);   % the same key: one time
             return;
         end
-        label = sprintf('stage 12 time %d', timeOfKey.Count + 1);
+        % one key, one time: a row made before stage 12 with the same cells
+        % is this time
+        label = earlierRow(cols, cellsOf);
+        if ~isempty(label)
+            timeOfKey(key) = label;
+            out.counts.density_times_shared = out.counts.density_times_shared + 1;
+            return;
+        end
+        label = sprintf('stage 12 time %d', out.counts.density_times + 1);
         setKey = strjoin(cols, ',');
         if ~isKey(timeParts, setKey)
             timeParts(setKey) = struct('label', sprintf('stage 12: times (%s)', setKey), ...
@@ -521,11 +572,40 @@ P.time_references = collect(timeParts, order.times);
             v = ['@time:' timeLabel(target)];
         elseif isKey(rowLabel, target)
             v = ['@row:' rowLabel(target)];
+        elseif isKey(rowRef, target)
+            v = ['@row:' rowRef(target)];
         elseif isKey(byId, target)
             error('ndi:setup:conv:haley:stage12Edge', ...
                 '%s: its %s names a stage 12 document that is not a row before it.', label, name);
         else
             v = target;
+        end
+    end
+
+    function label = earlierRow(cols, cellsOf)
+        % the label of the row of 'Times' whose given cells are COLS =
+        % CELLSOF exactly ('' when none)
+        label = '';
+        tWant = jsonencode(cellfun(@cellKey, cellsOf, 'UniformOutput', false));
+        for tk = 1:numel(options.Times)
+            tSheet = options.Times(tk).part.rows;
+            tAt = find(strcmp(tSheet.columns, '@row'), 1);
+            if isempty(tAt) || ~all(ismember(cols, tSheet.columns))
+                continue;
+            end
+            for ti = 1:size(tSheet.cells, 1)
+                tGiven = ~cellfun(@isBlankCell, tSheet.cells(ti, :));
+                tGiven(tAt) = false;
+                [tHave, tOrder] = sort(tSheet.columns(tGiven));
+                if ~isequal(tHave(:), cols(:))
+                    continue;
+                end
+                tTheirs = tSheet.cells(ti, tGiven);
+                if strcmp(jsonencode(cellfun(@cellKey, tTheirs(tOrder), 'UniformOutput', false)), tWant)
+                    label = char(tSheet.cells{ti, tAt});
+                    return;
+                end
+            end
         end
     end
 
@@ -605,6 +685,21 @@ P.time_references = collect(timeParts, order.times);
 end
 
 % ---------------------------------------------------------------------------
+
+function v = cellKey(v)
+% a time cell in one form for comparison: a logical as 'true' / 'false'
+% (as writerRows writes it), text as char
+if isstring(v)
+    v = char(v);
+elseif islogical(v) && isscalar(v)
+    if v, v = 'true'; else, v = 'false'; end
+end
+end
+
+function tf = isBlankCell(v)
+tf = isempty(v) || (isstring(v) && all(strlength(v) == 0)) || ...
+    (isnumeric(v) && isscalar(v) && isnan(v));
+end
 
 function w = whatOf(vk)
 % what a stage 12 statement is, by its value kind (densityDocuments: a fit is

@@ -150,7 +150,13 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  (pass ROWS through nameTimes, then nameCalculations). An
 %                  estimate along its encounters (a series value) or of NaN,
 %                  a group with members in several sessions, and what names
-%                  them, wait (OUT.waiting; counts.waiting_density)
+%                  them, wait (OUT.waiting; counts.waiting_density). With
+%                  stages 6 and 8 in the same call, one key is one time: a
+%                  stage 12 time with the same cells as a stage 6 or 8 time
+%                  row is not made again, and the stage 12 rows name that
+%                  row (counts.density_times_shared); and an estimate names
+%                  its patch's seeding dose by its stage 8 row
+%                  ('@row:<label>', OUT.seedRows), not by `Built`'s id
 %   What stage 2 and 3 build that the writer cannot take yet is listed in
 %   OUT.waiting, with the reason, and counted in counts.waiting_metadata
 %   (one per document not transcribed): a dataset-level instrument (a
@@ -216,6 +222,8 @@ function [rows, out] = writerRows(sessions, S, options)
 %   skipped (cellstr: a row not made, and why), waiting (cellstr: a row
 %   not made yet because a writer feature or a decision it needs is
 %   missing, and which),
+%   seedRows (containers.Map, with 'Manipulations': a patch's
+%   local_identifier -> the label of its seeding dose's stage 8 row),
 %   parts (an N x 2 cell: each part's label in a writer report, as
 %   ndi.v2.batch names it, and what it holds; the legend of the refusal
 %   report).
@@ -247,6 +255,8 @@ out = struct('counts', struct('sessions', 0, 'subjects', 0, 'participates_in', 0
     'instance_of', 0, 'term', 0, 'logical', 0, 'length', 0, 'member_of', 0, 'contained_in', 0, ...
     'timed', 0, 'time_references', 0, 'manipulations', 0, 'observations', 0), ...
     'skipped', {{}}, 'waiting', {{}}, 'parts', {cell(0, 2)});
+% stage 8: each patch's seeding dose row (local_identifier -> row label)
+out.seedRows = containers.Map();
 % stages 2 and 3 ('Metadata'): the dataset-level documents, the studies and
 % the sessions' included_in their study
 out.counts.metadata_entities = 0;
@@ -486,6 +496,15 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
                 'in RESULT.written).']);
         end
         a12 = namedArgs(rmfield(options.Density, {'DataParentDir', 'Built'}));
+        % one key, one time: stage 12 names a time row made before it in
+        % this call (stage 6's and 8's) when the cells are the same, and an
+        % estimate names its patch's seeding dose by its stage 8 row
+        if ~isfield(options.Density, 'Times')
+            a12 = [a12, {'Times', TR}];
+        end
+        if stage8 && ~isfield(options.Density, 'SeedRows')
+            a12 = [a12, {'SeedRows', out.seedRows}];
+        end
         [p12, o12] = ndi.setup.conv.haley.densityRows(options.Density.DataParentDir, sessions, S, ...
             options.Density.Built, a12{:});
         E = [E, p12.entities];
@@ -959,12 +978,21 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
         for d = find(isTime)
             timeRow(props{d}, sprintf('%s, stage 8 time %d', char(ses.local_identifier{1}), d));
         end
+        rowOf = containers.Map();   % placeholder id -> its statement row's label
         for d = find(~isTime)
-            statementRow(props{d});
+            rowOf(ndi.document.idOf(props{d})) = statementRow(props{d});
+        end
+        % each patch's seeding dose row (stage 12's estimates name it)
+        patches = built.seedIds.keys;
+        for d = 1:numel(patches)
+            dose = built.seedIds(patches{d});
+            if isKey(localOf, patches{d}) && isKey(rowOf, dose)
+                out.seedRows(localOf(patches{d})) = rowOf(dose);
+            end
         end
     end
 
-    function statementRow(q)
+    function label = statementRow(q)
         % one stage 8 statement, transcribed field by field and edge by edge
         cls = char(q.document_class.class_name);
         chain = ndi.v2.classChain(q);

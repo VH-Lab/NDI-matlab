@@ -560,14 +560,16 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             % writerRows 'Density'): the E. coli fits' groups and their
             % members, the fits, the estimates and their relative densities,
             % and their times. Their sources (the patches, stage 2's run
-            % environment, stages 10 and 11) are TestHaleyRecordings'
-            % fixture imported by import_V2 through stage 11 (without
-            % stages 6 and 8: see densitySources) into one
-            % dataset; the stage 12 rows are written into it, written again
-            % (nothing new, the same ids), and written into a copy of it
-            % made before (the same ids)
+            % environment, stage 8's seeding doses, stages 10 and 11) are
+            % TestHaleyRecordings' fixture in one dataset, stages 6 and 8
+            % written by the writer and the stages not on it yet by
+            % import_V2 (TestHaleyWriterEquivalence.stageTwelveSources), so
+            % the store holds one time per key; the stage 12 rows are
+            % written into it (the pick's time row finds the time stages 6
+            % and 8 wrote), written again (nothing new, the same ids), and
+            % written into a copy of it made before (the same ids)
             testCase.needDatabase();
-            f = densitySources(testCase);
+            f = ndi.unittest.setup.V2.TestHaleyWriterEquivalence.stageTwelveSources(testCase, true);
             d = struct('DataParentDir', f.root);
             d.Built = f.built;
             for k = 1:2:numel(f.args)
@@ -614,6 +616,17 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifyEqual(numel(r1.per_row), c.density_groups + c.density_members + ...
                 c.density_fits + c.density_estimates + c.density_relative_density + c.density_times, ...
                 'every stage 12 row is in the report');
+            % one key, one time: the pick's time row finds the one stages 6
+            % and 8 wrote, and is not made again
+            isTime = startsWith({r1.per_row.part}, 'time_references');
+            found = r1.per_row(isTime & strcmp({r1.per_row.outcome}, 'unchanged'));
+            testCase.verifyGreaterThan(numel(found), 0, 'a stage 12 time is one stages 6 and 8 wrote');
+            testCase.verifyTrue(all(ismember({found.id}, f.heldTimes)), ...
+                'the time found is the one stages 6 and 8 wrote');
+            % the estimates name their patches' seeding doses (stage 8)
+            testCase.verifyGreaterThan(f.seedCount, 0, 'the writer wrote seeding doses');
+            testCase.verifyTrue(anyCell(named.statements, 'input_id', f.seedIds), ...
+                'a stage 12 estimate names its patch''s seeding dose by the writer''s id');
             again = ndi.setup.conv.haley.nameCalculations(f.where, ...
                 ndi.setup.conv.haley.nameTimes(f.where, mine.rows));
             r2 = ndi.v2.batch(f.where, again, 'By', 'test');
@@ -626,52 +639,149 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.assertTrue(r3.committed, refusalText(r3));
             testCase.verifyEqual({r3.per_row.id}, {r1.per_row.id}, 'another database, the same ids');
         end
+
+        function testStageTwelveInOneCallWithStagesSixAndEight(testCase)
+            % stages 6, 8 and 12 in ONE writerRows call ('Recordings',
+            % 'Manipulations', 'Density'): one key, one time. A stage 12
+            % time with the same cells as a stage 6 or 8 time row (the
+            % pick) is not a second row (two rows of one call with one key
+            % are refused as duplicates): the stage 12 rows name the stage
+            % 6/8 row. An estimate names its patch's seeding dose by its
+            % stage 8 row ('@row:<label>', nameCalculations gives the id).
+            % The sources of the stages not on the writer yet are imported
+            % by import_V2 (TestHaleyWriterEquivalence.stageTwelveSources,
+            % nothing written by the writer); the stage 6, 8 and 12 rows
+            % are committed together, then again (nothing new, the same ids)
+            testCase.needDatabase();
+            f = ndi.unittest.setup.V2.TestHaleyWriterEquivalence.stageTwelveSources(testCase, false);
+            d = struct('DataParentDir', f.root);
+            d.Built = f.built;
+            for k = 1:2:numel(f.args)
+                d.(f.args{k}) = f.args{k + 1};
+            end
+            [rows, out] = ndi.setup.conv.haley.writerRows(f.sessions, f.subjects, ...
+                'Strains', f.spec.strains, 'IncludeSessions', false, 'Recordings', f.recordings, ...
+                'Protocol', f.spec.transfer_protocol, 'Manipulations', f.manipulations, 'Density', d);
+            mine = ndi.unittest.setup.V2.TestHaleyWriterEquivalence.partsWhere(rows, out.parts, ...
+                @(fld, label) ndi.unittest.setup.V2.TestHaleyWriterEquivalence.stageSixOrEight( ...
+                fld, label) || startsWith(label, 'stage 12:'));
+            keysOf = timeRowKeys(mine.rows);
+            seedLabels = values(out.seedRows);
+            seedCells = sum(cellfun(@(x) any(strcmp(x, strcat('@row:', seedLabels))), ...
+                inputCells(mine.rows, 'stage 12:')));
+            c = out.counts;
+            fprintf(['stages 6, 8 and 12 in one call, DENOMINATOR: %d part(s); %d time row(s) in ' ...
+                'all (%d distinct key(s)); stage 12: %d new time row(s), %d time(s) that are a ' ...
+                'stage 6 or 8 row; %d seeding dose row(s), %d stage 12 input cell(s) naming one; ' ...
+                '%d stage 12 waiting\n'], mine.parts, numel(keysOf), numel(unique(keysOf)), ...
+                c.density_times, c.density_times_shared, out.seedRows.Count, seedCells, ...
+                c.waiting_density);
+            testCase.assertGreaterThan(mine.parts, 0, 'stages 6, 8 and 12 were built');
+            testCase.assertGreaterThan(numel(keysOf), 0, 'the call has time rows');
+            testCase.verifyEqual(numel(unique(keysOf)), numel(keysOf), ...
+                'no two time rows of the call have the same key');
+            testCase.verifyGreaterThan(c.density_times_shared, 0, ...
+                'the pick is a stage 6 or 8 time row, named by stage 12');
+            testCase.verifyGreaterThan(out.seedRows.Count, 0, 'stage 8 has seeding doses');
+            testCase.verifyGreaterThan(seedCells, 0, ...
+                'a stage 12 estimate names its seeding dose''s stage 8 row');
+
+            named = ndi.setup.conv.haley.nameCalculations(f.where, ...
+                ndi.setup.conv.haley.nameTimes(f.where, mine.rows));
+            testCase.verifyFalse(anyToken(named.statements, '@row:'), 'every statement is named');
+            testCase.verifyFalse(anyToken(named.statements, '@time:'), 'every time is named');
+            r1 = ndi.v2.batch(f.where, named, 'By', 'test');
+            testCase.assertEmpty(r1.refusals, refusalText(r1));
+            testCase.assertTrue(r1.committed);
+            again = ndi.setup.conv.haley.nameCalculations(f.where, ...
+                ndi.setup.conv.haley.nameTimes(f.where, mine.rows));
+            r2 = ndi.v2.batch(f.where, again, 'By', 'test');
+            testCase.verifyEmpty(r2.refusals, refusalText(r2));
+            testCase.verifyEqual(r2.outcomes.unchanged, numel(r2.per_row), 'a re-run writes nothing');
+            testCase.verifyEqual({r2.per_row.id}, {r1.per_row.id}, 'the same ids');
+        end
     end
 end
 
 % ---------------------------------------------------------------------------
 
-function f = densitySources(testCase)
-% stage 12's sources: TestHaleyRecordings' fixture imported by import_V2
-% through stage 11 ('Write' true, the 'dataset' stage: one dataset holding
-% both sessions, ingested), and the options import_V2 gives densityDocuments
-% Stages 6 and 8 ("relations", "manipulations") are not imported: the
-% current path writes one time_reference per builder call, so the pick (the
-% cohort's stay on its acclimation plate, the transfer, the developmental
-% stage) is stored as several frameless times with one reading, and the
-% writer, which finds a frameless time by its reading, refuses stage 12's
-% pick-time row as `ambiguous` ("More than one stored document has this
-% row's key"; CI run of #1559, job 163777798294). A writer-path import holds
-% one time per key. Without stage 8 an estimate names no seeding dose.
-f.root = tempname;
-mkdir(f.root);
-testCase.addTeardown(@() rmdir(f.root, 's'));
-ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(f.root);
-specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), 'import_V2_spec.json');
-result = ndi.setup.conv.haley.import_V2(f.root, 'Stages', ["sessions", "subjects", ...
-    "acquisition", "metadata", "observations", "calculations", "encounters", "dataset"], 'Sessions', ["ecoli_0001", "concentration_0001"], ...
-    'OutputRoot', fullfile(f.root, 'haley_V2'), 'Spec', specFile, 'Write', true, ...
-    'Overwrite', true, 'ReadVideos', false);
-f.sessions = result.sessions;
-f.subjects = result.subjects;
-f.built = result.written;
-f.path = result.dataset.path;
-f.where = ndi.dataset.dir(f.path);
-f.args = {'DatasetSessionId', result.datasetSessionId};
-run = {'SoftwareId', 'haley_analysis'; 'InterpreterId', 'matlab'; 'OperatingSystemId', 'macos'};
-ids = containers.Map();
-if isfield(result, 'metadata') && isfield(result.metadata, 'ids')
-    ids = result.metadata.ids;
+function k = timeRowKeys(rows)
+% each time row of ROWS as its key: its given cells (not @row), by column
+k = {};
+if ~isfield(rows, 'time_references')
+    return;
 end
-for k = 1:size(run, 1)
-    if isKey(ids, run{k, 2})
-        f.args = [f.args, {run{k, 1}, ids(run{k, 2})}];
+for p = 1:numel(rows.time_references)
+    sh = rows.time_references{p}.rows;
+    iRow = strcmp(sh.columns, '@row');
+    for i = 1:size(sh.cells, 1)
+        given = ~cellfun(@blankCell, sh.cells(i, :)) & ~iRow;
+        [cols, o] = sort(sh.columns(given));
+        vals = sh.cells(i, given);
+        vals = cellfun(@keyCell, vals(o), 'UniformOutput', false);
+        k{end+1} = jsonencode(struct('columns', {cols}, 'cells', {vals})); %#ok<AGROW>
     end
 end
-spec = jsondecode(fileread(specFile));
-corrections = struct([]);
-if isfield(spec, 'corrections'), corrections = spec.corrections; end
-f.args = [f.args, {'Corrections', corrections}];
+end
+
+function v = keyCell(v)
+if isstring(v)
+    v = char(v);
+elseif islogical(v) && isscalar(v)
+    if v, v = 'true'; else, v = 'false'; end
+end
+end
+
+function tf = blankCell(v)
+tf = isempty(v) || (isstring(v) && all(strlength(v) == 0)) || ...
+    (isnumeric(v) && isscalar(v) && isnan(v));
+end
+
+function c = inputCells(rows, prefix)
+% every input_id cell (main sheet and input_id sheet) of the statement
+% parts whose rows are all labelled PREFIX... (densityRows labels each
+% row 'stage 12: ...')
+c = {};
+if ~isfield(rows, 'statements')
+    return;
+end
+for k = 1:numel(rows.statements)
+    p = rows.statements{k};
+    at = find(strcmp(p.rows.columns, '@row'), 1);
+    if isempty(at) || isempty(p.rows.cells) || ...
+            ~all(cellfun(@(x) ischar(x) && startsWith(x, prefix), p.rows.cells(:, at)))
+        continue;
+    end
+    sheets = p.rows;
+    if isfield(p, 'sheets') && ~isempty(p.sheets)
+        sheets = [sheets, reshape(p.sheets(strcmp({p.sheets.name}, 'input_id')), 1, [])]; %#ok<AGROW>
+    end
+    for s = 1:numel(sheets)
+        col = find(strcmp(sheets(s).columns, 'input_id'), 1);
+        if ~isempty(col)
+            c = [c, reshape(sheets(s).cells(:, col), 1, [])]; %#ok<AGROW>
+        end
+    end
+end
+c = c(cellfun(@ischar, c));
+end
+
+function tf = anyCell(parts, column, values)
+% a COLUMN cell of PARTS (main sheet, or that column's sheet) holds one of VALUES
+tf = false;
+for k = 1:numel(parts)
+    sheets = parts{k}.rows;
+    if isfield(parts{k}, 'sheets') && ~isempty(parts{k}.sheets)
+        sheets = [sheets, reshape(parts{k}.sheets, 1, [])]; %#ok<AGROW>
+    end
+    for s = 1:numel(sheets)
+        at = find(strcmp(sheets(s).columns, column), 1);
+        if ~isempty(at) && any(cellfun(@(x) ischar(x) && any(strcmp(x, values)), sheets(s).cells(:, at)))
+            tf = true;
+            return;
+        end
+    end
+end
 end
 
 function mine = stageTwelveRows(rows, legend)
