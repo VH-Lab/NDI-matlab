@@ -22,6 +22,22 @@ function [value, present, code, msg] = parseCell(x, col)
 %                    whole number for `integer array`, each at or above a
 %                    declared minimum (a statistics entry's `count`, one per
 %                    position of a series value: ndi.v2.writer.columns)
+%     integer series, double series, number series
+%                    a series leaf of a statement's value cell (did-schema
+%                    `series: true`, ndi.v2.writer.columns): one number, a
+%                    JSON array of numbers, or a numeric vector (the struct
+%                    form), read as a row. A missing reading is NaN in
+%                    place (did-schema did_v2_numeric_shape_plan.md [series
+%                    readings share a source record] (2): "they stay NaN in
+%                    place in the canonical array, so positions stay
+%                    aligned"): NaN or null in a JSON array, the text NaN,
+%                    or NaN in a vector. A lone numeric NaN is a blank cell,
+%                    as in every column. Every series leaf did-schema main
+%                    declares has mustNotHaveNaN false; did2.build refuses a
+%                    NaN where a field declares it true. Not a number, an
+%                    infinite number, a matrix or (for `integer series`) a
+%                    number that is not whole is refused; so is a number
+%                    below a declared minimum.
 %     did_uid        an id in did.ido form (16 hex, '_', 16 hex)
 %     any            the cell as given (the @data control column)
 %
@@ -158,6 +174,8 @@ switch typ
             code = 'below minimum';
             msg = sprintf('%s holds %g, below its minimum %g.', col.path, min(value), col.minimum);
         end
+    case {'integer series', 'double series', 'number series'}
+        [value, code, msg] = series(x, col, strcmp(typ, 'integer series'));
     case 'did_uid'
         if ischar(x) && ~isempty(regexp(strtrim(x), '^[0-9a-f]{16}_[0-9a-f]{16}$', 'once'))
             value = strtrim(x);
@@ -167,6 +185,50 @@ switch typ
     otherwise
         % a type this writer does not parse is refused, never guessed
         [code, msg] = wrong(col, x, sprintf('a value of the type "%s", which this writer does not parse', typ));
+end
+end
+
+function [value, code, msg] = series(x, col, whole)
+% a series cell: one number, a JSON array (NaN or null a missing reading)
+% or a numeric vector, as a row
+value = [];
+code = '';
+msg = '';
+want = 'one number or a JSON array of numbers (NaN or null for a missing reading)';
+if whole
+    want = 'one whole number or a JSON array of whole numbers (NaN or null for a missing reading)';
+end
+v = [];
+if (isnumeric(x) || islogical(x)) && ~isempty(x)
+    v = double(x);
+elseif ischar(x)
+    t = strtrim(x);
+    [n, ok] = asNumber(t);
+    if ok
+        v = n;
+    elseif strcmpi(t, 'nan')
+        v = NaN;
+    elseif startsWith(t, '[')
+        try
+            % JSON has no NaN: a missing reading is null, or NaN as written
+            d = jsondecode(regexprep(t, '(?<![\w"])[Nn]a[Nn](?![\w"])', 'null'));
+        catch
+            d = [];
+        end
+        if isnumeric(d)
+            v = double(d);
+        end
+    end
+end
+if isempty(v) || ~isvector(v) || any(isinf(v(:))) ...
+        || (whole && any(v(~isnan(v)) ~= round(v(~isnan(v)))))
+    [code, msg] = wrong(col, x, want);
+    return;
+end
+value = reshape(v, 1, []);   % a series is a row, as did2.build.valueCell writes it
+if isfield(col, 'minimum') && ~isempty(col.minimum) && any(value(~isnan(value)) < col.minimum)
+    code = 'below minimum';
+    msg = sprintf('%s holds %g, below its minimum %g.', col.path, min(value(~isnan(value))), col.minimum);
 end
 end
 
