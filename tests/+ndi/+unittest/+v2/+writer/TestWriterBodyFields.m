@@ -62,9 +62,26 @@ classdef TestWriterBodyFields < matlab.unittest.TestCase
             cols = {sp.main.path};
             want = {'@file_name', '@size_bytes', '@file_creation_timestamp', ...
                 '@file_modification_timestamp', '@notes', '@content_hash', '@hash_algorithm'};
+            % in the order the class files declare them (the opaque_body
+            % chain, root first), as every template column is
+            c = did2.schema.cache.shared();
+            declared = {};
+            chain = c.documentChain('opaque_body', '');
+            for k = 1:numel(chain)
+                s = c.getClass(chain{k});
+                if isfield(s, 'fields') && ~isempty(s.fields)
+                    fl = s.fields;
+                    if ~iscell(fl)
+                        fl = num2cell(fl);
+                    end
+                    declared = [declared, cellfun(@(x) char(x.name), fl, 'UniformOutput', false)]; %#ok<AGROW>
+                end
+            end
+            inOrder = strcat('@', declared(ismember(strcat('@', declared), want)));
+            testCase.verifyNumElements(inOrder, 7, 'did-schema data_body declares all seven');
             f = find(strcmp(cols, '@format'));
-            testCase.verifyEqual(cols(f+1:f+numel(want)), want, ...
-                'one column per declared body field, after @format');
+            testCase.verifyEqual(cols(f+1:f+numel(inOrder)), inOrder, ...
+                'one column per declared body field, after @format, in declaration order');
             typ = @(p) sp.main(strcmp(cols, p)).type;
             testCase.verifyEqual(typ('@size_bytes'), 'integer', 'typed as data_body.json declares it');
             testCase.verifyEqual(typ('@file_modification_timestamp'), 'timestamp');

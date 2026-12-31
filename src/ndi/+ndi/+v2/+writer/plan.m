@@ -875,8 +875,11 @@ for k = 1:numel(spec.fixed)
 end
 [fields, st] = deriveCanonical(st, i, spec, fields);
 [fields, st] = deriveStatistics(st, i, spec, fields);
+% (a row an earlier step refused goes on, so every check reports: return
+% only when these columns refuse it)
+nRefused = numel(st.refusals);
 st = fileOnlyColumns(st, i, fields);
-if st.R(i).refused
+if numel(st.refusals) > nRefused
     return;
 end
 if ~isempty(st.R(i).file)
@@ -2466,8 +2469,9 @@ if isempty(t)
     return;
 end
 st.R(i).formatTerm = t;
+nRefused = numel(st.refusals);
 st = fileHash(st, i);
-if st.R(i).refused
+if numel(st.refusals) > nRefused
     return;
 end
 if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fields.(spec.valueCell))
