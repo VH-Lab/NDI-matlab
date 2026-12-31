@@ -16,7 +16,10 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 %   fields (terms by node, as the writer compares them, writer spec 4.1;
 %   empty fields and root bookkeeping dropped, and a field at its schema
 %   blank dropped, below), and every edge by its target (an entity by type
-%   and local_identifier, any other document by its own comparison form).
+%   and local_identifier, any other document by its own comparison form,
+%   followed four edges deep; past that, a target in either set is its own
+%   classes, fields and edge names, its edges not followed, since the two
+%   paths mint different ids and an id could never match).
 %   The denominator, each set's size, is stated first in the test's
 %   diagnostic.
 %
@@ -75,9 +78,11 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 %       against counts.waiting_metadata;
 %     - the local_identifier the writer requires on every entity row ([every
 %       entity row has a local identifier]) where the current path builds a
-%       dataset-level entity with none: the writer's entity is compared
-%       without it, and an edge to an entity with no local_identifier names
-%       it by type and name.
+%       dataset-level entity, or a rig device, with none: the writer's
+%       entity is compared without it (its counterpart found by type and
+%       name, so the rig device camera1 is not taken for the instrument
+%       whose local_identifier is camera1), and an edge to an entity with no
+%       local_identifier names it by type and name.
 %
 %   STAGE 5 (the rig, the recording epochs, their times and the recordings;
 %   ndi.setup.conv.haley.epochRows) is compared on the same day with two
@@ -1373,10 +1378,52 @@ for k = 1:numel(dep)
     end
     if isKey(byId, id) && depth < 4
         target = formOf(byId(id), byId, depth + 1);
+    elseif isKey(byId, id)
+        % past the depth the forms expand to, a target in the set is its
+        % own form with its edges named but not followed (bareForm): its
+        % id is minted differently by each path (placeholders on the
+        % current path, keys on the writer's), so an id here could never
+        % match, and the form compares more than the id did
+        target = bareForm(byId(id));
     else
         target = ['outside the set: ' id];
     end
     edges{end+1} = [char(e.name) ' -> ' target]; %#ok<AGROW>
+end
+edges = sort(edges);
+s = jsonencode(struct('classes', {chain}, 'fields', body, 'edges', {edges}));
+end
+
+function s = bareForm(p)
+% the form of P (formOf at depth 1) with each edge named, its target not
+% followed: an entity by its type and local_identifier (or name), any
+% other document by its classes, fields and edge names
+if strcmp(className(p), 'entity')
+    s = formOf(p, containers.Map(), 1);
+    return;
+end
+chain = sort(ndi.v2.classChain(p));
+body = p;
+drop = {'id', 'document_creation_timestamp', 'version', 'version_reason', 'version_by', ...
+    'retracted', 'document_class', 'depends_on', 'files'};
+gone = intersect(fieldnames(body), drop);
+if ~isempty(gone)
+    body = rmfield(body, gone);
+end
+body = withoutSchemaBlanks(normal(body), chain);
+edges = {};
+dep = {};
+if isfield(p, 'depends_on') && ~isempty(p.depends_on)
+    dep = p.depends_on;
+    if isstruct(dep), dep = num2cell(dep); end
+end
+for k = 1:numel(dep)
+    e = dep{k};
+    id = '';
+    if isfield(e, 'document_id'), id = char(e.document_id); elseif isfield(e, 'value'), id = char(e.value); end
+    if ~isempty(id)
+        edges{end+1} = [char(e.name) ' -> (not followed)']; %#ok<AGROW>
+    end
 end
 edges = sort(edges);
 s = jsonencode(struct('classes', {chain}, 'fields', body, 'edges', {edges}));
@@ -1888,14 +1935,30 @@ end
 
 function [written, keyed] = withoutWriterKeys(written, current)
 % the local_identifier of each writer entity whose current-path counterpart
-% has none (a dataset-level entity datasetMetadata builds without one),
-% dropped, and listed: the writer requires one on every entity row
-known = {};
+% has none, dropped, and listed: the writer requires one on every entity
+% row. A counterpart with none is a dataset-level entity datasetMetadata
+% builds without one (its local_identifier is no current-path entity's), or
+% a rig device sessionDocuments names only by its system (epochRows gives
+% it that name as its local_identifier): a current-path entity of the same
+% type, with no local_identifier, whose name is the writer entity's. A
+% writer entity whose type, local_identifier and name a current-path entity
+% has keeps its local_identifier, and is compared. Not by local_identifier
+% alone: the rig device "camera1" (no local_identifier, name camera1) and
+% the dataset's instrument (local_identifier camera1, name "Camera 1") are
+% two entities of the current path.
+known = {};       % the current path's local_identifiers
+keyedAs = {};     % '<type node>|<local_identifier>|<name>' of its keyed entities
+bareName = {};    % '<type node>|<name>' of its entities with no local_identifier
 for k = 1:numel(current)
     if strcmp(className(current{k}), 'entity')
+        t = entityTypeNode(current{k});
         li = char(ndi.v2.blockOf(current{k}, 'entity', 'local_identifier', ''));
+        name = char(ndi.v2.blockOf(current{k}, 'entity', 'name', ''));
         if ~isempty(li)
             known{end+1} = li; %#ok<AGROW>
+            keyedAs{end+1} = [t '|' li '|' name]; %#ok<AGROW>
+        else
+            bareName{end+1} = [t '|' name]; %#ok<AGROW>
         end
     end
 end
@@ -1906,7 +1969,12 @@ for k = 1:numel(written)
         continue;
     end
     li = char(ndi.v2.blockOf(p, 'entity', 'local_identifier', ''));
-    if isempty(li) || any(strcmp(li, known))
+    t = entityTypeNode(p);
+    name = char(ndi.v2.blockOf(p, 'entity', 'name', ''));
+    if isempty(li) || any(strcmp([t '|' li '|' name], keyedAs))
+        continue;
+    end
+    if any(strcmp(li, known)) && ~any(strcmp([t '|' name], bareName))
         continue;
     end
     if isfield(p, 'local_identifier')
@@ -1916,6 +1984,18 @@ for k = 1:numel(written)
     end
     written{k} = p;
     keyed{end+1} = li; %#ok<AGROW>
+end
+end
+
+function n = entityTypeNode(p)
+% the entity's type node ('' when it has none)
+t = ndi.v2.blockOf(p, 'entity', 'entity_type', []);
+if ~isstruct(t)
+    t = ndi.v2.blockOf(p, 'entity', 'type', []);
+end
+n = '';
+if isstruct(t) && isfield(t, 'node')
+    n = char(t.node);
 end
 end
 
