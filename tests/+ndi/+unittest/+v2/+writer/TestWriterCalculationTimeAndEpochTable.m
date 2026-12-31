@@ -196,6 +196,39 @@ classdef TestWriterCalculationTimeAndEpochTable < matlab.unittest.TestCase
             testCase.verifyEmpty(w3.adds);
         end
 
+        function testAStructFormRepeatableEdgeIsItsListSheet(testCase)
+            % the struct form names a repeatable edge's targets in the field
+            % named as the edge (ndi.v2.writer.readInput): a cellstr, or a
+            % struct array of entries, is the edge's list sheet, one row
+            % per target, and writes the calculation the sheets write
+            [o1, o2] = testCase.seedInputs();
+            sheets = [sheet('main', calcCols(), {'both', 'mouse_0001', 24.1, 'gram', o1}), ...
+                      sheet('input_id', {'@row', '@index', 'input_id'}, {'both', 2, o2})];
+            [r0, ~] = testCase.plan(part('calcs', rateCalc(), sheets), 'StagedBindings', calcBinding());
+            testCase.assertEmpty(r0.refusals);
+            mass = struct('source_numeric', 24.1, 'source_unit', struct('name', 'gram'));
+            forms = {{o1, o2}, struct('input_id', {o1, o2})};
+            for k = 1:numel(forms)
+                S = struct('at_row', 'both', 'entity', 'mouse_0001', 'mass', mass, ...
+                    'input_id', {forms{k}});
+                sh = ndi.v2.writer.readInput(S, [], rateCalc());
+                testCase.verifyEqual({sh.name}, {'main', 'input_id'});
+                testCase.verifyFalse(any(strcmp(sh(1).columns, 'input_id')));
+                testCase.verifyEqual(sh(2).cells, {'both', 1, o1; 'both', 2, o2}, ...
+                    'one row per target, in order');
+                [r, w] = testCase.plan(part('calcs', rateCalc(), sh), 'StagedBindings', calcBinding());
+                testCase.verifyEmpty(r.refusals);
+                testCase.verifyEqual(r.per_row(1).id, r0.per_row(1).id, 'the calculation the sheets write');
+                testCase.verifyEqual(edgesOf(byId(w, r.per_row(1).id), 'input_id'), {o1, o2}, ...
+                    'its inputs, in order');
+            end
+            % one id is the main sheet's cell
+            S = struct('at_row', 'one', 'entity', 'mouse_0001', 'mass', mass, 'input_id', o1);
+            sh = ndi.v2.writer.readInput(S, [], rateCalc());
+            testCase.verifyNumElements(sh, 1);
+            testCase.verifyEqual(sh(1).cells{strcmp(sh(1).columns, 'input_id')}, o1);
+        end
+
         function testTwoReadingsOfOneEpochTakeTheEpochsTime(testCase)
             % inputs at two readings of one epoch: "during the epoch", the
             % id did2.convert.epochDuringTime gives that epoch's time
