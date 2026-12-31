@@ -737,6 +737,10 @@ end
 if ~isempty(body.byteOrder)
     args = [args, {'ByteOrder', body.byteOrder}];
 end
+if isfield(body, 'fillValue') && ~isempty(body.fillValue)
+    % the row's @fill_value, checked by ndi.v2.writer.fillLiteral
+    args = [args, {'FillValue', body.fillValue}];
+end
 if ~isempty(body.conditions)
     conds = cell(1, numel(body.conditions));
     for k = 1:numel(body.conditions)
