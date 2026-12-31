@@ -1619,6 +1619,14 @@ if ok
     t = filled;
     return;
 end
+if isempty(node) && ~isempty(name) && contains(why, 'names several terms; give the node')
+    % a name several registered terms share, outside any fixed list: no node
+    % is picked for it ([one name per term, per value list], Jess Haley,
+    % 2026-12-31; ndi.v2.writer.termCheck)
+    st = refuse(st, i, sheet, col.term, name, 'shared name', sprintf('%s: %s.', col.term, why));
+    t = [];
+    return;
+end
 fieldPath = col.term;
 if ~strcmp(sheet, 'main') && ~strcmp(sheet, col.term) && ~strncmp(col.term, [sheet '.'], numel(sheet) + 1)
     % (a value list entry's term is named by its full path already)

@@ -1,4 +1,4 @@
-function t = registeredTerm(node, name)
+function [t, matches] = registeredTerm(node, name)
 %REGISTEREDTERM A term as DID-schema's term registry writes it.
 %
 %   T = ndi.setup.V2.registeredTerm(NODE, NAME) returns did2.build.term with
@@ -12,7 +12,22 @@ function t = registeredTerm(node, name)
 %   When the registry does not hold the term, T is the term as given:
 %   did2.build then refuses it, naming it.
 %
-%   See also did2.schema.termIndex, ndi.setup.V2.entityDocuments.
+%   A NAME TWO REGISTERED TERMS SHARE is not filled (did-schema
+%   did_v2_go_forward_class_audit.md [one name per term, per value list],
+%   Jess Haley, 2026-12-31; VH-Lab/NDI-matlab#1577): with NODE empty and NAME
+%   held by several rows ('software': IAO:0000010, an entity type, and
+%   credit:software, a contributor role), T is the name alone, as given.
+%   No node is picked for it: a field with a value list (entity.type)
+%   matches the name inside its own list when did2.build checks it, and any
+%   other field refuses a name with no node.
+%
+%   [T, MATCHES] = ndi.setup.V2.registeredTerm(...) also returns MATCHES, a
+%   struct array (node, name) of every registered row the lookup found: one
+%   for a node or a name one row holds, several for a shared name, none when
+%   the registry does not hold it.
+%
+%   See also did2.schema.termIndex, ndi.v2.termsNamed,
+%            ndi.setup.V2.entityDocuments.
 
 arguments
     node {mustBeText}
@@ -22,6 +37,7 @@ end
 node = strtrim(char(node));
 name = strtrim(char(name));
 t = did2.build.term(node, name);
+matches = struct('node', {}, 'name', {});
 ix = did2.schema.termIndex();
 if ~ix.present
     return;
@@ -31,9 +47,15 @@ if ~isempty(node)
     if isKey(ix.byNode, key)
         e = ix.byNode(key);
         t = did2.build.term(e.node, e.name);
+        matches = struct('node', char(e.node), 'name', char(e.name));
     end
-elseif isKey(ix.byName, did2.schema.termNameKey(name))
-    e = ix.byName(did2.schema.termNameKey(name));
-    t = did2.build.term(e.node, e.name);
+    return;
+end
+rows = ndi.v2.termsNamed(name, ix);
+for k = 1:numel(rows)
+    matches(end+1) = struct('node', char(rows{k}.node), 'name', char(rows{k}.name)); %#ok<AGROW>
+end
+if isscalar(rows)
+    t = did2.build.term(rows{1}.node, rows{1}.name);
 end
 end

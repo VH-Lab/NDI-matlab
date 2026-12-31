@@ -165,7 +165,7 @@ end
 % a migrated dataset holds a `migration` record ([a re-import matches
 % migrated identifiers]: ndi.v2.writer.reimportMatches)
 ctx.holdsMigration = @() ~isempty(db.searchIds(did2.query('', 'isa', 'migration')));
-ctx.terms = @(t) termCheck(ix, t);
+ctx.terms = @(t) ndi.v2.writer.termCheck(ix, t);
 ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
 ctx.stagedBindings = @() storedBindings(db);
@@ -546,32 +546,6 @@ if any(strcmp(kind, {'time_reference', 'undirected_relation', 'coordinate_system
 end
 docs = db.search(q, 'IncludeRetracted', true);
 c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
-end
-
-function [ok, t, why] = termCheck(ix, t)
-ok = false;
-why = '';
-if ~ix.present
-    % a schema with no registry registers nothing; the builder's TermRegistry
-    % strict mode is the check then
-    ok = true;
-    return;
-end
-node = strtrim(char(t.node));
-name = strtrim(char(t.name));
-if isempty(node) && ~isempty(name)
-    k = did2.schema.termNameKey(name);
-    if isKey(ix.byName, k)
-        e = ix.byName(k);
-        t = struct('node', char(e.node), 'name', char(e.name));
-    end
-elseif ~isempty(node) && isempty(name)
-    k = did2.schema.curieKey(node);
-    if isKey(ix.byNode, k)
-        t = struct('node', node, 'name', char(ix.byNode(k).name));
-    end
-end
-[ok, why] = did2.schema.termRegistered(t, ix);
 end
 
 function [doc, code, msg] = build(lookIn, spec, fields, edges, id, ts, body, scope)
