@@ -28,10 +28,12 @@ function files = writeFolder(folder, items, varargin)
 %   Options:
 %     'Wiring'     the wiring sheet (a table or sheet) to write as
 %                  wiring.csv; default: an empty one with the columns
-%                  probe, channels, subject, epoch (Builder's choice of
-%                  names, from the import pipeline proposal's "probe,
-%                  channel(s), subject, epoch (or "all")"; nothing reads
-%                  its rows yet)
+%                  probe, channels, subject, epoch, session (Builder's
+%                  choice of names, from the import pipeline proposal's
+%                  "probe, channel(s), subject, epoch (or "all")", and the
+%                  session the epoch, probe and rig are keyed by; its rows
+%                  are written by ndi.v2.writer.runSession through
+%                  ndi.v2.writer.wiringRows)
 %     'LabFolder'  the lab's own files: FOLDER, and the derived/ folder
 %                  beside it, must not be inside it (converted files are
 %                  "never inside the lab's files")
@@ -89,7 +91,7 @@ for k = 1:numel(items)
 end
 w = o.Wiring;
 if isempty(w)
-    w = struct('name', 'wiring', 'columns', {{'probe', 'channels', 'subject', 'epoch'}}, 'cells', {cell(0, 4)});
+    w = struct('name', 'wiring', 'columns', {{'probe', 'channels', 'subject', 'epoch', 'session'}}, 'cells', {cell(0, 5)});
 else
     w = ndi.v2.writer.readInput(w);
     w = w(1);

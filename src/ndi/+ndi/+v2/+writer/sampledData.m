@@ -52,6 +52,11 @@ function d = sampledData(values, dimensions, varargin)
 %             'filter', {[], [], struct('type', 'Butterworth filter', 'order', 4, 'cutoff', 40)}));
 %     rows = struct('entity', 'mouse_0001', 'at_data', d);
 %
+%   The body's fill value (did-schema sampled_body `fill_value`: what a
+%   missing chunk holds) is the row's own `@fill_value` column
+%   (at_fill_value), a literal of the array's type: '255' for a uint8
+%   map whose missing positions hold 255 (ndi.v2.writer.fillLiteral).
+%
 %   See also ndi.v2.writer.pyramidLevels, ndi.v2.writer.plan.
 
 p = inputParser;
