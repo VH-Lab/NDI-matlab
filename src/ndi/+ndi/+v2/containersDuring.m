@@ -1,4 +1,4 @@
-function [held, undecided] = containersDuring(container, docs, tolerant)
+function [held, undecided, open] = containersDuring(container, docs, tolerant)
 %CONTAINERSDURING The containers each statement's subject was in while the statement held.
 %
 %   [HELD, UNDECIDED] = ndi.v2.containersDuring(CONTAINER, DOCS, TOLERANT)
@@ -7,6 +7,11 @@ function [held, undecided] = containersDuring(container, docs, tolerant)
 %   `contained_in` at the statement's time (HELD, a cell of row cellstrs), and
 %   whether some stay could not be compared with that time (UNDECIDED, a
 %   logical row).
+%
+%   [HELD, UNDECIDED, OPEN] = ndi.v2.containersDuring(...) also returns
+%   whether a container was reached through an open stay (OPEN, a logical
+%   row): one with a start and no end yet, which holds up to the time it is
+%   read ([an open stay passes context], Jess Haley, 2026-12-27; ndi.v2.stays).
 %
 %   The subject is the statement's entity_id. A container is reached
 %     - by the subject's own stay, or by a DISTRIBUTIVE stay of a group it is
@@ -18,10 +23,11 @@ function [held, undecided] = containersDuring(container, docs, tolerant)
 %       each within the window of the stay that reached it; up to 4 levels.
 %   A stay counts only when its time overlaps the statement's
 %   (ndi.v2.overlaps, ends included; TOLERANT widens both by their
-%   tolerances). Undecidable means not in (T17): a stay with no time or no
-%   end, or a statement with no time it can be compared on (an assertion),
-%   reaches no container, and UNDECIDED says so. The subject is not its own
-%   container.
+%   tolerances). Undecidable means not in (T17): a stay with no time, or
+%   known only as a bound, or a statement with no time it can be compared
+%   on (an assertion), reaches no container, and UNDECIDED says so. A stay
+%   with a start and no end is open: it counts up to the read time, and
+%   OPEN says so. The subject is not its own container.
 %
 %   Used by ndi.statement.search's 'ContainerAssertion' and
 %   'NotContainerAssertion' (V_eta tenet T17, "An assertion about a
@@ -40,6 +46,7 @@ end
 n = numel(docs);
 held = repmat({{}}, 1, n);
 undecided = false(1, n);
+open = false(1, n);
 if n == 0, return; end
 cache = containers.Map('KeyType', 'char', 'ValueType', 'any');
 refs = cell(1, n); subj = cell(1, n);
@@ -104,6 +111,7 @@ for depth = 1:4
             w = S(j);
             if ~isempty(fr.win)
                 w.start = max(w.start, fr.win.start); w.end = min(w.end, fr.win.end);
+                w.open = w.open || fr.win.open;   % open when any stay on the way is
                 if w.start > w.end, continue; end
             end
             [tf, dec] = ndi.v2.overlaps(T{fr.doc}, w, tolerant);
@@ -112,6 +120,7 @@ for depth = 1:4
                 continue;
             end
             if ~tf, continue; end
+            if w.open, open(fr.doc) = true; end
             if ~ismember(S(j).parent, held{fr.doc})
                 held{fr.doc}{end+1} = S(j).parent;
                 next(end+1) = struct('at', S(j).parent, 'doc', fr.doc, 'group', false, ...
