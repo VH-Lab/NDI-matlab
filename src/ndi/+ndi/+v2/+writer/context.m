@@ -36,6 +36,13 @@ function [ctx, db] = context(where)
 %   CTX.fixedList(FIELD) the registry's values of a fixed list ('relation':
 %   relation_bindings; 'entity_type': entity_type_bindings; `found` false
 %   for another field), for ndi.v2.writer.bindingAdmitted.
+%   KIND STATEMENTS ([kind-defining statements], Jess Haley, 2026-12-27;
+%   VH-Lab/NDI-matlab#1501): CTX.kindDefining is the registry's
+%   kind-defining variables, each with the entity type whose kind it states
+%   (ndi.v2.writer.kindDefining: `kind_defining` and `kind_of`, or the
+%   `subject_defining` spelling of a registry before the rename), for the
+%   report's kind_statements (ndi.v2.writer.plan): a warning, never a
+%   refusal.
 %   CTX.ontologyLookup(ONT, LABEL) is ndi.ontology.lookup('<ONT>:<LABEL>')
 %   (ndi-ontology-matlab), the one external-ontology lookup NDI has: an
 %   exact label match in one named ontology, not a search across them.
@@ -136,6 +143,10 @@ ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
 ctx.stagedBindings = @() storedBindings(db);
 ctx.fixedList = @(field) fixedList(c.bindingRegistry, field);
+% the kind-defining variables and the entity type each states the kind of
+% ([kind-defining statements], Jess Haley, 2026-12-27): `kind_defining` and
+% `kind_of`, or the old `subject_defining` (ndi.v2.writer.kindDefining)
+ctx.kindDefining = ndi.v2.writer.kindDefining(c.bindingRegistry);
 curieIndex = ndi.v2.curiePrefixes(c.schemaPath);
 spell = @(ont) ndi.v2.prefixSpelling(ont, curieIndex);
 ctx.ontologySpelling = spell;

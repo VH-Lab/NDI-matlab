@@ -158,6 +158,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             conditionBindingProblems); optional, but a
 %                             body with conditions (a pyramid level) is
 %                             refused without it
+%     kindDefining            the registry's kind-defining variables
+%                             (ndi.v2.writer.kindDefining; optional:
+%                             without it kind_statements is not measured)
 %     now                     the timestamp new documents get
 %     by                      the default author
 %
@@ -220,6 +223,25 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 a corrected time is shown beside the statement it
 %                 corrects. Nothing is retracted: a person retracts with
 %                 a reason.
+%     kind_statements  the entities the call writes of a kind-defined
+%                 type with no kind statement ([kind-defining statements],
+%                 Jess Haley, 2026-12-27: "the writer and the corpus checks
+%                 warn, never refuse, on an entity of such a type with no
+%                 kind statement"; VH-Lab/NDI-matlab#1501), the denominator
+%                 first: measured (false, with `why`, when CTX has no
+%                 kindDefining, the registry flags no kind row, or the call
+%                 is a retraction), kinds (the kind rows read), inspected
+%                 (the entity rows the call creates or versions), kind_defined
+%                 (those of a type a kind row names), count (those with no
+%                 kind statement), flag (the registry's spelling:
+%                 'kind_defining', 'subject_defining', 'both', 'none'),
+%                 entities (part, row, label, id, entity_type, variable: the
+%                 kind variable expected). A kind statement is a current
+%                 assertion about the entity whose variable is the kind
+%                 row's: a row of the call, or one the store holds. It is a
+%                 warning: no row is refused for it, and a commit goes ahead
+%                 (ndi.v2.writer.run also raises the MATLAB warning
+%                 ndi:v2:writer:noKindStatement).
 %   WRITES: `adds` (bodies), `updates` (struct: doc, BasedOn, Reason, By),
 %   `retracts` (struct: id, BasedOn, Reason, By).
 %
@@ -281,6 +303,9 @@ st = checkDependents(st);
 st = leftStored(st);
 [report, writes] = finish(st);
 report.stored_not_in_input = st.left;
+% an entity of a kind-defined type with no kind statement: a warning, never
+% a refusal ([kind-defining statements])
+report.kind_statements = kindStatements(st);
 end
 
 % ======================================================================
@@ -4008,6 +4033,96 @@ for p = 1:numel(st.parts)
     L.count = L.count + m;
 end
 st.left = L;
+end
+
+function K = kindStatements(st)
+% REPORT.kind_statements (see the help): the entity rows the call creates or
+% versions whose type a kind row names, and which of them has no kind
+% statement in the call or in the store
+K = struct('measured', false, 'why', '', 'kinds', 0, 'inspected', 0, 'kind_defined', 0, ...
+    'count', 0, 'flag', 'none', ...
+    'entities', struct('part', {}, 'row', {}, 'label', {}, 'id', {}, 'entity_type', {}, 'variable', {}));
+if ~isfield(st.ctx, 'kindDefining') || isempty(st.ctx.kindDefining)
+    K.why = 'the context gives no kind-defining rows (CTX.kindDefining)';
+    return;
+end
+kd = st.ctx.kindDefining;
+K.flag = kd.flag;
+K.kinds = numel(kd.kinds);
+if isempty(kd.kinds)
+    K.why = sprintf(['the binding registry flags no kind_defining (or subject_defining) ' ...
+        'row that names an entity type (%d rows read, %d flagged)'], kd.rows_read, kd.flagged);
+    return;
+end
+if strcmp(st.opts.Mode, 'retract')
+    K.why = 'a retraction writes no entity';
+    return;
+end
+K.measured = true;
+kindTypes = cellfun(@(x) lower(strtrim(x)), {kd.kinds.entity_type}, 'UniformOutput', false);
+for i = 1:numel(st.R)
+    r = st.R(i);
+    spec = st.parts(r.part).spec;
+    if ~strcmp(spec.kind, 'entity') || r.refused || ~any(strcmp(r.outcome, {'create', 'new version'}))
+        continue;
+    end
+    K.inspected = K.inspected + 1;
+    t = r.typeNode;
+    et = fieldOf(r.body, 'entity_type');
+    if isstruct(et) && isfield(et, 'node') && ~isempty(et.node)
+        t = char(et.node);
+    end
+    at = find(strcmp(kindTypes, lower(strtrim(t))));
+    if isempty(at)
+        continue;
+    end
+    K.kind_defined = K.kind_defined + 1;
+    for a = at
+        v = kd.kinds(a).variable;
+        if hasKindStatement(st, r.id, v)
+            continue;
+        end
+        K.count = K.count + 1;
+        K.entities(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', r.label, ...
+            'id', r.id, 'entity_type', t, 'variable', v); %#ok<AGROW>
+    end
+end
+end
+
+function tf = hasKindStatement(st, id, v)
+% a current assertion about ID whose variable is V: a row of the call that
+% is not refused or retracted, or a stored one that is not retracted
+tf = false;
+for i = 1:numel(st.R)
+    r = st.R(i);
+    if ~strcmp(st.parts(r.part).spec.kind, 'statement') || r.refused || isempty(r.body) ...
+            || any(strcmp(r.outcome, {'refused', 'retract'}))
+        continue;
+    end
+    if isKindAssertion(r.body, id, v)
+        tf = true;
+        return;
+    end
+end
+if isempty(id)
+    return;
+end
+cands = st.ctx.candidates('statement', id);
+if isstruct(cands)
+    cands = num2cell(cands);
+end
+for k = 1:numel(cands)
+    b = cands{k};
+    if ~isRetractedBody(b) && isKindAssertion(b, id, v)
+        tf = true;
+        return;
+    end
+end
+end
+
+function tf = isKindAssertion(b, id, v)
+tf = any(strcmp(bodyChain(b), 'assertion')) && strcmp(edgeTarget(b, 'entity_id'), id) ...
+    && strcmpi(termKey(fieldOf(b, 'variable')), strtrim(char(v.node)));
 end
 
 function ids = callIds(st)
