@@ -54,6 +54,17 @@ function report = epochSync(where, sessionId, varargin)
 %   data and listed in REPORT.not_ingested. The temporary files are deleted
 %   when the call ends.
 %
+%   METADATA READERS. A rig to ingest that has metadata readers
+%   (ndi.daq.metadatareader, e.g. a stimulus-parameter file) and an epoch
+%   not ingested yet is REFUSED, one refusal per rig (code 'metadata not
+%   ingested'), and nothing is written. v1 ingests those files with the
+%   epoch (daqmetadatareader_epochdata_ingested), and their v2 shape in a
+%   native ingest is not decided: the decided home of a migrated one, an
+%   opaque_body of the epoch's stimulus-presentation manipulation
+%   ([ingested stimulus file is a body of the presentation], Jess Haley,
+%   2026-10-26), does not exist when the epoch is ingested. Refusing keeps
+%   the file from being dropped in silence (VH-Lab/NDI-matlab#1270).
+%
 %   Options:
 %     'Source'  the ndi.session (required)
 %     'Ingest'  default false: also ingest every epoch's data natively
@@ -99,6 +110,12 @@ ingest = logical(o.Ingest);
 held = heldEpochs(where, source, ingest);
 temps = {};
 if ingest
+    % an epoch whose rig has metadata readers is not ingested without its
+    % metadata: refused, and nothing is written (metadataRefusals)
+    report.refusals = metadataRefusals(source, systems, held, cellstr(o.IngestRigs));
+    if ~isempty(report.refusals)
+        return;
+    end
     [source, report, temps] = ingestData(source, systems, held, cellstr(o.IngestRigs), report);
 end
 cleanTemps = onCleanup(@() deleteFiles(temps)); %#ok<NASGU>
@@ -312,6 +329,51 @@ for g = 1:numel(source.rigs)
         rig.epochs(e).ingest = D;
     end
     source.rigs(g) = rig;   % the same fields; its epochs now carry `ingest`
+end
+end
+
+function refusals = metadataRefusals(source, systems, held, rigs)
+% one refusal per rig to ingest that has metadata readers and an epoch not
+% ingested yet. v1 ingests each metadata reader's file of every epoch as a
+% daqmetadatareader_epochdata_ingested document (ndi.daq.fun.
+% ingestEpochDocuments). Its v2 home is decided only for migrated data: an
+% opaque_body of the epoch's stimulus-presentation manipulation ([ingested
+% stimulus file is a body of the presentation], Jess Haley, 2026-10-26;
+% ndi.migrate.internal.ingestedStimulusBodies), which a native ingest does
+% not have (the presentation is decoded later, ndi.v2.writer.decodeStimuli).
+% The native ingest does not drop the file: it refuses the rig, and writes
+% nothing (VH-Lab/NDI-matlab#1270)
+refusals = ndi.v2.writer.refusal();
+for g = 1:numel(source.rigs)
+    rig = source.rigs(g);
+    if ~isempty(rigs) && ~any(strcmp(rigs, rig.name))
+        continue;
+    end
+    readers = {};
+    if isprop(systems{g}, 'daqmetadatareader')
+        readers = systems{g}.daqmetadatareader;
+    end
+    if isempty(readers)
+        continue;
+    end
+    pending = {};
+    for e = 1:numel(rig.epochs)
+        if ~any(strcmp(held, rig.epochs(e).epoch))
+            pending{end+1} = rig.epochs(e).epoch; %#ok<AGROW>
+        end
+    end
+    if isempty(pending)
+        continue;
+    end
+    classes = strjoin(cellfun(@class, readers, 'UniformOutput', false), ', ');
+    refusals(end+1) = ndi.v2.writer.refusal('native ingest', g, '', '', rig.name, ...
+        'metadata not ingested', sprintf(['Rig %s has %d metadata reader(s) (%s), whose files ' ...
+        'NDI''s v1 ingest stores with each epoch (daqmetadatareader_epochdata_ingested). Their ' ...
+        'v2 shape in a native ingest is not decided: the decided home of a migrated one, an ' ...
+        'opaque_body of the epoch''s stimulus-presentation manipulation, does not exist when ' ...
+        'the epoch is ingested. The native ingest of its %d epoch(s) not ingested yet (first: %s) ' ...
+        'is refused, and nothing is written (VH-Lab/NDI-matlab#1270).'], rig.name, numel(readers), ...
+        classes, numel(pending), pending{1})); %#ok<AGROW>
 end
 end
 
