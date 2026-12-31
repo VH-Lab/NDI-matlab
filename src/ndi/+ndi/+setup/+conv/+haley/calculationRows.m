@@ -534,7 +534,11 @@ out.counts.untimed = numel(out.untimed);
         end
         sh = ndi.v2.writer.readInput(r, [], spec);
         for k = 1:numel(extra)
-            sh = appendSheets(sh, extra(k));
+            if strcmp(extra(k).name, '@main')
+                sh(1) = setMainCell(sh(1), extra(k).columns{1}, extra(k).cells{1});
+            else
+                sh = appendSheets(sh, extra(k));
+            end
         end
         c.sheets = sh;
         if isempty(c.waits)
@@ -604,17 +608,26 @@ out.counts.untimed = numel(out.untimed);
             why = sprintf('the writer''s template has no column %s', edge);
             return;
         end
-        r.(edge) = refs{1};
-        if numel(refs) > 1
-            % the rest on the edge's sheet, built here: given as a cell,
-            % readInput would read the edge's list as a list of plain
-            % values (a `value` column), not as the edge's targets
-            at = [];
-            if ~isempty(spec.lists), at = find(strcmp({spec.lists.name}, edge), 1); end
-            if isempty(at)
-                why = sprintf('the writer''s template has no sheet %s', edge);
+        at = [];
+        if ~isempty(spec.lists), at = find(strcmp({spec.lists.name}, edge), 1); end
+        if isempty(at)
+            % an edge with one target
+            if numel(refs) > 1
+                why = sprintf('its %s names %d documents; the writer''s %s takes one', ...
+                    edge, numel(refs), edge);
                 return;
             end
+            r.(edge) = refs{1};
+            return;
+        end
+        % a repeatable edge: its main column has the list's name, so in
+        % the struct form readInput would read any value there (one id
+        % too) as the list's plain values (a `value` column on the edge's
+        % sheet, one per character of an id). The first target is put in
+        % the main sheet's column after readInput ('@main'), the rest on
+        % the edge's sheet, built here
+        extra(end+1) = struct('name', '@main', 'columns', {{edge}}, 'cells', {{refs{1}}});
+        if numel(refs) > 1
             lc = spec.lists(at).columns;
             lc = lc(strcmp({lc.role}, 'edge'));
             if isempty(lc)
@@ -655,9 +668,9 @@ out.counts.untimed = numel(out.untimed);
         if numel(frames) > 1
             return;
         end
+        more = struct('name', {}, 'columns', {}, 'cells', {});
         if isscalar(frames)
-            [r, ~, why] = edgeInto(r, struct('name', {}, 'columns', {}, 'cells', {}), timeSpec, ...
-                'frame_id', {char(frames{1})}, '');
+            [r, more, why] = edgeInto(r, more, timeSpec, 'frame_id', {char(frames{1})}, '');
             if ~isempty(why), return; end
         end
         origin = ndi.v2.edgeIds(q, 'origin_id');
@@ -678,11 +691,15 @@ out.counts.untimed = numel(out.untimed);
         end
         owners = ndi.v2.edgeIds(q, 'clock_owner_id');
         if isscalar(owners)
-            [r, ~, why] = edgeInto(r, struct('name', {}, 'columns', {}, 'cells', {}), timeSpec, ...
+            [r, more, why] = edgeInto(r, more, timeSpec, ...
                 'clock_owner_id', {char(owners{1})}, '');
             if ~isempty(why), return; end
         end
         sh = ndi.v2.writer.structToSheets(r, timeLists);
+        for k = 1:numel(more)
+            if ~strcmp(more(k).name, '@main'), return; end   % a time row is one sheet
+            sh(1) = setMainCell(sh(1), more(k).columns{1}, more(k).cells{1});
+        end
         if numel(sh) > 1 || ~isempty(setdiff(sh(1).columns, {timeSpec.main.path}))
             return;
         end
@@ -760,6 +777,17 @@ out.counts.untimed = numel(out.untimed);
 end
 
 % ---------------------------------------------------------------------------
+
+function m = setMainCell(m, col, v)
+% the one main row's cell COL set to V (the column added when absent)
+at = find(strcmp(m.columns, col), 1);
+if isempty(at)
+    m.columns{end+1} = col;
+    m.cells(:, end+1) = {''};
+    at = numel(m.columns);
+end
+m.cells{1, at} = v;
+end
 
 function M = timeIndex(TIMES)
 % the time rows so far, each by its canonical cells (sorted columns, the

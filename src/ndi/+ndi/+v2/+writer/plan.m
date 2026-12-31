@@ -243,10 +243,26 @@ order = [rowsWhere(st, @(r) isEntity(st, r) && ~needsSession(st, r)), ...
          rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && isEpochRow(st, r)), ...
          rowsWhere(st, @(r) isEntity(st, r) && needsSession(st, r) && ~isEpochRow(st, r)), ...
          rowsWhere(st, @(r) isTimeRow(st, r)), ...
-         rowsWhere(st, @(r) isKind(st, r, {'method'})), ...
-         rowsWhere(st, @(r) isKind(st, r, {'coordinate_system'})), ...
-         rowsWhere(st, @(r) isKind(st, r, {'value'}))];
+         rowsWhere(st, @(r) isKind(st, r, {'method'}))];
 for i = order
+    st = planRow(st, i);
+end
+% a coordinate system whose referent_id names a statement of this call (a
+% video's frame, the recording a calculation is drawn in:
+% ndi.setup.conv.haley.calculationRows) is planned with the statements, in
+% dependency order, after the statement it names; one that names a stored
+% document or none keeps its place here
+csNow = [];
+csLater = [];
+seen = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for i = rowsWhere(st, @(r) isKind(st, r, {'coordinate_system'}))
+    if idsKnown(st, i, seen)
+        csNow(end+1) = i; %#ok<AGROW>
+    else
+        csLater(end+1) = i; %#ok<AGROW>
+    end
+end
+for i = [csNow, rowsWhere(st, @(r) isKind(st, r, {'value'}))]
     st = planRow(st, i);
 end
 % the statements and relations, in the order given, but a row naming by id
@@ -255,8 +271,8 @@ end
 % part: [a value carries its statistics], "A test result (a p-value) is ...
 % its own `calculation`, inputs = the statements compared";
 % VH-Lab/NDI-matlab#1500) waits until the rows it names are planned
-st = planInDependencyOrder(st, rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r) ...
-    && ~isKind(st, r, {'method', 'coordinate_system', 'value', 'clock_alignment'})));
+st = planInDependencyOrder(st, [csLater, rowsWhere(st, @(r) ~isEntity(st, r) && ~isTimeRow(st, r) ...
+    && ~isKind(st, r, {'method', 'coordinate_system', 'value', 'clock_alignment'}))]);
 for i = rowsWhere(st, @(r) isKind(st, r, {'clock_alignment'}))
     st = planRow(st, i);
 end

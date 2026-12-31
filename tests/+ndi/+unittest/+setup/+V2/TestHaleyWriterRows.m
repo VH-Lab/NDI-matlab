@@ -659,6 +659,9 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
                 c.calculation_encounters, c.calculation_data, c.calculation_files, ...
                 c.calculation_calculation_times, c.calculation_calculation_times_shared, ...
                 c.calculation_untimed, c.calculation_waiting);
+            % the waiting reasons, counted, so a message shows what waits
+            denominator = sprintf('%s\nwaiting, by reason:\n%s', denominator, ...
+                waitingReasons(out.waiting, {out.calculation_labels.label}));
             fprintf('%s\n', denominator);
             fprintf('  waiting: %s\n', out.waiting{startsWith(out.waiting, 'stage 1')});
             testCase.assertGreaterThan(c.calculation_documents, 0, ['the builders built nothing. ' denominator]);
@@ -867,6 +870,31 @@ elseif iscell(v)
 else
     c = num2cell(reshape(v, 1, []));
 end
+end
+
+function t = waitingReasons(waiting, labels)
+% each reason WAITING gives (an entry is '<label>: <reason>'), with how many
+% entries give it, most first
+reasons = cell(1, numel(waiting));
+for k = 1:numel(waiting)
+    w = waiting{k};
+    reasons{k} = w;
+    for j = 1:numel(labels)
+        if startsWith(w, [labels{j} ': '])
+            reasons{k} = w(numel(labels{j}) + 3:end);
+            break;
+        end
+    end
+end
+if isempty(reasons)
+    t = '  (none)';
+    return;
+end
+[u, ~, at] = unique(reasons);
+n = accumarray(at(:), 1);
+[n, o] = sort(n, 'descend');
+t = strjoin(arrayfun(@(k) sprintf('  %d x %s', n(k), u{o(k)}), 1:numel(o), ...
+    'UniformOutput', false), newline);
 end
 
 function t = refusalText(r)
