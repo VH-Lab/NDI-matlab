@@ -524,7 +524,7 @@ if isempty(first)
     ed = statementEdges(statements);
     % THE TIME MODEL (DID-matlab #484): the epoch's group times are anchors
     % onto it too (a wiring recorded once for several epochs; none today)
-    gt = ndi.vintage.sessionEpochGroupTimes(S, {epochDocId});
+    gt = ndi.vintage.groupAnchors(S, {epochDocId});   % group times and groups
     if gt.Count > 0
         for i = 1:numel(ed.anchors)
             ed.anchors{i} = unique([reshape(ed.anchors{i}, 1, []), gt.keys], 'stable');
@@ -697,7 +697,7 @@ if isempty(anchors)
 end
 times = cellfun(@(a) char(a.id()), anchors, 'UniformOutput', false);
 % THE TIME MODEL (DID-matlab #484): and the times framed by the epoch's groups
-times = [reshape(times, 1, []), ndi.vintage.sessionEpochGroupTimes(S, {epochDocId}).keys];
+times = [reshape(times, 1, []), ndi.vintage.groupAnchors(S, {epochDocId}).keys];
 if isempty(times)
     return;
 end
@@ -1111,7 +1111,7 @@ ed = statementEdges(statements);
 % anchor onto each member epoch here (epochsOfAnchor, the index's deps), and
 % each statement takes its epochs' group times beside its own anchors, so the
 % (probe, system, time) keys of ndi.vintage.wiringIndex meet. None today.
-groupTimes = ndi.vintage.sessionEpochGroupTimes(S, epochDocIds);
+groupTimes = ndi.vintage.groupAnchors(S, epochDocIds);   % group times and groups
 if groupTimes.Count > 0
     groupTimesOf = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch -> group times
     for t = groupTimes.keys

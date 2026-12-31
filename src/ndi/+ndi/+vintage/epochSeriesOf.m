@@ -123,7 +123,7 @@ for r = 1:numel(rels)
         % several epochs is timed by a time framed by their standing group;
         % it holds for the epoch when the epoch is a member of the group;
         % a wiring carrying its time inline names the group as its frame
-        gt = ndi.vintage.sessionEpochGroupTimes(session, {entry.epoch_doc_id});
+        gt = ndi.vintage.groupAnchors(session, {entry.epoch_doc_id});   % group times and groups
         if ~any(ismember(anchors, gt.keys)); continue; end
     elseif ~any(strcmp(onto, entry.epoch_doc_id))
         continue;

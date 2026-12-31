@@ -37,6 +37,23 @@ classdef TestInlineWiringTime < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.vintage.relationTimes(stored), {'t_g1'});
         end
 
+        function testTheGroupIsAnAnchorBesideItsTimes(testCase)
+            % sessionEpochGroupTimes' first output stays time documents only
+            % (TestEpochSearchesReadSharedTimes); the group comes as the
+            % second, and ndi.vintage.groupAnchors gives the readers both
+            testCase.assumeTrue(did2.schema.cache.shared().hasTimeModel(), ...
+                'ndi.vintage.sessionEpochGroupTimes searches only on a schema with the time model');
+            T = ndi.unittest.vintage.TestEpochSearchesReadSharedTimes;
+            S = ndi.unittest.vintage.SearchOnlySession(T.batch());
+            [m, groups] = ndi.vintage.sessionEpochGroupTimes(S, {'ep'});
+            testCase.verifyEqual(sort(m.keys), {'t_g12'});
+            testCase.verifyEqual(sort(groups.keys), {'g12'});
+            testCase.verifyEqual(groups('g12'), {'ep'});
+            a = ndi.vintage.groupAnchors(S, {'ep'});
+            testCase.verifyEqual(sort(a.keys), {'g12', 't_g12'});
+            testCase.verifyEqual(a('g12'), {'ep'});
+        end
+
         function testTheIndexKeysAnInlineWiringByItsGroup(testCase)
             rel = ndi.unittest.vintage.TestInlineWiringTime.wiring({'frame_id', 'group1'});
             W = ndi.vintage.wiringIndex({rel});
