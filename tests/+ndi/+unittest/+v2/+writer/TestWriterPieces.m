@@ -242,6 +242,82 @@ classdef TestWriterPieces < matlab.unittest.TestCase
             testCase.verifyEqual(S2(1).at_row, 'm1');
         end
 
+        function testARepeatableEdgeIsOneListSheetRowPerTarget(testCase)
+            % the struct form names a repeatable edge's targets in the field
+            % named as its id column, which is also its list sheet's name
+            % (ndi.v2.writer.columns): a cellstr or a struct array there is
+            % the edge's sheet, one row per target, @index from 1, never a
+            % list of plain values (a `value` column, or one entry per
+            % character of an id), whether or not LISTNAMES names the sheet
+            edges = struct('column', {'item_id', 'item', 'item_session'}, 'sheet', 'item_id');
+            S = struct('at_row', {'a', 'b', 'c'}, ...
+                'item_id', {{'id_1', 'id_2', 'id_3'}, struct('item_id', {'id_4', 'id_5'}), 'id_6'});
+            for lists = {{'item_id'}, {}}
+                sh = ndi.v2.writer.structToSheets(S, lists{1}, edges);
+                testCase.verifyEqual({sh.name}, {'main', 'item_id'});
+                testCase.verifyEqual(sh(1).columns, {'@row', 'item_id'});
+                testCase.verifyEqual(sh(1).cells(:, 2)', {[], [], 'id_6'}, ...
+                    'one id is the main sheet''s cell; several are the edge''s sheet');
+                testCase.verifyEqual(sh(2).columns, {'@row', '@index', 'item_id'});
+                testCase.verifyEqual(sh(2).cells, {'a', 1, 'id_1'; 'a', 2, 'id_2'; 'a', 3, 'id_3'; ...
+                    'b', 1, 'id_4'; 'b', 2, 'id_5'}, 'one row per target, in order');
+            end
+            % a string array of ids, and a cell of one id, are targets too
+            sh = ndi.v2.writer.structToSheets(struct('item_id', {{"id_7"}}), {'item_id'}, edges);
+            testCase.verifyEqual(sh(2).cells, {1, 1, 'id_7'});
+            % entries naming entities: the local_identifier and session on one row
+            S = struct('at_row', 'r', 'item_id', struct('item', {'mouse_1', 'mouse_2'}, ...
+                'item_session', {'day_1', 'day_2'}));
+            sh = ndi.v2.writer.structToSheets(S, {'item_id'}, edges);
+            testCase.verifyEqual(sh(2).columns, {'@row', '@index', 'item', 'item_session'});
+            testCase.verifyEqual(sh(2).cells, {'r', 1, 'mouse_1', 'day_1'; 'r', 2, 'mouse_2', 'day_2'});
+        end
+
+        function testAnEdgesLocalAndSessionCellsPairUpOnItsSheet(testCase)
+            % parallel cells in an edge's local_identifier and session
+            % columns: the first pair in the main sheet, the k-th pair on
+            % one row of the edge's sheet (not one row per column)
+            edges = struct('column', {'frame_id', 'frame', 'frame_session'}, 'sheet', 'frame_id');
+            S = struct('at_row', 'r', 'frame', {{'e1', 'e2', 'e3'}}, ...
+                'frame_session', {{'s1', 's2', 's3'}});
+            sh = ndi.v2.writer.structToSheets(S, {'frame_id'}, edges);
+            testCase.verifyEqual(sh(1).columns, {'@row', 'frame', 'frame_session'});
+            testCase.verifyEqual(sh(1).cells, {'r', 'e1', 's1'});
+            testCase.verifyEqual(sh(2).name, 'frame_id');
+            testCase.verifyEqual(sh(2).cells, {'r', 2, 'e2', 's2'; 'r', 3, 'e3', 's3'});
+        end
+
+        function testABlankFieldTheTemplateDoesNotDeclareIsLeftOut(testCase)
+            % the struct form with a template (ndi.v2.writer.readInput): a
+            % struct array gives every entry every field, so a parameter
+            % with no unit has `unit` blank where its siblings have
+            % `unit.node` and `unit.name`; that blank column is no column
+            % of the template and is left out (a blank cell is absent,
+            % writer spec 6.1 and 9.2). A column the template does not
+            % declare that holds a value stays, for the writer to refuse.
+            cols = struct('path', {'variable.node', 'variable.name', 'unit.node', 'unit.name'}, ...
+                'role', 'field');
+            spec = struct('main', {struct('path', {'@row', 'name', 'term.node', 'term.name'}, ...
+                    'role', {'control', 'field', 'term', 'term'})}, ...
+                'lists', struct('name', 'parameters', 'columns', {cols}), ...
+                'valueCell', '');
+            params = struct('variable', {struct('node', 'V:1', 'name', 'v'), struct('node', 'V:2', 'name', 'w')}, ...
+                'unit', {struct('node', 'U:1', 'name', 'u'), []});
+            S = struct('name', 'm', 'term', [], 'notes', '', 'parameters', params);
+            sh = ndi.v2.writer.readInput(S, [], spec);
+            testCase.verifyEqual(sh(1).columns, {'name'}, 'the blank term and notes are absent');
+            testCase.verifyEqual(sh(2).name, 'parameters');
+            testCase.verifyEqual(sh(2).columns, {'@row', '@index', 'variable.node', 'variable.name', ...
+                'unit.node', 'unit.name'}, 'no `unit` column');
+            testCase.verifyEqual(sh(2).cells(:, 5)', {'U:1', []});
+            S.notes = 'a note';
+            sh = ndi.v2.writer.readInput(S, [], spec);
+            testCase.verifyEqual(sh(1).columns, {'name', 'notes'}, 'a value is kept, for the writer to refuse');
+            % the struct form without a template is as given
+            sh = ndi.v2.writer.structToSheets(S, {'parameters'});
+            testCase.verifyTrue(any(strcmp(sh(2).columns, 'unit')));
+        end
+
         function testTablesConvertToTheStructFormAndBack(testCase)
             T = cell2table({'m1', 'mouse_0001', 'Mouse 1'; 'm2', 'mouse_0002', 'Mouse 2'});
             T.Properties.VariableNames = {'@row', 'local_identifier', 'name'};

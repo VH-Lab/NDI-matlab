@@ -13,8 +13,17 @@ function sheets = structToSheets(S, listNames, edgeLists, valueLists)
 %   LISTNAMES) goes to the sheet of that path, its `@row` the number of the
 %   entry's row on the outer sheet.
 %   EDGELISTS (struct array `column`, `sheet`) names the edge columns of a
-%   repeatable edge: a cellstr there gives one target per entry, the first
-%   in the main sheet and the rest on the edge's sheet.
+%   repeatable edge. The edge's id column is named as its sheet (`item_id`
+%   on sheet `item_id`: ndi.v2.writer.columns), and a field of that name
+%   is read as the edge's targets, never as a list of plain values,
+%   whether or not LISTNAMES names the sheet: one id (char) is the main
+%   sheet's cell; a cellstr, or a struct array of entries (each with the
+%   sheet's columns: the id, or the local_identifier and session columns),
+%   is the edge's sheet, one row per target, `@index` from 1. A cellstr in
+%   the edge's other columns (its local_identifier and session columns)
+%   gives the first target in the main sheet and the rest on the edge's
+%   sheet, `@index` from 2, the k-th local_identifier and the k-th session
+%   on one row.
 %   VALUELISTS (cellstr, default {}) names the value list sheets
 %   (ndi.v2.writer.columns): a value given as one struct stays in the main
 %   sheet's columns, as before; a struct array or a cell of entries goes
@@ -36,6 +45,14 @@ end
 if nargin < 4
     valueLists = {};
 end
+% a repeatable edge's id column is named as its sheet: a field of that
+% name holds the edge's targets
+edgeSheets = {};
+for e = 1:numel(edgeLists)
+    if strcmp(edgeLists(e).column, edgeLists(e).sheet)
+        edgeSheets{end+1} = edgeLists(e).sheet; %#ok<AGROW>
+    end
+end
 main = struct('name', 'main', 'columns', {{}}, 'cells', {cell(numel(S), 0)});
 extra = struct('name', {}, 'columns', {}, 'cells', {});
 for r = 1:numel(S)
@@ -43,14 +60,15 @@ for r = 1:numel(S)
     if isfield(S, 'at_row') && ~isempty(S(r).at_row)
         lab = S(r).at_row;
     end
-    [pairs, lists] = flatten(S(r), '', listNames, valueLists);
+    [pairs, lists] = flatten(S(r), '', listNames, valueLists, edgeSheets);
     for p = 1:size(pairs, 1)
         col = pairs{p, 1};
         val = pairs{p, 2};
         e = find(strcmp({edgeLists.column}, col), 1);
         if ~isempty(e) && iscell(val)
             for k = 2:numel(val)
-                extra = addRow(extra, edgeLists(e).sheet, {'@row', '@index', col}, {lab, k, val{k}});
+                % the k-th target of every column of the edge on one row
+                extra = setListCell(extra, edgeLists(e).sheet, lab, k, col, val{k});
             end
             if isempty(val)
                 val = '';
@@ -99,9 +117,12 @@ for k = 1:numel(entries)
 end
 end
 
-function [pairs, lists] = flatten(s, prefix, listNames, valueLists)
+function [pairs, lists] = flatten(s, prefix, listNames, valueLists, edgeSheets)
 if nargin < 4
     valueLists = {};
+end
+if nargin < 5
+    edgeSheets = {};
 end
 pairs = cell(0, 2);
 lists = struct('name', {}, 'value', {});
@@ -117,7 +138,15 @@ for k = 1:numel(names)
     if ~isempty(prefix)
         path = [prefix '.' col];
     end
-    if any(strcmp(path, listNames)) && ~(any(strcmp(path, valueLists)) && isstruct(v) && isscalar(v))
+    if isempty(prefix) && any(strcmp(path, edgeSheets))
+        % a repeatable edge's targets: one id in the main sheet, several
+        % (a cellstr, or a struct array of entries) on the edge's sheet
+        if ischar(v) || (isstring(v) && isscalar(v))
+            pairs(end+1, :) = {path, char(v)}; %#ok<AGROW>
+        elseif ~isempty(v)
+            lists(end+1) = struct('name', path, 'value', {edgeTargets(v, path)}); %#ok<AGROW>
+        end
+    elseif any(strcmp(path, listNames)) && ~(any(strcmp(path, valueLists)) && isstruct(v) && isscalar(v))
         lists(end+1) = struct('name', path, 'value', {v}); %#ok<AGROW>
     elseif col(1) == '@'
         % a control column's cell is its value as given (@data holds a
@@ -131,6 +160,47 @@ for k = 1:numel(names)
         pairs(end+1, :) = {path, v}; %#ok<AGROW>
     end
 end
+end
+
+function e = edgeTargets(v, col)
+% the targets V of the repeatable edge whose id column is COL as the
+% entries of its sheet: a struct array as given, a cell of ids as {COL: id}
+if isstruct(v)
+    e = v;
+    return;
+end
+if ~iscell(v)
+    v = {v};
+end
+e = cell(1, numel(v));
+for k = 1:numel(v)
+    x = v{k};
+    if isstring(x) && isscalar(x)
+        x = char(x);
+    end
+    if ~isstruct(x)
+        x = struct(col, {x});
+    end
+    e{k} = x;
+end
+end
+
+function sheets = setListCell(sheets, name, lab, index, col, val)
+% the cell COL of the row of sheet NAME with @row LAB and @index INDEX,
+% the row added when the sheet has none yet
+at = find(strcmp({sheets.name}, name), 1);
+if ~isempty(at)
+    sh = sheets(at);
+    rc = find(strcmp(sh.columns, '@row'), 1);
+    ic = find(strcmp(sh.columns, '@index'), 1);
+    for q = 1:size(sh.cells, 1)
+        if isequal(sh.cells{q, rc}, lab) && isequal(sh.cells{q, ic}, index)
+            sheets(at) = setCell(sh, q, col, val);
+            return;
+        end
+    end
+end
+sheets = addRow(sheets, name, {'@row', '@index', col}, {lab, index, val});
 end
 
 function sh = setCell(sh, r, col, val)
