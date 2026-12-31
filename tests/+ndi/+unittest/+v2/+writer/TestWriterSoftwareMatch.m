@@ -91,7 +91,6 @@ classdef TestWriterSoftwareMatch < matlab.unittest.TestCase
             testCase.verifyEmpty(code, msg);
             testCase.verifyNotEmpty(doc);
         end
-    end
 
         function testOneCallWritingTheMethodAndSoftwareWarns(testCase)
             % nothing is stored: the software, the method and the
