@@ -424,6 +424,13 @@ if ~isempty(body)
         'files', struct('file_list', {{'body_data_0'}}, 'file_info', struct('name', 'body_data_0', ...
         'locations', struct('uid', body.uid, 'location', body.file, 'ingest', ingest, 'delete_original', 0, ...
         'location_type', 'file', 'parameters', ''))));
+    % the file's descriptive fields as the row gives them (@file_name, ...)
+    if isfield(body, 'fields') && isstruct(body.fields)
+        names = fieldnames(body.fields);
+        for k = 1:numel(names)
+            doc.(names{k}) = body.fields.(names{k});
+        end
+    end
     return;
 end
 sup = spec.chain(~strcmp(spec.chain, spec.className));

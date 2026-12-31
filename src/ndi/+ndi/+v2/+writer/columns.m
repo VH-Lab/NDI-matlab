@@ -45,6 +45,10 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %                  a file with an @file column], Jess Haley, 2026-12-21;
 %                  `@location`: [a file row can leave the file in place],
 %                  Jess Haley, 2026-12-27)
+%     bodyFields   cell of did-schema field declarations (with file):
+%                  one optional control column '@<name>' each, after
+%                  `@format`, typed as declared: the attached file's body's
+%                  descriptive fields (ndi.v2.writer.bodyFieldNames)
 %     data         true: add the `@data` control column (a statement
 %                  template whose value is an array, written as a
 %                  sampled_body, with pyramid levels when asked:
@@ -133,6 +137,7 @@ opts = defaults(opts);
 main = control({'@row', '@reason'});
 if opts.file
     main = [main, control({'@file', '@location', '@format'})];
+    main = [main, bodyControls(opts.bodyFields)];
 end
 if opts.data
     main = [main, control({'@data'})];
@@ -190,7 +195,7 @@ end
 
 function opts = defaults(opts)
 d = struct('fixed', {{}}, 'valueCell', '', 'valueFields', [], 'session', false, 'epoch', false, ...
-    'file', false, 'data', false, ...
+    'file', false, 'data', false, 'bodyFields', {{}}, ...
     'keyFirst', {{}}, 'sessionPlacement', 'participation');
 names = fieldnames(d);
 for k = 1:numel(names)
@@ -474,6 +479,19 @@ for k = 1:numel(names)
         typ = 'any';   % a struct (ndi.v2.writer.sampledData), taken as given
     end
     c(end+1) = record(names{k}, 'control', typ, false, docs.(names{k}(2:end))); %#ok<AGROW>
+end
+end
+
+function c = bodyControls(defs)
+% one optional control column per declared body field: '@<name>', parsed by
+% the field's declared type, written onto the attached file's body
+c = emptyRecords();
+defs = asCell(defs);
+for k = 1:numel(defs)
+    d = defs{k};
+    c(end+1) = record(['@' char(d.name)], 'control', char(d.type), false, ...
+        ['The attached file''s body''s `' char(d.name) '` (with @file or @location): ' ...
+         textOf(d, 'documentation')]); %#ok<AGROW>
 end
 end
 

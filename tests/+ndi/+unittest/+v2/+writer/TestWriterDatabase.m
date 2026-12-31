@@ -335,6 +335,46 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyEqual(db.filePath(bid, 'body_data_0'), g);
         end
 
+        function testABodyKeepsItsDescriptiveFieldsAndTheValueItsDataType(testCase)
+            % the fields the current import writes on a recording's body
+            % (did-schema data_body.json) and the value's data_type
+            % (value.json), through did2.build and the database: found by
+            % VH-Lab/NDI-matlab#1555, part of VH-Lab/NDI-matlab#1463
+            db = testCase.Db;
+            ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            d = tempname;
+            mkdir(d);
+            testCase.addTeardown(@() rmdir(d, 's'));
+            f = fullfile(d, 'recording.tif');
+            writeBytes(f, 'sixteen-bit pixels');
+            info = dir(f);
+            opts = {'Direction', 'assertion', 'ValueKind', 'term'};
+            row = struct('entity', 'mouse_0001', 'variable', struct('name', 'Species'), ...
+                'at_location', f, 'at_format', 'TIFF', 'data_type', 'uint16', ...
+                'at_file_name', 'recording.tif', 'at_size_bytes', info.bytes, ...
+                'at_file_modification_timestamp', '2026-12-01T10:00:00Z', ...
+                'at_notes', 'The recording, where the lab keeps it.', 'at_hash_algorithm', 'MD5');
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            sid = r.per_row(1).id;
+            docs = r.per_row(1).documents;
+            b = db.get(docs{~strcmp(docs, sid)}).toStruct();
+            s = db.get(sid).toStruct();
+            testCase.verifyEqual(char(s.data_type), 'uint16');
+            testCase.verifyEqual(char(b.file_name), 'recording.tif');
+            testCase.verifyEqual(double(b.size_bytes), double(info.bytes));
+            testCase.verifySubstring(char(b.file_modification_timestamp), '2026-12-01T10:00:00');
+            testCase.verifyEqual(char(b.notes), 'The recording, where the lab keeps it.');
+            testCase.verifyEqual(char(b.hash_algorithm), 'MD5');
+            testCase.verifyEqual(char(b.content_hash), lower(ndi.fun.file.MD5(f)));
+            % a re-run commits nothing
+            n = numel(db.commits());
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyNumElements(db.commits(), n);
+        end
+
         function testARelationAndARetractionWithItsDependents(testCase)
             db = testCase.Db;
             ndi.entity.create(db, struct('local_identifier', {'mouse_0001', 'mouse_0002'}), 'Type', 'organism');
