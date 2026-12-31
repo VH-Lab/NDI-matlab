@@ -31,8 +31,13 @@ elseif isa(rows, 'table')
 elseif isstruct(rows)
     listNames = {};
     edgeLists = struct('column', {}, 'sheet', {});
+    valueLists = {};
     if ~isempty(spec)
         listNames = {spec.lists.name};
+        if isfield(spec, 'valueCell') && ~isempty(spec.valueCell) && any(strcmp(listNames, spec.valueCell))
+            % the value list sheet: one entry stays in the main columns
+            valueLists = {spec.valueCell};
+        end
         for k = 1:numel(spec.lists)
             cols = spec.lists(k).columns;
             for c = 1:numel(cols)
@@ -42,7 +47,7 @@ elseif isstruct(rows)
             end
         end
     end
-    sheets = ndi.v2.writer.structToSheets(rows, listNames, edgeLists);
+    sheets = ndi.v2.writer.structToSheets(rows, listNames, edgeLists, valueLists);
 elseif isempty(rows)
     sheets = struct('name', 'main', 'columns', {{}}, 'cells', {cell(0, 0)});
 else

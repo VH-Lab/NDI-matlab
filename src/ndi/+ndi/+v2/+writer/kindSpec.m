@@ -94,6 +94,10 @@ function spec = kindSpec(kind, varargin)
 %                          convert against (did2.convert.toCanonical)
 %     identifyingEdges     the value kind's own edges ([a statement key
 %                          includes its conditions and value links])
+%     valueListOrdered     false when the value cell's declaration says
+%                          `ordered` false: a value of several entries
+%                          (its value list sheet) is then keyed as a set,
+%                          else in the order given
 %     datasetKeyed         an entity template whose type is keyed by dataset
 %
 %   An entity type is keyed by dataset + local_identifier when it is an
@@ -275,6 +279,9 @@ end
 % a fixed field with no value is only left out (derived), not written
 copts.fixed = {spec.fixed.path};
 [spec.main, spec.lists] = ndi.v2.writer.columns(fields, edges, copts);
+% a value of several entries (the value list sheet) is keyed in the order
+% given, unless the value cell's declaration says `ordered` false
+spec.valueListOrdered = cellOrdered(fields, spec.valueCell);
 spec.fixed = spec.fixed(~cellfun(@isempty, {spec.fixed.value}));
 if strcmp(spec.kind, 'statement') && ~isempty(a.Variable)
     spec = narrowValue(spec, c, spec.fixed(strcmp({spec.fixed.path}, 'variable')).value);
@@ -282,6 +289,18 @@ end
 end
 
 % ---------------------------------------------------------------------------
+
+function tf = cellOrdered(fields, cellName)
+% false only when the value cell's field declaration says `ordered` false
+tf = true;
+for k = 1:numel(fields)
+    d = fields{k};
+    if ~isempty(cellName) && strcmp(char(d.name), cellName) && isfield(d, 'ordered') ...
+            && ~isempty(d.ordered) && ~logical(d.ordered(1))
+        tf = false;
+    end
+end
+end
 
 function f = valueFields(c, t)
 f = {};

@@ -100,6 +100,15 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %   position of a series value): one column of type '<type> array', a JSON
 %   array or a single number in one cell (ndi.v2.writer.parseCell).
 %
+%   A value cell that holds a list of entries (its declaration has
+%   mustBeScalar false: a term assertion's several terms, a text
+%   statement's several texts) and whose entry is flat (no list of its own,
+%   no canonical number derived from a source) also has a VALUE LIST sheet,
+%   named as the cell (`term`, `text`), one row per entry, its columns the
+%   cell's main columns without the cell's prefix (`node`, `name`). A row
+%   gives one entry in its main columns, or several on that sheet
+%   (ndi.v2.writer.plan).
+%
 %   A quantity value cell's `aggregate` (a term: what the value is, mean,
 %   median, maximum, ...) is two main columns, `<cell>.aggregate.node` and
 %   `.name`, its closed list the class file's; its `statistics` (what is
@@ -214,6 +223,10 @@ for k = 1:numel(defs)
             % a list of terms (roles): its own sheet of term halves
             cols = cols(1:end-2);
             lists = addList(lists, full, sheet, termCols('', d, true, doc));
+        elseif ~scalar
+            % the value cell's terms: one on the main sheet, or several on
+            % its value list sheet
+            lists = addValueList(lists, full, sheet, cols(end-1:end), path);
         end
         continue;
     end
@@ -226,6 +239,9 @@ for k = 1:numel(defs)
         [inner, lists] = walk(sub, path, sheet, opts, lists, listPath);
         if isValueCell
             inner = markCanonical(inner, path);
+            if ~scalar
+                lists = addValueList(lists, full, sheet, inner, path);
+            end
         end
         cols = [cols, inner]; %#ok<AGROW>
         continue;
@@ -388,6 +404,34 @@ if (ischar(t) || (isstring(t) && isscalar(t))) && isa(opts.valueFields, 'functio
         && ~any(strcmp(char(t), leafTypes()))
     sub = asCell(opts.valueFields(char(t)));
     sub = cellfun(@(x) markDatetime(x, char(t)), sub, 'UniformOutput', false);
+end
+end
+
+function lists = addValueList(lists, name, parent, cols, cellPath)
+% the value list sheet of a value cell that holds a list of entries (a term
+% assertion's several terms, a text statement's several texts): the sheet
+% NAME (the cell's own name), one row per entry, its columns the cell's
+% main columns with the cell's prefix dropped. Only for a cell whose entry
+% is flat: one with a list of its own (a quantity's `statistics`, a logical
+% value's `logical`) or a canonical number derived from its source keeps its
+% one entry per row
+prefix = [cellPath '.'];
+if any(strncmp({lists.name}, [name '.'], numel(name) + 1)) ...
+        || any(~cellfun(@isempty, {cols.derived_from})) || isempty(cols)
+    return;
+end
+for k = 1:numel(cols)
+    cols(k).path = stripPrefix(cols(k).path, prefix);
+    cols(k).term = stripPrefix(cols(k).term, prefix);
+end
+lists = addList(lists, name, parent, cols);
+end
+
+function p = stripPrefix(p, prefix)
+if strncmp(p, prefix, numel(prefix))
+    p = p(numel(prefix)+1:end);
+elseif strcmp(p, prefix(1:end-1))
+    p = '';
 end
 end
 
