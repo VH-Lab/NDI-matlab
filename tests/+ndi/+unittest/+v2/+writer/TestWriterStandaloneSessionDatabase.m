@@ -62,6 +62,38 @@ classdef TestWriterStandaloneSessionDatabase < matlab.unittest.TestCase
                 'two plates: the writer changes no id and merges nothing');
         end
 
+        function testTheWarningIsInTheReportsWarnings(testCase)
+            % writer spec 7.2 and 15 item 26: a `warnings` entry, found by
+            % the exact local_identifier, naming both sessions; the commit
+            % goes ahead
+            db = testCase.Db;
+            r = ndi.v2.batch(db, plateRows('day_1', 'plate_1'));
+            testCase.assertTrue(r.committed);
+            testCase.verifyEmpty(r.warnings, 'nothing else holds plate_1 yet');
+            r = ndi.v2.batch(db, plateRows('day_2', 'Plate_1'));
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(r.held_elsewhere.inspected, 2, 'the denominator: day_2 and Plate_1');
+            testCase.verifyEqual(r.held_elsewhere.count, 0, 'matched exactly: Plate_1 is not plate_1');
+            testCase.verifyEmpty(r.warnings, 'matched exactly: Plate_1 is not plate_1');
+            r = testCase.verifyWarning(@() ndi.v2.batch(db, plateRows('day_3', 'plate_1')), ...
+                'ndi:v2:writer:heldElsewhere');
+            testCase.verifyTrue(r.committed, 'a warning does not stop the commit');
+            testCase.verifyEqual(r.held_elsewhere.inspected, 2, 'the denominator: day_3 and plate_1');
+            testCase.assertNumElements(r.warnings, 1, 'held in day_1 only');
+            x = r.warnings(1);
+            testCase.verifyEqual(x.code, 'local identifier in another dataset-less session');
+            testCase.verifyEqual(x.sheet, 'main');
+            testCase.verifyEqual(x.part, r.held_elsewhere.rows(1).part);
+            testCase.verifyEqual(x.row, r.held_elsewhere.rows(1).row);
+            testCase.verifyEqual(x.names.local_identifier, 'plate_1');
+            testCase.verifyEqual(x.names.session_local_identifier, 'day_3');
+            day3 = r.per_row(strcmp({r.per_row.part}, 'entities{1}'));
+            testCase.verifyEqual(x.names.session, day3(1).id, 'the row''s own session');
+            testCase.verifyEqual(x.names.other_session_local_identifier, 'day_1');
+            testCase.verifyEqual(x.names.other_ids, {r.held_elsewhere.rows(1).holders(1).id});
+            testCase.verifyNotEqual(x.names.id, x.names.other_ids{1}, 'the writer changes no id');
+        end
+
         function testASessionFiledUnderADatasetDoesNotStandAlone(testCase)
             db = testCase.Db;
             rows = plateRows('day_1', 'plate_1');
