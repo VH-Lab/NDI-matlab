@@ -10,8 +10,9 @@ classdef TestWriterStimulusDecoding < matlab.unittest.TestCase
 %   one `method` per distinct stimulus, one `manipulation` of value kind
 %   `item` on the animal, the stimulator its instrument, the trials' times
 %   covariates along the presentation dimension; a standalone `item` when
-%   no subject is given ([presentation with no subject]).
-%   VH-Lab/NDI-matlab#1537.
+%   no subject is given ([presentation with no subject]); the stimulator's
+%   event observations, one per event channel ([presentation setup and
+%   events placed] (b)). VH-Lab/NDI-matlab#1537.
 %
 %   ndi.v2.writer.decodeStimuli, called by ndi.v2.writer.runSession as its
 %   'StimulusDecoding' step, against a did2.database.sqlitedb. Filtered
@@ -103,11 +104,68 @@ classdef TestWriterStimulusDecoding < matlab.unittest.TestCase
             names = cellfun(@(id) methodTermName(testCase.Db.get(id).toStruct()), items, ...
                 'UniformOutput', false);
             testCase.verifyEqual(names, {'grating', 'grating', 'blank screen'});
-            % the frame events are counted, not written (no binding yet)
-            ev = D.events_not_written;
-            testCase.assertNumElements(ev, 1);
+            % the frame events: the stimulator's observation ([presentation
+            % setup and events placed] (b); did-schema #718's binding rows)
+            testCase.verifyEmpty(D.events_not_written);
+            ev = D.event_observations;
+            testCase.assertNumElements(ev, 1, 'one event channel: one observation');
             testCase.verifyEqual(ev.channel, 1);
             testCase.verifyEqual(ev.events, 6);
+            testCase.verifyEqual(ev.variable, 'display frame time');
+            o = testCase.Db.get(ev.id).toStruct();
+            testCase.verifyEqual(o.document_class.class_name, 'observation');
+            testCase.verifyEqual(o.variable.node, 'EMPTY:0000581', 'display frame time, by its node');
+            testCase.verifyEqual(edgesOf(o, 'entity_id'), {testCase.Stimulator}, 'about the stimulator');
+            testCase.verifyEqual(edgesOf(o, 'frame_id'), {testCase.Epoch}, 'the presentation''s epoch');
+            testCase.verifyEqual(o.time_reference.value.start.seconds, 9.5, 'the presentation''s time');
+            testCase.verifyEqual(o.time_reference.value.end.seconds, 21.5);
+            testCase.verifyTrue(logical(o.external));
+            testCase.verifyEqual(char(o.data_type), 'float64');
+            % its sampled_body: the event times as offsets from the time's
+            % start, as the onsets are, with each event's trial
+            pr = D.run.per_row(strcmp({D.run.per_row.id}, ev.id));
+            testCase.assertNumElements(pr, 1);
+            bid = pr.documents(~strcmp(pr.documents, ev.id));
+            testCase.assertNumElements(bid, 1, 'one body');
+            b = testCase.Db.get(bid{1}).toStruct();
+            testCase.verifyEqual(b.document_class.class_name, 'sampled_body');
+            testCase.verifyEqual(b.dimensions(1).term.node, 'om:Time');
+            testCase.verifyEqual(double(b.dimensions(1).n), 6);
+            cv = b.covariates;
+            if iscell(cv), cv = [cv{:}]; end
+            testCase.verifyEqual(cv(1).variable.node, 'OBI:0000807', 'each event''s trial');
+            testCase.verifyEqual(double(cv(1).count(:)'), 0:5);
+            fid = fopen(testCase.Db.filePath(bid{1}, 'body_data_0'), 'r', 'ieee-le');
+            x = fread(fid, Inf, 'double');
+            fclose(fid);
+            testCase.verifyEqual(x(:)', rec.t.stimon(:)' - 9.5, 'AbsTol', 1e-12);
+        end
+
+        function testEventsOnAChannelThatIsNotAFrameOrARefreshAreReported(testCase)
+            % a channel other than 1 (display frame) or 2 (display
+            % refresh): the decomposition places no event, and the
+            % presentation is still written
+            rec = testCase.record();
+            rec.t.stimevents = {rec.t.stimon, [], rec.t.stimon + 0.1};
+            r = testCase.runImport(@(ep) onEpoch(ep, 't00001', rec));
+            D = r.steps(4).report;
+            testCase.verifyEqual(D.manipulations, 1);
+            testCase.verifyEmpty(D.event_observations);
+            testCase.assertNumElements(D.events_not_written, 1);
+            testCase.verifySubstring(D.events_not_written.reason, 'not placed');
+        end
+
+        function testBothEventChannelsAreTwoObservations(testCase)
+            rec = testCase.record();
+            rec.t.stimevents = {rec.t.stimon, rec.t.stimon + 0.01};
+            r = testCase.runImport(@(ep) onEpoch(ep, 't00001', rec));
+            D = r.steps(4).report;
+            testCase.verifyEmpty(D.refusals);
+            testCase.assertNumElements(D.event_observations, 2);
+            testCase.verifyEqual(sort([D.event_observations.channel]), [1 2]);
+            nodes = cellfun(@(id) char(testCase.Db.get(id).toStruct().variable.node), ...
+                {D.event_observations.id}, 'UniformOutput', false);
+            testCase.verifyEqual(sort(nodes), {'EMPTY:0000581', 'EMPTY:0000582'});
         end
 
         function testARerunOfTheSameRecordsWritesNothingNew(testCase)
@@ -120,6 +178,8 @@ classdef TestWriterStimulusDecoding < matlab.unittest.TestCase
             testCase.verifyEmpty(again.refusals);
             testCase.verifyEqual(again.run.outcomes.create, 0, 'found again by their keys');
             testCase.verifyEqual(again.per_record(1).id, first.per_record(1).id);
+            testCase.verifyEqual({again.event_observations.id}, {first.event_observations.id}, ...
+                'the event observation is found again too');
         end
 
         function testNoSubjectIsAStandaloneItem(testCase)
@@ -136,6 +196,9 @@ classdef TestWriterStimulusDecoding < matlab.unittest.TestCase
             testCase.verifyEqual(double(b.item.item(:)'), [0 1 2 0 1 2]);
             testCase.verifyEqual(covariate(b, 'EMPTY:0000368'), rec.t.stimon(:)', ...
                 'an item has no time: its readings are kept');
+            testCase.verifyEmpty(D.event_observations, 'no manipulation and time to place them on');
+            testCase.assertNumElements(D.events_not_written, 1);
+            testCase.verifySubstring(D.events_not_written.reason, 'not placed');
         end
 
         function testARecordThatCannotBeDecodedIsReportedAndNotWritten(testCase)
