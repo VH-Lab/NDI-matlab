@@ -1129,6 +1129,11 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyNumElements(radius, 1);
             testCase.verifyEqual(ndi.v2.blockOf(radius{1}, 'statement', 'variable').node, 'PATO:0002390');
             testCase.verifyEqual(kindCell1(radius{1}, 'length').source_unit, ndi.setup.V2.sourceUnit('pixel'));
+            % a length from pixels is approximate and names the scale it used
+            % (Jess Haley, 2026-12-31): the video's coordinate system
+            testCase.verifyTrue(logical(kindCell1(radius{1}, 'length').approximate));
+            testCase.verifyEqual(edge(radius{1}, 'coordinate_system_id'), ndi.document.idOf(cs{1}), ...
+                'the radius names the scale it used: the video''s coordinate system');
             circ = about('score_calculation', 'circularity');
             testCase.verifyEqual(ndi.v2.blockOf(circ{1}, 'statement', 'variable').node, 'EMPTY:0000288');
             testCase.verifyEqual(kindCell1(circ{1}, 'score').score, 0.9, 'AbsTol', 1e-12);

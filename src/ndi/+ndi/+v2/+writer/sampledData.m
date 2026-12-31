@@ -52,17 +52,38 @@ function d = sampledData(values, dimensions, varargin)
 %             'filter', {[], [], struct('type', 'Butterworth filter', 'order', 4, 'cutoff', 40)}));
 %     rows = struct('entity', 'mouse_0001', 'at_data', d);
 %
+%   'Notes'     the body's notes (text): what the array holds and, for a
+%               fill value, why a position holds it ("the source did not
+%               track the worm"). T14 ("Missing is not a value"): "in an
+%               array, NaN (or the body's fill_value) at that position,
+%               integer slots included ... the reason is in notes".
+%   'Missing'   a logical array the size of VALUES, true where no value
+%               was obtained. The writer writes the row's fill value at
+%               those positions and refuses the row when any other
+%               position already holds the fill value (a real value the
+%               fill value would hide: `fill value collides`), or when the
+%               row gives no @fill_value (`missing without fill value`).
+%               Left out, every position equal to the fill value is
+%               missing.
+%
 %   The body's fill value (did-schema sampled_body `fill_value`: what a
 %   missing chunk holds) is the row's own `@fill_value` column
 %   (at_fill_value), a literal of the array's type: '255' for a uint8
 %   map whose missing positions hold 255 (ndi.v2.writer.fillLiteral).
+%   An integer array keeps its type and declares its fill value (Jess
+%   Haley, 2026-12-31: the Haley nearest-patch track stays uint8, or
+%   uint16, with fill_value 255 or 65535 for untracked frames and the
+%   reason in notes).
 %
 %   See also ndi.v2.writer.pyramidLevels, ndi.v2.writer.plan.
 
 p = inputParser;
 p.addParameter('Covariates', []);
 p.addParameter('Pyramid', []);
+p.addParameter('Notes', '');
+p.addParameter('Missing', []);
 p.parse(varargin{:});
 d = struct('values', {values}, 'dimensions', {dimensions}, ...
-    'covariates', {p.Results.Covariates}, 'pyramid', {p.Results.Pyramid});
+    'covariates', {p.Results.Covariates}, 'pyramid', {p.Results.Pyramid}, ...
+    'notes', {p.Results.Notes}, 'missing', {p.Results.Missing});
 end

@@ -322,9 +322,9 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             % is writerRows 'Calculations', then nameEpochs, nameTimes and
             % nameDocuments, written into an empty database. Set aside BY
             % NAME, and counted: the documents calculationRows lists as
-            % waiting, found here by its rules (a sampled_body whose fill value is not
-            % NaN; anything naming one of those) and checked against its
-            % count; the body fields the writer's bodies do not write
+            % waiting, found here by its rules (none since the writer writes
+            % a body's fill value, Jess Haley, 2026-12-31) and checked
+            % against its count; the body fields the writer's bodies do not write
             % (compression, content hash and its algorithm, size, notes,
             % file name and dates; a NaN fill value); the data_type of a
             % value in an opaque body (stage 5's set-aside); the
@@ -1616,25 +1616,15 @@ end
 
 function [docs, held] = calculationWaiting(docs, mine)
 % the stages 10-11 documents of DOCS (ids MINE) that calculationRows lists
-% as waiting, by its rules: a statement whose sampled_body has a fill
-% value that is not NaN; any document naming one of those; and the bodies
-% of all of those. A value given inline as a series does not wait: its
-% value cell's series fields are '<type> series' columns
-% (VH-Lab/NDI-matlab#1561), and it is compared.
+% as waiting, by its rules: none waits by its own value. A sampled_body
+% with a fill value other than NaN (the nearest-patch tracks' 255 and
+% 65535) is written with it (`@fill_value`; Jess Haley, 2026-12-31), and a
+% value given inline as a series is '<type> series' columns
+% (VH-Lab/NDI-matlab#1561); both are compared. Kept: any document naming
+% a held one, and the bodies of all of those.
 % HELD: their ids (DOCS is returned unchanged)
 own = docsWith(docs, mine);
 held = {};
-for k = 1:numel(own)
-    p = own{k};
-    switch className(p)
-        case 'sampled_body'
-            fill = '';
-            if isfield(p, 'fill_value'), fill = strtrim(char(string(p.fill_value))); end
-            if ~isempty(fill) && ~strcmpi(fill, 'NaN')
-                held = [held, reshape(ndi.v2.edgeIds(p, 'owner_id'), 1, [])]; %#ok<AGROW>
-            end
-    end
-end
 changed = true;
 while changed
     changed = false;

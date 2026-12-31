@@ -12,6 +12,15 @@ classdef TestWriterFillValue < matlab.unittest.TestCase
 %   with no @data. Found by VH-Lab/NDI-matlab#1562 (the Haley nearest-patch
 %   maps, fill value 255 and 65535); part of VH-Lab/NDI-matlab#1463.
 %
+%   An integer array keeps its type and declares its fill value, with the
+%   reason in the body's notes (Jess Haley, 2026-12-31: the Haley
+%   nearest-patch track stays uint8, or uint16, with fill_value 255 or
+%   65535 for untracked frames and the reason in notes; T14: "in an array,
+%   NaN (or the body's fill_value) at that position, integer slots included
+%   ... the reason is in notes"). sampledData 'Notes' is the body's notes;
+%   'Missing' marks the positions with no value, which get the fill value,
+%   and the writer refuses a fill value a real value takes.
+%
 %   ndi.unittest.v2.writer.TestWriterDatabase
 %   testAFillValueIsWrittenOnTheArraysBody runs the same through did2.build
 %   and a real database.
@@ -161,6 +170,77 @@ classdef TestWriterFillValue < matlab.unittest.TestCase
             testCase.verifyEqual(full.fill_value, '255');
         end
 
+        function testAnIntegerTrackDeclaresItsFillValueAndWhy(testCase)
+            % the nearest-patch track: uint8 patch indexes, 255 where the
+            % source did not track the worm, the reason in the body's notes
+            why = 'The nearest patch per video frame: a 0-based index; 255 where the source did not track the worm.';
+            v = uint8([0 1 255 2 255])';
+            d = ndi.v2.writer.sampledData(v, {timeDimension(5)}, 'Covariates', {timeCovariate()}, ...
+                'Pyramid', 'none', 'Notes', why);
+            [r, w] = testCase.planCell(d, '255');
+            testCase.verifyEmpty(r.refusals);
+            [st, full] = split(w.adds);
+            testCase.verifyEqual(st.data_type, 'uint8', 'the track stays integer');
+            testCase.verifyEqual(full.fill_value, '255');
+            testCase.verifyEqual(full.notes, why, 'the reason is in notes');
+            testCase.verifyEqual(readBack(full, 'uint8=>uint8'), v);
+        end
+
+        function testMissingPositionsTakeTheFillValue(testCase)
+            v = uint16([0 1 2 3])';
+            missing = logical([0 1 0 1])';
+            d = ndi.v2.writer.sampledData(v, {timeDimension(4)}, 'Covariates', {timeCovariate()}, ...
+                'Pyramid', 'none', 'Missing', missing, 'Notes', '65535 where no value was obtained.');
+            [r, w] = testCase.planCell(d, '65535');
+            testCase.verifyEmpty(r.refusals);
+            [~, full] = split(w.adds);
+            testCase.verifyEqual(full.fill_value, '65535');
+            testCase.verifyEqual(readBack(full, 'uint16=>uint16'), uint16([0 65535 2 65535])', ...
+                'the missing positions hold the fill value');
+            % a float array's missing positions hold NaN
+            d = ndi.v2.writer.sampledData([1; 2; 3], {timeDimension(3)}, 'Covariates', {timeCovariate()}, ...
+                'Pyramid', 'none', 'Missing', logical([0 0 1])');
+            [r, w] = testCase.planCell(d, 'NaN');
+            testCase.verifyEmpty(r.refusals);
+            [~, full] = split(w.adds);
+            testCase.verifyTrue(isequaln(readBack(full, 'double'), [1; 2; NaN]));
+        end
+
+        function testAFillValueARealValueTakesIsRefused(testCase)
+            % 255 is a real index at position 2, which Missing does not mark
+            d = ndi.v2.writer.sampledData(uint8([0 255 2 7])', {timeDimension(4)}, ...
+                'Covariates', {timeCovariate()}, 'Pyramid', 'none', 'Missing', logical([0 0 0 1])');
+            [r, w] = testCase.planCell(d, '255');
+            testCase.assertNumElements(r.refusals, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'fill value collides');
+            testCase.verifyEqual(r.refusals(1).column, '@fill_value');
+            testCase.verifySubstring(r.refusals(1).sentence, 'linear index 2');
+            testCase.verifyEmpty(w.adds, 'nothing is written');
+            % NaN in a float array where Missing marks nothing
+            d = ndi.v2.writer.sampledData([1; NaN; 3], {timeDimension(3)}, ...
+                'Covariates', {timeCovariate()}, 'Pyramid', 'none', 'Missing', logical([0 0 1])');
+            [r, w] = testCase.planCell(d, 'NaN');
+            testCase.assertNumElements(r.refusals, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'fill value collides');
+            testCase.verifyEmpty(w.adds);
+        end
+
+        function testMissingWithoutAFillValueOrOfAnotherSizeIsRefused(testCase)
+            d = ndi.v2.writer.sampledData(uint8([0 1 2])', {timeDimension(3)}, ...
+                'Covariates', {timeCovariate()}, 'Pyramid', 'none', 'Missing', logical([0 1 0])');
+            [r, w] = testCase.planCell(d, '');
+            testCase.assertNumElements(r.refusals, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'missing without fill value');
+            testCase.verifyEmpty(w.adds);
+            d = ndi.v2.writer.sampledData(uint8([0 1 2])', {timeDimension(3)}, ...
+                'Covariates', {timeCovariate()}, 'Pyramid', 'none', 'Missing', [false true]);
+            [r, w] = testCase.planCell(d, '255');
+            testCase.assertNumElements(r.refusals, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'bad data');
+            testCase.verifySubstring(r.refusals(1).sentence, 'Missing');
+            testCase.verifyEmpty(w.adds);
+        end
+
         function testTheLiteralIsExactForEveryIntegerType(testCase)
             f = @ndi.v2.writer.fillLiteral;
             testCase.verifyEqual(f('9223372036854775807', 'int64'), '9223372036854775807');
@@ -184,6 +264,12 @@ classdef TestWriterFillValue < matlab.unittest.TestCase
     end
 
     methods
+        function [r, w] = planCell(testCase, d, fill)
+            rows = sheet('main', {'entity', 'variable.name', '@data', '@fill_value'}, ...
+                {'mouse_0001', 'species', d, fill});
+            [r, w] = ndi.v2.writer.plan(part('statements', dataSpec(), rows), testCase.Ctx, struct());
+        end
+
         function [r, w] = planData(testCase, v, fill, pyramid, varargin)
             d = ndi.v2.writer.sampledData(v, {timeDimension(numel(v))}, ...
                 'Covariates', {timeCovariate()}, 'Pyramid', pyramid);
@@ -223,6 +309,14 @@ for k = 1:numel(adds)
         full = b;
     end
 end
+end
+
+function x = readBack(b, precision)
+% the body's bytes as written (little-endian, column-major)
+f = b.files.file_info(1).locations(1).location;
+fid = fopen(f, 'r', 'ieee-le');
+x = fread(fid, Inf, precision);
+fclose(fid);
 end
 
 function s = sheet(name, cols, cells)

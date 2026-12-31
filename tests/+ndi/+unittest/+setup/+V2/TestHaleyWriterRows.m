@@ -680,14 +680,16 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
                 sprintf('%s\nneither a row nor waiting:\n%s', denominator, ...
                 strjoin(labels(~ismember(labels, made) & ~waits), newline)));
             testCase.verifyEqual(sum(waits), c.calculation_waiting, denominator);
-            % the inline series are rows (VH-Lab/NDI-matlab#1561); what waits
-            % is the nearest-patch maps' fill value and what names those
+            % the inline series are rows (VH-Lab/NDI-matlab#1561), and so are
+            % the nearest-patch tracks with their fill value (Jess Haley,
+            % 2026-12-31: uint8 or uint16 with fill_value 255 or 65535):
+            % nothing of stages 10-11 waits
             testCase.verifyEmpty(out.waiting(contains(out.waiting, 'series of')), ...
                 strjoin(out.waiting, newline));
             testCase.verifyGreaterThan(c.calculation_encounters, 0, ['the encounters are rows. ' denominator]);
             stage10 = out.waiting(startsWith(out.waiting, {'stage 10', 'stage 11'}));
-            testCase.verifyTrue(all(contains(stage10, 'fill value') | contains(stage10, 'which waits')), ...
-                strjoin(stage10, newline));
+            testCase.verifyEmpty(stage10, strjoin(stage10, newline));
+            testCase.verifyEqual(c.calculation_waiting, 0, denominator);
 
             ids = cell(1, 2);
             for k = 1:2

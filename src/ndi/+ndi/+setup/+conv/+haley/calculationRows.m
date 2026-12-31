@@ -39,7 +39,11 @@ function [P, out] = calculationRows(dataParentDir, sessions, S, R, TIMES, STATEM
 %                        source_data_type, external)
 %       with a sampled_body  the row's `@data` (ndi.v2.writer.sampledData):
 %                        the body's array, read back from the builder's
-%                        ingested file, with the body's dimensions; the
+%                        ingested file, with the body's dimensions and
+%                        notes; its fill value is the row's `@fill_value`
+%                        (the nearest-patch track and map's 255 or 65535
+%                        where the source did not track the worm, Jess
+%                        Haley, 2026-12-31; NaN on a float body); the
 %                        statement's own dimensions and covariates are the
 %                        row's columns, as the builder writes them
 %       with an opaque_body  the row's `@location` and `@format` (the
@@ -78,8 +82,6 @@ function [P, out] = calculationRows(dataParentDir, sessions, S, R, TIMES, STATEM
 %       '<type> series' column (VH-Lab/NDI-matlab#1561) and takes the
 %       series as built, NaN in place; any other number column takes one
 %       number;
-%     - a sampled_body with a fill value other than NaN (the nearest-patch
-%       maps' 255 and 65535): ndi.v2.writer.sampledData writes none;
 %     - a column the writer's template does not have.
 %   A document of any other class is an error here, never dropped.
 %
@@ -514,16 +516,19 @@ out.counts.untimed = numel(out.untimed);
         end
         % the value's array, or its file
         if ~isempty(sampled)
+            % the body as built: its array, dimensions and notes (the
+            % reason a position holds the fill value: T14, "the reason is
+            % in notes"), and its fill value as the row's @fill_value
             fill = '';
             if isfield(sampled, 'fill_value'), fill = strtrim(char(string(sampled.fill_value))); end
-            if ~isempty(fill) && ~strcmpi(fill, 'NaN')
-                c.waits = sprintf(['its sampled_body has fill value %s, which ' ...
-                    'ndi.v2.writer.sampledData does not write'], fill);
-            else
-                [values, dims] = bodyArray(sampled, q);
-                r.at_data = ndi.v2.writer.sampledData(values, dims);
-                c.data = true;
+            notes = '';
+            if isfield(sampled, 'notes'), notes = char(string(sampled.notes)); end
+            [values, dims] = bodyArray(sampled, q);
+            r.at_data = ndi.v2.writer.sampledData(values, dims, 'Notes', notes);
+            if ~isempty(fill)
+                r.at_fill_value = fill;
             end
+            c.data = true;
         end
         if ~isempty(file)
             fmt = ndi.v2.blockOf(file, 'opaque_body', 'format', []);
