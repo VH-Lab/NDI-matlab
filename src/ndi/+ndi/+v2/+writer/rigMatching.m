@@ -22,8 +22,13 @@ function proposal = rigMatching(S, varargin)
 %                 (EMPTY:0000431) and, for a synchronization file
 %                 alignment, the pattern of the child rig's file kind in
 %                 the "linear clock mapping text format" (EMPTY:0000555)
-%     rig epochs  each of S's DAQ systems whose navigator names its rig
-%                 device (ndi.file.navigator/acquisitionSystemId): its
+%     rig epochs  each of S's DAQ systems that is one of its rig devices:
+%                 the system's id() is the device's id, the key epoch sync
+%                 writes the epoch times under (ndi.v2.writer.epochSync;
+%                 ndi.daq.system/statedDocuments gives the device the
+%                 system's id, [rig v1 ids go to their assertions]), and a
+%                 rig device is a device ndi.daq.rigFileFormats finds
+%                 (VH-Lab/NDI-matlab#1538): its
 %                 epoch table's epochs and their files
 %                 (underlying_epochs.underlying), and each epoch's time on
 %                 the rig's clock (a time_reference framed by the epoch
@@ -45,7 +50,8 @@ function proposal = rigMatching(S, varargin)
 %                matching')}) for a person to read
 %     report     ndi.v2.writer.rigMatchRows's REPORT, plus rig_epochs (the
 %                rig epochs read, the denominator), rigs (the DAQ systems
-%                read, and those naming no rig device), epoch_times
+%                read, and the names of those whose id is no rig device of
+%                S), epoch_times
 %                (found, missing, several)
 %     rig_epochs, relations   what was read
 %
@@ -65,12 +71,20 @@ o = p.Results;
 rigs = struct('daq_systems', 0, 'no_device', {{}});
 times = struct('found', 0, 'missing', 0, 'several', 0);
 if isempty(o.Relations)
-    relations = readRelations(S);
+    [relations, rigDevices] = readRelations(S);
 else
     relations = o.Relations;
+    rigDevices = {};
+    if ~isempty(S)
+        rows = ndi.daq.rigFileFormats(S);
+        if ~isempty(rows)
+            rigDevices = unique({rows.device_id});
+        end
+    end
 end
 if isempty(o.RigEpochs)
-    [rigEpochs, rigs, times] = readRigEpochs(S, unique([{relations.child}, {relations.parent}]));
+    [rigEpochs, rigs, times] = readRigEpochs(S, unique([{relations.child}, {relations.parent}]), ...
+        rigDevices);
 else
     rigEpochs = o.RigEpochs;
 end
@@ -97,9 +111,10 @@ end
 
 % ---------------------------------------------------------------------------
 
-function relations = readRelations(S)
+function [relations, devIds] = readRelations(S)
 relations = struct('id', {}, 'child', {}, 'parent', {}, 'technique', {}, 'min_matches', {}, ...
     'sync_pattern', {});
+devIds = {};
 rows = ndi.daq.rigFileFormats(S);
 if isempty(rows)
     return;
@@ -128,7 +143,7 @@ for i = 1:numel(rels)
 end
 end
 
-function [rigEpochs, rigs, times] = readRigEpochs(S, devices)
+function [rigEpochs, rigs, times] = readRigEpochs(S, devices, rigDevices)
 rigEpochs = struct('device', {}, 'epoch', {}, 'time_id', {}, 'files', {});
 rigs = struct('daq_systems', 0, 'no_device', {{}});
 times = struct('found', 0, 'missing', 0, 'several', 0);
@@ -142,12 +157,11 @@ end
 sys = sys(~cellfun(@isempty, sys));
 rigs.daq_systems = numel(sys);
 for i = 1:numel(sys)
-    dev = '';
-    try
-        dev = char(sys{i}.filenavigator.acquisitionSystemId());
-    catch
-    end
-    if isempty(dev)
+    % the rig's device is the system's id: the key epoch sync writes its
+    % epoch times under (ndi.v2.writer.epochSync, readSession). A system
+    % whose id is no rig device of S has no epoch times to match
+    dev = char(sys{i}.id());
+    if isempty(dev) || ~any(strcmp(rigDevices, dev))
         rigs.no_device{end+1} = sys{i}.name;
         continue;
     end
