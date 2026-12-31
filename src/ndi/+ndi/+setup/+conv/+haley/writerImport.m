@@ -167,7 +167,7 @@ if options.Metadata
     more = [more, {'Metadata', spec}];
 end
 if options.Calculations && options.Relations && options.Epochs
-    calc = struct('DataParentDir', dataParentDir, 'Strains', strains);
+    calc = struct('DataParentDir', dataParentDir, 'Strains', {strains});   % {}: the strains are a cell (jsondecode of entries with different fields)
     if isfield(spec, 'environment'), calc.Environment = spec.environment; end
     if isfield(spec, 'ecoli_patch_layout'), calc.PatchLayout = spec.ecoli_patch_layout; end
     more = [more, {'Calculations', calc}];
