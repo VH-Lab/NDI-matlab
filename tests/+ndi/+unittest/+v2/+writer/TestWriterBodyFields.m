@@ -70,11 +70,13 @@ classdef TestWriterBodyFields < matlab.unittest.TestCase
             for k = 1:numel(chain)
                 s = c.getClass(chain{k});
                 if isfield(s, 'fields') && ~isempty(s.fields)
+                    % a cell or a struct array, either orientation: one row
                     fl = s.fields;
                     if ~iscell(fl)
                         fl = num2cell(fl);
                     end
-                    declared = [declared, cellfun(@(x) char(x.name), fl, 'UniformOutput', false)]; %#ok<AGROW>
+                    names = cellfun(@(x) char(x.name), fl, 'UniformOutput', false);
+                    declared = [declared, reshape(names, 1, [])]; %#ok<AGROW>
                 end
             end
             inOrder = strcat('@', declared(ismember(strcat('@', declared), want)));
