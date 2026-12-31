@@ -38,8 +38,27 @@ function report = epochSync(where, sessionId, varargin)
 %   is refused, and nothing is committed: the sync writes new documents only
 %   (Builder's choice).
 %
+%   THE NATIVE INGEST ('Ingest', true; VH-Lab/NDI-matlab#1270). [ingest
+%   writes v2 directly] (Jess Haley, 2026-11-17) and [ingest writes no v1
+%   ingested document] (2026-11-01): each epoch not ingested yet is read
+%   with its rig's reader and compressed as NDI's ingest compresses it
+%   (ndi.v2.ingest.epochData), and its channel groups are written as
+%   sampled bodies of its recording observations and of the observations
+%   that own its other channel groups and its event channels
+%   (ndi.v2.writer.epochRows). An epoch the database holds but has not
+%   ingested is planned again: its stored rows are left out unchanged, and
+%   its recording observations take the bodies (a new version whose only
+%   change is @data; nothing else may change). The commit is Mode 'update',
+%   with Reason (default: the native v2 ingest). An epoch the reader cannot
+%   read, or whose rig is not an ndi.daq.reader.mfdaq, is synced without its
+%   data and listed in REPORT.not_ingested. The temporary files are deleted
+%   when the call ends.
+%
 %   Options:
 %     'Source'  the ndi.session (required)
+%     'Ingest'  default false: also ingest every epoch's data natively
+%     'IngestRigs'  cellstr of rig (daq system) names to ingest; default
+%               {} is every rig
 %     'By', 'Reason'   passed to the commit (By defaults to the writer's)
 %     and every option of ndi.v2.writer.epochSyncRows
 %
@@ -48,7 +67,9 @@ function report = epochSync(where, sessionId, varargin)
 %   rigs, epochs, files; then held, placed, unplaced, unwritten, probes,
 %   epoch_rows, wiring); left_out (the rows the database holds unchanged);
 %   write (the commit's ndi.v2.batch report, [] when nothing was
-%   committed).
+%   committed); with Ingest, ingest (one entry per epoch read: rig, epoch,
+%   and ndi.v2.ingest.epochData's report, the channels read first) and
+%   not_ingested (rig, epoch, reason).
 %
 %   See also ndi.v2.writer.epochSyncRows, ndi.v2.writer.runSession.
 
@@ -57,6 +78,8 @@ p.KeepUnmatched = true;
 p.addParameter('Source', []);
 p.addParameter('By', '');
 p.addParameter('Reason', '');
+p.addParameter('Ingest', false);
+p.addParameter('IngestRigs', {});
 p.parse(varargin{:});
 o = p.Results;
 S = o.Source;
@@ -68,9 +91,17 @@ if isempty(where)
 end
 rest = namedArgs(p.Unmatched);
 report = struct('committed', false, 'commit_id', '', 'refusals', ndi.v2.writer.refusal(), ...
-    'session', char(sessionId), 'sync', [], 'left_out', 0, 'write', []);
-source = readSession(S);
-held = heldEpochs(where, source);
+    'session', char(sessionId), 'sync', [], 'left_out', 0, 'write', [], ...
+    'ingest', struct('rig', {}, 'epoch', {}, 'report', {}), ...
+    'not_ingested', struct('rig', {}, 'epoch', {}, 'reason', {}));
+ingest = logical(o.Ingest);
+[source, systems] = readSession(S);
+held = heldEpochs(where, source, ingest);
+temps = {};
+if ingest
+    [source, report, temps] = ingestData(source, systems, held, cellstr(o.IngestRigs), report);
+end
+cleanTemps = onCleanup(@() deleteFiles(temps)); %#ok<NASGU>
 [rows, rep] = ndi.v2.writer.epochSyncRows(source, 'Held', held, rest{:});
 report.sync = rep;
 report.refusals = rep.refusals;
@@ -78,12 +109,26 @@ if ~isempty(rep.refusals) || isempty(fieldnames(rows))
     return;
 end
 rows = ndi.v2.writer.nameTimes(where, ndi.v2.writer.nameEntities(where, rows));
-plan = ndi.v2.batch(where, rows, 'Preview', true);
+reason = o.Reason;
+previewArgs = {};
+if ingest
+    if isempty(reason)
+        reason = 'the native v2 ingest of the epoch''s recorded data (VH-Lab/NDI-matlab#1270)';
+    end
+    previewArgs = {'Reason', reason};   % a recording taking its bodies is a new version
+end
+plan = ndi.v2.batch(where, rows, 'Preview', true, previewArgs{:});
 report.refusals = plan.refusals;
 if ~isempty(plan.refusals)
     return;
 end
 changes = plan.per_row(strcmp({plan.per_row.outcome}, 'new version'));
+if ingest
+    % a stored epoch's recording takes its bodies: a new version whose only
+    % change is @data writes the bodies and leaves the statement as it is
+    onlyData = arrayfun(@(c) ~isempty(c.changed) && all(strcmp({c.changed.path}, '@data')), changes);
+    changes = changes(~onlyData);
+end
 for k = 1:numel(changes)
     report.refusals(end+1) = ndi.v2.writer.refusal(changes(k).part, changes(k).row, 'main', '', ...
         changes(k).id, 'changes stored', sprintf(['Row %s of %s would write a new version of the ' ...
@@ -100,8 +145,11 @@ if isempty(fieldnames(rows))
     return;
 end
 args = {'Mode', 'create'};
+if ingest
+    args = {'Mode', 'update'};
+end
 if ~isempty(o.By), args = [args, {'By', o.By}]; end
-if ~isempty(o.Reason), args = [args, {'Reason', o.Reason}]; end
+if ~isempty(reason), args = [args, {'Reason', reason}]; end
 w = ndi.v2.batch(where, rows, args{:});
 report.write = w;
 report.refusals = w.refusals;
@@ -113,10 +161,12 @@ end
 
 % ---------------------------------------------------------------------------
 
-function source = readSession(S)
-% the session's rigs, as ndi.v2.writer.epochSyncRows reads them
+function [source, systems] = readSession(S)
+% the session's rigs, as ndi.v2.writer.epochSyncRows reads them; SYSTEMS
+% their daq systems, in order
 source = struct('session', char(S.reference), 'root', char(S.getpath()), ...
     'rigs', struct('id', {}, 'name', {}, 'navigator_class', {}, 'kinds', {}, 'epochs', {}));
+systems = {};
 devs = S.daqsystem_load('name', '(.*)');
 if isempty(devs)
     return;
@@ -153,12 +203,15 @@ for g = 1:numel(devs)
     end
     source.rigs(end+1) = struct('id', id, 'name', char(dev.name), ...
         'navigator_class', class(dev.filenavigator), 'kinds', rk, 'epochs', epochs);
+    systems{end+1} = dev; %#ok<AGROW>
 end
 end
 
-function held = heldEpochs(where, source)
+function held = heldEpochs(where, source, ingest)
 % the epochs WHERE already holds (the writer finds them by their key,
-% session + local identifier), and every ingested epoch
+% session + local identifier), and every ingested epoch. With INGEST only
+% the ingested ones: a held epoch that is not ingested is planned again, to
+% take its data
 held = {};
 cells = cell(0, 3);
 for g = 1:numel(source.rigs)
@@ -171,7 +224,7 @@ for g = 1:numel(source.rigs)
         end
     end
 end
-if isempty(cells)
+if isempty(cells) || ingest
     return;
 end
 main = struct('name', 'main', 'columns', {{'@row', 'local_identifier', 'session'}}, 'cells', {cells});
@@ -200,9 +253,16 @@ for f = reshape(fieldnames(rows), 1, [])
             continue;
         end
         it = items{m};
-        at = strcmp(it.rows.columns, '@row');
-        gone = ismember(it.rows.cells(:, at), drop);
-        it.rows.cells = it.rows.cells(~gone, :);
+        % every sheet of the item: its main sheet and the lists its rows
+        % fill (a statement's conditions)
+        rs = it.rows;
+        for s = 1:numel(rs)
+            at = strcmp(rs(s).columns, '@row');
+            if any(at)
+                rs(s).cells = rs(s).cells(~ismember(rs(s).cells(:, at), drop), :);
+            end
+        end
+        it.rows = rs;
         for s = 1:numel(it.sheets)
             sa = strcmp(it.sheets(s).columns, '@row');
             if any(sa)
@@ -210,13 +270,56 @@ for f = reshape(fieldnames(rows), 1, [])
             end
         end
         items{m} = it;
-        keep(m) = ~isempty(it.rows.cells);
+        mainSheet = rs(strcmp({rs.name}, 'main'));
+        if isempty(mainSheet)
+            mainSheet = rs(1);
+        end
+        keep(m) = ~isempty(mainSheet(1).cells);
     end
     items = items(keep);
     if isempty(items)
         rows = rmfield(rows, f{1});
     else
         rows.(f{1}) = items;
+    end
+end
+end
+
+function [source, report, temps] = ingestData(source, systems, held, rigs, report)
+% each epoch to sync, read and compressed for the native v2 ingest
+% (ndi.v2.ingest.epochData): its D on the epoch's `ingest`
+temps = {};
+for g = 1:numel(source.rigs)
+    rig = source.rigs(g);
+    [rig.epochs.ingest] = deal([]);   % (no epochs: the field is added to none)
+    if ~isempty(rigs) && ~any(strcmp(rigs, rig.name))
+        source.rigs(g) = rig;   % the same fields; its epochs now carry `ingest`
+        continue;
+    end
+    dev = systems{g};
+    for e = 1:numel(rig.epochs)
+        x = rig.epochs(e);
+        if any(strcmp(held, x.epoch))
+            continue;
+        end
+        [D, r] = ndi.v2.ingest.epochData(dev.daqreader, x.files);
+        temps = [temps, reshape(D.files, 1, [])]; %#ok<AGROW>
+        report.ingest(end+1) = struct('rig', rig.name, 'epoch', x.epoch, 'report', r);
+        if ~isempty(D.why)
+            report.not_ingested(end+1) = struct('rig', rig.name, 'epoch', x.epoch, 'reason', D.why);
+            continue;
+        end
+        rig.epochs(e).ingest = D;
+    end
+    source.rigs(g) = rig;   % the same fields; its epochs now carry `ingest`
+end
+end
+
+function deleteFiles(files)
+% the temporary files an ingest wrote: the commit moves the ones it writes
+for k = 1:numel(files)
+    if ischar(files{k}) && isfile(files{k})
+        delete(files{k});
     end
 end
 end

@@ -54,7 +54,9 @@ function [rows, report] = epochSyncRows(source, varargin)
 %              epochs (struct array epoch (its id), files (cellstr, full
 %              paths), clocks (struct array clock, t0, t1: v1's numbers;
 %              datenums for the date clocks), probemap (struct array name,
-%              reference, type, devicestring, subjectstring))
+%              reference, type, devicestring, subjectstring), and
+%              optionally ingest (ndi.v2.ingest.epochData's D: the epoch's
+%              data, written by ndi.v2.writer.epochRows))
 %
 %   Options:
 %     'Held'    cellstr of epoch local identifiers the database already
@@ -133,7 +135,8 @@ for g = 1:numel(rigs)
 end
 probes = struct('session', {}, 'name', {}, 'reference', {}, 'type', {});
 probeKeys = {};
-epochs = struct('session', {}, 'epoch', {}, 'rig_id', {}, 'times', {}, 'files', {}, 'probes', {});
+epochs = struct('session', {}, 'epoch', {}, 'rig_id', {}, 'times', {}, 'files', {}, 'probes', {}, ...
+    'ingest', {});
 wiring = cell(0, 5);
 for g = 1:numel(rigs)
     rig = rigs(g);
@@ -177,7 +180,7 @@ for g = 1:numel(rigs)
             end
         end
         % its probes: each a probe device of the session, wired to this rig
-        eprobes = struct('probe', {}, 'type', {}, 'subject', {});
+        eprobes = struct('probe', {}, 'type', {}, 'subject', {}, 'devicestring', {});
         for k = 1:numel(x.probemap)
             m = x.probemap(k);
             type = strtrim(char(m.type));
@@ -208,12 +211,17 @@ for g = 1:numel(rigs)
                 probes(end+1) = struct('session', session, 'name', char(m.name), ...
                     'reference', m.reference, 'type', type); %#ok<AGROW>
             end
-            eprobes(end+1) = struct('probe', li, 'type', type, 'subject', strtrim(char(m.subjectstring))); %#ok<AGROW>
+            eprobes(end+1) = struct('probe', li, 'type', type, 'subject', strtrim(char(m.subjectstring)), ...
+                'devicestring', strtrim(char(m.devicestring))); %#ok<AGROW>
             wiring(end+1, :) = {li, strtrim(char(m.devicestring)), strtrim(char(m.subjectstring)), ...
                 epoch, session}; %#ok<AGROW>
         end
+        data = [];
+        if isfield(x, 'ingest')
+            data = x.ingest;   % the native v2 ingest's data (ndi.v2.writer.epochSync 'Ingest')
+        end
         epochs(end+1) = struct('session', session, 'epoch', epoch, 'rig_id', char(rig.id), ...
-            'times', times, 'files', placed, 'probes', eprobes); %#ok<AGROW>
+            'times', times, 'files', placed, 'probes', eprobes, 'ingest', data); %#ok<AGROW>
     end
 end
 if isempty(epochs)

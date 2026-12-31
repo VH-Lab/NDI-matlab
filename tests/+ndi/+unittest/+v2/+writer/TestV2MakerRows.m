@@ -107,7 +107,8 @@ classdef TestV2MakerRows < matlab.unittest.TestCase
             testCase.verifyEqual(r.recordings, 2);
             testCase.verifyEqual({r.unwritten.what}, {'clock', 'probe', 'probe'});
             testCase.verifyEqual({r.unwritten.item}, {'dev_global_time', 'odd | 1', 'lone | 1'});
-            testCase.verifySize(s.recordings(1).main.cells, [1 11]);
+            testCase.verifySize(s.recordings(1).main.cells, [1 12], ...
+                'one row; its twelfth column is @data (the native ingest, #1270)');
         end
 
         function testFilesNoObservationHoldsAreListed(testCase)

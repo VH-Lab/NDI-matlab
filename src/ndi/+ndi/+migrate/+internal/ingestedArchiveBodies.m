@@ -1889,74 +1889,17 @@ end
 % ---- the reader's output unit ([scale carries the reader's unit]) ----
 
 function [perVolt, sourceUnit, why] = readerUnit(reader, type)
-%READERUNIT What one unit of the reader's output for channel type TYPE is in
-%   volts (PERVOLT), and that output unit as a term (SOURCEUNIT), where NDI's
-%   reader for the system defines it; otherwise WHY says why not (PERVOLT
-%   NaN, SOURCEUNIT empty). Only a unit with positive evidence in the
-%   reader's code is listed here:
-%
-%   Intan RHD (ndi.daq.reader.mfdaq.intan; ndi.daq.reader.mfdaq.ndr with an
-%   NDR reader string of ndr.reader.intan_rhd: intan, RHD, intanRHD)
-%     analog_in     microvolt. Both readers' underlying_datatype give
-%                   [32768 0.195] (NDI +daq/+reader/+mfdaq/intan.m; NDR
-%                   +ndr/+reader/intan_rhd.m), the Intan amplifier's
-%                   resolution, and NDR's Intan file reader scales the
-%                   amplifier block by 0.195 with shift 32768
-%                   (+ndr/+format/+intan/Intan_RHD2000_blockinfo.m); Intan's
-%                   own reader says "amplifier_data = 0.195 *
-%                   (amplifier_data - 32768); % units = microvolts"
-%                   (+ndr/+format/+intan/+manufacturer/read_Intan_RHD2000_file.m).
-%     auxiliary_in  volt. underlying_datatype [0 3.74e-05]; "aux_input_data =
-%                   37.4e-6 * aux_input_data; % units = volts" (the same
-%                   file); blockinfo 'aux' scale 37.4e-6.
-%   Blackrock (ndi.daq.reader.mfdaq.blackrock)
-%     analog_in     microvolt. Its readchannels_epochsamples reads with
-%                   openNSx(..., 'uV', ...) and it keeps the base class's
-%                   [0 1] polynomial, so one count is one microvolt.
-%
-%   Every other reader and channel type (CED Spike2 whose unit is per
-%   channel in the file, the other NDR readers, NDI's base reader) has no
-%   unit defined by the reader: a gap. Digital channels (`di`, `do`) record a
-%   logic level: the caller writes their scale with no unit and lists no gap
-%   ([digital scale is unitless], Jess Haley, 2026-11-17).
-perVolt = NaN;
-sourceUnit = struct('node', '', 'name', '');
-why = '';
+% [scale carries the reader's unit]: ndi.v2.ingest.scaleUnit, shared with
+% the native v2 ingest. READER is the v1 daqreader ([] when not found).
 if isempty(reader)
+    perVolt = NaN;
+    sourceUnit = struct('node', '', 'name', '');
     why = ['the v1 archive''s daqreader document (its daqreader_id) is not among ' ...
         'this session''s v1 documents, so the reader that defines the unit of the ' ...
         'v1 channel_list.bin scale is not known'];
     return;
 end
-cls = reader.class;
-family = '';
-if any(strcmp(cls, {'ndi.daq.reader.mfdaq.intan', 'ndi_daqreader_mfdaq_intan'}))
-    family = 'intan';
-elseif any(strcmp(cls, {'ndi.daq.reader.mfdaq.blackrock', 'ndi_daqreader_mfdaq_blackrock'}))
-    family = 'blackrock';
-elseif strcmp(cls, 'ndi.daq.reader.mfdaq.ndr') ...
-        && any(strcmpi(reader.ndr_reader_string, {'intan', 'RHD', 'intanRHD'}))
-    family = 'intan';
-end
-microvolt = struct('node', 'om:microvolt', 'name', 'microvolt');
-volt = struct('node', 'om:volt', 'name', 'volt');
-switch [family '|' type]
-    case 'intan|analog_in'
-        perVolt = 1e-6; sourceUnit = microvolt;
-    case 'intan|auxiliary_in'
-        perVolt = 1; sourceUnit = volt;
-    case 'blackrock|analog_in'
-        perVolt = 1e-6; sourceUnit = microvolt;
-    otherwise
-        name = cls;
-        if strcmp(cls, 'ndi.daq.reader.mfdaq.ndr')
-            name = sprintf('%s (NDR reader "%s")', cls, reader.ndr_reader_string);
-        end
-        if isempty(name); name = '(no class named)'; end
-        why = sprintf(['NDI''s reader %s does not define the unit of its %s output, so ' ...
-            'the per-channel scale (v1 channel_list.bin `scale`) is written with no ' ...
-            'unit ([scale carries the reader''s unit])'], name, type);
-end
+[perVolt, sourceUnit, why] = ndi.v2.ingest.scaleUnit(reader.class, reader.ndr_reader_string, type);
 end
 
 function [node, label] = channelTypeTerm(ab)
@@ -2012,7 +1955,9 @@ end
 function [body, why, disagree] = withCompression(body, storeDir)
 % BODY with its `compression` block from its members' NDI-compress headers;
 % WHY '' when written, else why BODY keeps the compression it had; DISAGREE
-% true when the members' headers disagree on the encode method or format
+% true when the members' headers disagree on the encode method or format.
+% The block is ndi.v2.ingest.compressionBlock's, shared with the native v2
+% ingest.
 why = '';
 disagree = false;
 paths = memberPaths(body, storeDir);
@@ -2020,37 +1965,14 @@ if isempty(paths)
     why = sprintf('%s: its members are not here', baseId(body));
     return;
 end
-method = NaN;
-dtype = '';
-for m = 1:numel(paths)
-    [mm, dd, w] = ndiCompressHeader(paths{m});
-    if ~isempty(w)
-        why = sprintf('%s member body_data_%d: %s', baseId(body), m - 1, w);
-        return;
+[block, w, disagree] = ndi.v2.ingest.compressionBlock(paths);
+if ~isempty(w)
+    why = sprintf('%s %s', baseId(body), w);
+    if ~startsWith(w, 'member ')
+        why = sprintf('%s: %s', baseId(body), w);
     end
-    if m == 1
-        method = mm;
-        dtype = dd;
-    elseif mm ~= method || ~strcmp(dd, dtype)
-        why = sprintf(['%s: its members'' NDI-compress headers disagree (method %d, %s ' ...
-            'and method %d, %s)'], baseId(body), method, dtype, mm, dd);
-        disagree = true;
-        return;
-    end
-end
-schemes = {1, 'EMPTY:0000452', 'NDI ephys compression'; ...
-    21, 'EMPTY:0000453', 'NDI digital compression'; ...
-    41, 'EMPTY:0000454', 'NDI event marker text compression'; ...
-    61, 'EMPTY:0000455', 'NDI time compression'; ...
-    2,  'EMPTY:0000456', 'NDI metadata compression'};
-r = find(cellfun(@(x) x == method, schemes(:, 1)), 1);
-if isempty(r)
-    why = sprintf('%s: NDI-compress encode method %d has no registered term', baseId(body), method);
     return;
 end
-block = struct('term', struct('node', schemes{r, 2}, 'name', schemes{r, 3}));
-block.parameters = struct('variable', struct('node', 'NCIT:C42645', 'name', 'Data Type'), ...
-    'text', dtype);
 try
     body = ndi.v2.setBlockField(body, 'data_body', 'compression', ...
         did2.build.compression(block));   % either layout
@@ -2060,89 +1982,9 @@ end
 end
 
 function [method, dtype, why] = ndiCompressHeader(path)
-% the encode method and the stored (original) data type of an NDI-compress
-% segment (a .nbf.tgz holding a .nbh header and a .nbf payload), read from
-% the header's invariant section as NDI-compress's read_ndibinary reads it:
-% 'NDIBINARYHEADER', then uint32 version, encode_method, payload_format,
-% payload_isunsigned, payload_bits_per_sample, payload_rows,
-% payload_columns, original_format, original_isunsigned,
-% original_bits_per_sample. original_format is 1 integer, 2 float, 3 char,
-% or the characters of 'integer' / 'float' (one uint32 each) where the
-% writer was handed the char (compress_ephys); then signedness and bits
-% follow those characters. DTYPE is spelled as read_ndibinary spells a
-% format: [u]int<bits>, float<bits>, char.
-method = NaN;
-dtype = '';
-why = '';
-d = tempname();
-mkdir(d);
-c = onCleanup(@() rmdir(d, 's'));
-tgz = fullfile(d, 'segment.nbf.tgz');
-try
-    copyfile(path, tgz);
-    untar(tgz, d);
-catch err
-    why = sprintf('it is not an NDI-compress file (%s)', err.message);
-    return;
-end
-h = dir(fullfile(d, '*.nbh'));
-if isempty(h); h = dir(fullfile(d, '**', '*.nbh')); end
-if ~isscalar(h)
-    why = sprintf('it holds %d NDI-compress header(s)', numel(h));
-    return;
-end
-fid = fopen(fullfile(h(1).folder, h(1).name), 'r', 'ieee-le');
-if fid < 0
-    why = 'its NDI-compress header cannot be opened';
-    return;
-end
-magic = fread(fid, 15, 'uint8=>char')';
-w = fread(fid, 21, 'uint32');   % the invariant section, bytes 15 to 99
-fclose(fid);
-if ~strcmp(magic, 'NDIBINARYHEADER') || numel(w) < 10
-    why = 'its NDI-compress header does not start NDIBINARYHEADER';
-    return;
-end
-method = w(2);
-f = w(8:end);
-spelled = {'integer', 1; 'float', 2; 'char', 3};
-fmt = NaN;
-for q = 1:size(spelled, 1)
-    word = double(spelled{q, 1});
-    if numel(f) >= numel(word) + 2 && isequal(f(1:numel(word))', word)
-        fmt = spelled{q, 2};
-        f = f(numel(word) + 1:end);
-        break;
-    end
-end
-if isnan(fmt) && any(f(1) == [1 2 3])
-    fmt = f(1);
-    f = f(2:end);
-end
-if isnan(fmt) || numel(f) < 2
-    why = sprintf('its NDI-compress header''s original format (%d) is not one NDI-compress writes', f(1));
-    return;
-end
-isUnsigned = f(1);
-bits = f(2);
-switch fmt
-    case 1
-        if ~any(bits == [8 16 32 64]) || ~any(isUnsigned == [0 1])
-            why = sprintf('its NDI-compress header names an integer of %d bits (unsigned %d)', ...
-                bits, isUnsigned);
-            return;
-        end
-        dtype = sprintf('int%d', bits);
-        if isUnsigned; dtype = ['u' dtype]; end
-    case 2
-        if ~any(bits == [32 64])
-            why = sprintf('its NDI-compress header names a float of %d bits', bits);
-            return;
-        end
-        dtype = sprintf('float%d', bits);
-    case 3
-        dtype = 'char';
-end
+% the encode method and stored data type of an NDI-compress segment:
+% ndi.v2.ingest.compressHeader (the native v2 ingest reads the same headers)
+[method, dtype, why] = ndi.v2.ingest.compressHeader(path);
 end
 
 function paths = memberPaths(b, storeDir)

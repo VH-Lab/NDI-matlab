@@ -372,7 +372,7 @@ function r = blankRow()
 r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
     'reason', '', 'file', '', 'files', {{}}, 'fileColumn', '', 'format', '', 'formats', {{}}, ...
     'formatTerm', [], 'formatTerms', {{}}, 'bodyFields', struct(), ...
-    'data', [], 'levels', [], ...
+    'data', [], 'levels', [], 'dataFiles', {{}}, ...
     'givenId', '', 'refused', false, ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
@@ -580,6 +580,7 @@ for r = 1:n
     st.R(i).bodyFields = struct();
     st.R(i).data = [];
     st.R(i).levels = [];
+    st.R(i).dataFiles = {};
     st.R(i).givenId = '';
     st.R(i).typeNode = '';
     st.R(i).changed = struct('path', {}, 'old', {}, 'new', {});
@@ -3036,7 +3037,25 @@ if ~strcmp(spec.kind, 'statement')
         'Only a statement row gives its value as an array (its data body).');
     return;
 end
-if ~isempty(st.R(i).file)
+% @data may list several bodies (a cell array): files-form bodies (bytes
+% written before the call: ndi.v2.writer.sampledData 'Files') and at most
+% one values-form array, the one a pyramid may go on
+items = d;
+if ~iscell(items)
+    items = {items};
+end
+items = reshape(items, 1, []);
+isFiles = cellfun(@(x) isstruct(x) && isscalar(x) && isfield(x, 'files') && ~isempty(x.files), items);
+if sum(~isFiles) > 1
+    st = refuse(st, i, 'main', '@data', '', 'bad data', ...
+        '@data lists more than one array of values; a row gives one, and any number of bodies given as files.');
+    return;
+end
+if ~isempty(st.R(i).file) && (any(~isFiles) || ~strcmp(st.R(i).fileColumn, '@location'))
+    % Builder's choice: a recording keeps its source files by location and
+    % holds its ingested channel groups as sampled bodies too ([ingested
+    % epochs keep their source files], Jess Haley, 2026-11-01), so files-form
+    % @data goes with @location; an array of values is the value itself
     st = refuse(st, i, 'main', '@data', '', 'file and data', ...
         sprintf('This row gives both %s and @data; a statement''s value is one or the other.', ...
         st.R(i).fileColumn));
@@ -3046,6 +3065,46 @@ if strcmp(st.opts.Mode, 'retract')
     % a retraction names the statement only; its bodies are found from the
     % database ([retracting a statement retracts the bodies it owns])
     fields.external = true;
+    return;
+end
+files = items(isFiles);
+for k = 1:numel(files)
+    [f, why] = readDataFiles(files{k}, sprintf('@data{%d}', k));
+    if isempty(why) && ~isempty(f.key)
+        [f.key, why] = readDataFiles(f.key, sprintf('@data{%d}.key', k));
+        if isempty(why) && ~isempty(f.key.key)
+            why = sprintf('@data{%d}''s key is itself keyed; a key holds its positions.', k);
+        end
+    end
+    if ~isempty(why)
+        st = refuse(st, i, 'main', '@data', '', 'bad data', why);
+        return;
+    end
+    before = numel(st.refusals);
+    [f, st] = dataTerms(st, i, f);
+    if ~isempty(f.key)
+        [f.key, st] = dataTerms(st, i, f.key);
+    end
+    if numel(st.refusals) > before
+        return;
+    end
+    files{k} = f;
+end
+st.R(i).dataFiles = files;
+if all(isFiles)
+    st.R(i).data = [];
+    st.R(i).levels = [];
+    fields.external = true;
+    if ~isempty(files) && ~isempty(files{1}.data_type_given)
+        fields.data_type = files{1}.data_type_given;
+    end
+    return;
+end
+d = items{~isFiles};
+if isstruct(d) && isscalar(d) && isfield(d, 'files')
+    st = refuse(st, i, 'main', '@data', '', 'bad data', ['An array of values takes only ' ...
+        'Covariates and Pyramid; DataType, Format, Compression, Conditions, Fields, Notes, ' ...
+        'Share and Key go with a body given as Files (ndi.v2.writer.sampledData).']);
     return;
 end
 [d, why] = readData(d);
@@ -3247,6 +3306,47 @@ at = find(strcmp(types(:, 1), class(v)), 1);
 d.data_type = types{at, 2};
 d.dimensions = dims;
 d.covariates = asCells(d.covariates);
+end
+
+function [d, why] = readDataFiles(d, label)
+% a files-form @data body (ndi.v2.writer.sampledData 'Files'), checked:
+% its member files exist, its dimensions and covariates are cells, and the
+% fields every files-form body carries are there
+why = '';
+need = {'values', 'dimensions', 'covariates', 'files', 'data_type_given', 'format', ...
+    'compression', 'datum_order', 'byte_order', 'conditions', 'fields', 'notes', 'share', ...
+    'key', 'key_kind'};
+if ~isstruct(d) || ~isscalar(d) || ~all(isfield(d, need))
+    why = sprintf('%s is a body given as files: ndi.v2.writer.sampledData(..., ''Files'', ...) makes it.', label);
+    return;
+end
+if ~isempty(d.values)
+    why = sprintf('%s gives both values and files; a body''s bytes are one or the other.', label);
+    return;
+end
+d.files = reshape(cellstr(d.files), 1, []);
+for k = 1:numel(d.files)
+    if ~isfile(d.files{k})
+        why = sprintf('%s''s member %d is not a file here (%s).', label, k, d.files{k});
+        return;
+    end
+end
+d.dimensions = asCells(d.dimensions);
+if isempty(d.dimensions)
+    why = sprintf('%s names no dimension: a sampled body needs one per array dimension.', label);
+    return;
+end
+for k = 1:numel(d.dimensions)
+    if ~isstruct(d.dimensions{k}) || ~isfield(d.dimensions{k}, 'n') || isempty(d.dimensions{k}.n)
+        why = sprintf('%s''s dimension %d has no `n`.', label, k);
+        return;
+    end
+end
+d.covariates = asCells(d.covariates);
+d.conditions = asCells(d.conditions);
+if isempty(d.format)
+    d.format = binaryFormat();
+end
 end
 
 function c = asCells(x)
@@ -3478,8 +3578,11 @@ end
 end
 
 function st = attachDataBodies(st, i, spec, body)
-if isempty(st.R(i).data) || ~isstruct(st.R(i).data) || ~isfield(st.R(i).data, 'data_type') ...
-        || strcmp(st.opts.Mode, 'retract')
+if strcmp(st.opts.Mode, 'retract')
+    return;
+end
+st = attachFilesBodies(st, i, spec, body);
+if st.R(i).refused || isempty(st.R(i).data) || ~isstruct(st.R(i).data) || ~isfield(st.R(i).data, 'data_type')
     return;
 end
 d = st.R(i).data;
@@ -3538,6 +3641,108 @@ for k = 1:numel(plans)
     end
     st.R(i).extra{end+1} = struct('id', bodyId, 'body', b, 'stored', stored, ...
         'class', 'sampled_body', 'path', '@data', 'value', pl.role);
+end
+end
+
+function st = attachFilesBodies(st, i, spec, body)
+% the bodies a row's @data gives as files (ndi.v2.writer.sampledData
+% 'Files'): one sampled_body each, its members the files in order, copied
+% into the database by the commit and then deleted. A body with a Share is
+% one body whoever gives it (sharedBodies gives it every owner), its id
+% minted from the Share; a body with a Key keys to a standalone value
+% written with it (its document and its body are extras of the row too).
+files = st.R(i).dataFiles;
+for k = 1:numel(files)
+    f = files{k};
+    label = sprintf('@data{%d}', k);
+    keyIds = {};
+    if ~isempty(f.key)
+        [st, keyId, ok] = attachKeyValue(st, i, spec, f.key, f.key_kind, body, label);
+        if ~ok
+            return;
+        end
+        keyIds = {keyId};
+    end
+    if isempty(f.share)
+        bodyId = ndi.v2.writer.mintId('sampled_body', ndi.v2.writer.canonicalJson( ...
+            struct('owner', body.id, 'role', sprintf('data files %d', k))));
+    else
+        bodyId = ndi.v2.writer.mintId('sampled_body', ndi.v2.writer.canonicalJson( ...
+            struct('share', f.share)));
+    end
+    [st, ok] = addFilesBody(st, i, spec, f, body.id, bodyId, keyIds, label);
+    if ~ok
+        return;
+    end
+end
+end
+
+function [st, keyId, ok] = attachKeyValue(st, i, spec, f, kind, owner, label)
+% the standalone value a files-form body keys to ([uneven time is a keyed
+% time value], Jess Haley, 2026-11-03): a `value` document of value kind
+% KIND, data_body true, its data_type its body's, and its sampled_body.
+% Its id is minted from the key's Share (one value, whoever keys to it),
+% else from the owner.
+ok = false;
+if isempty(f.share)
+    seed = struct('owner', owner.id, 'role', [label ' key']);
+else
+    seed = struct('share', f.share);
+end
+keyId = ndi.v2.writer.mintId('value', ndi.v2.writer.canonicalJson(seed));
+vopt = struct('class', 'keyed_value', 'valueKind', char(kind), 'dataType', f.data_type_given);
+[v, code, msg] = st.ctx.build(spec, struct(), cell(0, 3), keyId, st.ctx.now, vopt, ...
+    ndi.v2.writer.stagedBindings('scope', st));
+if ~isempty(code)
+    st = refuse(st, i, 'main', [label '.key'], '', 'invalid', msg);
+    return;
+end
+stored = storedOf(st, keyId);
+x = struct('id', keyId, 'body', v, 'stored', stored, 'class', 'value', ...
+    'path', '@data', 'value', [label ' key']);
+st.R(i).extra{end+1} = x;
+bodyId = ndi.v2.writer.mintId('sampled_body', ndi.v2.writer.canonicalJson( ...
+    struct('owner', keyId, 'role', 'key body')));
+[st, ok] = addFilesBody(st, i, spec, f, keyId, bodyId, {}, [label '.key']);
+end
+
+function [st, ok] = addFilesBody(st, i, spec, f, ownerId, bodyId, keyIds, label)
+ok = false;
+uids = cellfun(st.ctx.fileUid, f.files, 'UniformOutput', false);
+opt = struct('class', 'sampled_body', 'owner', ownerId, 'file', '', 'files', {f.files}, ...
+    'uids', {uids}, 'uid', '', 'format', f.format, 'dimensions', {f.dimensions}, ...
+    'covariates', {f.covariates}, 'conditions', {f.conditions}, 'redundant', false, ...
+    'notes', f.notes, 'datumOrder', f.datum_order, 'byteOrder', f.byte_order, ...
+    'envelopeAxis', [], 'envelopeVariable', envelopeVariable(), ...
+    'envelopeTerms', envelopeTerms(), 'deleteOriginal', true, ...
+    'compression', f.compression, 'keyIds', {keyIds}, 'fields', f.fields);
+[b, code, msg] = st.ctx.build(spec, struct(), cell(0, 3), bodyId, st.ctx.now, opt, ...
+    ndi.v2.writer.stagedBindings('scope', st));
+if ~isempty(code)
+    st = refuse(st, i, 'main', label, '', 'invalid', msg);
+    return;
+end
+[st, good] = checkBodyConditions(st, i, b, label);
+if ~good
+    return;
+end
+x = struct('id', bodyId, 'body', b, 'stored', storedOf(st, bodyId), ...
+    'class', 'sampled_body', 'path', '@data', 'value', label);
+if ~isempty(f.share)
+    x.shared = true;
+    x.spec = spec;
+    x.opt = opt;
+end
+st.R(i).extra{end+1} = x;
+ok = true;
+end
+
+function stored = storedOf(st, id)
+stored = [];
+sb = st.ctx.get(id);
+if ~isempty(sb)
+    stored = struct('body', sb, 'version', st.ctx.currentVersion(id), ...
+        'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
 end
 end
 
@@ -3932,7 +4137,7 @@ for n = 1:numel(order)
                 [built, code, msg] = st.ctx.build(x.spec, struct(), cell(0, 3), id, st.ctx.now, opt, ...
                     ndi.v2.writer.stagedBindings('scope', st));
                 if ~isempty(code)
-                    st = refuse(st, i, 'main', '@location', x.value, 'invalid', msg);
+                    st = refuse(st, i, 'main', x.path, x.value, 'invalid', msg);
                     built = [];
                     break;
                 end

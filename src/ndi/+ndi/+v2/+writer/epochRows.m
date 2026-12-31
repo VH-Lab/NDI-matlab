@@ -51,10 +51,46 @@ function [sheets, report] = epochRows(epochs, varargin)
 %                   stimulator manipulation on a carried row], Jess Haley,
 %                   2026-11-30). No body: the files are the recordings'
 %
-%   Not written here: the probes (ndi.v2.writer.probeRows), the rig setup's
-%   epoch group and the probes' wirings (ndi.v2.writer.wiringRows), and the
-%   recorded channels as sampled bodies (the native ingest of
-%   VH-Lab/NDI-matlab#1270).
+%     ingested data  with an epoch's `ingest` (ndi.v2.ingest.epochData),
+%                   the native v2 ingest (VH-Lab/NDI-matlab#1270; [ingest
+%                   writes v2 directly], Jess Haley, 2026-11-17; [V2 ingest
+%                   is one sampled body per channel group], 2026-10-29;
+%                   [ingested archives are sampled bodies], 2026-11-01): one
+%                   `sampled_body` per channel group, in the shape NDI's
+%                   second pass writes (ndi.migrate.internal.
+%                   ingestedArchiveBodies sampledFromOpaque), given in the
+%                   rows' `@data` (ndi.v2.writer.sampledData 'Files'):
+%                     ai groups   owned by the recording observations of the
+%                                 probes wired to a channel of the group
+%                                 (their devicestring); by every recording
+%                                 of the epoch when none is ([ingest
+%                                 observation per probe], 2026-11-01: "a
+%                                 channel-group body holding channels of
+%                                 more than one probe is shared by the
+%                                 probes recorded in it")
+%                     ax, ao, di, do groups  owned by one observation each
+%                                 ([non-specimen channel groups get their
+%                                 own owner]), variable the channel type,
+%                                 about the probe wired to the group (one
+%                                 probe), else the rig's device; an ao
+%                                 group whose one wired probe has a subject
+%                                 is a manipulation of that subject with
+%                                 the probe (DID-matlab
+%                                 did2.convert.resolveEpochProbemap
+%                                 groupOwner)
+%                     event, marker and text channels  one observation each
+%                                 ([event channels are time-valued
+%                                 observations], [event channel variable
+%                                 terms], [event channel observes its
+%                                 wired device]), its channel type and
+%                                 number a condition
+%                   An unevenly spaced time channel is a standalone `time`
+%                   value each group it times keys to ([uneven time is a
+%                   keyed time value]). No v1 ingested document is written
+%                   ([ingest writes no v1 ingested document]).
+%
+%   Not written here: the probes (ndi.v2.writer.probeRows), and the rig
+%   setup's epoch group and the probes' wirings (ndi.v2.writer.wiringRows).
 %
 %   A time's `origin_id` names its epoch as '@entity:<the epoch row's
 %   label>', and a statement's `time_reference_id` its time as
@@ -77,7 +113,11 @@ function [sheets, report] = epochRows(epochs, varargin)
 %     probes   struct array probe (the probe's local identifier,
 %              '<name> | <reference>', in the epoch's session), type (its
 %              v1 type), subject (the subject's local identifier; or
-%              subject_id, its document id)
+%              subject_id, its document id); optional devicestring (its
+%              epochprobemap device string, 'intan1:ai1-4': the channels
+%              it is wired to, read only with `ingest`)
+%     ingest   optional: the epoch's data, ndi.v2.ingest.epochData's D
+%              (blank: the epoch's data is not ingested by this call)
 %
 %   Options (each the table migration reads, given for tests):
 %     'Modality'        @(type) [ENTRIES, DISPOSITION] (default
@@ -98,6 +138,9 @@ function [sheets, report] = epochRows(epochs, varargin)
 %     rows          the epochs given
 %     files         the files given (every epoch's)
 %     epochs, times, recordings, stimulations   the rows of each
+%     channel_groups, event_channels, group_owners   with `ingest`: the
+%                   channel groups and event channels given, and the owner
+%                   observations written for them
 %     unwritten     struct array epoch, what, item, reason: what an epoch
 %                   holds that no row writes, each listed, never dropped in
 %                   silence ([epoch sync commits without a preview], Jess
@@ -136,6 +179,7 @@ stimTerm = o.StimulatorTerm;
 if isempty(stimTerm), stimTerm = @stimulatorTerm; end
 
 report = struct('rows', 0, 'files', 0, 'epochs', 0, 'times', 0, 'recordings', 0, 'stimulations', 0, ...
+    'channel_groups', 0, 'event_channels', 0, 'group_owners', 0, ...
     'unwritten', struct('epoch', {}, 'what', {}, 'item', {}, 'reason', {}), ...
     'refusals', ndi.v2.writer.refusal());
 sheets = emptySheets();
@@ -157,6 +201,7 @@ seen = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 recIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 stimIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 recordings = struct('valueKind', {}, 'variable', {}, 'main', {});
+owners = emptyOwners();
 stimulations = struct('term', {}, 'main', {});
 nTime = 0;
 for e = 1:numel(epochs)
@@ -209,6 +254,8 @@ for e = 1:numel(epochs)
     probes = asStructs(x.probes);
     done = containers.Map('KeyType', 'char', 'ValueType', 'char');
     nRecordings = 0;
+    made = struct('probe', {}, 'sheet', {}, 'row', {}, 'subject', {}, 'subjectCol', {}, ...
+        'devicestring', {});   % the epoch's recording rows, for its ingested data
     for k = 1:numel(probes)
         q = probes(k);
         probe = cellText(q.probe);
@@ -254,13 +301,16 @@ for e = 1:numel(epochs)
                     mName = char(mode.name);
                 end
                 row = {sprintf('r%d', report.recordings + 1), '', '', probe, session, rig, ...
-                    mNode, mName, ['@time:' duringLabel], {}, {}};
+                    mNode, mName, ['@time:' duringLabel], {}, {}, {}};
                 row{strcmp(recordingColumns(), subjCol)} = subj;
                 if ~isempty(paths)
-                    row{end-1} = paths;
-                    row{end} = formats;
+                    row{end-2} = paths;
+                    row{end-1} = formats;
                 end
                 recordings(at).main.cells(end+1, :) = row;
+                made(end+1) = struct('probe', probe, 'sheet', at, ...
+                    'row', size(recordings(at).main.cells, 1), 'subject', subj, ...
+                    'subjectCol', subjCol, 'devicestring', fieldText(q, 'devicestring')); %#ok<AGROW>
                 report.recordings = report.recordings + 1;
                 nRecordings = nRecordings + 1;
             case 'stimulator'
@@ -276,11 +326,17 @@ for e = 1:numel(epochs)
                 row{strcmp(stimulationColumns(), subjCol)} = subj;
                 stimulations(at).main.cells(end+1, :) = row;
                 report.stimulations = report.stimulations + 1;
+                made(end+1) = struct('probe', probe, 'sheet', 0, 'row', 0, 'subject', subj, ...
+                    'subjectCol', subjCol, 'devicestring', fieldText(q, 'devicestring')); %#ok<AGROW>
             otherwise
                 report.unwritten(end+1) = struct('epoch', epoch, 'what', 'probe', 'item', probe, ...
                     'reason', sprintf(['its type "%s" has no decided recording modality ' ...
                     '(did2.convert.recordingModality): migration writes nothing for such a row'], type));
         end
+    end
+    if isfield(x, 'ingest') && isstruct(x.ingest) && ~isempty(x.ingest)
+        [recordings, owners, report] = ingestRows(x.ingest, recordings, owners, made, report, ...
+            epoch, session, rig, duringLabel);
     end
     if nRecordings == 0 && ~isempty(paths)
         for k = 1:numel(paths)
@@ -298,6 +354,7 @@ if ~isempty(report.refusals)
 end
 sheets.recordings = recordings;
 sheets.stimulations = stimulations;
+sheets.owners = owners;
 report.epochs = size(sheets.epochs.main.cells, 1);
 report.times = size(sheets.times.main.cells, 1);
 end
@@ -309,6 +366,14 @@ s.epochs.main = sheet('main', {'@row', 'local_identifier', 'session'});
 s.times.main = sheet('main', timeColumns());
 s.recordings = struct('valueKind', {}, 'variable', {}, 'main', {});
 s.stimulations = struct('term', {}, 'main', {});
+s.owners = emptyOwners();
+end
+
+function s = emptyOwners()
+% the observations (and ao manipulations) that own an ingested epoch's
+% non-recording channel groups and its event channels: one template per
+% class, value kind and variable; `main` and its `conditions`
+s = struct('className', {}, 'valueKind', {}, 'variable', {}, 'main', {}, 'conditions', {});
 end
 
 function c = timeColumns()
@@ -319,7 +384,12 @@ end
 
 function c = recordingColumns()
 c = {'@row', 'entity', 'entity_id', 'instrument', 'instrument_session', 'acquisition_system_id', ...
-    'method.term.node', 'method.term.name', 'time_reference_id', '@location', '@format'};
+    'method.term.node', 'method.term.name', 'time_reference_id', '@location', '@format', '@data'};
+end
+
+function c = ownerColumns()
+c = {'@row', 'entity', 'entity_id', 'entity_session', 'instrument', 'instrument_session', ...
+    'acquisition_system_id', 'time_reference_id', '@data'};
 end
 
 function c = stimulationColumns()
@@ -410,6 +480,13 @@ function s = sheet(name, cols)
 s = struct('name', name, 'columns', {cols}, 'cells', {cell(0, numel(cols))});
 end
 
+function t = fieldText(q, f)
+t = '';
+if isfield(q, f)
+    t = cellText(q.(f));
+end
+end
+
 function t = cellText(v)
 if isstring(v)
     v = char(v);
@@ -421,4 +498,310 @@ if ~ischar(v)
     v = '';
 end
 t = strtrim(v);
+end
+
+% ---------------------------------------------------------------------------
+% the native v2 ingest (VH-Lab/NDI-matlab#1270)
+
+function [recordings, owners, report] = ingestRows(D, recordings, owners, made, report, ...
+    epoch, session, rig, duringLabel)
+% the rows that hold an epoch's ingested data D (ndi.v2.ingest.epochData):
+% each channel group's sampled_body in its owners' `@data`, and the owner
+% observations of the groups and event channels no recording holds
+[types, abbrev] = ndi.daq.reader.mfdaq.channel_types();
+wired = wiredChannels(made, epoch);
+for w = 1:numel(wired.problems)
+    report.unwritten(end+1) = wired.problems(w);
+end
+recs = made([made.sheet] > 0);
+for g = 1:numel(D.groups)
+    G = D.groups(g);
+    report.channel_groups = report.channel_groups + 1;
+    pre = abbrev{strcmp(types, G.type)};
+    [data, why] = groupData(D, G, pre, session, epoch);
+    if ~isempty(why)
+        report.unwritten(end+1) = struct('epoch', epoch, 'what', 'channel group', ...
+            'item', G.series, 'reason', why);
+        continue;
+    end
+    probes = wiredProbes(wired, pre, G.numbers);
+    if strcmp(pre, 'ai')
+        % the recordings of the probes wired in the group, else every
+        % recording of the epoch (as migration's first pass gives every ai
+        % body to all the epoch's recordings)
+        own = recs(ismember({recs.probe}, probes));
+        if isempty(own)
+            own = recs;
+        end
+        if isempty(own)
+            report.unwritten(end+1) = struct('epoch', epoch, 'what', 'channel group', ...
+                'item', G.series, 'reason', ['the epoch has no recording observation to own it ' ...
+                '(a body needs an owner)']);
+            continue;
+        end
+        for k = 1:numel(own)
+            c = find(strcmp(recordings(own(k).sheet).main.columns, '@data'), 1);
+            cur = recordings(own(k).sheet).main.cells{own(k).row, c};
+            recordings(own(k).sheet).main.cells{own(k).row, c} = [cur, {data}];
+        end
+        continue;
+    end
+    % [non-specimen channel groups get their own owner]
+    [entity, entityCol, instrument, className] = groupOwnerOf(pre, probes, made, rig);
+    valueKind = 'voltage';
+    if any(strcmp(pre, {'di', 'do'}))
+        valueKind = 'logical';
+    end
+    [owners, at] = ownerSheet(owners, className, valueKind, channelTerm(pre));
+    row = ownerRow(owners(at), report, entityCol, entity, session, instrument, rig, ...
+        duringLabel, {data});
+    owners(at).main.cells(end+1, :) = row;
+    report.group_owners = report.group_owners + 1;
+end
+% [event channels are time-valued observations]
+for k = 1:numel(D.events)
+    ev = D.events(k);
+    report.event_channels = report.event_channels + 1;
+    pre = abbrev{strcmp(types, ev.type)};
+    [data, kind, variable] = eventData(D, ev, session, epoch);
+    probes = wiredProbes(wired, pre, ev.number);
+    entity = rig;
+    entityCol = 'entity_id';
+    if isscalar(probes)
+        entity = probes{1};   % [event channel observes its wired device]
+        entityCol = 'entity';
+    end
+    [owners, at] = ownerSheet(owners, 'observation', kind, variable);
+    rowLabel = sprintf('o%d', report.group_owners + report.event_channels);
+    row = ownerRow(owners(at), report, entityCol, entity, session, '', rig, duringLabel, {data});
+    row{1} = rowLabel;
+    owners(at).main.cells(end+1, :) = row;
+    % its channel type and number ([channel list rows get v2 homes])
+    owners(at).conditions.cells(end+1, :) = {rowLabel, 1, channelTerm(pre).node, ev.number};
+end
+end
+
+function W = wiredChannels(made, epoch)
+% each probe's wired channels, from its device string ('intan1:ai1-4;di1')
+W = struct('probe', {{}}, 'prefix', {{}}, 'number', [], ...
+    'problems', struct('epoch', {}, 'what', {}, 'item', {}, 'reason', {}));
+for k = 1:numel(made)
+    ds = made(k).devicestring;
+    if isempty(ds)
+        continue;
+    end
+    try
+        d = ndi.daq.daqsystemstring(ds);
+    catch err
+        W.problems(end+1) = struct('epoch', epoch, 'what', 'wiring', 'item', made(k).probe, ...
+            'reason', sprintf('its device string "%s" is not read (%s)', ds, err.message));
+        continue;
+    end
+    ct = cellstr(d.channeltype);
+    cl = double(d.channellist);
+    for c = 1:numel(cl)
+        W.probe{end+1} = made(k).probe;
+        W.prefix{end+1} = ct{min(c, numel(ct))};
+        W.number(end+1) = cl(c);
+    end
+end
+end
+
+function probes = wiredProbes(W, pre, numbers)
+hit = strcmp(W.prefix, pre) & ismember(W.number, numbers);
+probes = unique(W.probe(hit));
+end
+
+function [entity, entityCol, instrument, className] = groupOwnerOf(pre, probes, made, rig)
+% the owner of a non-recording channel group: about the one probe wired to
+% it, else the rig's device; an ao group whose one wired probe has a
+% subject is a manipulation of the subject with the probe (DID-matlab
+% did2.convert.resolveEpochProbemap groupOwner)
+entity = rig;
+entityCol = 'entity_id';
+instrument = '';
+className = 'observation';
+if ~isscalar(probes)
+    return;
+end
+entity = probes{1};
+entityCol = 'entity';
+if strcmp(pre, 'ao')
+    m = made(strcmp({made.probe}, probes{1}));
+    if ~isempty(m) && ~isempty(m(1).subject) && strcmp(m(1).subjectCol, 'entity')
+        className = 'manipulation';
+        instrument = probes{1};
+        entity = m(1).subject;
+    end
+end
+end
+
+function [owners, at] = ownerSheet(owners, className, valueKind, variable)
+at = find(strcmp({owners.className}, className) & strcmp({owners.valueKind}, valueKind) & ...
+    arrayfun(@(o) strcmp(o.variable.node, variable.node), owners), 1);
+if isempty(at)
+    owners(end+1) = struct('className', className, 'valueKind', valueKind, 'variable', variable, ...
+        'main', sheet('main', ownerColumns()), ...
+        'conditions', sheet('conditions', {'@row', '@index', 'variable.node', 'count'}));
+    at = numel(owners);
+end
+end
+
+function row = ownerRow(o, report, entityCol, entity, session, instrument, rig, duringLabel, data)
+cols = o.main.columns;
+row = cell(1, numel(cols));
+row(:) = {''};
+row{strcmp(cols, '@row')} = sprintf('o%d', report.group_owners + report.event_channels + 1);
+row{strcmp(cols, entityCol)} = entity;
+if strcmp(entityCol, 'entity') && isempty(instrument)
+    row{strcmp(cols, 'entity_session')} = session;   % a probe of the session
+end
+if ~isempty(instrument)
+    row{strcmp(cols, 'instrument')} = instrument;
+    row{strcmp(cols, 'instrument_session')} = session;
+end
+row{strcmp(cols, 'acquisition_system_id')} = rig;
+row{strcmp(cols, 'time_reference_id')} = ['@time:' duringLabel];
+row{strcmp(cols, '@data')} = data;
+end
+
+function t = channelTerm(pre)
+% the channel type's term (ndi.vintage.channelTypes; labels as did-schema's
+% term registry writes them)
+T = ndi.vintage.channelTypes();
+labels = {'ai', 'analog input channel'; 'ao', 'analog output channel'; ...
+    'di', 'digital input channel'; 'do', 'digital output channel'; ...
+    't', 'time channel'; 'ax', 'auxiliary input channel'; 'e', 'event channel'; ...
+    'mk', 'marker channel'; 'tx', 'text channel'};
+t = struct('node', T{strcmp(T(:, 1), pre), 2}, 'name', labels{strcmp(labels(:, 1), pre), 2});
+end
+
+function [data, why] = groupData(D, G, pre, session, epoch)
+% one channel group's sampled_body, in the shape NDI's second pass writes
+% (ndi.migrate.internal.ingestedArchiveBodies sampledFromOpaque): time x
+% channel, the time chunk the segment length; covariates time, channel
+% number, offset, scale (with the reader's unit, [scale carries the
+% reader's unit]), time channel, and the v1 names where one is not
+% standard; the channel type a condition
+data = [];
+why = '';
+timeTerm = struct('node', 'om:Time', 'name', 'time');
+chan = struct('node', 'NCIT:C44170', 'name', 'Channel');
+nch = numel(G.numbers);
+dims = {did2.build.dimension(timeTerm, G.n, 'Chunk', G.chunk), did2.build.dimension(chan, nch)};
+key = [];
+if isempty(G.time_key)
+    timeCov = did2.build.covariate(timeTerm, 0, 'Origin', 0, 'Spacing', 1 / G.sample_rate, ...
+        'Unit', struct('node', 'om:second-Time', 'name', 'second'));
+else
+    t = D.times(strcmp({D.times.key}, G.time_key));
+    timeCov = did2.build.covariate(timeTerm, 0, 'Key', 0);
+    key = timeData(t, session, epoch);
+end
+if any(strcmp(pre, {'di', 'do'}))
+    % [digital scale is unitless]
+    scaleCov = did2.build.covariate(SCALE(), 1, 'Value', G.scales);
+elseif isempty(G.scale_gap)
+    scaleCov = did2.build.covariate(SCALE(), 1, 'Value', G.scales * G.per_volt, ...
+        'SourceValue', G.scales, 'Unit', struct('node', 'om:volt', 'name', 'volt'), ...
+        'SourceUnit', G.source_unit);
+else
+    scaleCov = did2.build.covariate(SCALE(), 1, 'Value', G.scales);
+end
+ct = channelTerm(pre);
+covs = {timeCov, did2.build.covariate(ct, 1, 'Count', G.numbers), ...
+    did2.build.covariate(struct('node', 'AFO:AFQ_0000202', 'name', 'signal offset configuration'), ...
+        1, 'Value', G.offsets), ...
+    scaleCov, ...
+    did2.build.covariate(struct('node', 'EMPTY:0000374', 'name', 'time channel'), 1, 'Value', ...
+        G.time_channels)};
+standard = arrayfun(@(r) strcmp(G.names{r}, sprintf('%s%d', pre, G.numbers(r))), 1:nch);
+if ~all(standard)
+    % [channel name is an identifier]
+    covs{end+1} = did2.build.covariate(struct('node', 'NCIT:C25364', 'name', 'Identifier'), 1, ...
+        'Text', G.names);
+end
+note = sprintf(['The native v2 ingest of channel group %s of epoch %s: %d %s channel(s), %d ' ...
+    'sample(s), the NDI-compress segments of NDI''s ingest.'], G.series, epoch, nch, G.type, G.n);
+if ~isempty(G.scale_gap)
+    note = sprintf('%s Its scale has no unit: %s.', note, G.scale_gap);
+end
+data = ndi.v2.writer.sampledData([], dims, 'Files', G.files, 'Covariates', covs, ...
+    'Conditions', {struct('variable', chan, 'term', ct)}, 'DatumOrder', 'F', ...
+    'Format', ndiBinaryFormat(), 'Compression', G.compression, ...
+    'Fields', struct(ndi.v2.fieldName('filename'), G.series), 'Notes', note, ...
+    'Share', strjoin({session, epoch, G.series}, '|'), 'Key', key);
+end
+
+function key = timeData(t, session, epoch)
+% an unevenly spaced time channel: a standalone time value's body, the
+% times as seconds from the epoch start ([uneven time is a keyed time
+% value]; [uneven time rewritten from the epoch start])
+timeTerm = struct('node', 'om:Time', 'name', 'time');
+conds = {};
+if t.split
+    % [time group with several time channels split]
+    conds = {struct('variable', struct('node', 'EMPTY:0000374', 'name', 'time channel'), ...
+        'count', t.number)};
+end
+key = ndi.v2.writer.sampledData([], {did2.build.dimension(timeTerm, t.n, 'Chunk', t.chunk)}, ...
+    'Files', t.files, 'Format', ndiBinaryFormat(), 'Compression', t.compression, ...
+    'Conditions', conds, 'Fields', struct(ndi.v2.fieldName('filename'), t.series), ...
+    'Notes', sprintf(['The native v2 ingest of time channel t%d of epoch %s: %d unevenly ' ...
+        'spaced sample(s), seconds from the epoch''s start; each channel group it times is ' ...
+        'keyed to it.'], t.number, epoch, t.n), ...
+    'Share', strjoin({session, epoch, t.key}, '|'), 'KeyKind', 'time');
+end
+
+function [data, kind, variable] = eventData(D, ev, session, epoch) %#ok<INUSL>
+% one event, marker or text channel's body ([event channels are
+% time-valued observations]; [unpacked event bodies are uncompressed];
+% [text channel entries are a JSON array]; [several marker numbers are a
+% second dimension], [marker code position term])
+timeTerm = struct('node', 'om:Time', 'name', 'time');
+binary = struct('node', 'EDAM:format_2333', 'name', 'Binary format');
+n = numel(ev.times);
+share = strjoin({session, epoch, ev.type, sprintf('%d', ev.number)}, '|');
+note = sprintf(['The %s channel %d (v1 name %s) of epoch %s, from the native v2 ingest: %d ' ...
+    'event(s), times in seconds from the epoch''s start.'], ev.type, ev.number, ev.name, epoch, n);
+switch ev.type
+    case 'event'
+        kind = 'time';
+        variable = struct('node', 'NCIT:C25499', 'name', 'Event');
+        data = ndi.v2.writer.sampledData([], {did2.build.dimension(timeTerm, n)}, ...
+            'Files', {ev.times_file}, 'Format', binary, 'ByteOrder', 'little', ...
+            'DataType', 'float64', 'Notes', note, 'Share', share);
+        return;
+    case 'marker'
+        kind = 'label';
+        variable = struct('node', 'NCIT:C25162', 'name', 'Code');
+        dims = {did2.build.dimension(timeTerm, n)};
+        covs = {did2.build.covariate(timeTerm, 0, 'Key', 0)};
+        args = {'ByteOrder', 'little', 'Format', binary, 'DataType', 'float64'};
+        if size(ev.codes, 2) > 1
+            pos = struct('node', 'NCIT:C46126', 'name', 'Ordinal Position');
+            dims{end+1} = did2.build.dimension(pos, size(ev.codes, 2));
+            args = [args, {'DatumOrder', 'F'}];
+        end
+    otherwise   % text
+        kind = 'text';
+        variable = struct('node', 'NCIT:C44272', 'name', 'Annotation');
+        dims = {did2.build.dimension(timeTerm, n)};
+        covs = {did2.build.covariate(timeTerm, 0, 'Key', 0)};
+        args = {'Format', struct('node', 'EDAM:format_3464', 'name', 'JSON'), 'DataType', 'utf8'};
+end
+times = ndi.v2.writer.sampledData([], {did2.build.dimension(timeTerm, n)}, ...
+    'Files', {ev.times_file}, 'Format', binary, 'ByteOrder', 'little', 'DataType', 'float64', ...
+    'Notes', note, 'Share', [share '|times'], 'KeyKind', 'time');
+data = ndi.v2.writer.sampledData([], dims, 'Files', {ev.data_file}, 'Covariates', covs, ...
+    args{:}, 'Notes', note, 'Share', share, 'Key', times);
+end
+
+function t = SCALE()
+t = struct('node', 'NCIT:C70774', 'name', 'Unit Conversion Factor');
+end
+
+function f = ndiBinaryFormat()
+% EMPTY:0000367 "NDI binary format" ([ingested segments are NDI binary format])
+f = struct('node', 'EMPTY:0000367', 'name', 'NDI binary format');
 end

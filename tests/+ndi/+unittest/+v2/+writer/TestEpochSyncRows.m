@@ -93,6 +93,54 @@ classdef TestEpochSyncRows < matlab.unittest.TestCase
             testCase.verifyEqual({r.unwritten(c).epoch}, {'e_four'});
             testCase.verifySubstring(r.unwritten(c).reason, 'datenum_not_exact');
         end
+
+        function testAnIngestedEpochGivesItsChannelGroupsAsData(testCase)
+            % the native v2 ingest (VH-Lab/NDI-matlab#1270): an epoch's
+            % `ingest` (ndi.v2.ingest.epochData's D) puts each ai group's
+            % sampled_body in the @data of the recordings of the probes wired
+            % in it; a di group gets its own owner, about the probe wired to
+            % it; a marker channel is an observation of the rig's device
+            % (nothing wires it), its channel a condition, its two codes a
+            % second dimension, keyed to its times
+            src = source(kinds2());
+            src.rigs.epochs(1).ingest = ingestD();
+            [rows, r] = testCase.rows(src);
+            testCase.assertEmpty(r.refusals);
+            er = r.epoch_rows;
+            testCase.verifyEqual([er.channel_groups, er.event_channels, er.group_owners], [2, 1, 1], ...
+                'every group and event channel given is counted');
+            items = rows.statements;
+            rec = items{strcmp(classesOf(items), 'observation') & strcmp(kindsOf(items), 'voltage')};
+            testCase.verifyTrue(any(strcmp({rec.spec.main.path}, '@data')), 'the recording template takes @data');
+            data = rec.rows.cells(:, strcmp(rec.rows.columns, '@data'));
+            testCase.verifyNumElements(data{1}, 1, 'e_one''s recording holds its one ai group');
+            testCase.verifyEmpty(data{2}, 'e_four is not ingested');
+            ai = data{1}{1};
+            testCase.verifyEqual(ai.files, {'/tmp/ai_seg_1.nbf.tgz', '/tmp/ai_seg_2.nbf.tgz'});
+            testCase.verifyEqual(ai.datum_order, 'F');
+            testCase.verifyEqual(ai.format.node, 'EMPTY:0000367');
+            testCase.verifyEqual(ai.dimensions{1}.chunk, 1e6, '[segment length is the time chunk]');
+            testCase.verifyEqual(ai.conditions{1}.term.node, 'EMPTY:0000370');
+            testCase.verifyNumElements(ai.covariates, 5, ['time, channel number, offset, scale and ' ...
+                'time channel; no Identifier where every name is standard']);
+            testCase.verifyEqual(ai.covariates{4}.unit.node, 'om:volt', ...
+                '[scale carries the reader''s unit]: volts');
+            testCase.verifyEqual(ai.share, 'day_1|e_one|ai_group1_seg.nbf_#');
+            di = items{strcmp(kindsOf(items), 'logical')};
+            testCase.verifyEqual(di.spec.className, 'observation');
+            testCase.verifyEqual(di.rows(1).cells{1, strcmp(di.rows(1).columns, 'entity')}, 'led | 1', ...
+                'about the probe wired to di1');
+            mk = items{strcmp(kindsOf(items), 'label')};
+            main = mk.rows(strcmp({mk.rows.name}, 'main'));
+            cond = mk.rows(strcmp({mk.rows.name}, 'conditions'));
+            testCase.verifyEqual(main.cells{1, strcmp(main.columns, 'entity_id')}, 'RIGID');
+            testCase.verifyEqual(cond.cells(1, 3:4), {'EMPTY:0000377', 1});
+            m = main.cells{1, strcmp(main.columns, '@data')}{1};
+            testCase.verifyNumElements(m.dimensions, 2, '[several marker numbers are a second dimension]');
+            testCase.verifyEqual(m.key.key_kind, 'time');
+            testCase.verifyEqual(m.key.files, {'/tmp/mk_times'});
+            testCase.verifyEqual(m.data_type_given, 'float64');
+        end
     end
 
     methods
@@ -131,6 +179,41 @@ e4.clocks = struct('clock', 'utc', 't0', 99, 't1', 100);
 rig = struct('id', 'RIGID', 'name', 'intan1', 'navigator_class', 'ndi.file.navigator', 'kinds', kinds, ...
     'epochs', [e1 e2 e3 e4]);
 src = struct('session', 'day_1', 'root', '/root', 'rigs', rig);
+end
+
+function D = ingestD()
+% an ingested epoch as ndi.v2.ingest.epochData describes it (no file is read)
+blk = struct('term', struct('node', 'EMPTY:0000452', 'name', 'NDI ephys compression'), ...
+    'parameters', struct('variable', struct('node', 'NCIT:C42645', 'name', 'Data Type'), 'text', 'uint16'));
+g = struct('series', 'ai_group1_seg.nbf_#', 'prefix', 'ai', 'type', 'analog_in', 'group', 1, ...
+    'numbers', [1 2], 'names', {{'ai1', 'ai2'}}, 'offsets', [0 0], 'scales', [0.195 0.195], ...
+    'time_channels', [1 1], 'sample_rate', 20000, 'n', 1500000, 'chunk', 1e6, ...
+    'files', {{'/tmp/ai_seg_1.nbf.tgz', '/tmp/ai_seg_2.nbf.tgz'}}, 'compression', blk, ...
+    'per_volt', 1e-6, 'source_unit', struct('node', 'om:microvolt', 'name', 'microvolt'), ...
+    'scale_gap', '', 'time_key', '');
+g(2) = g(1);
+g(2).series = 'di_group1_seg.nbf_#';
+g(2).prefix = 'di';
+g(2).type = 'digital_in';
+g(2).numbers = 1;
+g(2).names = {'di1'};
+g(2).offsets = 0;
+g(2).scales = 1;
+g(2).time_channels = 1;
+g(2).chunk = 1e7;
+g(2).files = {'/tmp/di_seg_1.nbf.tgz'};
+g(2).per_volt = NaN;
+g(2).scale_gap = 'no unit';
+times = struct('key', {}, 'number', {}, 'series', {}, 'group', {}, 'n', {}, 'chunk', {}, ...
+    'files', {}, 'compression', {}, 'split', {});
+ev = struct('type', 'marker', 'number', 1, 'name', 'mk1', 'times', [0.1; 0.2], ...
+    'codes', [1 2; 3 4], 'entries', {{}}, 'times_file', '/tmp/mk_times', 'data_file', '/tmp/mk_codes');
+D = struct('t0', 0, 'reader', struct('class', 'ndi.daq.reader.mfdaq.intan', 'ndr_reader_string', ''), ...
+    'groups', g, 'times', times, 'events', ev, 'files', {{}}, 'why', '');
+end
+
+function k = kindsOf(items)
+k = cellfun(@(it) char(it.spec.valueKind), items, 'UniformOutput', false);
 end
 
 function c = classesOf(items)

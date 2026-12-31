@@ -16,7 +16,12 @@ function [rows, report] = epochParts(epochs, varargin)
 %                      'observation', KIND, 'Variable', V)), and their
 %                      stimulators' manipulations, one per term
 %                      (kindSpec('statement', 'manipulation', 'term',
-%                      'Variable', T))
+%                      'Variable', T)); with an epoch's ingested data, the
+%                      owners of its other channel groups and its event
+%                      channels (kindSpec('statement', CLASS, KIND,
+%                      'Variable', V, 'Data', true, 'File', false), with
+%                      their `conditions`), and the recording templates
+%                      take `@data` (VH-Lab/NDI-matlab#1270)
 %
 %   Every column a sheet fills is checked against its template: a column
 %   the template does not have is an error (ndi:v2:writer:epochColumn),
@@ -43,8 +48,23 @@ end
 st = {};
 for k = 1:numel(sheets.recordings)
     r = sheets.recordings(k);
-    st{end+1} = item(ndi.v2.writer.kindSpec('statement', 'observation', r.valueKind, ...
-        'Variable', r.variable), r.main); %#ok<AGROW>
+    st{end+1} = item(@(data) ndi.v2.writer.kindSpec('statement', 'observation', r.valueKind, ...
+        'Variable', r.variable, 'Data', data), r.main); %#ok<AGROW>
+end
+% the owners of an ingested epoch's other channel groups and its event
+% channels (ndi.v2.writer.epochRows, the native v2 ingest)
+owners = struct('className', {}, 'valueKind', {}, 'variable', {}, 'main', {}, 'conditions', {});
+if isfield(sheets, 'owners')
+    owners = sheets.owners;
+end
+for k = 1:numel(owners)
+    r = owners(k);
+    it = item(@(data) ndi.v2.writer.kindSpec('statement', r.className, r.valueKind, ...
+        'Variable', r.variable, 'Data', data, 'File', false), r.main);
+    if ~isempty(r.conditions.cells)
+        it.rows = [it.rows, r.conditions];
+    end
+    st{end+1} = it; %#ok<AGROW>
 end
 for k = 1:numel(sheets.stimulations)
     s = sheets.stimulations(k);
@@ -58,7 +78,8 @@ end
 
 function it = item(spec, main)
 % the item, its blank columns left out, every other column one its
-% template has
+% template has. SPEC may be a function of whether the rows give @data
+% (the template then has the @data column: kindSpec 'Data')
 used = false(1, numel(main.columns));
 for c = 1:numel(main.columns)
     used(c) = any(cellfun(@(x) ~isBlank(x), main.cells(:, c)));
@@ -66,6 +87,9 @@ end
 used(strcmp(main.columns, '@row')) = true;
 main.columns = main.columns(used);
 main.cells = main.cells(:, used);
+if isa(spec, 'function_handle')
+    spec = spec(any(strcmp(main.columns, '@data')));
+end
 have = {spec.main.path};
 missing = setdiff(main.columns, have);
 if ~isempty(missing)

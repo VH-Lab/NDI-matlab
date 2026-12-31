@@ -518,8 +518,18 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
                 options.ProgressBar = []
             end
             b = 0;
-            et = ndi_daqsystem_obj.epochtable();
             d = {}; % our array of many documents to be added to database
+            if ~isempty(ndi_daqsystem_obj.session) && ndi_daqsystem_obj.session.writesV2() ...
+                    && isa(ndi_daqsystem_obj.daqreader, 'ndi.daq.reader.mfdaq')
+                % [ingest writes v2 directly] (Jess Haley, 2026-11-17) and
+                % [ingest writes no v1 ingested document] (2026-11-01;
+                % VH-Lab/NDI-matlab#1270): in a v2 session the epochs are
+                % ingested natively, as sampled bodies, by epoch sync
+                % (ndi.v2.writer.epochSync 'Ingest'); no v1 document is made
+                [b, d] = ndi_daqsystem_obj.ingestV2();
+                return;
+            end
+            et = ndi_daqsystem_obj.epochtable();
 
             % find the epochs that still need to be ingested
             needsIngest = false(1,numel(et));
@@ -567,6 +577,45 @@ classdef system < ndi.ido & ndi.epoch.epochset.param & ndi.documentservice
             ndi.daq.system.updateIngestProgressBar(progressBar, barTag, 1);
             b = 1;
         end % ingest()
+
+        function [b, d] = ingestV2(ndi_daqsystem_obj)
+            % INGESTV2 - ingest this system's epochs natively into a v2 session
+            %
+            % [B, D] = INGESTV2(NDI_DAQSYSTEM_OBJ)
+            %
+            % Writes every epoch of this system that is not ingested yet as
+            % the v2 writer writes it (ndi.v2.writer.epochSync with 'Ingest'
+            % true and 'IngestRigs' this system): each channel group a
+            % sampled body ([V2 ingest is one sampled body per channel
+            % group], Jess Haley, 2026-10-29), with no v1 ingested
+            % document ([ingest writes no v1 ingested document]). B is 1
+            % when the commit is made or nothing was left to write; D is
+            % {} (no ndi.document is made). An epoch the reader cannot read
+            % is written without its data and named in a warning; a
+            % refused write is an error (ndi:daq:system:ingestV2Refused)
+            % naming its first refusals, and nothing is written.
+            %
+            % See also: ndi.v2.writer.epochSync, ndi.v2.ingest.epochData
+            S = ndi_daqsystem_obj.session;
+            d = {};
+            r = ndi.v2.writer.epochSync(S, S.id(), 'Source', S, 'Ingest', true, ...
+                'IngestRigs', {char(ndi_daqsystem_obj.name)});
+            if ~isempty(r.refusals)
+                n = min(3, numel(r.refusals));
+                lines = arrayfun(@(k) sprintf('%s row %s: %s', char(r.refusals(k).part), ...
+                    num2str(r.refusals(k).row), char(r.refusals(k).sentence)), 1:n, ...
+                    'UniformOutput', false);
+                error('ndi:daq:system:ingestV2Refused', ...
+                    'The native v2 ingest of %s wrote nothing: %d refusal(s), first: %s', ...
+                    char(ndi_daqsystem_obj.name), numel(r.refusals), strjoin(lines, ' | '));
+            end
+            for k = 1:numel(r.not_ingested)
+                warning('ndi:daq:system:notIngested', 'Epoch %s of %s is not ingested: %s', ...
+                    r.not_ingested(k).epoch, r.not_ingested(k).rig, r.not_ingested(k).reason);
+            end
+            S.cache.clear();
+            b = 1;
+        end % ingestV2()
 
         %% functions that override ndi.documentservice
 
