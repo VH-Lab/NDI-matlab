@@ -881,7 +881,39 @@ end
 
 function acc = appendSheets(acc, sh)
 % the sheets SH (one document's) added to the part's sheets ACC, sheet by
-% sheet: a column ACC does not have yet is added, blank on the rows before
+% sheet: a column ACC does not have yet is added, blank on the rows before.
+% A list inside a list entry (a covariate's `along`: sheet
+% 'covariates.along') names its entry by the entry's row NUMBER on the
+% outer sheet (ndi.v2.writer.structToSheets), counted within SH; it is
+% offset here by the rows the outer sheet already had, so that every
+% document's entries name their own outer rows
+before = containers.Map();
+for k = 1:numel(acc)
+    before(acc(k).name) = size(acc(k).cells, 1);
+end
+names = {sh.name};
+for k = 1:numel(sh)
+    dot = find(sh(k).name == '.', 1, 'last');
+    if isempty(dot)
+        continue;
+    end
+    outer = sh(k).name(1:dot - 1);
+    if ~any(strcmp(names, outer)) || ~isKey(before, outer) || before(outer) == 0
+        continue;
+    end
+    c = find(strcmp(sh(k).columns, '@row'), 1);
+    if isempty(c)
+        continue;
+    end
+    for i = 1:size(sh(k).cells, 1)
+        v = sh(k).cells{i, c};
+        if isnumeric(v) && isscalar(v)
+            sh(k).cells{i, c} = v + before(outer);
+        elseif ischar(v) && ~isempty(str2double(v)) && ~isnan(str2double(v))
+            sh(k).cells{i, c} = str2double(v) + before(outer);
+        end
+    end
+end
 for k = 1:numel(sh)
     if isempty(acc)
         at = [];

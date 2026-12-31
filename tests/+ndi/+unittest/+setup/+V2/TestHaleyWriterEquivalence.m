@@ -1179,16 +1179,18 @@ end
 
 function n = placeSubjects(testCase, f)
 % the writer's `participates in` from each session-keyed subject of F that
-% is not an organism or a culture (the current path places those) to its
-% session, its child by the id import_V2 gave it; committed; N rows
+% the store does not list as a member of its session (the current path
+% places a subject by its participates in or by a placed statement that
+% names it; plates, cohorts and the patches no stage 9-11 statement names
+% are placed only through stage 6) to that session, its child by the id
+% import_V2 gave it; committed; N rows
 rel = ndi.v2.vocabTerm('relation', 'participates_in');
 spec = ndi.v2.writer.kindSpec('relation', rel);
+stores = f.where.v2WriterStores();
 cells = cell(0, 3);
 S = f.subjects;
+already = {};
 for k = 1:height(S)
-    if any(strcmp(S.type{k}, {'organism', 'culture'}))
-        continue;
-    end
     t = ndi.v2.writer.kindSpec('entity', ndi.v2.vocabTerm('entity_type', S.type{k}));
     if t.datasetKeyed
         continue;
@@ -1198,10 +1200,25 @@ for k = 1:height(S)
     ids = f.built{at}.subjectIds;
     testCase.assertTrue(isKey(ids, S.local_identifier{k}), ...
         sprintf('import_V2 wrote %s', S.local_identifier{k}));
+    id = ids(S.local_identifier{k});
+    sesId = char(f.sessions.session_id{at});
+    member = false;
+    for j = 1:numel(stores)
+        if stores(j).db.has(id)
+            member = member || any(strcmp(stores(j).db.sessionsOf(id), sesId));
+        end
+    end
+    if member
+        already{end+1} = S.local_identifier{k}; %#ok<AGROW>
+        continue;
+    end
     cells(end+1, :) = {[S.local_identifier{k} ' participates in ' S.session{k}], ...
-        ids(S.local_identifier{k}), S.session{k}}; %#ok<AGROW>
+        id, S.session{k}}; %#ok<AGROW>
 end
 n = size(cells, 1);
+fprintf(['stage 12 fixture: %d session-keyed subject(s) already members of their session ' ...
+    '(%s); %d placed by the writer''s participates in (%s)\n'], numel(already), ...
+    strjoin(already, ', '), n, strjoin(reshape(cells(:, 1), 1, []), ', '));
 testCase.assertGreaterThan(n, 0, 'the fixture has subjects the current path does not place');
 part = struct('rows', struct('name', 'main', 'columns', {{'@row', 'child_id', 'parent'}}, ...
     'cells', {cells}), 'spec', spec);
