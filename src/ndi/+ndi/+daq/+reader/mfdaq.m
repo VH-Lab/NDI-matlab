@@ -1010,7 +1010,34 @@ classdef mfdaq < ndi.daq.reader
             d = d.set_dependency_value('daqreader_id',ndi_daqreader_mfdaq_obj.id());
 
 
-            % Step 1: add channel list
+            % Step 1: add channel list (INGEST_CHANNELLIST)
+            [~, mfdaq_epoch_channel_obj] = ndi_daqreader_mfdaq_obj.ingest_channellist(epochfiles);
+            channel_file_name = ndi.file.temp_name();
+            [b,errmsg] = mfdaq_epoch_channel_obj.writeToFile(channel_file_name);
+            if ~b
+                error(errmsg);
+            end
+            d = d.add_file('channel_list.bin',channel_file_name);
+
+            ci = mfdaq_epoch_channel_obj.channel_information;  %% need to update to combine eventmarktext
+            % Step 2: the segments (INGEST_SEGMENTPLAN)
+            plan = ndi_daqreader_mfdaq_obj.ingest_segmentplan(epochfiles, ci, ...
+                sample_analog_segment, sample_digital_segment);
+        end % ingest_epochfiles_plan()
+
+        function [ch, mfdaq_epoch_channel_obj] = ingest_channellist(ndi_daqreader_mfdaq_obj, epochfiles)
+            % INGEST_CHANNELLIST - the channel list an ingest stores for an epoch
+            %
+            % [CH, CHANNELOBJ] = INGEST_CHANNELLIST(NDI_DAQREADER_MFDAQ_OBJ, EPOCHFILES)
+            %
+            % CH is the epoch's channel list (GETCHANNELSEPOCH) with each channel's
+            % sample_rate, offset and scale (UNDERLYING_DATATYPE's polynomial), and
+            % CHANNELOBJ the ndi.file.type.mfdaq_epoch_channel made of it (its
+            % channel_information assigns each channel its group). This is step 1
+            % of INGEST_EPOCHFILES_PLAN, apart so that the v2 ingest
+            % (ndi.v2.writer.ingestData) reads the same list without a v1 document.
+            %
+            % See also: ndi.daq.reader.mfdaq/ingest_epochfiles_plan
             ch = ndi_daqreader_mfdaq_obj.getchannelsepoch(epochfiles);
             % get sampling rate for each channel
             sample_rates = repmat({NaN},numel(ch),1);
@@ -1040,14 +1067,21 @@ classdef mfdaq < ndi.daq.reader
             [ch.scale] = thepoly2{:};
 
             mfdaq_epoch_channel_obj = ndi.file.type.mfdaq_epoch_channel(ch);
-            channel_file_name = ndi.file.temp_name();
-            [b,errmsg] = mfdaq_epoch_channel_obj.writeToFile(channel_file_name);
-            if ~b
-                error(errmsg);
-            end
-            d = d.add_file('channel_list.bin',channel_file_name);
+        end % ingest_channellist()
 
-            ci = mfdaq_epoch_channel_obj.channel_information;  %% need to update to combine eventmarktext
+        function plan = ingest_segmentplan(ndi_daqreader_mfdaq_obj, epochfiles, ci, sample_analog_segment, sample_digital_segment)
+            % INGEST_SEGMENTPLAN - the segments an ingest writes for an epoch
+            %
+            % PLAN = INGEST_SEGMENTPLAN(NDI_DAQREADER_MFDAQ_OBJ, EPOCHFILES, CI, ...
+            %     SAMPLE_ANALOG_SEGMENT, SAMPLE_DIGITAL_SEGMENT)
+            %
+            % CI is the channel_information of INGEST_CHANNELLIST's channel object.
+            % PLAN is the structure array INGEST_EPOCHFILES_PLAN describes, one
+            % entry per segment, in order. This is step 2 of
+            % INGEST_EPOCHFILES_PLAN, apart so that the v2 ingest
+            % (ndi.v2.writer.ingestData) plans the same segments.
+            %
+            % See also: ndi.daq.reader.mfdaq/ingest_epochfiles_plan
             % Step 2: loop over channels with rigid samples
             types = ndi.daq.reader.mfdaq.channel_types();
             % we will treat event,mark,text with the same file
@@ -1201,12 +1235,14 @@ classdef mfdaq < ndi.daq.reader
                     end
                 end
             end
-        end % ingest_epochfiles_plan()
+        end % ingest_segmentplan()
 
-        function filename = ingest_segment(ndi_daqreader_mfdaq_obj, epochfiles, planEntry)
+        function [filename, nrows] = ingest_segment(ndi_daqreader_mfdaq_obj, epochfiles, planEntry)
             % INGEST_SEGMENT - read and compress one planned segment of an epoch
             %
             % FILENAME = INGEST_SEGMENT(NDI_DAQREADER_MFDAQ_OBJ, EPOCHFILES, PLANENTRY)
+            % [FILENAME, NROWS] = INGEST_SEGMENT(...) also returns the number of samples
+            % (rows) the segment holds; NaN for an event/marker/text segment.
             %
             % Reads the data described by PLANENTRY (one entry of the plan returned by
             % INGEST_EPOCHFILES_PLAN) and writes it, compressed, to a new temporary file.
@@ -1216,12 +1252,14 @@ classdef mfdaq < ndi.daq.reader
             % See also: ndi.daq.reader.mfdaq/ingest_epochfiles_plan
             mylog = ndi.common.getLogger;
             filename_here = ndi.file.temp_name();
+            nrows = NaN;
             switch planEntry.kind
                 case 'ephys'
                     mylog.msg('system',5,['Working on ephys/analog ingestion segment ' ...
                         int2str(planEntry.segment) ' of ' int2str(planEntry.numSegments) '.']);
                     data = ndi_daqreader_mfdaq_obj.readchannels_epochsamples(planEntry.channeltype, ...
                         planEntry.channels, epochfiles, planEntry.s0, planEntry.s1);
+                    nrows = size(data,1);
                     data = ndi.compress.scaled2underlying(data, planEntry.poly);
                     compressClass = ndi.compress.datatypestring(planEntry.underlying_format);
                     ndi.compress.compress_ephys(data,planEntry.datasize,filename_here,...
@@ -1232,6 +1270,7 @@ classdef mfdaq < ndi.daq.reader
                         int2str(planEntry.segment) ' of ' int2str(planEntry.numSegments) '.']);
                     data = ndi_daqreader_mfdaq_obj.readchannels_epochsamples(planEntry.channeltype, ...
                         planEntry.channels, epochfiles, planEntry.s0, planEntry.s1);
+                    nrows = size(data,1);
                     data = ndi.compress.scaled2underlying(data, planEntry.poly);
                     ndi.compress.compress_digital(data,filename_here);
                 case 'eventmarktext'
@@ -1244,6 +1283,7 @@ classdef mfdaq < ndi.daq.reader
                         int2str(planEntry.segment) ' of ' int2str(planEntry.numSegments) '.']);
                     data = ndi_daqreader_mfdaq_obj.readchannels_epochsamples(planEntry.channeltype, ...
                         planEntry.channels, epochfiles, planEntry.s0, planEntry.s1);
+                    nrows = size(data,1);
                     ndi.compress.compress_time(data,filename_here);
                 otherwise
                     error(['Unknown segment kind ' planEntry.kind '.']);

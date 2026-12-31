@@ -165,7 +165,7 @@ end
 % a migrated dataset holds a `migration` record ([a re-import matches
 % migrated identifiers]: ndi.v2.writer.reimportMatches)
 ctx.holdsMigration = @() ~isempty(db.searchIds(did2.query('', 'isa', 'migration')));
-ctx.terms = @(t) termCheck(ix, t);
+ctx.terms = @(t) ndi.v2.writer.termCheck(ix, t);
 ctx.binding = @(v) registeredBinding(c.bindingRegistry, v);
 ctx.boundVariables = @(kind) boundVariables(c.bindingRegistry, kind);
 ctx.stagedBindings = @() storedBindings(db);
@@ -548,32 +548,6 @@ docs = db.search(q, 'IncludeRetracted', true);
 c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 end
 
-function [ok, t, why] = termCheck(ix, t)
-ok = false;
-why = '';
-if ~ix.present
-    % a schema with no registry registers nothing; the builder's TermRegistry
-    % strict mode is the check then
-    ok = true;
-    return;
-end
-node = strtrim(char(t.node));
-name = strtrim(char(t.name));
-if isempty(node) && ~isempty(name)
-    k = did2.schema.termNameKey(name);
-    if isKey(ix.byName, k)
-        e = ix.byName(k);
-        t = struct('node', char(e.node), 'name', char(e.name));
-    end
-elseif ~isempty(node) && isempty(name)
-    k = did2.schema.curieKey(node);
-    if isKey(ix.byNode, k)
-        t = struct('node', node, 'name', char(ix.byNode(k).name));
-    end
-end
-[ok, why] = did2.schema.termRegistered(t, ix);
-end
-
 function [doc, code, msg] = build(lookIn, spec, fields, edges, id, ts, body, scope)
 % LOOKIN: the database did2.build.document reads an interaction's method and
 % software from ('Database'), or [] to pass none (ctx.buildDatabase).
@@ -716,6 +690,18 @@ try
             doc = did2.build.opaqueBody(body.owner, body.format, 'Id', id, 'CreationTimestamp', ts, ...
                 'Fields', extra);
             doc = ndi.setup.V2.attachFile(doc, 'body_data_0', body.file, 'Ingest', ingest);
+        elseif strcmp(body.class, 'sampled_body') && isfield(body, 'files') && ~isempty(body.files)
+            % a body given as files (ndi.v2.writer.plan attachFilesBodies;
+            % ndi.v2.writer.sampledData 'Files'): its members are the files
+            % in order, body_data_0, body_data_1, ..., each copied in by the
+            % commit and then deleted, each under the uid of its bytes
+            doc = sampledBody(body, id, ts);
+            for m = 1:numel(body.files)
+                doc = ndi.setup.V2.attachFile(doc, sprintf('body_data_%d', m - 1), body.files{m}, ...
+                    'DeleteOriginal', logical(body.deleteOriginal));
+                doc.files.file_info(m).locations(1).uid = body.uids{m};
+            end
+            return;
         elseif strcmp(body.class, 'sampled_body')
             % an @data array's body, or one of its pyramid levels
             % (ndi.v2.writer.plan attachDataBodies): the bytes are a
@@ -723,6 +709,17 @@ try
             doc = sampledBody(body, id, ts);
             doc = ndi.setup.V2.attachFile(doc, 'body_data_0', body.file, ...
                 'DeleteOriginal', logical(body.deleteOriginal));
+        elseif strcmp(body.class, 'keyed_value')
+            % the standalone value a files-form body keys to (ndi.v2.writer.plan
+            % attachKeyValue; [uneven time is a keyed time value]): a value
+            % document of value kind BODY.valueKind, data_body true, and its
+            % data_type when given; it has no file of its own
+            f = struct(ndi.v2.flatFieldName('value', 'data_body'), true);
+            if ~isempty(body.dataType)
+                f.data_type = char(body.dataType);
+            end
+            doc = did2.build.document(char(body.valueKind), f, 'Id', id, 'CreationTimestamp', ts);
+            return;
         else
             error('ndi:v2:writer:bodyClass', 'A body of class "%s" is not built.', body.class);
         end
@@ -783,6 +780,25 @@ if ~isempty(body.envelopeAxis)
         'Term', body.envelopeTerms)}];
 end
 args = {'Id', id, 'CreationTimestamp', ts, 'Format', body.format, 'Notes', body.notes};
+nMembers = 1;
+if isfield(body, 'files') && ~isempty(body.files)
+    nMembers = numel(body.files);
+end
+if nMembers > 1
+    % a chunked body's members, in order ([segment length is the time chunk])
+    args = [args, {'Files', arrayfun(@(m) sprintf('body_data_%d', m), 0:nMembers - 1, ...
+        'UniformOutput', false)}];
+end
+if isfield(body, 'compression') && ~isempty(body.compression)
+    args = [args, {'Compression', body.compression}];
+end
+if isfield(body, 'keyIds') && ~isempty(body.keyIds)
+    args = [args, {'KeyIds', body.keyIds}];
+end
+fields = struct();
+if isfield(body, 'fields') && isstruct(body.fields) && isscalar(body.fields)
+    fields = body.fields;
+end
 if ~isempty(covs)
     args = [args, {'Covariates', did2.build.list(covs{:})}];
 end
@@ -811,7 +827,10 @@ if ~isempty(body.conditions)
     args = [args, {'Conditions', did2.build.list(conds{:})}];
 end
 if body.redundant
-    args = [args, {'Fields', struct('redundant', true)}];
+    fields.redundant = true;
+end
+if ~isempty(fieldnames(fields))
+    args = [args, {'Fields', fields}];
 end
 doc = did2.build.sampledBody(body.owner, dims, args{:});
 end

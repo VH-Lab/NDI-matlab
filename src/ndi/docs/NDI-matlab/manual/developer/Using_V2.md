@@ -182,6 +182,15 @@ DID-matlab that checks the registry, `did2.build` refuses a term the registry
 does not hold; `ndi.setup.V2.registeredTerm(node, name)` returns the
 registry's spelling of a term.
 
+Two registered terms may share a name when no one value list holds both
+(`software` is `IAO:0000010`, an entity type, and `credit:software`, a
+contributor role). A lookup by name alone then never picks one:
+`ndi.v2.termsNamed(name, ix)` lists every match, a search searches them all
+and reports each with its node, `registeredTerm('', name)` leaves the name
+unfilled (its second output lists the matches), and the writer refuses the
+name in a column with no fixed list ("names several terms; give the node").
+Give the node, or write the name in a field whose value list holds it.
+
 ## 6. Write
 
 v2 documents are built with DID-matlab's `did2.build` and written with

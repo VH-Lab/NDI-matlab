@@ -41,6 +41,50 @@ function d = sampledData(values, dimensions, varargin)
 %               takes the suggestion as it is; 'none' writes no level and
 %               stops the suggestion.
 %
+%   BYTES ALREADY WRITTEN. With 'Files', the body's bytes are files written
+%   before the call, one per member, in order (body_data_0, body_data_1,
+%   ...: a chunked body, [segment length is the time chunk]), copied into
+%   the database by the commit and then deleted; VALUES is then [] and the
+%   owner's element type is 'DataType' (left out when blank, as migration
+%   leaves it for an ingested recording). This is how NDI's native v2 ingest
+%   gives the NDI-compress segments of a channel group ([V2 ingest is one
+%   sampled body per channel group], [ingested archives are sampled
+%   bodies], Jess Haley, 2026-10-29 and 2026-11-01; ndi.v2.writer.ingestRows).
+%   Such a body takes no pyramid. Its options, each a did2.build.sampledBody
+%   field:
+%     'Files'        cellstr, the member files, in order
+%     'DataType'     the owner's data_type ('int16', 'utf8', ...; '' for none)
+%     'Format'       the files' format term (default EDAM:format_2333 Binary
+%                    format)
+%     'Compression'  the compression block ({term, parameters})
+%     'DatumOrder', 'ByteOrder'   as did2.build.sampledBody
+%   And, for a body given as files only (an array of values refuses them):
+%     'Conditions'   cell of structs, one-value facts of this body only:
+%                    `variable` and one of `term`, `count`, or `numeric`
+%                    (with `unit`)
+%     'Fields'       struct of other declared body fields (e.g. its filename)
+%     'Notes'        the body's notes (an array of values takes Notes too,
+%                    and Missing: below)
+%     'Share'        text: every row of one call whose @data gives a body
+%                    with this Share is ONE body, its `owner_id` repeating,
+%                    one per row (owner_id repeats, T15; [ingest observation
+%                    per probe], Jess Haley, 2026-11-01: "a channel-group
+%                    body holding channels of more than one probe is shared
+%                    by the probes recorded in it"). Its id is minted from
+%                    Share.
+%     'Key'          another ndi.v2.writer.sampledData: the body of the
+%                    standalone value this body's covariates take their
+%                    positions from (`key_id`; a covariate made with
+%                    did2.build.covariate(..., 'Key', 0)). The writer writes
+%                    that value document (value kind 'KeyKind', default
+%                    'time'; data_body true, its data_type its body's) and
+%                    its body, and names it in this body's key_id ([uneven
+%                    time is a keyed time value], Jess Haley, 2026-11-03).
+%                    A Key with a Share is one value, whoever keys to it.
+%     'KeyKind'      the keyed value's value kind (default 'time')
+%   A row's @data may list several bodies: a cell array of what this
+%   function makes. A pyramid goes only on a row's one values-form body.
+%
 %   Example (a 1 kHz trace with a mean level, an envelope level and an
 %   anti-aliased decimation level, each reducing time by 10):
 %     d = ndi.v2.writer.sampledData(v, ...
@@ -80,10 +124,43 @@ function d = sampledData(values, dimensions, varargin)
 p = inputParser;
 p.addParameter('Covariates', []);
 p.addParameter('Pyramid', []);
+p.addParameter('Files', {});
+p.addParameter('DataType', '');
+p.addParameter('Format', []);
+p.addParameter('Compression', []);
+p.addParameter('DatumOrder', '');
+p.addParameter('ByteOrder', '');
+p.addParameter('Conditions', {});
+p.addParameter('Fields', struct());
 p.addParameter('Notes', '');
+p.addParameter('Share', '');
+p.addParameter('Key', []);
+p.addParameter('KeyKind', 'time');
 p.addParameter('Missing', []);
 p.parse(varargin{:});
+r = p.Results;
 d = struct('values', {values}, 'dimensions', {dimensions}, ...
-    'covariates', {p.Results.Covariates}, 'pyramid', {p.Results.Pyramid}, ...
-    'notes', {p.Results.Notes}, 'missing', {p.Results.Missing});
+    'covariates', {r.Covariates}, 'pyramid', {r.Pyramid});
+extra = {'Files', 'files', cellstr(r.Files); 'DataType', 'data_type_given', char(r.DataType); ...
+    'Format', 'format', r.Format; 'Compression', 'compression', r.Compression; ...
+    'DatumOrder', 'datum_order', char(r.DatumOrder); 'ByteOrder', 'byte_order', char(r.ByteOrder); ...
+    'Conditions', 'conditions', r.Conditions; 'Fields', 'fields', r.Fields; ...
+    'Notes', 'notes', char(r.Notes); 'Share', 'share', char(r.Share); 'Key', 'key', r.Key; ...
+    'KeyKind', 'key_kind', char(r.KeyKind)};
+used = ~ismember(extra(:, 1), p.UsingDefaults);
+filesOnly = ~strcmp(extra(:, 1), 'Notes');
+if any(used & filesOnly)
+    % only a body that uses them carries these fields, so a plain array's
+    % @data cell is what it was
+    for k = 1:size(extra, 1)
+        d.(extra{k, 2}) = extra{k, 3};
+    end
+elseif used(strcmp(extra(:, 1), 'Notes'))
+    % an array of values takes Notes (and Missing) as well: the reason a
+    % fill value is there (Jess Haley, 2026-12-31)
+    d.notes = char(r.Notes);
+end
+if ~ismember('Missing', p.UsingDefaults)
+    d.missing = r.Missing;
+end
 end

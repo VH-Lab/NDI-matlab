@@ -30,19 +30,38 @@ function [patterns, R] = resolveTerm(patterns, ix, options)
 %   resolves it first and searches the whole set, not only when the given
 %   term finds nothing.
 %
+%   A NAME TWO REGISTERED TERMS SHARE resolves to every one of them (did-schema
+%   did_v2_go_forward_class_audit.md [one name per term, per value list],
+%   Jess Haley, 2026-12-31; VH-Lab/NDI-matlab#1577): 'software' is
+%   IAO:0000010 (an entity type) and credit:software (a contributor role).
+%   A search has no value list to choose by, so it searches every match's
+%   row (each node, its equivalents, the name and its synonyms) and reports
+%   each match with its node; none is picked (ndi.v2.termsNamed).
+%
 %   R is a struct array, one element per text pattern, with fields:
 %     field       what the pattern was for: the 'Field' option ('' default),
 %                 e.g. 'type', 'variable', 'value'
 %     given       the pattern as given
 %     resolved    true when it resolved to a registered row
 %     as          'node', 'equivalent', 'name', 'synonym', or '' (unresolved)
-%     node, name  the registered row's node and name ('' when unresolved)
-%     equivalent  the row's equivalents (a cellstr)
-%     synonyms    the row's synonyms (a cellstr)
+%     node, name  the registered row's node and name ('' when unresolved,
+%                 and '' when the pattern is a name several rows share:
+%                 `matches` names each)
+%     equivalent  the row's equivalents (a cellstr; every match's, for a
+%                 shared name)
+%     synonyms    the row's synonyms (a cellstr; every match's, for a
+%                 shared name)
+%     matches     every registered row the pattern resolved to, a struct
+%                 array with fields node and name: one element for a node,
+%                 an equivalent, a synonym or a name one row holds; one per
+%                 row for a shared name; empty when unresolved
 %     searched    the patterns searched for it (a cellstr)
 %     report      e.g. '"NCIm:CL1445492" matched as CHEBI:757169 carbogen
 %                 (its equivalent); searched NCIm:CL1445492, CHEBI:757169,
 %                 carbogen'
+%                 or '"software" matched 2 registered terms by name:
+%                 IAO:0000010 software; credit:software software; searched
+%                 software, IAO:0000010, credit:software'
 %                 or '"room air" is not in the term registry: searched as given'
 %
 %   IX (default [] = ndi.v2.termRegistryIndex()) is a did2.schema.termIndex.
@@ -59,7 +78,7 @@ if isempty(ix)
     ix = ndi.v2.termRegistryIndex();
 end
 R = struct('field', {}, 'given', {}, 'resolved', {}, 'as', {}, 'node', {}, 'name', {}, ...
-    'equivalent', {}, 'synonyms', {}, 'searched', {}, 'report', {});
+    'equivalent', {}, 'synonyms', {}, 'matches', {}, 'searched', {}, 'report', {});
 wasCell = iscell(patterns);
 if isstring(patterns), patterns = cellstr(patterns); wasCell = ~isscalar(patterns); end
 if ~iscell(patterns), patterns = {patterns}; end
@@ -97,7 +116,8 @@ arguments
     ix
 end
 r = struct('field', '', 'given', p, 'resolved', false, 'as', '', 'node', '', 'name', '', ...
-    'equivalent', {{}}, 'synonyms', {{}}, 'searched', {{p}}, 'report', '');
+    'equivalent', {{}}, 'synonyms', {{}}, 'matches', struct('node', {}, 'name', {}), ...
+    'searched', {{p}}, 'report', '');
 t = strtrim(strrep(p, '\*', '*'));
 if isempty(t)
     r.report = 'an empty pattern: searched as given';
@@ -126,8 +146,12 @@ if any(t == ':')
 end
 if isempty(e)
     key = did2.schema.termNameKey(t);
-    if ~isempty(key) && isKey(ix.byName, key)
-        e = ix.byName(key); r.as = 'name';
+    named = ndi.v2.termsNamed(t, ix);
+    if numel(named) > 1
+        r = sharedName(r, p, named);
+        return;
+    elseif isscalar(named)
+        e = named{1}; r.as = 'name';
     elseif ~isempty(key) && isfield(ix, 'bySynonym') && isKey(ix.bySynonym, key)
         e = ix.bySynonym(key); r.as = 'synonym';
     end
@@ -139,12 +163,9 @@ end
 r.resolved = true;
 r.node = char(e.node);
 r.name = char(e.name);
-if isfield(e, 'equivalent') && ~isempty(e.equivalent)
-    r.equivalent = reshape(cellstr(e.equivalent), 1, []);
-end
-if isfield(e, 'synonyms') && ~isempty(e.synonyms)
-    r.synonyms = reshape(cellstr(e.synonyms), 1, []);
-end
+r.matches = struct('node', r.node, 'name', r.name);
+r.equivalent = listOf(e, 'equivalent');
+r.synonyms = listOf(e, 'synonyms');
 extra = [{r.node}, r.equivalent, {r.name}, r.synonyms];
 extra = extra(~cellfun(@isempty, extra));
 r.searched = unique([{p}, extra], 'stable');
@@ -153,4 +174,37 @@ how = struct('node', 'its node', 'equivalent', 'its equivalent', 'name', 'its na
     'synonym', 'its synonym');
 r.report = sprintf('"%s" matched as %s (%s); searched %s', p, what, how.(r.as), ...
     strjoin(r.searched, ', '));
+end
+
+function r = sharedName(r, p, named)
+% P is a name several registered rows (NAMED) share: every row is searched and
+% reported with its node; no one row is the match (r.node and r.name stay '')
+r.resolved = true;
+r.as = 'name';
+extra = {};
+for k = 1:numel(named)
+    e = named{k};
+    r.matches(end+1) = struct('node', char(e.node), 'name', char(e.name));
+    eq = listOf(e, 'equivalent');
+    sy = listOf(e, 'synonyms');
+    r.equivalent = [r.equivalent, eq];
+    r.synonyms = [r.synonyms, sy];
+    extra = [extra, {char(e.node)}, eq, {char(e.name)}, sy]; %#ok<AGROW>
+end
+r.equivalent = unique(r.equivalent, 'stable');
+r.synonyms = unique(r.synonyms, 'stable');
+extra = extra(~cellfun(@isempty, extra));
+r.searched = unique([{p}, extra], 'stable');
+listed = strjoin(arrayfun(@(m) strtrim(sprintf('%s %s', m.node, m.name)), r.matches, ...
+    'UniformOutput', false), '; ');
+r.report = sprintf('"%s" matched %d registered terms by name: %s; searched %s', p, ...
+    numel(r.matches), listed, strjoin(r.searched, ', '));
+end
+
+function c = listOf(e, f)
+% the row's list F (`equivalent`, `synonyms`) as a 1-by-n cellstr
+c = {};
+if isfield(e, f) && ~isempty(e.(f))
+    c = reshape(cellstr(e.(f)), 1, []);
+end
 end

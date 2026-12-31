@@ -24,7 +24,9 @@ function spec = kindSpec(kind, varargin)
 %   VALUEKIND the value kind ('mass', 'term', 'dose', ...; '' for a
 %   calculator that carries its own). 'Variable' (a term or a registered
 %   name) fixes the variable and narrows its value to the binding's closed
-%   list when the binding has one. RELATION is a relation term or the exact
+%   list when the binding has one. A name two registered terms share is
+%   refused (ndi:v2:writer:sharedTermName, naming every match): give its
+%   node ([one name per term, per value list], Jess Haley, 2026-12-31). RELATION is a relation term or the exact
 %   name of a bound relation, or '' for a template with relation columns.
 %
 %   A relation row may carry its own time inline, in the columns a
@@ -450,6 +452,10 @@ end
 end
 
 function t = registeredTerm(given)
+% the registered form of a statement's fixed variable. A name two registered
+% terms share has no one node ([one name per term, per value list], Jess
+% Haley, 2026-12-31; VH-Lab/NDI-matlab#1577): it is refused, naming every
+% match, and no node is picked for it
 if isstruct(given)
     t = struct('node', char(given.node), 'name', char(given.name));
 else
@@ -460,10 +466,12 @@ if ~ix.present
     return;
 end
 if isempty(t.node)
-    k = did2.schema.termNameKey(t.name);
-    if isKey(ix.byName, k)
-        e = ix.byName(k);
-        t = struct('node', char(e.node), 'name', char(e.name));
+    [rows, listed] = ndi.v2.termsNamed(t.name, ix);
+    if numel(rows) > 1
+        error('ndi:v2:writer:sharedTermName', ...
+            '"%s" names several terms; give the node: %s.', t.name, listed);
+    elseif isscalar(rows)
+        t = struct('node', char(rows{1}.node), 'name', char(rows{1}.name));
     end
 elseif isempty(t.name)
     k = did2.schema.curieKey(t.node);

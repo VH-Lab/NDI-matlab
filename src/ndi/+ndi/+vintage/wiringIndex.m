@@ -35,7 +35,8 @@ W = struct('docs', {rels}, 'anchors', {cell(1, numel(rels))}, ...
 % relation term) are not filed, so the first wiring relation of a pair over
 % several anchors is the least of the anchors' entries.
 for r = 1:numel(rels)
-    W.anchors{r} = ndi.vintage.edgeTargets(rels{r}, 'time_reference_id');
+    % stored apart or carried inline (ndi.vintage.relationTimes)
+    W.anchors{r} = ndi.vintage.relationTimes(rels{r});
     children = unique(ndi.vintage.edgeTargets(rels{r}, 'child_id'));
     parents = unique(ndi.vintage.edgeTargets(rels{r}, 'parent_id'));
     wiring = isWiring(rels{r});
