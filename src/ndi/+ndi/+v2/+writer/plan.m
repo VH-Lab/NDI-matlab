@@ -110,8 +110,9 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             converted to the canonical column of value
 %                             kind KIND, as did2.convert.toCanonical with
 %                             'OnRefusal', 'empty' (CONVERSION.field,
-%                             .factor, .reason, .identifier); the writer
-%                             refuses what it refuses
+%                             .factor, .offset, .reason, .identifier); the
+%                             writer refuses what it refuses, and a
+%                             statistic in a unit with an offset
 %     build(SPEC, FIELDS, EDGES, ID, TS, BODY, STAGED)  [DOC, CODE, MSG]:
 %                             the built, validated document (BODY: the @file
 %                             body's options, [] for a row's own document;
@@ -1734,7 +1735,13 @@ function [fields, st] = deriveStatistics(st, i, spec, fields)
 % the unit's own canonical unit; a source_numeric with no unit is a
 % unitless statistic (numeric is the number as written); an entry that
 % gives only numeric (and its unit) is kept. An entry giving numeric and
-% source_numeric must agree. A unit that does not convert is refused.
+% source_numeric must agree. A unit that does not convert is refused, and
+% so is a unit that converts with an offset (kelvin, degree Fahrenheit:
+% did2.convert.toCanonical's 'offsetStatistic' refusal, VH-Lab/DID-matlab#779),
+% unless the entry gives its numeric in the canonical unit too: a spread
+% takes the factor alone, a level the offset too, and an entry does not say
+% which. The value itself (a mean, the cell's `aggregate`) converts with
+% its offset as any value does (deriveCanonical).
 %
 % A list entry inside the value cell may carry its own `statistics` too: a
 % fit coefficient's ([a value carries its statistics]: "Fit coefficients
@@ -1837,6 +1844,29 @@ for k = 1:numel(entries)
                 st = refuse(st, i, sheet, 'source_unit', termText(e.source_unit), 'no conversion', ...
                     sprintf(['%sStatistic %d: no conversion for its source_unit %s: %s. Give numeric ' ...
                     'with its unit directly.'], where, k, termText(e.source_unit), c.reason));
+                return;
+            end
+            if ~isempty(c.factor) && isfield(c, 'offset') && ~isempty(c.offset) && c.offset ~= 0
+                % a unit with an offset (kelvin, degree Fahrenheit), as
+                % did2.convert.toCanonical's 'Statistics' refuses it
+                % (did2:convert:toCanonical:offsetStatistic): a spread (a
+                % standard deviation, a standard error) converts with the
+                % factor alone, a level (a confidence limit) with the
+                % offset too, and the entry does not say which. Nothing is
+                % guessed: ctx.toCanonical applied the offset, so its number
+                % is not used
+                if hasLeaf(e, 'numeric')
+                    % the numeric (and unit) given are kept, as for a unit
+                    % with no conversion
+                    out = keepEntry(out, e);
+                    continue;
+                end
+                st = refuse(st, i, sheet, 'source_unit', termText(e.source_unit), 'offset statistic', ...
+                    sprintf(['%sStatistic %d: its source_unit %s converts with an offset (%g), and a ' ...
+                    'statistic does not say whether it is a spread (factor only: a standard deviation, ' ...
+                    'a standard error) or a level (factor and offset: a confidence limit). Give numeric ' ...
+                    'with its unit in the canonical unit (did2:convert:toCanonical:offsetStatistic).'], ...
+                    where, k, termText(e.source_unit), c.offset));
                 return;
             end
             if isstruct(c.source_unit) && ~isempty(c.source_unit)
