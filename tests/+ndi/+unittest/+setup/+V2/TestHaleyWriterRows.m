@@ -553,9 +553,161 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.addTeardown(@() db.close());
         end
     end
+
+    methods (Test)
+        function testStageTwelveIsBuiltAndMintsTheSameIds(testCase)
+            % stage 12 (VH-Lab/NDI-matlab#1463; ndi.setup.conv.haley.densityRows,
+            % writerRows 'Density'): the E. coli fits' groups and their
+            % members, the fits, the estimates and their relative densities,
+            % and their times. Their sources (the patches, stage 2's run
+            % environment, stages 8, 10 and 11) are TestHaleyRecordings'
+            % fixture imported by import_V2 through stage 11 into one
+            % dataset; the stage 12 rows are written into it, written again
+            % (nothing new, the same ids), and written into a copy of it
+            % made before (the same ids)
+            testCase.needDatabase();
+            f = densitySources(testCase);
+            d = struct('DataParentDir', f.root);
+            d.Built = f.built;
+            for k = 1:2:numel(f.args)
+                d.(f.args{k}) = f.args{k + 1};
+            end
+            [rows, out] = ndi.setup.conv.haley.writerRows(f.sessions, f.subjects, 'Density', d);
+            mine = stageTwelveRows(rows, out.parts);
+            c = out.counts;
+            fprintf(['stage 12 DENOMINATOR: %d stage 12 part(s); %d group row(s), %d member of ' ...
+                'row(s), %d fit row(s), %d estimate row(s), %d relative density row(s), %d time ' ...
+                'row(s); %d waiting, %d skipped\n'], mine.parts, c.density_groups, ...
+                c.density_members, c.density_fits, c.density_estimates, ...
+                c.density_relative_density, c.density_times, c.waiting_density, numel(out.skipped));
+            for k = 1:numel(out.waiting)
+                fprintf('  waiting: %s\n', out.waiting{k});
+            end
+            testCase.assertGreaterThan(mine.parts, 0, 'stage 12 was built');
+            testCase.verifyGreaterThan(c.density_groups, 0, 'a group per fit');
+            testCase.verifyGreaterThan(c.density_members, 0, 'the patches are members of their groups');
+            testCase.verifyGreaterThan(c.density_fits, 0, 'the fits are rows');
+            testCase.verifyGreaterThan(c.density_times, 0, 'the fits'' times are rows');
+            testCase.verifyEqual(numel(out.waiting), c.waiting_density);
+            % every calculation row gives its time ([a calculation's time is
+            % its data's extent]: a row that gives its time keeps it, and no
+            % row reaches `no data extent`)
+            for k = 1:numel(mine.rows.statements)
+                p = mine.rows.statements{k};
+                at = find(strcmp(p.rows.columns, 'time_reference_id'), 1);
+                testCase.assertNotEmpty(at, 'each stage 12 calculation part has a time column');
+                testCase.verifyFalse(any(cellfun(@(x) isempty(x), p.rows.cells(:, at))), ...
+                    'each stage 12 calculation row gives its time');
+            end
+
+            copyPath = [tempname '_copy'];
+            copyfile(f.path, copyPath);
+            testCase.addTeardown(@() rmdir(copyPath, 's'));
+            named = ndi.setup.conv.haley.nameCalculations(f.where, ...
+                ndi.setup.conv.haley.nameTimes(f.where, mine.rows));
+            testCase.verifyFalse(anyToken(named.statements, '@row:'), 'every fit and estimate is named');
+            testCase.verifyFalse(anyToken(named.statements, '@time:'), 'every time is named');
+            r1 = ndi.v2.batch(f.where, named, 'By', 'test');
+            testCase.assertEmpty(r1.refusals, refusalText(r1));
+            testCase.assertTrue(r1.committed);
+            testCase.verifyEqual(numel(r1.per_row), c.density_groups + c.density_members + ...
+                c.density_fits + c.density_estimates + c.density_relative_density + c.density_times, ...
+                'every stage 12 row is in the report');
+            again = ndi.setup.conv.haley.nameCalculations(f.where, ...
+                ndi.setup.conv.haley.nameTimes(f.where, mine.rows));
+            r2 = ndi.v2.batch(f.where, again, 'By', 'test');
+            testCase.verifyEmpty(r2.refusals, refusalText(r2));
+            testCase.verifyEqual(r2.outcomes.unchanged, numel(r2.per_row), 'a re-run writes nothing');
+            testCase.verifyEqual({r2.per_row.id}, {r1.per_row.id}, 'the same ids');
+            other = ndi.dataset.dir(copyPath);
+            r3 = ndi.v2.batch(other, ndi.setup.conv.haley.nameCalculations(other, ...
+                ndi.setup.conv.haley.nameTimes(other, mine.rows)), 'By', 'test');
+            testCase.assertTrue(r3.committed, refusalText(r3));
+            testCase.verifyEqual({r3.per_row.id}, {r1.per_row.id}, 'another database, the same ids');
+        end
+    end
 end
 
 % ---------------------------------------------------------------------------
+
+function f = densitySources(testCase)
+% stage 12's sources: TestHaleyRecordings' fixture imported by import_V2
+% through stage 11 ('Write' true, the 'dataset' stage: one dataset holding
+% both sessions, ingested), and the options import_V2 gives densityDocuments
+f.root = tempname;
+mkdir(f.root);
+testCase.addTeardown(@() rmdir(f.root, 's'));
+ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(f.root);
+specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), 'import_V2_spec.json');
+result = ndi.setup.conv.haley.import_V2(f.root, 'Stages', ["sessions", "subjects", ...
+    "acquisition", "relations", "metadata", "manipulations", "observations", "calculations", ...
+    "encounters", "dataset"], 'Sessions', ["ecoli_0001", "concentration_0001"], ...
+    'OutputRoot', fullfile(f.root, 'haley_V2'), 'Spec', specFile, 'Write', true, ...
+    'Overwrite', true, 'ReadVideos', false);
+f.sessions = result.sessions;
+f.subjects = result.subjects;
+f.built = result.written;
+f.path = result.dataset.path;
+f.where = ndi.dataset.dir(f.path);
+f.args = {'DatasetSessionId', result.datasetSessionId};
+run = {'SoftwareId', 'haley_analysis'; 'InterpreterId', 'matlab'; 'OperatingSystemId', 'macos'};
+ids = containers.Map();
+if isfield(result, 'metadata') && isfield(result.metadata, 'ids')
+    ids = result.metadata.ids;
+end
+for k = 1:size(run, 1)
+    if isKey(ids, run{k, 2})
+        f.args = [f.args, {run{k, 1}, ids(run{k, 2})}];
+    end
+end
+spec = jsondecode(fileread(specFile));
+corrections = struct([]);
+if isfield(spec, 'corrections'), corrections = spec.corrections; end
+f.args = [f.args, {'Corrections', corrections}];
+end
+
+function mine = stageTwelveRows(rows, legend)
+% the parts of ROWS whose writer label (LEGEND, writerRows' OUT.parts)
+% starts 'stage 12:', as rows of their own
+mine = struct('rows', struct(), 'parts', 0);
+for fld = {'entities', 'relations', 'statements', 'time_references'}
+    if ~isfield(rows, fld{1})
+        continue;
+    end
+    keep = {};
+    for k = 1:numel(rows.(fld{1}))
+        name = fld{1};
+        if numel(rows.(fld{1})) > 1
+            name = sprintf('%s{%d}', fld{1}, k);
+        end
+        at = find(strcmp(legend(:, 1), name), 1);
+        if ~isempty(at) && startsWith(legend{at, 2}, 'stage 12:')
+            keep{end+1} = rows.(fld{1}){k}; %#ok<AGROW>
+        end
+    end
+    if ~isempty(keep)
+        mine.rows.(fld{1}) = keep;
+        mine.parts = mine.parts + numel(keep);
+    end
+end
+end
+
+function tf = anyToken(parts, prefix)
+% a cell of PARTS (main sheet or list sheet) holds text starting PREFIX
+tf = false;
+for k = 1:numel(parts)
+    sheets = parts{k}.rows;
+    if isfield(parts{k}, 'sheets') && ~isempty(parts{k}.sheets)
+        sheets = [sheets, reshape(parts{k}.sheets, 1, [])]; %#ok<AGROW>
+    end
+    for s = 1:numel(sheets)
+        if any(cellfun(@(x) ischar(x) && startsWith(x, prefix), sheets(s).cells(:)))
+            tf = true;
+            return;
+        end
+    end
+end
+end
 
 function [sessions, S, strains] = fixtureTables()
 % one C. elegans day (marked include = no, with its note) and one E. coli day

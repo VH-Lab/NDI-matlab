@@ -135,6 +135,22 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  included_in the dataset or its parent study, and each
 %                  session included_in its study (SESSIONS' `study_key`,
 %                  as the session's record states it)
+%     stage 12     with 'Density', the E. coli border amplitude fits and the
+%                  estimates made from them, as densityDocuments builds them
+%                  (ndi.setup.conv.haley.densityRows: run once, every
+%                  document transcribed; its help lists the rows): each
+%                  fit's group of patches (a Group entity row, keyed by its
+%                  members' session) and their member of rows, the fits
+%                  (model_fit calculations about the groups), the estimates
+%                  about the patches and their relative densities, and the
+%                  times they name. Inputs from stages 8, 10 and 11 are
+%                  named by the ids 'Density''s `Built` gives; a fit row an
+%                  estimate names is '@row:<label>' until
+%                  ndi.setup.conv.haley.nameCalculations gives it the id
+%                  (pass ROWS through nameTimes, then nameCalculations). An
+%                  estimate along its encounters (a series value) or of NaN,
+%                  a group with members in several sessions, and what names
+%                  them, wait (OUT.waiting; counts.waiting_density)
 %   What stage 2 and 3 build that the writer cannot take yet is listed in
 %   OUT.waiting, with the reason, and counted in counts.waiting_metadata
 %   (one per document not transcribed): a dataset-level instrument (a
@@ -170,6 +186,16 @@ function [rows, out] = writerRows(sessions, S, options)
 %                        stage 2 and stage 3's studies (default [], none)
 %     'DatasetLocalIdentifier'  the dataset entity's local_identifier
 %                        (default 'dataset'; builder's choice)
+%     'Density'          builds stage 12. A struct: `DataParentDir` (the
+%                        folder import_V2 reads) and `Built` (each session's
+%                        stage outputs, aligned with SESSIONS, as import_V2
+%                        returns them in RESULT.written: the ids of the
+%                        stage 8, 10 and 11 documents the rows name),
+%                        both required, and any of densityRows' options
+%                        (`DatasetSessionId`, `SoftwareId`, `InterpreterId`,
+%                        `OperatingSystemId`, `FitsFile`, `Corrections`).
+%                        S is densityDocuments' 'Subjects'. Default
+%                        struct(): no stage 12
 %     'Manipulations'    with 'Recordings': builds stage 8. A struct of
 %                        manipulationDocuments' options, passed to it as
 %                        they are: `Preparation` (the spec's `preparation`,
@@ -205,6 +231,7 @@ arguments
     options.IncludeSessions (1,1) logical = true
     options.Recordings = []
     options.Protocol = struct()
+    options.Density (1,1) struct = struct()
     options.Metadata = []
     options.DatasetLocalIdentifier (1,:) char = ''
     options.Manipulations (1,1) struct = struct()
@@ -431,6 +458,11 @@ for k = 1:numel(s8)
     T = addPart(T, ['stage 8: ' e.label], rowsToPart(e.spec, e.rows));
 end
 
+% ---- stage 12: density fits and estimates (densityRows) --------------------
+if ~isempty(fieldnames(options.Density))
+    stage12();
+end
+
 % ---- stage 5: rig, recording epochs, epoch times, recordings (epochRows) ---
 if ~isempty(fieldnames(options.Epochs))
     stage5();
@@ -445,6 +477,27 @@ if ~isempty(TR)
 end
 out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('statements', T); ...
     partLegend('time_references', TR)];
+
+    function stage12()
+        % stage 12 as densityDocuments builds it, transcribed by densityRows
+        if ~isfield(options.Density, 'DataParentDir') || ~isfield(options.Density, 'Built')
+            error('ndi:setup:conv:haley:noDensitySource', ['''Density'' needs `DataParentDir` ' ...
+                '(the folder import_V2 reads) and `Built` (the stage outputs import_V2 returns ' ...
+                'in RESULT.written).']);
+        end
+        a12 = namedArgs(rmfield(options.Density, {'DataParentDir', 'Built'}));
+        [p12, o12] = ndi.setup.conv.haley.densityRows(options.Density.DataParentDir, sessions, S, ...
+            options.Density.Built, a12{:});
+        E = [E, p12.entities];
+        R = [R, p12.relations];
+        T = [T, p12.statements];
+        TR = [TR, p12.time_references];
+        for c12 = reshape(fieldnames(o12.counts), 1, [])
+            out.counts.(c12{1}) = o12.counts.(c12{1});
+        end
+        out.skipped = [out.skipped, o12.skipped];
+        out.waiting = [out.waiting, o12.waiting];
+    end
 
     function stage5()
         % stage 5 as sessionDocuments builds it, transcribed by epochRows

@@ -419,9 +419,269 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             testCase.addTeardown(@() db.close());
         end
     end
+
+    methods (Test)
+        function testStageTwelveGivesTheCurrentPathsDocuments(testCase)
+            % STAGE 12 (VH-Lab/NDI-matlab#1463; ndi.setup.conv.haley.densityRows):
+            % the E. coli border amplitude fits, each about a group of
+            % patches, and the estimates made from them, document by
+            % document. The fixture is TestHaleyRecordings' E. coli and C.
+            % elegans sessions (ecoli_0001, concentration_0001), imported
+            % by import_V2 through stage 11 and written into one dataset
+            % ('dataset' stage), so the documents stage 12 names (the
+            % patches, stage 2's run environment, stage 8's seeding doses,
+            % stage 10's border amplitudes, stage 11's encounter lists and
+            % plate windows) are stored under the ids import_V2 gave them.
+            % The CURRENT path is densityDocuments, run as import_V2 runs it
+            % over that run's stage outputs; the WRITER path is densityRows,
+            % nameTimes, nameCalculations and ndi.v2.batch into that dataset.
+            % Compared as the other stages are (class chain, fields, every
+            % edge by its target's form; a stored target by its id).
+            % Set aside BY NAME, counted, and checked against densityRows'
+            % counts.waiting_density: a calculation whose value cell holds
+            % more than one number or a NaN (an estimate along its
+            % encounters, [encounter axis]: a writer row's value column
+            % takes one finite number), every document that names one, and
+            % a time only those name. Copies of a time with one key are set
+            % aside as in the other stages. Anything else that differs
+            % fails, listed.
+            testCase.needDensitySources();
+            f = densityFixture(testCase);
+            current = ndi.setup.conv.haley.densityDocuments(f.root, f.sessions, f.built, f.args{:});
+            current = [current.datasetDocuments, current.sessionDocuments{:}];
+            current = cellfun(@ndi.v2.props, reshape(current, 1, []), 'UniformOutput', false);
+            [P, out] = ndi.setup.conv.haley.densityRows(f.root, f.sessions, f.subjects, f.built, ...
+                f.args{:});
+            rows = densityRowsOf(P);
+            before = datasetIds(f.where);
+            rows = ndi.setup.conv.haley.nameTimes(f.where, rows);
+            rows = ndi.setup.conv.haley.nameCalculations(f.where, rows);
+            r = ndi.v2.batch(f.where, rows, 'By', 'test');
+            testCase.assertEmpty(r.refusals, refusalText(r));
+            testCase.assertTrue(r.committed);
+            [ids, dbOf] = datasetIds(f.where);
+            fresh = setdiff(ids, before, 'stable');
+            written = cellfun(@(i) stored(dbOf(i).get(i)), fresh, 'UniformOutput', false);
+            written = reshape(written, 1, []);
+
+            % the rules read the builder's documents as built (a NaN does
+            % not survive JSON), then both sets are compared as stored
+            c12 = densityCounts(current);
+            [current, aside] = densityWaiting(current);
+            current = cellfun(@stored, current, 'UniformOutput', false);
+            [a, sameTime] = comparable(current);
+            b = comparable(written);
+            denominator = sprintf(['DENOMINATOR: %d current-path document(s) compared, of %d ' ...
+                'stage 12 document(s): %d group(s), %d member of, %d fit(s), %d estimate(s), %d ' ...
+                'relative densit(ies), %d time_reference(s); %d more set aside: copies of a time ' ...
+                'with one key. Set aside by name: %d calculation(s) whose value holds a series ' ...
+                'or a NaN, %d document(s) that name one, %d time(s) only those name. %d writer ' ...
+                'document(s) compared'], numel(a), c12.total, c12.groups, c12.members, c12.fits, ...
+                c12.estimates, c12.relative, c12.times, sameTime, aside.value, aside.naming, ...
+                aside.times, numel(b));
+            testCase.log(1, denominator);
+            testCase.assertGreaterThan(numel(a), 0, ['nothing was compared. ' denominator]);
+            testCase.assertGreaterThan(c12.fits, 0, ['the fixture has fits. ' denominator]);
+            [onlyCurrent, onlyWriter] = multisetDiff(a, b);
+            testCase.verifyEmpty(onlyCurrent, sprintf('%s\nIn the current path only:\n%s', ...
+                denominator, strjoin(onlyCurrent, newline)));
+            testCase.verifyEmpty(onlyWriter, sprintf('%s\nIn the writer path only:\n%s', ...
+                denominator, strjoin(onlyWriter, newline)));
+            testCase.verifyEqual(numel(a), numel(b), denominator);
+
+            % every stage 12 document of the current path is a row, or waits
+            testCase.verifyEqual(aside.value + aside.naming + aside.times, ...
+                out.counts.waiting_density, [denominator newline strjoin(out.waiting, newline)]);
+            testCase.verifyEqual(numel(out.waiting), out.counts.waiting_density);
+            testCase.verifyEqual(out.counts.density_groups, c12.groups, denominator);
+            testCase.verifyEqual(out.counts.density_members, c12.members, denominator);
+            testCase.verifyEqual(out.counts.density_fits, c12.fits, denominator);
+            testCase.verifyFalse(any(contains(out.waitingReasons, 'sessions (')), ...
+                'the fixture''s groups each have their members in one session');
+            testCase.verifyGreaterThan(out.counts.density_groups, 0, denominator);
+            testCase.verifyGreaterThan(out.counts.density_members, 0, denominator);
+        end
+    end
+
+    methods
+        function needDensitySources(testCase)
+            testCase.assumeTrue(~isempty(which('mksqlite')), 'mksqlite is not on the path');
+            testCase.assumeTrue(ismember('commitBatch', methods('did2.database.sqlitedb')), ...
+                'the database has no commitBatch (DID-matlab V2 after the writer)');
+        end
+    end
 end
 
 % ---------------------------------------------------------------------------
+
+function f = densityFixture(testCase)
+% stage 12's sources: TestHaleyRecordings' fixture imported by import_V2
+% through stage 11 ('Write' true, the 'dataset' stage: one dataset holding
+% both sessions, ingested), and the options import_V2 gives densityDocuments
+f.root = testCase.newRoot();
+ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(f.root);
+specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), 'import_V2_spec.json');
+result = ndi.setup.conv.haley.import_V2(f.root, 'Stages', ["sessions", "subjects", ...
+    "acquisition", "relations", "metadata", "manipulations", "observations", "calculations", ...
+    "encounters", "dataset"], 'Sessions', ["ecoli_0001", "concentration_0001"], ...
+    'OutputRoot', fullfile(f.root, 'haley_V2'), 'Spec', specFile, 'Write', true, ...
+    'Overwrite', true, 'ReadVideos', false);
+f.result = result;
+f.sessions = result.sessions;
+f.subjects = result.subjects;
+f.built = result.written;
+f.path = result.dataset.path;
+f.where = ndi.dataset.dir(f.path);
+% import_V2's stage 12 options: the run environment from stage 2's ids, the
+% spec's corrections
+f.args = {'DatasetSessionId', result.datasetSessionId};
+run = {'SoftwareId', 'haley_analysis'; 'InterpreterId', 'matlab'; 'OperatingSystemId', 'macos'};
+ids = containers.Map();
+if isfield(result, 'metadata') && isfield(result.metadata, 'ids')
+    ids = result.metadata.ids;
+end
+for k = 1:size(run, 1)
+    if isKey(ids, run{k, 2})
+        f.args = [f.args, {run{k, 1}, ids(run{k, 2})}];
+    end
+end
+spec = jsondecode(fileread(specFile));
+corrections = struct([]);
+if isfield(spec, 'corrections'), corrections = spec.corrections; end
+f.args = [f.args, {'Corrections', corrections}];
+end
+
+function rows = densityRowsOf(P)
+% densityRows' parts as ndi.v2.batch's rows (as writerRows finishes them)
+rows = struct();
+for fld = {'entities', 'relations', 'statements', 'time_references'}
+    L = P.(fld{1});
+    c = cell(1, numel(L));
+    for k = 1:numel(L)
+        item = struct('rows', L(k).part.rows, 'spec', L(k).part.spec);
+        if ~isempty(L(k).part.sheets)
+            item.sheets = L(k).part.sheets;
+        end
+        c{k} = item;
+    end
+    if ~isempty(c)
+        rows.(fld{1}) = c;
+    end
+end
+end
+
+function [ids, dbOf] = datasetIds(ds)
+% every document id in the databases the writer writes for dataset DS, and
+% (DBOF) the database that holds each
+stores = ds.v2WriterStores();
+ids = {};
+dbOf = containers.Map();
+for k = 1:numel(stores)
+    these = reshape(stores(k).db.allIds(), 1, []);
+    for j = 1:numel(these)
+        dbOf(these{j}) = stores(k).db;
+    end
+    ids = [ids, these]; %#ok<AGROW>
+end
+end
+
+function c = densityCounts(docs)
+% the stage 12 documents of DOCS, by kind
+c = struct('total', numel(docs), 'groups', 0, 'members', 0, 'fits', 0, 'estimates', 0, ...
+    'relative', 0, 'times', 0);
+for k = 1:numel(docs)
+    switch densityKind(docs{k})
+        case 'entity', c.groups = c.groups + 1;
+        case 'directed_relation', c.members = c.members + 1;
+        case 'time_reference', c.times = c.times + 1;
+        case 'model_fit', c.fits = c.fits + 1;
+        case 'intensity', c.estimates = c.estimates + 1;
+        case 'concentration', c.relative = c.relative + 1;
+    end
+end
+end
+
+function k = densityKind(p)
+% a stage 12 document's kind: its class, or a statement's value kind
+k = className(p);
+chain = ndi.v2.classChain(p);
+for v = {'model_fit', 'intensity', 'concentration'}
+    if any(strcmp(chain, v{1}))
+        k = v{1};
+        return;
+    end
+end
+end
+
+function [kept, aside] = densityWaiting(docs)
+% the stage 12 documents densityRows lists as waiting, found here by its
+% rules (see the test's help): a calculation whose value cell holds more
+% than one number or a NaN; every document that names one; a time only
+% those name
+ids = cellfun(@(p) ndi.document.idOf(p), docs, 'UniformOutput', false);
+waits = false(1, numel(docs));
+for k = 1:numel(docs)
+    kind = densityKind(docs{k});
+    if any(strcmp(kind, {'model_fit', 'intensity', 'concentration'}))
+        [many, hasNaN] = numbersIn(ndi.v2.valueCell(docs{k}, kind));
+        waits(k) = many > 1 || hasNaN;
+    end
+end
+aside = struct('value', sum(waits), 'naming', 0, 'times', 0);
+isTime = cellfun(@(p) strcmp(className(p), 'time_reference'), docs);
+changed = true;
+while changed
+    changed = false;
+    for k = find(~waits & ~isTime)
+        dep = {};
+        if isfield(docs{k}, 'depends_on'), dep = asCell(docs{k}.depends_on); end
+        t = cellfun(@(e) edgeTarget(e), dep, 'UniformOutput', false);
+        if any(ismember(t, ids(waits)))
+            waits(k) = true;
+            aside.naming = aside.naming + 1;
+            changed = true;
+        end
+    end
+end
+for k = find(isTime)
+    by = cellfun(@(p) any(strcmp(ndi.v2.edgeIds(p, 'time_reference_id'), ids{k})), docs);
+    if any(by) && all(waits(by))
+        waits(k) = true;
+        aside.times = aside.times + 1;
+    end
+end
+kept = docs(~waits);
+end
+
+function id = edgeTarget(e)
+id = '';
+if isfield(e, 'document_id'), id = char(e.document_id); elseif isfield(e, 'value'), id = char(e.value); end
+end
+
+function [many, hasNaN] = numbersIn(v)
+% the most numbers any numeric leaf of V holds, and whether any is NaN
+many = 0;
+hasNaN = false;
+if isstruct(v)
+    for i = 1:numel(v)
+        f = fieldnames(v(i));
+        for j = 1:numel(f)
+            [m, n] = numbersIn(v(i).(f{j}));
+            many = max(many, m);
+            hasNaN = hasNaN || n;
+        end
+    end
+elseif iscell(v)
+    for i = 1:numel(v)
+        [m, n] = numbersIn(v{i});
+        many = max(many, m);
+        hasNaN = hasNaN || n;
+    end
+elseif isnumeric(v)
+    many = numel(v);
+    hasNaN = any(isnan(v(:)));
+end
+end
 
 function [docs, metaIds] = currentPath(testCase, sessions, S, R, strains, spec, root)
 % the current import's documents for SESSIONS, built as import_V2 builds them
