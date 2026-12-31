@@ -1029,10 +1029,13 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             testCase.verifyEqual(ndi.v2.blockOf(h12{1}, 'statement', 'variable').name, 'relative humidity');
             testCase.verifyEqual(ndi.v2.blockOf(h12{1}, 'statement', 'variable').node, 'om:RelativeHumidity');
             testCase.verifyEqual(edge(t12{1}, 'instrument_id'), probe);
-            % the probe's mean over the hour: the statistic is the method (T16,
-            % decision #121)
-            testCase.verifyEqual(ndi.v2.blockOf(t12{1}, 'interaction', 'method').term.node, 'NCIT:C53319');
-            testCase.verifyEqual(ndi.v2.blockOf(h12{1}, 'interaction', 'method').term.name, 'Arithmetic Mean');
+            % the probe's mean over the hour: the value's aggregate, and no
+            % method (did-schema [Haley's means are aggregates], Jess Haley,
+            % 2026-12-27; Q2 of VH-Lab/NDI-matlab#1532)
+            testCase.verifyEqual(ndi.v2.valueCell(t12{1}, 'temperature').aggregate.node, 'NCIT:C53319');
+            testCase.verifyEqual(ndi.v2.valueCell(h12{1}, 'humidity').aggregate.name, 'Arithmetic Mean');
+            testCase.verifyEmpty(methodOf(t12{1}), 'the mean is the aggregate, not a method');
+            testCase.verifyEmpty(methodOf(h12{1}), 'the mean is the aggregate, not a method');
             testCase.verifyEqual(edge(t12{1}, 'time_reference_id'), edge(h12{1}, 'time_reference_id'));
             recs = on(docs(strcmp(classes, 'intensity_observation')), 'concentration_assayPlate0012');
             if did2.convert.timeModel()

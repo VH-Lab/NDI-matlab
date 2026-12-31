@@ -1,5 +1,5 @@
 function [rows, out] = writerRows(sessions, S, options)
-%WRITERROWS Stages 2-8 (Haley) as rows of the v2 writer.
+%WRITERROWS Stages 2-9 (Haley) as rows of the v2 writer.
 %
 %   [ROWS, OUT] = ndi.setup.conv.haley.writerRows(SESSIONS, S) turns the
 %   session table SESSIONS (ndi.setup.conv.haley.sessionList) and the
@@ -146,8 +146,22 @@ function [rows, out] = writerRows(sessions, S, options)
 %   the dataset's keywords and experimental approaches, most studies'
 %   factors); and the seeding suspensions (not built here).
 %
-%   Not yet (VH-Lab/NDI-matlab#1463): observations, calculations,
-%   encounters and density (stages 9-13).
+%     stage 9      with 'Recordings', 'Epochs' and 'Observations', each
+%                  filmed plate's ambient temperature and relative humidity
+%                  (the probe's means: `aggregate` Arithmetic Mean, no
+%                  method), as observationDocuments builds them
+%                  (ndi.setup.conv.haley.observationRows: run with
+%                  placeholder ids, every document transcribed; its help
+%                  lists the rows). A plate filmed once is timed by stage
+%                  5's row of its video's UTC time; one filmed more often
+%                  by a frameless window row. Its instrument, the probe, is
+%                  a stage 2 dataset-level device, not a row yet: unless
+%                  'Observations' gives `InstrumentId`, each row is made
+%                  without it and that edge is listed in OUT.waiting
+%                  (counts.waiting_observations)
+%
+%   Not yet (VH-Lab/NDI-matlab#1463): calculations, encounters and density
+%   (stages 10-13).
 %
 %   Options:
 %     'Strains'          the spec's `strains` entries (as assertionDocuments)
@@ -183,10 +197,19 @@ function [rows, out] = writerRows(sessions, S, options)
 %                        recordings' files), and any of `Checksums`,
 %                        `ReadVideos`, `InstrumentIds`. Default struct(): no
 %                        stage 5.
+%     'Observations'     with 'Recordings' and 'Epochs': builds stage 9. A
+%                        struct of observationRows' options: `Environment`
+%                        (the spec's `environment`, required), and
+%                        `InstrumentId` (the probe's id, written another
+%                        way). `ReadVideos` and `InstrumentIds` are
+%                        'Epochs'' own. Default struct(): no stage 9.
 %
 %   OUT: counts (rows per kind; `manipulations` and `observations` are
 %   stage 8's statement rows; with 'Epochs', epochRows' `rigs`,
-%   `rig_file_formats`, `epochs`, `recordings` and `epoch_times`),
+%   `rig_file_formats`, `epochs`, `recordings` and `epoch_times`; with
+%   'Observations', observationRows' `ambient_temperature`,
+%   `ambient_humidity`, `observation_times`, `observation_times_shared` and
+%   `waiting_observations`),
 %   skipped (cellstr: a row not made, and why), waiting (cellstr: a row
 %   not made yet because a writer feature or a decision it needs is
 %   missing, and which),
@@ -228,6 +251,7 @@ arguments
     options.DatasetLocalIdentifier (1,:) char = ''
     options.Manipulations (1,1) struct = struct()
     options.Epochs (1,1) struct = struct()
+    options.Observations (1,1) struct = struct()
 end
 stage8 = ~isempty(fieldnames(options.Manipulations));
 if stage8 && ~isfield(options.Manipulations, 'Preparation')
@@ -455,6 +479,11 @@ if ~isempty(fieldnames(options.Epochs))
     stage5();
 end
 
+% ---- stage 9: ambient temperature and humidity (observationRows) -----------
+if ~isempty(fieldnames(options.Observations))
+    stage9();
+end
+
 rows = struct();
 rows.entities = finishParts(E);
 rows.relations = finishParts(R);
@@ -486,6 +515,34 @@ out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('
         end
         out.skipped = [out.skipped, o5.skipped];
         out.waiting = [out.waiting, o5.waiting];
+    end
+
+    function stage9()
+        % stage 9 as observationDocuments builds it, transcribed by
+        % observationRows; after stage 5, whose rows it names
+        if isempty(fieldnames(options.Epochs))
+            error('ndi:setup:conv:haley:noObservationSource', ['''Observations'' needs ' ...
+                '''Epochs'' (stage 5): a plate filmed once is timed by its video''s time row.']);
+        end
+        if ~isfield(options.Observations, 'Environment')
+            error('ndi:setup:conv:haley:noEnvironment', ...
+                '''Observations'' needs `Environment` (the spec''s `environment` section).');
+        end
+        a9 = namedArgs(options.Observations);
+        for f9 = {'ReadVideos', 'InstrumentIds'}
+            if isfield(options.Epochs, f9{1})
+                a9 = [a9, {f9{1}, options.Epochs.(f9{1})}]; %#ok<AGROW>
+            end
+        end
+        [p9, o9] = ndi.setup.conv.haley.observationRows(options.Epochs.DataParentDir, sessions, S, ...
+            options.Recordings, TR, a9{:});
+        T = [T, p9.statements];
+        TR = [TR, p9.time_references];
+        for c9 = reshape(fieldnames(o9.counts), 1, [])
+            out.counts.(c9{1}) = o9.counts.(c9{1});
+        end
+        out.skipped = [out.skipped, o9.skipped];
+        out.waiting = [out.waiting, o9.waiting];
     end
 
     function s = scopeOf(id)

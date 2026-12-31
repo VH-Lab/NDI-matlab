@@ -71,12 +71,13 @@ function [P, out] = calculationRows(dataParentDir, sessions, S, R, TIMES, STATEM
 %   What waits (listed in OUT.waiting, counted in OUT.counts.waiting, never
 %   dropped silently): a document the writer cannot take yet, and every
 %   document that names one, each with its reason:
-%     - a value given inline as a series of numbers (an encounter-onset
-%       list, the per-encounter speeds, distances and fractions): the
-%       writer's number columns take one number per cell
-%       (ndi.v2.writer.parseCell); whether such a series is an inline list
-%       the writer learns to read, or a sampled_body, is a meaning question
-%       (VH-Lab/NDI-matlab#1463);
+%     - a series of numbers in a column that is not a series column. A
+%       value cell's field did-schema declares `series: true` (a quantity's
+%       canonical field and source_numeric: the encounter-onset list, the
+%       per-encounter speeds, distances, accelerations and fractions) is a
+%       '<type> series' column (VH-Lab/NDI-matlab#1561) and takes the
+%       series as built, NaN in place; any other number column takes one
+%       number;
 %     - a sampled_body with a fill value other than NaN (the nearest-patch
 %       maps' 255 and 65535): ndi.v2.writer.sampledData writes none;
 %     - a column the writer's template does not have.

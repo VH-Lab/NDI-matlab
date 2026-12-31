@@ -98,7 +98,7 @@ the row wins, and this section should be corrected.
 
 ### Observations
 
-- Temperature and humidity: one `temperature_observation` (ambient temperature, celsius) and one `humidity_observation` (relative humidity) per filmed assay plate, instrument the temperature probe, method Arithmetic Mean, timed by the plate's recordings; none where the plate's videos disagree or its video is missing (#59, #121; replaces #59's "no method").
+- Temperature and humidity: one `temperature_observation` (ambient temperature, celsius) and one `humidity_observation` (relative humidity) per filmed assay plate, instrument the temperature probe, the value's `aggregate` Arithmetic Mean and no method, timed by the plate's recordings; none where the plate's videos disagree or its video is missing (#59; #121's method Arithmetic Mean replaced by did-schema `did_v2_go_forward_class_audit.md` [Haley's means are aggregates], Jess Haley, 2026-12-27, and Q2 of VH-Lab/NDI-matlab#1532).
 - OD600: the stock's measured `OD600Real` is a `concentration_observation` of the stock entity, `optical_density` canonical with source pair (source unit OD600, #152), method Optical Density Measurement, instrument the spectrophotometer (#101, #114, #129); measured OD600 is MCO:0000059 and a planned one `target seeding OD600` (#110, #114).
 - CFU: a second `concentration_observation` of the stock, Cell Density by Viable Cell Count, `particles_per_liter` = CFU x 2e10 with source pair CFU x 2e7 CFU/mL, no instrument; no measured value remains in a plan (#57, #129; replaces #114's "CFU stays on the plan").
 
