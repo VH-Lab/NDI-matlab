@@ -304,6 +304,7 @@ if strcmp(spec.kind, 'statement')
 end
 % a fixed field with no value is only left out (derived), not written
 copts.fixed = {spec.fixed.path};
+edges = mergeEdges(edges);
 [spec.main, spec.lists] = ndi.v2.writer.columns(fields, edges, copts);
 % a value of several entries (the value list sheet) is keyed in the order
 % given, unless the value cell's declaration says `ordered` false
@@ -315,6 +316,41 @@ end
 end
 
 % ---------------------------------------------------------------------------
+
+function out = mergeEdges(edges)
+% one declaration per edge name: an edge the chain declares more than once
+% (`statement`'s optional coordinate_system_id, which the `position` mixin
+% declares again, required) is one edge, read together as did2.build and
+% the cache's required-edge check read the chain's declarations: required
+% when any declaration requires it, repeatable when any says `multiple`,
+% and documented by the declaration that requires it (else the first).
+% Two columns for one edge would give the build the edge twice
+% (did2:build:repeatedEdge).
+out = {};
+names = {};
+for k = 1:numel(edges)
+    e = edges{k};
+    at = find(strcmp(names, char(e.name)), 1);
+    if isempty(at)
+        out{end+1} = e; %#ok<AGROW>
+        names{end+1} = char(e.name); %#ok<AGROW>
+        continue;
+    end
+    m = out{at};
+    if isTrue(e, 'mustBeNonEmpty') && ~isTrue(m, 'mustBeNonEmpty')
+        m.mustBeNonEmpty = true;
+        if isfield(e, 'documentation'), m.documentation = e.documentation; end
+    end
+    if isTrue(e, 'multiple')
+        m.multiple = true;
+    end
+    out{at} = m;
+end
+end
+
+function tf = isTrue(e, name)
+tf = isfield(e, name) && ~isempty(e.(name)) && logical(e.(name)(1));
+end
 
 function tf = cellOrdered(fields, cellName)
 % false only when the value cell's field declaration says `ordered` false
