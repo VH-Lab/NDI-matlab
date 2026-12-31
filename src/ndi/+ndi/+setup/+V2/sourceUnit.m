@@ -40,6 +40,10 @@ function u = sourceUnit(spelling)
 %   term matches (item 4): kept, not dropped and not guessed. did2.build's
 %   term registry check then refuses it (or, collecting, lists it), so it is
 %   reported until its unit is registered ("Adding terms", Using_V2.md).
+%   A label two registered terms share (did-schema
+%   did_v2_go_forward_class_audit.md [one name per term, per value list],
+%   Jess Haley, 2026-12-31) is not filled either: it stays the spelling with
+%   an empty node, never one of the two nodes picked for it.
 %
 %   SPELLING may be a cellstr / string array, giving one per element (a cell).
 %
@@ -93,10 +97,14 @@ if ~ix.present
 end
 if contains(spelling, ':') && isKey(ix.byNode, did2.schema.curieKey(spelling))
     e = ix.byNode(did2.schema.curieKey(spelling));        % a CURIE
-elseif isKey(ix.byName, did2.schema.termNameKey(spelling))
-    e = ix.byName(did2.schema.termNameKey(spelling));                      % a label
 else
-    return;
+    % a label: filled only when one registered row has it ([one name per
+    % term, per value list]: a name two rows share stays the label, unfilled)
+    rows = ndi.v2.termsNamed(spelling, ix);
+    if ~isscalar(rows)
+        return;
+    end
+    e = rows{1};
 end
 u = did2.build.term(e.node, e.name);
 end

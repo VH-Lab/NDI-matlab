@@ -389,7 +389,7 @@ P.time_references = collect(timeParts, order.times);
             'name', char(ndi.v2.blockOf(q, 'entity', 'name', '')), ...
             'notes', char(ndi.v2.blockOf(q, 'entity', 'notes', '')), 'session', ses);
         r = prune(r, 'group');
-        sh = sheetsOf(r, e.spec);
+        sh = ndi.v2.writer.readInput(r, [], e.spec);
         checkColumns(sh, e.spec, r.at_row);
         e.sheets = appendSheets(e.sheets, sh);
         entityParts(t.node) = e;
@@ -431,7 +431,7 @@ P.time_references = collect(timeParts, order.times);
         end
         r = entityEdge(r, e.spec, 'child_id', child, label);
         r = entityEdge(r, e.spec, 'parent_id', parent, label);
-        sh = sheetsOf(r, e.spec);
+        sh = ndi.v2.writer.readInput(r, [], e.spec);
         checkColumns(sh, e.spec, label);
         e.sheets = appendSheets(e.sheets, sh);
         relationParts(rel.node) = e;
@@ -581,7 +581,7 @@ P.time_references = collect(timeParts, order.times);
             end
         end
         rowLabel(ids{d}) = label;
-        sh = sheetsOf(r, spec);
+        sh = ndi.v2.writer.readInput(r, [], spec);
         checkColumns(sh, spec, label);
         e.sheets = appendSheets(e.sheets, sh);
         statementParts(partKey) = e;
@@ -769,33 +769,6 @@ switch what
     otherwise
         w = what(1:end-1);
 end
-end
-
-function sh = sheetsOf(r, spec)
-% the struct-form row R as the sheets of SPEC's template, as
-% ndi.v2.writer.readInput reads the struct form, but a repeatable edge
-% (input_id) given as a cell is its first target in the main sheet and the
-% rest on the edge's sheet (@index from 2), never a list of plain values
-listNames = {};
-edgeLists = struct('column', {}, 'sheet', {});
-valueLists = {};
-for k = 1:numel(spec.lists)
-    cols = spec.lists(k).columns;
-    isEdge = false;
-    for c = 1:numel(cols)
-        if any(strcmp(cols(c).role, {'edge', 'edge_local', 'edge_session'}))
-            edgeLists(end+1) = struct('column', cols(c).path, 'sheet', spec.lists(k).name); %#ok<AGROW>
-            isEdge = true;
-        end
-    end
-    if ~isEdge
-        listNames{end+1} = spec.lists(k).name; %#ok<AGROW>
-    end
-end
-if isfield(spec, 'valueCell') && ~isempty(spec.valueCell) && any(strcmp(listNames, spec.valueCell))
-    valueLists = {spec.valueCell};
-end
-sh = ndi.v2.writer.structToSheets(r, listNames, edgeLists, valueLists);
 end
 
 function r = fieldsOf(q, r, alsoSkip)

@@ -41,10 +41,20 @@ function R = decodeStimuli(where, session, varargin)
 %       (a), Jess Haley, 2026-12-11);
 %     - when no subject is given, a standalone `item` with no
 %       manipulation ([presentation with no subject], Jess Haley,
-%       2026-10-21).
+%       2026-10-21);
+%     - the stimulator's event observations ([presentation setup and
+%       events placed] (b), Jess Haley, 2026-12-11; the binding rows of
+%       did-schema #718): for a manipulation whose record has `stimevents`,
+%       one `observation` per event channel about the stimulator, variable
+%       "display frame time" (channel 1) or "display refresh time"
+%       (channel 2), value kind `time`, the event times a sampled_body with
+%       the trial each event was collected for as a covariate, on the
+%       presentation's time (see eventObservations below: the shape
+%       ndi.migrate.local writes for a migrated presentation).
 %   Each document is a writer row (method rows, then manipulation or item
-%   rows), so it is keyed, versioned and found again on a re-run as every
-%   writer row is: a re-run of the same records writes nothing new.
+%   rows, then event observation rows), so it is keyed, versioned and
+%   found again on a re-run as every writer row is: a re-run of the same
+%   records writes nothing new.
 %
 %   THE TIME. The manipulation is timed inline, framed by its epoch
 %   ([presentation anchored to its epoch], Jess Haley, 2026-10-27), with
@@ -103,11 +113,12 @@ function R = decodeStimuli(where, session, varargin)
 %       choice, as [epoch sync commits without a preview] (Jess Haley,
 %       2026-12-27) decides for the epochs step: the records that decode
 %       commit, the rest are reported and none of them is written;
-%     - the stimulator's event observations ([presentation setup and
-%       events placed] (b)): their variables, "display frame time"
-%       (EMPTY:0000581) and "display refresh time" (EMPTY:0000582), have
-%       no binding in did-schema's binding registry, so the writer would
-%       refuse them. R.events_not_written counts the events per channel;
+%     - events that cannot be placed as the stimulator's observations (a
+%       channel other than 1 or 2, a time that is not a finite number, a
+%       standalone item, no stimulator: the decomposition's
+%       stimulus_events_status), or whose variable the term registry in
+%       use holds no node for: R.events_not_written, per record (or per
+%       channel) with the reason;
 %     - a stimulus setting outside its kind's closed table (carry-201 in a
 %       migration, where it stays on the carried v1 record):
 %       R.settings_not_written lists them (method, field, value);
@@ -120,7 +131,9 @@ function R = decodeStimuli(where, session, varargin)
 %   R (denominators first):
 %     session, epochs (the recording epochs inspected), records (read),
 %     decoded, manipulations, standalone_items, methods (distinct method
-%     rows), not_decoded, events_not_written, settings_not_written,
+%     rows), not_decoded, event_observations (epoch, index, channel,
+%     variable, events, id: one per observation row), events_not_written,
+%     settings_not_written,
 %     columns_not_written, per_record (epoch, index, outcome, id, reason,
 %     decomposition: stimulusPresentationToItem's REPORT), committed,
 %     refusals, commit_id, run (ndi.v2.writer.run's report, [] when
@@ -176,7 +189,7 @@ itemSpec = ndi.v2.writer.kindSpec('value', 'item');
 methodRows = {};
 methodKeys = {};
 plans = struct('epoch', {}, 'index', {}, 'manip', {}, 'methods', {}, 'methodRow', {}, ...
-    'standalone', {}, 'time', {});
+    'standalone', {}, 'time', {}, 'events', {});
 ts = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z'''));
 for e = 1:numel(epochs)
     ep = epochs(e);
@@ -199,7 +212,7 @@ for e = 1:numel(epochs)
             R.per_record(end+1) = entry; %#ok<AGROW>
             continue;
         end
-        R.events_not_written = [R.events_not_written, eventsNotWritten(decomposition, ep, k)];
+        R.events_not_written = [R.events_not_written, eventsNotPlaced(decomposition, ep, k)];
         R.settings_not_written = [R.settings_not_written, settingsNotWritten(decomposition, ep, k)];
         % the distinct methods, deduplicated across records by their row
         rowOfMethod = zeros(1, numel(plan.methods));
@@ -256,10 +269,9 @@ for k = 1:numel(plans)
         [row, dropped] = bodyRow(pl.manip, manipSpec);
         R.columns_not_written = [R.columns_not_written, droppedColumns(dropped, 'manipulation', ...
             epochs(strcmp({epochs.id}, pl.epoch)), pl.index)];
-        row = timed(row, pl.time, pl.epoch, manipSpec);
+        row = timed(row, pl.time, pl.epoch);
     end
-    row.item_id = edgeEntries(spec, ...
-        remap(ndi.v2.edgeIds(pl.manip, 'item_id'), oldIds, methodIds(pl.methodRow)), 'item_id');
+    row.item_id = remap(ndi.v2.edgeIds(pl.manip, 'item_id'), oldIds, methodIds(pl.methodRow));
     if pl.standalone
         itemRows{end+1} = row; %#ok<AGROW>
         itemAt(end+1) = k; %#ok<AGROW>
@@ -268,6 +280,9 @@ for k = 1:numel(plans)
         manipAt(end+1) = k; %#ok<AGROW>
     end
 end
+% the stimulator's event observations, one per event channel of each
+% presentation, after the presentations in the same commit
+[eventParts, R] = eventObservations(plans, epochs, R);
 parts = methodPart;
 if ~isempty(manipRows)
     parts(end+1) = part('stimulus presentations', manipSpec, manipRows);
@@ -275,6 +290,7 @@ end
 if ~isempty(itemRows)
     parts(end+1) = part('stimulus presentations without a subject', itemSpec, itemRows);
 end
+parts = [parts, eventParts];
 r = ndi.v2.writer.run(where, parts, runArgs{:}, 'Preview', logical(o.Preview), ...
     'Call', 'ndi.v2.writer.decodeStimuli');
 R.run = r;
@@ -295,6 +311,105 @@ decodedAt = find(strcmp({R.per_record.outcome}, 'decoded'));
 for k = 1:min(numel(order), numel(ids))
     R.per_record(decodedAt(order(k))).id = ids{k};
 end
+% each event observation's id: the rows after the presentations, in order
+ids = ids(numel(order) + 1:end);
+for k = 1:min(numel(R.event_observations), numel(ids))
+    R.event_observations(k).id = ids{k};
+end
+end
+
+% ===================== the stimulator's event observations ================
+
+function [parts, R] = eventObservations(plans, epochs, R)
+% [presentation setup and events placed] (b) (Jess Haley, 2026-12-11):
+% "`stimevents` become observations about the stimulator (the
+% presentation's `instrument_id` device entity), one per event channel,
+% holding the event times in a data body with the trial each event was
+% collected for as a covariate". The shape is the one ndi.migrate.local
+% (resolveStimulatorEvents) writes for a migrated presentation, so an
+% imported presentation's events are what a migrated one's are:
+%   observation   entity_id the stimulator, variable "display frame time"
+%                 (channel 1) or "display refresh time" (channel 2), by the
+%                 node the term registry in use holds for the name
+%                 (ndi.migrate.internal.registryNode; did-schema
+%                 binding_registry_meta.json subject_statement_bindings:
+%                 observation, value kind time, entity type device), value
+%                 kind `time`, its value an @data array
+%                 (ndi.v2.writer.sampledData): float64, one sampled_body
+%   sampled_body  one dimension of the events (om:Time 'time'), the event
+%                 times; a covariate along it, 'presentation of stimulus'
+%                 (OBI:0000807) `count`, the 0-based position along the
+%                 presentation's dimension of the trial each event was
+%                 collected for
+%   the time      the presentation's: framed by the same epoch, the same
+%                 reading and origin relation, and the event times as
+%                 offsets from that time's start, as the onsets are
+% A channel whose variable the registry holds no node for is not written
+% (R.events_not_written says why); no node is made up.
+parts = struct('label', {}, 'spec', {}, 'rows', {}, 'sheets', {});
+names = {};
+specs = {};
+rows = {};
+timeTerm = struct('node', 'om:Time', 'name', 'time');
+trialTerm = struct('node', 'OBI:0000807', 'name', 'presentation of stimulus');
+for p = 1:numel(plans)
+    pl = plans(p);
+    if pl.standalone || isempty(pl.events)
+        continue;
+    end
+    ep = epochs(strcmp({epochs.id}, pl.epoch));
+    stimulator = ndi.v2.edgeIds(pl.manip, 'instrument_id');
+    for c = 1:numel(pl.events)
+        ev = pl.events(c);
+        node = ndi.migrate.internal.registryNode(ev.variable);
+        why = '';
+        if isempty(stimulator)
+            why = 'the presentation names no stimulator to place them on';
+        elseif isempty(node)
+            why = sprintf(['the term registry in use holds no node for "%s", so the ' ...
+                'observation''s variable is not written'], ev.variable);
+        end
+        if ~isempty(why)
+            R.events_not_written(end+1) = struct('epoch', pl.epoch, 'index', pl.index, ...
+                'channel', ev.channel, 'variable', ev.variable, 'events', numel(ev.times), ...
+                'reason', why);
+            continue;
+        end
+        at = find(strcmp(names, ev.variable), 1);
+        if isempty(at)
+            names{end+1} = ev.variable; %#ok<AGROW>
+            specs{end+1} = ndi.v2.writer.kindSpec('statement', 'observation', 'time', ...
+                'Variable', struct('node', node, 'name', ev.variable), 'Data', true); %#ok<AGROW>
+            rows{end+1} = {}; %#ok<AGROW>
+            at = numel(names);
+        end
+        s0 = 0;
+        if ~isempty(pl.time.start)
+            s0 = pl.time.start;
+        end
+        times = double(ev.times(:)) - s0;
+        n = numel(times);
+        row = struct();
+        row.entity_id = stimulator{1};
+        row.notes = sprintf(['The stimulator''s %s events (stimulus event channel %d) during ' ...
+            'stimulus presentation %d of epoch %s: %d event(s), times in seconds from the ' ...
+            'start of the presentation''s time, each with the trial it was collected for.'], ...
+            ev.variable, ev.channel, pl.index, ep(1).local_identifier, n);
+        row.at_data = ndi.v2.writer.sampledData(times, did2.build.dimension(timeTerm, n), ...
+            'Covariates', did2.build.covariate(trialTerm, 0, 'Count', double(ev.trials(:)')));
+        row = timed(row, pl.time, pl.epoch);
+        rows{at}{end+1} = row;
+        R.event_observations(end+1) = struct('epoch', pl.epoch, 'index', pl.index, ...
+            'channel', ev.channel, 'variable', ev.variable, 'events', n, 'id', '');
+    end
+end
+% the report's entries in the order the parts hold the rows
+order = [];
+for a = 1:numel(names)
+    parts(end+1) = part(sprintf('stimulator events: %s', names{a}), specs{a}, rows{a}); %#ok<AGROW>
+    order = [order, find(strcmp({R.event_observations.variable}, names{a}))]; %#ok<AGROW>
+end
+R.event_observations = R.event_observations(order);
 end
 
 % ===================== one record ===========================================
@@ -350,7 +465,8 @@ if ~isempty(why)
     return;
 end
 plan = struct('epoch', ep.id, 'index', k, 'manip', manip, 'methods', {methods}, ...
-    'methodRow', [], 'standalone', logical(rep.standalone), 'time', runTime(pt));
+    'methodRow', [], 'standalone', logical(rep.standalone), 'time', runTime(pt), ...
+    'events', {rep.stimulus_events});
 end
 
 function [stimuli, order, pt, why] = v1Presentation(rec)
@@ -489,7 +605,8 @@ for k = 1:numel(fn)
         % while its events wait for their observations; a v2 writer never
         % attaches it ([one consistency batch] D13), and every field of it
         % is accounted for: the times are covariates (or the record is not
-        % decoded) and the events are in R.events_not_written
+        % decoded) and the events are the stimulator's observations
+        % (R.event_observations) or in R.events_not_written
         continue;
     end
     row.(fn{k}) = b.(fn{k});
@@ -501,7 +618,7 @@ for k = 1:numel(edges)
         continue;
     end
     if edges(k).multiple
-        row.(edges(k).path) = edgeEntries(spec, ids, edges(k).path);
+        row.(edges(k).path) = reshape(cellstr(ids), 1, []);
     else
         row.(edges(k).path) = ids{1};
     end
@@ -511,61 +628,39 @@ dropped = [dropped, more];
 end
 
 function [row, dropped] = pruned(row, spec)
-% the row without the fields its template declares no column for. A
-% field with a value is DROPPED (reported); a field that is blank where it
+% the row without the fields its template declares no column for: a
+% field with a value is DROPPED (reported). A field that is blank where it
 % stands (a parameter entry's `unit`, `source_unit` or `term` when the
 % entry has none: did2.build.parameter keeps every field of the entry
-% shape on every entry) is no loss, and is removed from the entries where
-% it is blank only, so an entry that holds it keeps it. The writer refuses
-% a column its template does not declare, blank or not ('unknown column',
-% ndi.v2.writer.plan parsePart and its list sheets), and the struct form
-% writes a blank non-struct field as a column of its own name
-% (ndi.v2.writer.structToSheets), not as the template's `unit.node` and
-% `unit.name`.
+% shape on every entry) is no loss and needs nothing here: the struct
+% form leaves out a column the template does not declare that is blank in
+% every row (ndi.v2.writer.readInput).
 dropped = {};
-blank = {};
 sh = ndi.v2.writer.readInput(row, [], spec);
 cols = sh(1).columns;
 known = [{spec.main.path}, {'id'}];
 for c = 1:numel(cols)
     if ~any(strcmp(known, cols{c}))
-        if hasValue(sh(1).cells{1, c})
-            dropped{end+1} = cols{c}; %#ok<AGROW>
-        else
-            blank{end+1} = cols{c}; %#ok<AGROW>
-        end
+        dropped{end+1} = cols{c}; %#ok<AGROW>
     end
 end
 lists = {spec.lists.name};
 for s = 2:numel(sh)
     at = find(strcmp(lists, sh(s).name), 1);
     if isempty(at)
-        if any(cellfun(@hasValue, sh(s).cells(:)))
-            dropped{end+1} = sh(s).name; %#ok<AGROW>
-        else
-            blank{end+1} = sh(s).name; %#ok<AGROW>
-        end
+        dropped{end+1} = sh(s).name; %#ok<AGROW>
         continue;
     end
     lk = [{'@row', '@index'}, {spec.lists(at).columns.path}];
     for c = 1:numel(sh(s).columns)
-        if any(strcmp(lk, sh(s).columns{c}))
-            continue;
-        end
-        if any(cellfun(@hasValue, sh(s).cells(:, c)))
+        if ~any(strcmp(lk, sh(s).columns{c}))
             dropped{end+1} = [sh(s).name '.' sh(s).columns{c}]; %#ok<AGROW>
-        else
-            blank{end+1} = [sh(s).name '.' sh(s).columns{c}]; %#ok<AGROW>
         end
     end
 end
 dropped = unique(dropped, 'stable');
 for k = 1:numel(dropped)
     row = removePath(row, strsplit(dropped{k}, '.'));
-end
-blank = unique(blank, 'stable');
-for k = 1:numel(blank)
-    row = removeBlank(row, strsplit(blank{k}, '.'));
 end
 % what the writer sets itself is not a loss: the fields the template fixes
 % (the variable) and the derived ones (kindSpec: data_type,
@@ -604,60 +699,10 @@ for k = 1:numel(s)
 end
 end
 
-function s = removeBlank(s, path)
-% remove field PATH from struct (array) S, at any depth, from each element
-% where it is blank (hasValue false) and from no other; a list whose
-% entries then differ in their fields becomes a cell of entries (the
-% struct form takes a list as a struct array or a cell:
-% ndi.v2.writer.structToSheets)
-if isempty(path)
-    return;
-end
-if iscell(s)
-    for k = 1:numel(s)
-        s{k} = removeBlank(s{k}, path);
-    end
-    return;
-end
-if ~isstruct(s) || ~isfield(s, path{1})
-    return;
-end
-if ~isscalar(s)
-    c = cell(size(s));
-    for k = 1:numel(s)
-        c{k} = removeBlank(s(k), path);
-    end
-    f = cellfun(@(e) strjoin(sort(fieldnames(e))', ','), c, 'UniformOutput', false);
-    if all(strcmp(f, f{1}))
-        s = reshape([c{:}], size(s));
-    else
-        s = c;
-    end
-    return;
-end
-if numel(path) == 1
-    if ~hasValue(s.(path{1}))
-        s = rmfield(s, path{1});
-    end
-    return;
-end
-s.(path{1}) = removeBlank(s.(path{1}), path(2:end));
-end
-
-function tf = hasValue(v)
-if ischar(v) || isstring(v)
-    tf = ~isempty(strtrim(char(v)));
-elseif isstruct(v)
-    tf = ~isempty(v) && ~isempty(fieldnames(v));
-else
-    tf = ~isempty(v);
-end
-end
-
-function row = timed(row, t, epochId, spec)
+function row = timed(row, t, epochId)
 % the manipulation's one time: framed by its epoch, the trials' times as
 % offsets from its start ([many onsets are data])
-row.frame_id = edgeEntries(spec, {epochId}, 'frame_id');
+row.frame_id = epochId;
 tr = struct('origin_relation', struct('node', 'RO:0002092', 'name', 'happens during'));
 if ~isempty(t.start)
     tr.value = struct('start', struct('seconds', t.start), 'end', struct('seconds', t.stop));
@@ -673,7 +718,7 @@ if ~isfield(row, 'covariates') || isempty(row.covariates)
     return;
 end
 c = row.covariates;
-asCell = iscell(c);   % a cell when pruned left its entries with different fields
+asCell = iscell(c);   % the struct form takes a list as a struct array or a cell
 if ~asCell
     c = num2cell(c);
 end
@@ -694,21 +739,6 @@ if asCell
     row.covariates = c;
 else
     row.covariates = reshape([c{:}], size(row.covariates));
-end
-end
-
-function e = edgeEntries(spec, ids, edge)
-% a repeatable edge's targets in the struct form: the entries of its list
-% sheet, one {EDGE: id} per target (a cellstr when SPEC has no list sheet
-% of that name). The template names the edge's main
-% column and its list sheet alike (`item_id`, `frame_id`), and the struct
-% form reads a field named as a list sheet as that list
-% (ndi.v2.writer.structToSheets), so a cellstr there would be read as
-% entries of no column ('value', refused as an unknown column) and a char
-% id as one entry per character
-e = reshape(cellstr(ids), 1, []);
-if any(strcmp({spec.lists.name}, edge))
-    e = struct(edge, e);
 end
 end
 
@@ -761,6 +791,8 @@ function R = emptyReport(session)
 R = struct('session', session, 'epochs', 0, 'records', 0, 'decoded', 0, ...
     'manipulations', 0, 'standalone_items', 0, 'methods', 0, ...
     'not_decoded', struct('epoch', {}, 'epoch_name', {}, 'index', {}, 'reason', {}), ...
+    'event_observations', struct('epoch', {}, 'index', {}, 'channel', {}, 'variable', {}, ...
+        'events', {}, 'id', {}), ...
     'events_not_written', struct('epoch', {}, 'index', {}, 'channel', {}, 'variable', {}, ...
         'events', {}, 'reason', {}), ...
     'settings_not_written', struct('epoch', {}, 'index', {}, 'method', {}, 'field', {}, 'value', {}), ...
@@ -771,16 +803,11 @@ R = struct('session', session, 'epochs', 0, 'records', 0, 'decoded', 0, ...
     'epochs_status', 'not read');
 end
 
-function out = eventsNotWritten(rep, ep, k)
+function out = eventsNotPlaced(rep, ep, k)
+% the record's events the decomposition could not plan as observations
+% (REPORT.stimulus_events_status 'not placed: ...')
 out = struct('epoch', {}, 'index', {}, 'channel', {}, 'variable', {}, 'events', {}, 'reason', {});
-ev = rep.stimulus_events;
-for c = 1:numel(ev)
-    out(end+1) = struct('epoch', ep.id, 'index', k, 'channel', ev(c).channel, ...
-        'variable', ev(c).variable, 'events', numel(ev(c).times), 'reason', ...
-        ['the stimulator''s event observations have no binding in did-schema''s binding ' ...
-         'registry, so the writer cannot write them']); %#ok<AGROW>
-end
-if isempty(ev) && strncmp(rep.stimulus_events_status, 'not placed', 10)
+if isempty(rep.stimulus_events) && strncmp(rep.stimulus_events_status, 'not placed', 10)
     out(end+1) = struct('epoch', ep.id, 'index', k, 'channel', [], 'variable', '', ...
         'events', [], 'reason', rep.stimulus_events_status);
 end

@@ -14,7 +14,21 @@ function sheets = readInput(rows, more, spec)
 %   sheet struct already. MORE is the list sheets, for a table: a struct
 %   array of sheets, or an N x 2 cell {sheetName, table; ...}; [] for none.
 %   SPEC (ndi.v2.writer.kindSpec) names the list sheets the struct form
-%   expands.
+%   expands, and the edge columns of its repeatable edges: a field named
+%   as a repeatable edge holds the edge's targets (one id, a cellstr, or a
+%   struct array of entries; ndi.v2.writer.structToSheets), never a list
+%   of plain values.
+%
+%   In the struct form with SPEC, a column the template does not declare
+%   and that is blank in every row of its sheet is left out, and so is a
+%   sheet the template does not declare that holds nothing but its @row
+%   and @index: a blank cell is absent (did-schema
+%   docs/plans/did_v2_writer_spec.md sections 6.1 and 9.2), and a struct
+%   array gives every element every field, so a field one entry has blank
+%   (a method parameter's `unit` when the entry has none, its siblings'
+%   being `unit.node` and `unit.name`) is no column of the template. A
+%   column the template does not declare that holds a value in any row is
+%   kept, and the writer refuses it, as it refuses one in a table.
 %
 %   See also ndi.v2.writer.structToSheets, ndi.v2.writer.plan.
 
@@ -48,6 +62,9 @@ elseif isstruct(rows)
         end
     end
     sheets = ndi.v2.writer.structToSheets(rows, listNames, edgeLists, valueLists);
+    if ~isempty(spec)
+        sheets = withoutBlankUndeclared(sheets, spec);
+    end
 elseif isempty(rows)
     sheets = struct('name', 'main', 'columns', {{}}, 'cells', {cell(0, 0)});
 else
@@ -65,6 +82,51 @@ elseif isSheet(more)
     sheets = [sheets, reshape(more, 1, [])];
 else
     error('ndi:v2:writer:badRows', 'List sheets must be sheet structs or a {name, table} cell.');
+end
+end
+
+function sheets = withoutBlankUndeclared(sheets, spec)
+% the struct form's sheets without the columns (and sheets) SPEC does not
+% declare that hold nothing (see the help)
+keep = true(1, numel(sheets));
+for s = 1:numel(sheets)
+    sh = sheets(s);
+    if s == 1
+        declared = {spec.main.path};
+    else
+        at = [];
+        if ~isempty(spec.lists)
+            at = find(strcmp({spec.lists.name}, sh.name), 1);
+        end
+        if isempty(at)
+            declared = {'@row', '@index'};
+        else
+            declared = [{'@row', '@index'}, {spec.lists(at).columns.path}];
+        end
+    end
+    drop = false(1, numel(sh.columns));
+    for c = 1:numel(sh.columns)
+        col = sh.columns{c};
+        drop(c) = col(1) ~= '@' && ~any(strcmp(declared, col)) && ...
+            all(cellfun(@isBlank, sh.cells(:, c)));
+    end
+    sh.columns = sh.columns(~drop);
+    sh.cells = sh.cells(:, ~drop);
+    sheets(s) = sh;
+    if s > 1 && isempty(at) && all(ismember(sh.columns, {'@row', '@index'}))
+        keep(s) = false;
+    end
+end
+sheets = sheets(keep);
+end
+
+function tf = isBlank(v)
+if ischar(v) || (isstring(v) && isscalar(v))
+    tf = isempty(strtrim(char(v)));
+elseif isstruct(v)
+    tf = isempty(v) || isempty(fieldnames(v));
+else
+    tf = isempty(v);
 end
 end
 
