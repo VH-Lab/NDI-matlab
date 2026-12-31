@@ -50,6 +50,11 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %                  sampled_body, with pyramid levels when asked:
 %                  [pyramids are a data-body option], Jess Haley,
 %                  2026-12-21); its type is `any`, the cell taken as given
+%     fillValue    the did-schema declaration of sampled_body's
+%                  `fill_value` (with data): add the optional `@fill_value`
+%                  control column after `@data`, typed as declared, the
+%                  fill value of the @data array's sampled_body
+%                  (ndi.v2.writer.fillLiteral)
 %
 %   MAIN is a struct array, one record per column of the main sheet, in
 %   order: control columns, then the key columns, then the other fields in
@@ -131,6 +136,11 @@ if opts.file
 end
 if opts.data
     main = [main, control({'@data'})];
+    if isfield(opts, 'fillValue') && isstruct(opts.fillValue) && ~isempty(opts.fillValue)
+        main(end+1) = record('@fill_value', 'control', char(opts.fillValue.type), false, ...
+            ['The @data array''s sampled_body''s `fill_value` (with @data only): ' ...
+             textOf(opts.fillValue, 'documentation')]);
+    end
 end
 lists = emptyLists();
 keyCols = emptyRecords();

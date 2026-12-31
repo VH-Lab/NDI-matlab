@@ -752,6 +752,47 @@ classdef TestWriterDatabase < matlab.unittest.TestCase
             testCase.verifyNumElements(db.commits(), n);
         end
 
+        function testAFillValueIsWrittenOnTheArraysBody(testCase)
+            % did-schema sampled_body.json `fill_value` through
+            % did2.build.sampledBody 'FillValue' and the database: the
+            % nearest-patch maps of VH-Lab/NDI-matlab#1562 (fill value 255),
+            % part of VH-Lab/NDI-matlab#1463
+            db = testCase.Db;
+            ndi.entity.create(db, struct('local_identifier', 'mouse_0001'), 'Type', 'organism');
+            % (a map's values along one axis here: the shape of the array
+            % test above, so only the fill value is new)
+            v = uint8([0 1 255 2 255 3])';
+            time = struct('node', 'om:Time', 'name', 'time');
+            d = ndi.v2.writer.sampledData(v, did2.build.dimension(time, numel(v)), ...
+                'Covariates', did2.build.covariate(time, 0, 'Origin', 0, 'Spacing', 0.001, ...
+                    'Unit', struct('node', 'om:second-Time', 'name', 'second')), ...
+                'Pyramid', 'none');
+            opts = {'Direction', 'assertion', 'ValueKind', 'term'};
+            row = struct('entity', 'mouse_0001', 'variable', struct('name', 'Species'), ...
+                'at_data', d, 'at_fill_value', '255');
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+            sid = r.per_row(1).id;
+            docs = r.per_row(1).documents;
+            testCase.verifyNumElements(docs, 2, 'the statement and its body');
+            b = db.get(docs{~strcmp(docs, sid)}).toStruct();
+            testCase.verifyEqual(b.document_class.class_name, 'sampled_body');
+            testCase.verifyEqual(char(b.fill_value), '255');
+            testCase.verifyEqual(char(db.get(sid).get('data_type')), 'uint8');
+            % a re-run commits nothing
+            n = numel(db.commits());
+            r = ndi.statement.create(db, row, opts{:});
+            testCase.verifyEqual(r.outcomes.unchanged, 1);
+            testCase.verifyNumElements(db.commits(), n);
+            % a fill value the array's type cannot hold commits nothing
+            row.at_fill_value = '65535';
+            r = ndi.statement.create(db, row, opts{:}, 'Reason', 'wrong fill value');
+            testCase.verifyEqual(r.refusals(1).code, 'bad fill value');
+            testCase.verifyFalse(r.committed);
+            testCase.verifyNumElements(db.commits(), n);
+        end
+
         function testABatchWritesSeveralKindsInOneCommit(testCase)
             db = testCase.Db;
             rows = struct();

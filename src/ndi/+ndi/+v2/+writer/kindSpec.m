@@ -81,6 +81,12 @@ function spec = kindSpec(kind, varargin)
 %   'Data', true (statements; default false) adds the `@data` control
 %   column: the row gives its value as an array, written as a sampled_body
 %   with its pyramid levels (ndi.v2.writer.sampledData).
+%   With it, a template whose schema declares sampled_body `fill_value`
+%   (did-schema data_body/sampled_body.json) also has the optional
+%   `@fill_value` control column, typed as declared: the one value a
+%   missing chunk of the array's sampled_body holds, a literal read by the
+%   statement's data_type (ndi.v2.writer.fillLiteral checks it). A row
+%   gives it only with @data (ndi.v2.writer.plan).
 %
 %   SPEC (plain data, the same in any language):
 %     kind, className, valueKind, chain  what one row writes
@@ -194,6 +200,15 @@ switch spec.kind
         end
         if ~isempty(a.Variable)
             spec.fixed(end+1) = struct('path', 'variable', 'value', registeredTerm(a.Variable));
+        end
+        if copts.data && c.hasClass('sampled_body')
+            % the @data body's fill value, as sampled_body declares it
+            own = asCell(fieldOr(c.getClass('sampled_body'), 'fields'));
+            for k = 1:numel(own)
+                if strcmp(char(own{k}.name), 'fill_value')
+                    copts.fillValue = own{k};
+                end
+            end
         end
     case 'relation'
         spec.className = 'directed_relation';
