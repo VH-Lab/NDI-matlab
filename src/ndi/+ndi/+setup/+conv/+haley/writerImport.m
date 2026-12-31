@@ -71,6 +71,15 @@ function result = writerImport(dataParentDir, options)
 %                        rig device of its session (no 'InstrumentIds')
 %     'Checksums'        as import_V2 (default true): stage 5 reads each
 %                        recording's MD5, as the current path does
+%     'Observations'     default false: with 'Relations' and 'Epochs', add
+%                        stage 9 (writerRows 'Observations', the spec's
+%                        `environment`): each filmed plate's ambient
+%                        temperature and humidity, their `aggregate`
+%                        Arithmetic Mean. Off by default because part of it
+%                        waits: the probe that read them is a stage 2
+%                        dataset-level device, not a row yet, so the rows
+%                        are made without their instrument and each is
+%                        listed in RESULT.waiting
 %     'Reason', 'By'     of any new version (ndi.v2.batch)
 %     'StagedTerms'      as ndi.v2.batch
 %
@@ -97,6 +106,7 @@ arguments
     options.Metadata (1,1) logical = true
     options.Epochs (1,1) logical = true
     options.Checksums (1,1) logical = true
+    options.Observations (1,1) logical = false
     options.Reason (1,:) char = ''
     options.By (1,:) char = ''
     options.StagedTerms = struct('label', {}, 'definition', {})
@@ -144,6 +154,9 @@ if options.Relations
     if options.Epochs
         more = [more, {'Epochs', struct('DataParentDir', dataParentDir, ...
             'Checksums', options.Checksums, 'ReadVideos', options.ReadVideos)}];
+        if options.Observations && isfield(spec, 'environment')
+            more = [more, {'Observations', struct('Environment', spec.environment)}]; %#ok<AGROW>
+        end
     end
 end
 if options.Metadata
