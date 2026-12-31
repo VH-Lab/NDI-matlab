@@ -271,6 +271,8 @@ st = duplicates(st);
 % spec Q1): by its participation, a placing row, an interaction framed by the
 % session, or, for a group, by its members
 st = placed(st);
+% a body listed by location is shared by every row that lists it
+st = sharedBodies(st);
 % 8. the plan, by the mode
 for i = 1:numel(st.R)
     st = outcome(st, i);
@@ -368,7 +370,8 @@ end
 function r = blankRow()
 % one row of the plan, every field present
 r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
-    'reason', '', 'file', '', 'fileColumn', '', 'format', '', 'formatTerm', [], 'bodyFields', struct(), ...
+    'reason', '', 'file', '', 'files', {{}}, 'fileColumn', '', 'format', '', 'formats', {{}}, ...
+    'formatTerm', [], 'formatTerms', {{}}, 'bodyFields', struct(), ...
     'data', [], 'levels', [], ...
     'givenId', '', 'refused', false, ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
@@ -568,9 +571,12 @@ for r = 1:n
     st.R(i).refused = false;
     st.R(i).reason = '';
     st.R(i).file = '';
+    st.R(i).files = {};
     st.R(i).fileColumn = '';
     st.R(i).format = '';
+    st.R(i).formats = {};
     st.R(i).formatTerm = [];
+    st.R(i).formatTerms = {};
     st.R(i).bodyFields = struct();
     st.R(i).data = [];
     st.R(i).levels = [];
@@ -586,6 +592,13 @@ for r = 1:n
         col = colRecord(spec.main, main.columns{c});
         if isempty(col)
             continue;
+        end
+        if any(strcmp(col.path, {'@location', '@format'})) && isFileList(main.cells{r, c})
+            % several files by location, each with its format (fileList)
+            [st, done] = fileListCell(st, i, col.path, main.cells{r, c});
+            if done
+                continue;
+            end
         end
         [v, present, code, msg] = ndi.v2.writer.parseCell(main.cells{r, c}, col);
         if ~isempty(code)
@@ -645,6 +658,68 @@ for s = o
         continue;
     end
     [st, owners] = parseList(st, p, sheets(s), first:numel(st.R), owners);
+end
+end
+
+function tf = isFileList(x)
+% an @location or @format cell that lists several files: a cell array (a
+% part held in memory) or JSON array text (a sheet read from a file)
+tf = iscell(x) || ((ischar(x) || (isstring(x) && isscalar(x))) && startsWith(strtrim(char(x)), '['));
+end
+
+function [st, done] = fileListCell(st, i, path, x)
+% THE FILES OF ONE ROW BY LOCATION (Builder's choice, VH-Lab/NDI-matlab
+% #1264): an @location cell may list several files, each recorded where it
+% is in an opaque_body of its own, and the @format cell their formats, one
+% per file (or one text for all). An epoch's recording observations hold
+% the epoch's files this way ([epoch files as data bodies], Jess Haley,
+% 2026-10-21: "an opaque_body per epoch file by location ..., shared by the
+% electrodes recorded in it"; [a file takes its rig file kind's format],
+% 2026-12-27): a body listed by location is shared by every row of the call
+% that lists the same file (sharedBodies). DONE is true when the cell was
+% read here (a list, blank or refused).
+done = true;
+v = x;
+if ~iscell(v)
+    try
+        v = jsondecode(strtrim(char(v)));
+    catch
+        st = refuse(st, i, 'main', path, char(x), 'wrong type', sprintf( ...
+            '%s "%s" is not a JSON array of text.', path, char(x)));
+        return;
+    end
+    if ischar(v)
+        v = {v};
+    end
+end
+if isempty(v)
+    return;   % blank: no file
+end
+if ~iscell(v) || ~all(cellfun(@(e) ischar(e) || (isstring(e) && isscalar(e)), v(:)'))
+    st = refuse(st, i, 'main', path, '', 'wrong type', sprintf( ...
+        '%s lists files as text, one path (or format) per entry.', path));
+    return;
+end
+v = cellfun(@(e) strtrim(char(e)), reshape(v, 1, []), 'UniformOutput', false);
+if any(cellfun(@isempty, v))
+    st = refuse(st, i, 'main', path, '', 'missing', sprintf('%s lists a blank entry.', path));
+    return;
+end
+switch path
+    case '@location'
+        if ~isempty(st.R(i).fileColumn)
+            st = refuse(st, i, 'main', path, v{1}, 'file and location', ...
+                ['This row gives both @file and @location; a row attaches its file ' ...
+                 'one way: copied into the database (@file) or recorded where it is ' ...
+                 '(@location).']);
+            return;
+        end
+        st.R(i).file = v{1};
+        st.R(i).files = v;
+        st.R(i).fileColumn = '@location';
+    case '@format'
+        st.R(i).format = v{1};
+        st.R(i).formats = v;
 end
 end
 
@@ -986,9 +1061,14 @@ for c = 1:numel(cands)
         id = char(cands{c}.id);
     end
 end
+found = ~isempty(id);
+if ~found
+    % "during the epoch": the id migration and a calculation's time give it
+    id = duringEpochId(st, spec, body);
+end
 if isempty(id)
     id = ndi.v2.writer.mintId(spec.kind, st.R(i).keyText);
-else
+elseif found || ~isempty(st.ctx.get(id))
     st = lookupStored(st, i, id);
 end
 st = checkGivenId(st, i, id);
@@ -1001,6 +1081,37 @@ st = attachDataBodies(st, i, spec, body);
 end
 
 % ---- a calculation's time ----------------------------------------------
+
+function id = duringEpochId(st, spec, body)
+% A TIME ROW THAT IS "DURING THE EPOCH" TAKES MIGRATION'S ID (Builder's
+% choice, VH-Lab/NDI-matlab#1264): a time framed by one recording epoch,
+% with no reading, no origin, no clock owner and no repeat, origin relation
+% "happens during" (RO:0002092), is the epoch's one time with no reading
+% (did2.convert.epochDuringTime), which migration writes under an id that
+% is a pure function of the epoch and which a calculation's derived time
+% names (CTX.epochsDuring, calculationTime). A new one gets that id, so an
+% epoch's statements and the calculations made from them name one time.
+% '' for any other time (it is minted from its key).
+id = '';
+if ~strcmp(spec.kind, 'time_reference')
+    return;
+end
+frames = edgeTargets(body, 'frame_id');
+if ~isscalar(frames) || ~isempty(edgeTarget(body, 'origin_id')) || ...
+        ~isempty(edgeTarget(body, 'clock_owner_id')) || ~blankValue(fieldOf(body, 'value')) || ...
+        ~blankValue(fieldOf(body, 'repeat')) || ~blankValue(fieldOf(body, 'clock_tolerance'))
+    return;
+end
+rel = fieldOf(body, 'origin_relation');
+if ~isstruct(rel) || ~isfield(rel, 'node') || ~strcmp(char(rel.node), 'RO:0002092')
+    return;
+end
+if ~isEpochEntity(st, frames{1})
+    return;
+end
+[id, ~] = st.ctx.epochsDuring(frames(1), st.ctx.now);
+id = char(id);
+end
 
 function [st, fields] = calculationTime(st, i, fields)
 % A calculation's time is its data's extent: Jess Haley,
@@ -2586,8 +2697,18 @@ end
 % version of the same body.
 
 function [st, fields] = fileValue(st, i, spec, fields)
+if ~isempty(st.R(i).files)
+    [st, fields] = fileListValue(st, i, spec, fields);
+    return;
+end
 f = st.R(i).file;
 fc = st.R(i).fileColumn;   % '@file' or '@location'
+if numel(st.R(i).formats) > 1
+    st = refuse(st, i, 'main', '@format', '', 'wrong count', sprintf( ...
+        '@format lists %d formats and the row attaches one file: give one format.', ...
+        numel(st.R(i).formats)));
+    return;
+end
 if ~strcmp(spec.kind, 'statement')
     st = refuse(st, i, 'main', fc, f, 'wrong kind', ...
         'Only a statement row attaches a file (its data body).');
@@ -2641,6 +2762,81 @@ if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fi
          'leave the %s columns blank, or drop %s.'], spec.valueCell, spec.valueCell, fc));
     return;
 end
+fields.external = true;
+end
+
+function [st, fields] = fileListValue(st, i, spec, fields)
+% a row's files by location, listed (fileListCell): each must exist, each
+% has its format (a term, checked as any term), and the row describes none
+% of them by its body columns (@file_name, ...: they describe one file)
+files = st.R(i).files;
+if ~strcmp(spec.kind, 'statement')
+    st = refuse(st, i, 'main', '@location', files{1}, 'wrong kind', ...
+        'Only a statement row attaches a file (its data body).');
+    return;
+end
+if strcmp(st.opts.Mode, 'retract')
+    fields.external = true;
+    return;
+end
+formats = st.R(i).formats;
+if isempty(formats) && ~isempty(strtrim(char(st.R(i).format)))
+    formats = repmat({strtrim(char(st.R(i).format))}, 1, numel(files));
+end
+if isempty(formats)
+    st = refuse(st, i, 'main', '@format', '', 'missing format', ...
+        ['Files attached by location need @format, each file''s container format as a ' ...
+         'registered term (a CURIE such as EDAM:format_3591, or its name): an opaque_body ' ...
+         'requires it.']);
+    return;
+end
+if numel(formats) ~= numel(files)
+    st = refuse(st, i, 'main', '@format', '', 'wrong count', sprintf( ...
+        '@location lists %d files and @format %d formats: give one format per file, or one for all.', ...
+        numel(files), numel(formats)));
+    return;
+end
+given = {};
+if isstruct(st.R(i).bodyFields)
+    given = fieldnames(st.R(i).bodyFields);
+end
+if ~isempty(given)
+    st = refuse(st, i, 'main', ['@' given{1}], '', 'body field with several files', sprintf( ...
+        ['@%s describes one attached file, and this row lists its files by location: ' ...
+         'leave the body columns blank.'], given{1}));
+    return;
+end
+terms = cell(1, numel(files));
+for k = 1:numel(files)
+    if exist(files{k}, 'file') ~= 2
+        st = refuse(st, i, 'main', '@location', files{k}, 'missing file', sprintf( ...
+            ['There is no file %s. The attached file must exist when the call runs; ' ...
+             'nothing is committed.'], files{k}));
+        return;
+    end
+    files{k} = absolutePath(files{k});
+    fmt = strtrim(formats{k});
+    t = struct('node', '', 'name', fmt);
+    if ~isempty(regexp(fmt, '^[A-Za-z][A-Za-z0-9_.-]*:[^\s/]+$', 'once'))
+        t = struct('node', fmt, 'name', '');
+    end
+    [t, st] = checkTerm(st, i, t, struct('term', '@format', 'allowed', []), 'main');
+    if isempty(t)
+        return;
+    end
+    terms{k} = t;
+end
+if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fields.(spec.valueCell))
+    st = refuse(st, i, 'main', spec.valueCell, fields.(spec.valueCell), 'value and file', sprintf( ...
+        ['This row gives its value inline (%s) and attaches files. A value in a data ' ...
+         'body writes no value cell (rules value_inline_or_body and one_kind_cell): ' ...
+         'leave the %s columns blank, or drop @location.'], spec.valueCell, spec.valueCell));
+    return;
+end
+st.R(i).files = files;
+st.R(i).file = files{1};
+st.R(i).formatTerms = terms;
+st.R(i).formatTerm = terms{1};
 fields.external = true;
 end
 
@@ -2735,8 +2931,15 @@ end
 plans = fileBodyPlans(st, i);
 for k = 1:numel(plans)
     pl = plans(k);
-    bodyId = ndi.v2.writer.mintId(pl.class, ndi.v2.writer.canonicalJson( ...
-        struct('owner', body.id, 'role', pl.role)));
+    if pl.shared
+        % a file listed by location is one body, whoever lists it: its id
+        % is minted from its path (sharedBodies gives it every owner)
+        bodyId = ndi.v2.writer.mintId(pl.class, ndi.v2.writer.canonicalJson( ...
+            struct('location', pl.file)));
+    else
+        bodyId = ndi.v2.writer.mintId(pl.class, ndi.v2.writer.canonicalJson( ...
+            struct('owner', body.id, 'role', pl.role)));
+    end
     opt = struct('class', pl.class, 'file', pl.file, 'format', pl.format, ...
         'uid', st.ctx.fileUid(pl.file), 'owner', body.id, 'ingest', pl.ingest, ...
         'fields', pl.fields);
@@ -2752,8 +2955,14 @@ for k = 1:numel(plans)
         stored = struct('body', sb, 'version', st.ctx.currentVersion(bodyId), ...
             'retracted', isfield(sb, 'retracted') && ~isempty(sb.retracted) && logical(sb.retracted));
     end
-    st.R(i).extra{end+1} = struct('id', bodyId, 'body', b, 'stored', stored, 'class', pl.class, ...
-        'path', st.R(i).fileColumn, 'value', st.R(i).file);
+    x = struct('id', bodyId, 'body', b, 'stored', stored, 'class', pl.class, ...
+        'path', st.R(i).fileColumn, 'value', pl.file);
+    if pl.shared
+        x.shared = true;
+        x.spec = spec;
+        x.opt = opt;
+    end
+    st.R(i).extra{end+1} = x;
 end
 end
 
@@ -2775,7 +2984,17 @@ function plans = fileBodyPlans(st, i)
 % ndi.v2.writer.kindSpec) are `fields`, written on the body as given.
 plans = struct('role', 'body', 'class', 'opaque_body', 'file', st.R(i).file, ...
     'format', st.R(i).formatTerm, 'ingest', ~strcmp(st.R(i).fileColumn, '@location'), ...
-    'fields', st.R(i).bodyFields);
+    'fields', st.R(i).bodyFields, 'shared', false);
+% files listed by location (fileListCell): one body per file, recorded
+% where it is, shared by every row of the call that lists it
+if ~isempty(st.R(i).files)
+    plans = plans([]);
+    for k = 1:numel(st.R(i).files)
+        plans(end+1) = struct('role', 'located file', 'class', 'opaque_body', ...
+            'file', st.R(i).files{k}, 'format', st.R(i).formatTerms{k}, 'ingest', false, ...
+            'fields', struct(), 'shared', true); %#ok<AGROW>
+    end
+end
 end
 
 % ---- @data and its pyramid ---------------------------------------------
@@ -3659,6 +3878,72 @@ end
 % ======================================================================
 % 8. the plan
 
+function st = sharedBodies(st)
+% A FILE LISTED BY LOCATION BY SEVERAL ROWS IS ONE BODY (Builder's choice,
+% VH-Lab/NDI-matlab#1264): an epoch's file is "shared by the electrodes
+% recorded in it" ([epoch files as data bodies], Jess Haley, 2026-10-21),
+% so the body of a file several rows of the call list (fileListCell) is
+% one opaque_body whose `owner_id` repeats, one per row, in row order (T15;
+% did2.build.opaqueBody takes several owners). Its id is minted from the
+% file's path (attachFileBody), so every row's copy is the same document;
+% each copy is rebuilt here with every owner, and the commit writes it once
+% (finish). A refused row is no owner.
+owners = containers.Map('KeyType', 'char', 'ValueType', 'any');
+order = {};
+for i = 1:numel(st.R)
+    if st.R(i).refused || isempty(st.R(i).id)
+        continue;
+    end
+    for k = 1:numel(st.R(i).extra)
+        x = st.R(i).extra{k};
+        if ~isfield(x, 'shared') || ~x.shared
+            continue;
+        end
+        if ~isKey(owners, x.id)
+            owners(x.id) = {};
+            order{end+1} = x.id; %#ok<AGROW>
+        end
+        o = owners(x.id);
+        if ~any(strcmp(o, st.R(i).id))
+            o{end+1} = st.R(i).id; %#ok<AGROW>
+        end
+        owners(x.id) = o;
+    end
+end
+for n = 1:numel(order)
+    id = order{n};
+    o = owners(id);
+    if numel(o) < 2
+        continue;
+    end
+    built = [];
+    for i = 1:numel(st.R)
+        if st.R(i).refused
+            continue;
+        end
+        for k = 1:numel(st.R(i).extra)
+            x = st.R(i).extra{k};
+            if ~isfield(x, 'shared') || ~x.shared || ~strcmp(x.id, id)
+                continue;
+            end
+            if isempty(built)
+                opt = x.opt;
+                opt.owner = o;
+                [built, code, msg] = st.ctx.build(x.spec, struct(), cell(0, 3), id, st.ctx.now, opt, ...
+                    ndi.v2.writer.stagedBindings('scope', st));
+                if ~isempty(code)
+                    st = refuse(st, i, 'main', '@location', x.value, 'invalid', msg);
+                    built = [];
+                    break;
+                end
+            end
+            x.body = built;
+            st.R(i).extra{k} = x;
+        end
+    end
+end
+end
+
 function st = outcome(st, i)
 r = st.R(i);
 if r.refused
@@ -4198,6 +4483,9 @@ for i = 1:numel(st.R)
             % the entity, first; then the row's own document
             for k = 1:numel(r.extra)
                 x = r.extra{k};
+                if strcmp(x.outcome, 'retract') && any(strcmp({writes.retracts.id}, x.id))
+                    continue;   % a body two rows of the call share, retracted once
+                end
                 if strcmp(x.outcome, 'retract')
                     writes.retracts(end+1) = struct('id', x.id, 'BasedOn', x.stored.version, ...
                         'Reason', r.reason, 'By', by);
@@ -4213,11 +4501,14 @@ for i = 1:numel(st.R)
         for k = 1:numel(r.extra)
             x = r.extra{k};
             if strcmp(x.outcome, 'create') && any(cellfun(@(b) strcmp(char(b.id), char(x.id)), writes.adds))
-                continue;   % a shared time two rows of the call name, written once
+                continue;   % a shared time or body two rows of the call name, written once
             end
             if strcmp(x.outcome, 'create')
                 writes.adds{end+1} = x.body;
             elseif strcmp(x.outcome, 'new version')
+                if any(arrayfun(@(u) strcmp(char(u.doc.id), char(x.id)), writes.updates))
+                    continue;   % a body two rows of the call share, versioned once
+                end
                 writes.updates(end+1) = struct('doc', x.body, 'BasedOn', x.stored.version, ...
                     'Reason', r.reason, 'By', by);
             else
