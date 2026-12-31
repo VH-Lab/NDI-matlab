@@ -549,14 +549,21 @@ out.counts.untimed = numel(out.untimed);
         % sheet, the rest on the edge's sheet
         why = '';
         isLocal = cellfun(@(t) isKey(local, t), targets);
-        if all(isLocal)
-            cols = spec.main(strcmp({spec.main.edge}, edge));
+        cols = spec.main(strcmp({spec.main.edge}, edge));
+        bare = [];
+        ses = [];
+        if ~isempty(cols)
             bare = cols(strcmp({cols.role}, 'edge_local'));
             ses = cols(strcmp({cols.role}, 'edge_session'));
-            if isempty(bare) || isempty(ses)
-                why = sprintf('the writer''s template has no local_identifier column for %s', edge);
-                return;
-            end
+        end
+        if all(isLocal) && (isempty(bare) || isempty(ses))
+            % an edge to any document (an item's items, `item_id`): an entity
+            % is named by its row, as every other document is, its row label
+            % the subject's local_identifier (writerRows) or stage 5's
+            % epoch/rig label; nameDocuments gives it the entity's id
+            isLocal(:) = false;
+        end
+        if all(isLocal)
             r.(bare(1).path) = local(targets{1});
             if ~isempty(scope(targets{1}))
                 r.(ses(1).path) = scope(targets{1});
@@ -580,7 +587,11 @@ out.counts.untimed = numel(out.untimed);
         refs = cell(1, numel(targets));
         for k = 1:numel(targets)
             t = targets{k};
-            if isKey(docLabel, t)
+            if isKey(epochLabel, t)
+                refs{k} = ['@doc:' epochLabel(t)];
+            elseif isKey(local, t)
+                refs{k} = ['@doc:' local(t)];
+            elseif isKey(docLabel, t)
                 refs{k} = ['@doc:' docLabel(t)];
             elseif isKey(timeDoc, t)
                 refs{k} = timeName(t);
@@ -593,10 +604,29 @@ out.counts.untimed = numel(out.untimed);
             why = sprintf('the writer''s template has no column %s', edge);
             return;
         end
-        if isscalar(refs)
-            r.(edge) = refs{1};
-        else
-            r.(edge) = refs;
+        r.(edge) = refs{1};
+        if numel(refs) > 1
+            % the rest on the edge's sheet, built here: given as a cell,
+            % readInput would read the edge's list as a list of plain
+            % values (a `value` column), not as the edge's targets
+            at = [];
+            if ~isempty(spec.lists), at = find(strcmp({spec.lists.name}, edge), 1); end
+            if isempty(at)
+                why = sprintf('the writer''s template has no sheet %s', edge);
+                return;
+            end
+            lc = spec.lists(at).columns;
+            lc = lc(strcmp({lc.role}, 'edge'));
+            if isempty(lc)
+                why = sprintf('the writer''s template has no id column on sheet %s', edge);
+                return;
+            end
+            sheet = struct('name', edge, 'columns', {{'@row', '@index', lc(1).path}}, ...
+                'cells', {cell(0, 3)});
+            for k = 2:numel(refs)
+                sheet.cells(end+1, :) = {label, k, refs{k}};
+            end
+            extra(end+1) = sheet;
         end
     end
 

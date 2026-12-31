@@ -122,7 +122,7 @@ for f = kinds
     end
     for k = 1:numel(rows.(f{1}))
         p = rows.(f{1}){k};
-        if any(names(p.rows.cells))
+        if any(names(p.rows.cells(:)))
             tf = true;
             return;
         end

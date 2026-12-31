@@ -479,8 +479,26 @@ end
 function acc = appendSheets(acc, sh)
 % the sheets SH (one document's: ndi.v2.writer.structToSheets) added to the
 % part's sheets ACC, sheet by sheet: a column ACC does not have yet is added,
-% blank on the rows before
+% blank on the rows before. A sheet of a list inside a list entry (a
+% covariate's `along`, sheet covariates.along) numbers its `@row` by the
+% outer sheet's rows of this document (ndi.v2.writer.structToSheets): those
+% numbers are moved by the outer sheet's rows already in ACC, so each
+% recording's entries stay on its own covariates (unmoved, every
+% recording's `along` was given to the first recording's covariates)
+before = containers.Map();
+for k = 1:numel(acc)
+    before(acc(k).name) = size(acc(k).cells, 1);
+end
 for k = 1:numel(sh)
+    outer = outerSheet(sh(k).name, {sh.name});
+    if ~isempty(outer) && isKey(before, outer)
+        rc = find(strcmp(sh(k).columns, '@row'), 1);
+        for i = 1:size(sh(k).cells, 1) * ~isempty(rc)
+            if isnumeric(sh(k).cells{i, rc})
+                sh(k).cells{i, rc} = sh(k).cells{i, rc} + before(outer);
+            end
+        end
+    end
     if isempty(acc)
         at = [];
     else
@@ -511,6 +529,18 @@ for k = 1:numel(sh)
     end
     a.cells = [a.cells; block];
     acc(at) = a;
+end
+end
+
+function p = outerSheet(name, names)
+% the sheet among NAMES whose list holds list NAME ('a.b' is inside 'a');
+% '' for a sheet of the main row
+p = '';
+for k = 1:numel(names)
+    x = names{k};
+    if ~strcmp(x, 'main') && ~strcmp(x, name) && startsWith(name, [x '.']) && numel(x) > numel(p)
+        p = x;
+    end
 end
 end
 
