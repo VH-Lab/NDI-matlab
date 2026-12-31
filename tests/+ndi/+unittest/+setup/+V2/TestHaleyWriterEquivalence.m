@@ -698,6 +698,16 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             %   import_V2 keeps the current path's. With SIXANDEIGHT false,
             %   nothing is written by the writer: F holds what a writer
             %   call with stages 6, 8 and 12 together needs.
+            %   Session membership is stated ([participation places
+            %   entities]): the current path places an organism or a
+            %   culture by its participates in and the other subjects
+            %   (plates, patches of LB alone, cohorts) through stage 6's
+            %   relations, which are now the writer's, and the writer
+            %   finds a session-keyed entity only among its session's
+            %   members. So, before stage 6, each of those subjects gets
+            %   the writer's `participates in` its session, its child by
+            %   the id import_V2 gave it (the placement a writer-path
+            %   entity row writes, writer spec 5.3); F.placed counts them.
             %   F: root, result, spec, sessions, subjects, recordings,
             %   built, path, where, args (import_V2's stage 12 options),
             %   manipulations (writerRows 'Manipulations'), and with
@@ -753,6 +763,11 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             f.seedRows = containers.Map();
             f.seedIds = {};
             f.seedCount = 0;
+            % each session-keyed subject the current path does not place
+            % (plates, patches of LB alone, cohorts) is placed in its
+            % session by the writer's `participates in`, child by its
+            % stored id, as the writer's own entity rows place it
+            f.placed = placeSubjects(testCase, f);
             if ~sixAndEight
                 return;
             end
@@ -1160,6 +1175,39 @@ drop = (copy & isTime) | isHeld;
 sameTime = sum(drop);
 heldCopies = sum(isHeld);
 c = sort(c(~drop));
+end
+
+function n = placeSubjects(testCase, f)
+% the writer's `participates in` from each session-keyed subject of F that
+% is not an organism or a culture (the current path places those) to its
+% session, its child by the id import_V2 gave it; committed; N rows
+rel = ndi.v2.vocabTerm('relation', 'participates_in');
+spec = ndi.v2.writer.kindSpec('relation', rel);
+cells = cell(0, 3);
+S = f.subjects;
+for k = 1:height(S)
+    if any(strcmp(S.type{k}, {'organism', 'culture'}))
+        continue;
+    end
+    t = ndi.v2.writer.kindSpec('entity', ndi.v2.vocabTerm('entity_type', S.type{k}));
+    if t.datasetKeyed
+        continue;
+    end
+    at = find(strcmp(f.sessions.local_identifier, S.session{k}), 1);
+    testCase.assertNotEmpty(at, sprintf('the session of %s was imported', S.local_identifier{k}));
+    ids = f.built{at}.subjectIds;
+    testCase.assertTrue(isKey(ids, S.local_identifier{k}), ...
+        sprintf('import_V2 wrote %s', S.local_identifier{k}));
+    cells(end+1, :) = {[S.local_identifier{k} ' participates in ' S.session{k}], ...
+        ids(S.local_identifier{k}), S.session{k}}; %#ok<AGROW>
+end
+n = size(cells, 1);
+testCase.assertGreaterThan(n, 0, 'the fixture has subjects the current path does not place');
+part = struct('rows', struct('name', 'main', 'columns', {{'@row', 'child_id', 'parent'}}, ...
+    'cells', {cells}), 'spec', spec);
+r = ndi.v2.batch(f.where, struct('relations', {{part}}), 'By', 'test');
+testCase.assertEmpty(r.refusals, ['placing the subjects: ' refusalText(r)]);
+testCase.assertTrue(r.committed, 'placing the subjects');
 end
 
 function n = namesAny(docs, edge, targets)
