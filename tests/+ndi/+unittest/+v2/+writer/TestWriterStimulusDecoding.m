@@ -104,6 +104,12 @@ classdef TestWriterStimulusDecoding < matlab.unittest.TestCase
             names = cellfun(@(id) methodTermName(testCase.Db.get(id).toStruct()), items, ...
                 'UniformOutput', false);
             testCase.verifyEqual(names, {'grating', 'grating', 'blank screen'});
+            % each with its node: the writer fills a term given by its name
+            % alone from the registry in use (ndi.v2.writer.termCheck)
+            nodes = cellfun(@(id) methodTermNode(testCase.Db.get(id).toStruct()), items, ...
+                'UniformOutput', false);
+            testCase.verifyEqual(nodes, {'EMPTY:0000584', 'EMPTY:0000584', 'EMPTY:0000575'}, ...
+                'grating and blank screen, by their registered nodes');
             % the frame events: the stimulator's observation ([presentation
             % setup and events placed] (b); did-schema #718's binding rows)
             testCase.verifyEmpty(D.events_not_written);
@@ -334,6 +340,13 @@ function n = methodTermName(b)
 n = '';
 if isfield(b, 'term') && isstruct(b.term)
     n = char(b.term.name);
+end
+end
+
+function n = methodTermNode(b)
+n = '';
+if isfield(b, 'term') && isstruct(b.term) && isfield(b.term, 'node')
+    n = char(b.term.node);
 end
 end
 

@@ -8,7 +8,9 @@ classdef TestWriterSharedTermNames < matlab.unittest.TestCase
 %   contributor role). A term column with no fixed list that is given the
 %   shared name alone is refused, "shared name", naming every match and
 %   asking for the node (ndi.v2.writer.termCheck, the writer's CTX.terms);
-%   given its node it is checked as any other term.
+%   given its node it is checked as any other term. A method's `term` is such
+%   a column: by its name alone it gets its registered node, or is refused
+%   when the name is shared.
 %
 %   The context is ndi.unittest.v2.writer.fakeContext with its CTX.terms
 %   wrapped: a name or node the test's own registry holds (two software
@@ -65,6 +67,27 @@ classdef TestWriterSharedTermNames < matlab.unittest.TestCase
             testCase.verifyTrue(contains(f.sentence, 'IAO:0000010') && contains(f.sentence, 'credit:software'), ...
                 'every match is named, with its node');
             testCase.verifyEmpty(w.adds, 'nothing is written');
+        end
+
+        function testAMethodTermIsFilledByNameAndASharedNameIsRefused(testCase)
+            % a method's `term` given by its name alone (as the stimulus
+            % decoding step's planned methods are: "grating", "blank
+            % screen") gets its node from the registry when one term has
+            % the name, and is refused, naming every match, when several do
+            ms = ndi.v2.writer.kindSpec('method');
+            [r, w] = ndi.v2.writer.plan(part('methods', ms, sheet('main', {'name', 'term.name'}, ...
+                {'default', 'Spike sorting'})), testCase.Ctx, struct());
+            testCase.assertEmpty(r.refusals);
+            testCase.assertNumElements(w.adds, 1);
+            testCase.verifyEqual(w.adds{1}.term.node, 'wikidata:Q2003571', 'the node, filled from the name');
+            [r, w] = ndi.v2.writer.plan(part('methods', ms, sheet('main', {'name', 'term.name'}, ...
+                {'default', 'software'})), testCase.Ctx, struct());
+            testCase.assertNumElements(r.refusals, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'shared name');
+            testCase.verifyEqual(r.refusals(1).column, 'term');
+            testCase.verifyTrue(contains(r.refusals(1).sentence, 'IAO:0000010') && ...
+                contains(r.refusals(1).sentence, 'credit:software'), 'every match is named');
+            testCase.verifyEmpty(w.adds, 'no node is picked for it, and nothing is written');
         end
 
         function testASharedNameGivenItsNodeIsNotRefusedAsShared(testCase)

@@ -79,7 +79,11 @@ function [ctx, db] = context(where)
 %   links], Jess Haley, 2026-12-27; VH-Lab/DID-matlab#783): DB, the
 %   dataset's own database, when the DID-matlab on the path declares the
 %   option, else [] and no option is passed. A method or software written
-%   in the same call is not stored yet, and is not compared.
+%   in the same call is not stored yet: CTX.build's eighth argument, HELD,
+%   holds the call's own documents an interaction names (its shared method,
+%   the software that ran, and the method's software; ndi.v2.writer.plan
+%   heldForBuild), passed as 'Documents' when did2.build.document declares
+%   it, so a whole import written in one call is compared too.
 %
 %   DATA BODIES: CTX.build builds an @file's opaque_body and an @data
 %   array's sampled_body, and each pyramid level's (ndi.v2.writer.plan);
@@ -194,10 +198,15 @@ ctx.toCanonical = @(v, u, kind) did2.convert.toCanonical(v, u, kind, 'OnRefusal'
 % database, when the DID-matlab on the path declares did2.build.document's
 % 'Database' option; [] otherwise, and nothing is passed
 ctx.buildDatabase = [];
-if buildTakesDatabase()
+if buildTakes('Database')
     ctx.buildDatabase = db;
 end
-lookIn = ctx.buildDatabase;
+% the call's own documents an interaction names (CTX.build's eighth
+% argument, ndi.v2.writer.plan heldForBuild), passed as 'Documents' when
+% did2.build.document declares it: a method or software the same call
+% writes is not in the database yet
+ctx.buildTakesDocuments = buildTakes('Documents');
+lookIn = struct('db', {ctx.buildDatabase}, 'documents', ctx.buildTakesDocuments);
 ctx.build = @(spec, fields, edges, id, ts, body, varargin) build(lookIn, spec, fields, edges, id, ts, body, varargin{:});
 % the shared "during the epoch(s)" time of a calculation whose inputs come
 % from those epochs ([a calculation's time is its data's extent], Jess
@@ -548,9 +557,13 @@ docs = db.search(q, 'IncludeRetracted', true);
 c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 end
 
-function [doc, code, msg] = build(lookIn, spec, fields, edges, id, ts, body, scope)
-% LOOKIN: the database did2.build.document reads an interaction's method and
-% software from ('Database'), or [] to pass none (ctx.buildDatabase).
+function [doc, code, msg] = build(lookIn, spec, fields, edges, id, ts, body, scope, held)
+% LOOKIN: where did2.build.document reads an interaction's method and
+% software: LOOKIN.db, the database ('Database'), or [] to pass none
+% (ctx.buildDatabase), and LOOKIN.documents, whether it takes 'Documents'
+% (a bare database or [] is taken as LOOKIN.db, with no 'Documents').
+% HELD: documents of the call that did2.build.document reads before the
+% database ('Documents'; ndi.v2.writer.plan heldForBuild), {} for none.
 % SCOPE: what the call stages, as did2.schema.stagedScope takes it (`labels`,
 % `bindings`; a cellstr is taken as the labels). did2.build's TermRegistry
 % check stays on for every other term: while it builds, unregistered terms
@@ -558,6 +571,13 @@ function [doc, code, msg] = build(lookIn, spec, fields, edges, id, ts, body, sco
 % ({node: "", name: <label>}) refuses the row as the armed check would
 % have. The scope is set while it builds, so a staged term passes a
 % node_form "curie" binding and a staged source unit passes UnitBindings.
+if ~isstruct(lookIn) || ~isfield(lookIn, 'documents')
+    lookIn = struct('db', {lookIn}, 'documents', false);
+end
+if nargin < 9 || ~lookIn.documents
+    held = {};
+end
+lookIn.held = held;
 if nargin < 8 || isempty(scope)
     scope = struct('labels', {{}}, 'bindings', struct('variable', {}, 'units', {}));
 elseif iscell(scope)
@@ -737,12 +757,16 @@ try
             args = [args, {'Edges', edges}];
         end
     end
-    if ~isempty(lookIn)
+    if ~isempty(lookIn.db)
         % did2.build warns (did2:build:softwareDiffers), never refuses, when
         % an interaction's software and its shared method's name different
         % programs; it looks only at interactions, and compares nothing
-        % when the method or a software is not stored yet
-        args = [args, {'Database', lookIn}];
+        % when the method or a software is neither held nor stored
+        args = [args, {'Database', lookIn.db}];
+    end
+    if ~isempty(lookIn.held)
+        % the call's own method and software, read before the database
+        args = [args, {'Documents', lookIn.held}];
     end
     doc = did2.build.document(spec.className, fields, args{:});
 catch err
@@ -752,17 +776,18 @@ catch err
 end
 end
 
-function tf = buildTakesDatabase()
-% whether the did2.build.document on the path declares a 'Database' option
-% (VH-Lab/DID-matlab#783), read from its arguments block: an older
-% DID-matlab refuses an option it does not declare, so none is passed there
+function tf = buildTakes(option)
+% whether the did2.build.document on the path declares OPTION ('Database',
+% VH-Lab/DID-matlab#783; 'Documents', #749), read from its arguments block:
+% an older DID-matlab refuses an option it does not declare, so none is
+% passed there
 tf = false;
 f = which('did2.build.document');
 if isempty(f) || ~isfile(f)
     return;
 end
 try
-    tf = ~isempty(regexp(fileread(f), '^\s*options\.Database\s*=', 'once', 'lineanchors'));
+    tf = ~isempty(regexp(fileread(f), ['^\s*options\.' option '\s*='], 'once', 'lineanchors'));
 catch
     tf = false;
 end

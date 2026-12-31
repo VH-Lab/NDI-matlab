@@ -12,11 +12,20 @@ classdef TestWriterSoftwareMatch < matlab.unittest.TestCase
 %   (CTX.buildDatabase) only when the did2.build.document on the path
 %   declares it, so an older DID-matlab builds as before.
 %
+%   A real import writes its software, its methods and the statements that
+%   name them in one call, when none of them is stored yet: the plan hands
+%   CTX.build the call's own method and software (ndi.v2.writer.plan
+%   heldForBuild), which it passes as did2.build.document's 'Documents'
+%   (VH-Lab/DID-matlab#749), so the warning fires there too.
+%
 %   The cases: CTX.buildDatabase is the database exactly when DID-matlab
 %   declares the option; with it, CTX.build warns for different programs
-%   and still builds, and is quiet for two versions of one program.
-%   The builder cases are filtered when DID-matlab predates #783, and the
-%   class when mksqlite, did2.build or a v2 schema with `entity` is missing.
+%   and still builds, and is quiet for two versions of one program; one
+%   ndi.v2.batch that writes the software, the method and the observation
+%   warns for different programs and commits, and is quiet for one program.
+%   The builder cases are filtered when DID-matlab predates #783 (the
+%   one-call cases when it has no 'Documents'), and the class when mksqlite,
+%   did2.build or a v2 schema with `entity` is missing.
 %
 %   UNVERIFIED: written without MATLAB (none in the authoring environment).
 
@@ -84,7 +93,63 @@ classdef TestWriterSoftwareMatch < matlab.unittest.TestCase
         end
     end
 
+        function testOneCallWritingTheMethodAndSoftwareWarns(testCase)
+            % nothing is stored: the software, the method and the
+            % observation are rows of one call, as in a first import
+            testCase.assumeTrue(declares('Documents'), ...
+                'did2.build.document has no Documents option (DID-matlab#749 not on the path)');
+            rows = testCase.oneCallRows('JRCLUST');
+            r = testCase.verifyWarning(@() ndi.v2.batch(testCase.Db, rows), 'did2:build:softwareDiffers');
+            testCase.verifyEmpty(r.refusals, 'a warning, never a refusal');
+            testCase.verifyTrue(r.committed);
+            testCase.verifyEqual(r.outcomes.create, numel(r.per_row), 'every row is written');
+        end
+
+        function testOneCallWithOneProgramIsQuiet(testCase)
+            testCase.assumeTrue(declares('Documents'), ...
+                'did2.build.document has no Documents option (DID-matlab#749 not on the path)');
+            rows = testCase.oneCallRows('Kilosort');
+            r = testCase.verifyWarningFree(@() ndi.v2.batch(testCase.Db, rows));
+            testCase.verifyEmpty(r.refusals);
+            testCase.verifyTrue(r.committed);
+        end
+    end
+
     methods
+        function rows = oneCallRows(testCase, cfgName)
+            % a session, a mouse and its species, the software that ran
+            % (Kilosort) and the software the method's settings are for
+            % (CFGNAME), the method, and a Body Weight observation that names
+            % both; the method's id is its key's, read from a preview
+            rows = struct();
+            rows.entities = {struct('rows', sheet({'local_identifier'}, {'day_1'}), ...
+                                    'spec', ndi.v2.writer.kindSpec('entity', 'Session')), ...
+                             struct('rows', sheet({'local_identifier'}, {'mouse_0001'}), ...
+                                    'spec', ndi.v2.writer.kindSpec('entity', 'organism')), ...
+                             struct('rows', sheet({'local_identifier', 'name'}, ...
+                                    {'ran@2.5', 'Kilosort'; 'cfg@4.0', cfgName}), ...
+                                    'spec', ndi.v2.writer.kindSpec('entity', 'software'))};
+            rows.methods = struct('rows', sheet({'name', 'term.node', 'term.name', 'software'}, ...
+                {'default', 'wikidata:Q2003571', 'Spike sorting', 'cfg@4.0'}), ...
+                'spec', ndi.v2.writer.kindSpec('method'));
+            rows.statements = {struct('rows', sheet({'entity', 'term.node', 'term.name'}, ...
+                {'mouse_0001', 'NCBITaxon:10090', 'Mus musculus'}), ...
+                'spec', ndi.v2.writer.kindSpec('statement', 'assertion', 'term', ...
+                'Variable', struct('node', 'NCIT:C45293', 'name', 'Species')))};
+            pre = ndi.v2.batch(testCase.Db, rows, 'Preview', true);
+            testCase.assertEmpty(pre.refusals, 'the rows before the observation');
+            isMethod = strcmp({pre.per_row.part}, 'methods');
+            testCase.assertEqual(nnz(isMethod), 1);
+            mid = pre.per_row(isMethod).id;
+            obs = ndi.v2.writer.kindSpec('statement', 'observation', 'mass', 'Variable', ...
+                struct('node', 'NCIT:C81328', 'name', 'Body Weight'));
+            rows.statements{end+1} = struct('rows', sheet({'entity', 'mass.source_numeric', ...
+                'mass.source_unit.name', 'frame', 'time_reference.origin_relation.node', ...
+                'time_reference.origin_relation.name', 'method_id', 'software'}, ...
+                {'mouse_0001', 24.1, 'gram', 'day_1', 'RO:0002092', 'happens during', mid, 'ran@2.5'}), ...
+                'spec', obs);
+        end
+
         function [ctx, args] = observation(testCase, ranName, ranId, cfgName, cfgId)
             % the stored software that ran and the software a stored shared
             % method's settings are for, and CTX.build's arguments for an
@@ -111,8 +176,18 @@ end
 
 function tf = declaresDatabase()
 % whether did2.build.document declares 'Database' (VH-Lab/DID-matlab#783)
+tf = declares('Database');
+end
+
+function tf = declares(option)
+% whether did2.build.document declares OPTION ('Database', DID-matlab#783;
+% 'Documents', #749)
 f = which('did2.build.document');
-tf = ~isempty(f) && ~isempty(regexp(fileread(f), '^\s*options\.Database\s*=', 'once', 'lineanchors'));
+tf = ~isempty(f) && ~isempty(regexp(fileread(f), ['^\s*options\.' option '\s*='], 'once', 'lineanchors'));
+end
+
+function s = sheet(cols, cells)
+s = struct('name', 'main', 'columns', {cols}, 'cells', {cells});
 end
 
 function e = software(name, lid)
