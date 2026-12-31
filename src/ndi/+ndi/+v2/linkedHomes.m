@@ -38,6 +38,13 @@ function [homes, report] = linkedHomes(docs, sessions, placing)
 %   dataset-level documents) adds nothing. Iterated to a fixed point; the
 %   sets only grow, so it ends.
 %
+%   A `sameAs` (same_as) undirected relation is always written to the
+%   dataset's database, whatever its ends belong to: V_eta tenet T18
+%   (did-schema did_v2_duplicate_entities_plan.md, TEAM-SIGN-OFF [same_as],
+%   2026-10-19): "the relation lives in the dataset's database, beside the
+%   `isPartOf` relations that make a session a member; a linked session's
+%   folder is not written to" (ndi.v2.fileSessions writes them).
+%
 %   Builder's choices: a document that is not a placing relation and
 %   points at two linked sessions is written to the dataset's database,
 %   since it belongs to no one folder (a placing relation goes with its
@@ -72,12 +79,14 @@ sessionIds = cellfun(@char, {sessions.id}, 'UniformOutput', false);
 ids = cell(1, n);
 targets = cell(1, n);
 isPlacing = false(1, n);
+isSameAs = false(1, n);
 parents = cell(1, n);
 children = cell(1, n);
 for k = 1:n
     p = ndi.v2.props(docs{k});
     ids{k} = char(did2.document.idOf(p));
     targets{k} = allTargets(p);
+    isSameAs(k) = sameAsRelation(p);
     r = relationBlock(p);
     if ~isempty(r) && isfield(r, 'relation') && isstruct(r.relation) && isfield(r.relation, 'node') ...
             && any(strcmp(strtrim(char(r.relation.node)), placing))
@@ -127,6 +136,9 @@ while changed
 end
 for k = 1:n
     s = sets{k};
+    if isSameAs(k)
+        continue;   % T18: stored in the dataset's database
+    end
     if isscalar(s)
         homes{k} = s{1};
         report.to_folders = report.to_folders + 1;
@@ -204,4 +216,15 @@ end
 if ~isstruct(r)
     r = [];
 end
+end
+
+function tf = sameAsRelation(p)
+% an undirected relation whose relation is `sameAs` (same_as), by node
+% (Jess Haley 2026-10-22 [vocabulary nodes] L1)
+tf = false;
+if ~isfield(p, 'document_class') || ~isstruct(p.document_class) ...
+        || ~strcmp(char(p.document_class.class_name), 'undirected_relation')
+    return;
+end
+tf = ndi.v2.vocabIs('relation', ndi.v2.blockOf(p, 'undirected_relation', 'relation', ''), 'same_as');
 end

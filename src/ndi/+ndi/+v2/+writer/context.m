@@ -100,7 +100,10 @@ function [ctx, db] = context(where)
 %   of the session. ndi.v2.writer.plan warns when a row writes such a
 %   local_identifier. A session whose dataset is held in a database the call
 %   does not read (a session opened alone, whose dataset keeps its
-%   `included_in`) counts as standing alone here.
+%   `included_in`) counts as standing alone here. CTX.datasetOf(SID) is the
+%   dataset entity session SID is filed in, read the same way ('' when it
+%   stands alone), and CTX.isDatasetEntity(ID) whether ID is a dataset
+%   entity; ndi.v2.fileSessions reads both.
 %
 %   PROVENANCE: CTX.by is who writes when a call names no one (its 'By'):
 %   the Writer.By setting (ndi.preferences.get('Writer.By')), a name or an
@@ -185,6 +188,10 @@ end
 % (each session's answer is kept for the call: a containers.Map is a handle)
 aloneCache = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 ctx.standaloneHolders = @(local) standaloneHolders({stores.db}, local, scopeId, aloneCache);
+% the dataset a session is filed in ('' when it stands alone), and whether
+% a document is a dataset entity (ndi.v2.fileSessions)
+ctx.datasetOf = @(sid) datasetOf({stores.db}, sid);
+ctx.isDatasetEntity = @(id) isDatasetEntity({stores.db}, id);
 ctx.participation = participationSpec();
 ctx.groupTypes = {'NCIT:C43359'};
 ctx.membership = 'RO:0002350';
@@ -356,7 +363,13 @@ end
 function tf = standsAlone(dbs, sid)
 % true when no dataset entity is reached from the session SID by
 % `included_in` (schema:isPartOf), up 8 levels, in DBS
-tf = true;
+tf = isempty(datasetOf(dbs, sid));
+end
+
+function id = datasetOf(dbs, sid)
+% the first dataset entity reached from the session SID by `included_in`
+% (schema:isPartOf), up 8 levels, in DBS; '' when none is
+id = '';
 frontier = {sid};
 seen = {sid};
 for depth = 1:8
@@ -377,7 +390,7 @@ for depth = 1:8
                     if any(strcmp(seen, parent{1})), continue; end
                     seen{end+1} = parent{1}; %#ok<AGROW>
                     if isDatasetEntity(dbs, parent{1})
-                        tf = false;
+                        id = parent{1};
                         return;
                     end
                     next{end+1} = parent{1}; %#ok<AGROW>
