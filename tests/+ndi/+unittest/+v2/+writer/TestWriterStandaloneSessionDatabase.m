@@ -72,6 +72,9 @@ classdef TestWriterStandaloneSessionDatabase < matlab.unittest.TestCase
             r = ndi.v2.batch(db, rows);
             testCase.assertEmpty(r.refusals);
             testCase.assertTrue(r.committed);
+            % plate_1 has no material type here: #1573's noKindStatement
+            % warning is off for this call only (withoutKindWarning)
+            quiet = withoutKindWarning(); %#ok<NASGU>
             r = testCase.verifyWarningFree(@() ndi.v2.batch(db, plateRows('day_2', 'plate_1')));
             testCase.verifyTrue(r.committed);
             testCase.verifyEqual(r.held_elsewhere.inspected, 2);
@@ -87,4 +90,12 @@ rows.entities = {struct('rows', struct('local_identifier', session), ...
                         'spec', ndi.v2.writer.kindSpec('entity', 'Session')), ...
                  struct('rows', struct('local_identifier', plate, 'session', session), ...
                         'spec', ndi.v2.writer.kindSpec('entity', 'material entity'))};
+end
+
+function c = withoutKindWarning()
+% turn off only ndi:v2:writer:noKindStatement (VH-Lab/NDI-matlab#1573) for
+% the caller's scope: the plate rows here carry no material type, and this
+% check is about held_elsewhere; every other warning still fails it
+s = warning('off', 'ndi:v2:writer:noKindStatement');
+c = onCleanup(@() warning(s));
 end

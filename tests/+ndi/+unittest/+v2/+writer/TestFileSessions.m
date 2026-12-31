@@ -80,6 +80,9 @@ classdef TestFileSessions < matlab.unittest.TestCase
             testCase.verifyEqual(sort(idsOfLocal(db, 'plate_1')), plates);
             testCase.verifyEqual(numel(db.search(did2.query('', 'isa', 'entity'))), nEntities);
             % day_1 no longer stands alone: plate_1 in day_3 is not warned
+            % plate_1 has no material type here: #1573's noKindStatement
+            % warning is off for this call only (withoutKindWarning)
+            quiet = withoutKindWarning(); %#ok<NASGU>
             w = testCase.verifyWarningFree(@() ndi.v2.batch(db, plateRows('day_3', 'plate_1')));
             testCase.verifyEqual(w.held_elsewhere.count, 0);
         end
@@ -209,4 +212,12 @@ for k = 1:numel(all)
         docs{end+1} = all{k}; %#ok<AGROW>
     end
 end
+end
+
+function c = withoutKindWarning()
+% turn off only ndi:v2:writer:noKindStatement (VH-Lab/NDI-matlab#1573) for
+% the caller's scope: the plate rows here carry no material type, and this
+% check is about held_elsewhere; every other warning still fails it
+s = warning('off', 'ndi:v2:writer:noKindStatement');
+c = onCleanup(@() warning(s));
 end

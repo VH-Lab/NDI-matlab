@@ -104,6 +104,15 @@ function report = run(where, parts, varargin)
 %   first part refused and REPORT.partial is true when an earlier part had
 %   already committed (its documents stay, and are listed in REPORT.parts).
 %
+%   KIND STATEMENTS ([kind-defining statements], Jess Haley, 2026-12-27:
+%   "the writer and the corpus checks warn, never refuse, on an entity of
+%   such a type with no kind statement"; VH-Lab/NDI-matlab#1501): when
+%   REPORT.kind_statements (ndi.v2.writer.plan) counts an entity the call
+%   writes of a kind-defined type (organism, device, cell, cell culture,
+%   material entity) with no kind statement in the call or the database,
+%   the MATLAB warning ndi:v2:writer:noKindStatement names them, preview or
+%   commit. Nothing is refused for it.
+%
 %   See also ndi.v2.writer.plan, ndi.v2.batch, ndi.entity.create.
 
 p = inputParser;
@@ -150,6 +159,9 @@ report.inputs = inputs;
 % identifiers], Jess Haley, 2026-12-27)
 [report.matches, more] = ndi.v2.writer.reimportMatches(report, parts, o.Reimport, ctx);
 report.refusals = [reshape(report.refusals, 1, []), reshape(more, 1, [])];
+% an entity of a kind-defined type with no kind statement: warned, never
+% refused ([kind-defining statements], Jess Haley, 2026-12-27)
+warnKinds(report.kind_statements);
 if logical(o.Preview) || ~isempty(report.refusals)
     return;
 end
@@ -366,6 +378,27 @@ if (numel(inputs) > 1 || any([inputs.copy])) && writesSomething
         'cannot be recorded ([files belong to the data they hold], [mapping tables travel ' ...
         'with the dataset]); nothing is committed.'], numel(inputs), kept);
 end
+end
+
+function warnKinds(K)
+% the MATLAB warning for REPORT.kind_statements' count (see the help)
+if ~isstruct(K) || ~K.measured || K.count == 0
+    return;
+end
+shown = min(K.count, 10);
+lines = cell(1, shown);
+for k = 1:shown
+    e = K.entities(k);
+    lines{k} = sprintf('  %s row %d (%s, %s): no %s assertion', e.part, e.row, e.label, ...
+        e.entity_type, e.variable.name);
+end
+more = '';
+if K.count > shown
+    more = sprintf('\n  ... and %d more (REPORT.kind_statements.entities)', K.count - shown);
+end
+warning('ndi:v2:writer:noKindStatement', ['%d of %d entity row(s) written (%d of a ' ...
+    'kind-defined type) have no kind statement ([kind-defining statements]); they are ' ...
+    'written all the same:\n%s%s'], K.count, K.inspected, K.kind_defined, strjoin(lines, '\n'), more);
 end
 
 function v = ndiVersion()
