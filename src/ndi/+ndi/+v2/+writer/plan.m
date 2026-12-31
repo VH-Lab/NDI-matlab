@@ -2336,6 +2336,12 @@ switch spec.kind
                 % a cell with a value list sheet: a quantity keeps its key
                 key.value = valueListKey(vc, spec);
             end
+            % Builder's choice: a series (a quantity whose canonical field
+            % and source_numeric hold one number per position, did-schema
+            % did_v2_numeric_shape_plan.md: "a series is ONE cell") is a
+            % value of one entry, so it is not in the key, as one number is
+            % not: a corrected reading is a new version of the same
+            % statement (ndi.v2.writer.columns, '<type> series')
         end
         if any(strcmp(bodyChain(body), 'calculation'))
             % [a calculation key includes its inputs and parameters] (Jess
