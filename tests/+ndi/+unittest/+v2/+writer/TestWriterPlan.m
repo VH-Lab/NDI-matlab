@@ -110,7 +110,12 @@ classdef TestWriterPlan < matlab.unittest.TestCase
             cols = {spec.main.path};
             testCase.verifyEqual(cols(1:5), {'@row', '@reason', '@file', '@location', '@format'}, ...
                 'the control columns ([a file row can leave the file in place]: @location)');
-            testCase.verifyEqual(cols(6:8), {'entity_id', 'entity', 'entity_session'}, 'the key columns first');
+            % then the attached file's body's descriptive fields, then the
+            % key columns
+            k = find(strcmp(cols, 'entity_id'), 1);
+            testCase.verifyTrue(all(strcmp({spec.main(6:k-1).role}, 'control')), ...
+                'only the body''s control columns come between @format and the key');
+            testCase.verifyEqual(cols(k:k+2), {'entity_id', 'entity', 'entity_session'}, 'the key columns first');
             g = find(strcmp(cols, 'mass.grams'));
             s = find(strcmp(cols, 'mass.source_numeric'));
             testCase.verifyGreaterThan(g, s, 'the canonical column comes after the source columns');
