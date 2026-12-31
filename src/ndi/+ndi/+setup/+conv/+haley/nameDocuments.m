@@ -13,12 +13,16 @@ function [rows, report] = nameDocuments(where, rows)
 %   ([a calculation key includes its inputs and parameters], Jess Haley,
 %   2026-12-27), so it is named once they are.
 %
-%   Each preview takes the entities, the times, and every method,
-%   coordinate system and statement row that names no document still
-%   unnamed (in its main row or on its list sheets), and the next preview
-%   the ones the last named, until none is left or a preview names nothing
-%   more. Run it after ndi.setup.conv.haley.nameEpochs and nameTimes.
-%   REPORT is the last preview's report ([] when no cell names a document).
+%   Each preview takes all of ROWS. A row that still names a document by
+%   its '@doc:' label is refused there ("must be a document id"), and so is
+%   a row that names it; every row the preview accepts gives its id, and
+%   the next preview starts from ROWS with those ids filled in, until no
+%   '@doc:' cell is left or a preview names nothing more. A preview of all
+%   the rows plans each accepted row exactly as the write does, so the id
+%   it gives is the id the write mints. Run it after
+%   ndi.setup.conv.haley.nameEpochs and nameTimes. REPORT is the last
+%   preview's report ([] when no cell names a document): its refusals say
+%   why a row that is still named by label got no id.
 %
 %   A row the preview refuses gets no id: the rows that name it keep the
 %   '@doc:' text, and the writer refuses them with it, both listed in the
@@ -28,7 +32,7 @@ function [rows, report] = nameDocuments(where, rows)
 %   ndi.v2.batch.
 
 report = [];
-kinds = {'methods', 'coordinate_systems', 'statements'};
+kinds = {'entities', 'relations', 'statements', 'time_references', 'methods', 'coordinate_systems'};
 if ~anyUnnamed(rows, kinds)
     return;
 end
@@ -42,38 +46,16 @@ for f = kinds
     end
 end
 for pass = 1:(1 + n)
-    preview = struct();
-    for f = {'entities', 'time_references'}
-        if isfield(rows, f{1}) && ~isempty(rows.(f{1}))
-            preview.(f{1}) = rows.(f{1});
-        end
-    end
-    any_ = false;
-    for f = kinds
-        if ~isfield(rows, f{1})
-            continue;
-        end
-        ready = {};
-        for k = 1:numel(rows.(f{1}))
-            p = readyRows(rows.(f{1}){k});
-            if ~isempty(p)
-                ready{end+1} = p; %#ok<AGROW>
-            end
-        end
-        if ~isempty(ready)
-            preview.(f{1}) = ready;
-            any_ = true;
-        end
-    end
-    if ~any_
-        break;
-    end
-    report = ndi.v2.batch(where, preview, 'Preview', true);
+    report = ndi.v2.batch(where, rows, 'Preview', true);
     before = ids.Count;
     for k = 1:numel(report.per_row)
         r = report.per_row(k);
-        if ~isempty(r.id) && ~isempty(r.label) && ~isKey(ids, ['@doc:' char(r.label)])
-            ids(['@doc:' char(r.label)]) = char(r.id);
+        if strcmp(r.outcome, 'refused') || isempty(r.id) || isempty(r.label)
+            continue;
+        end
+        key = ['@doc:' char(r.label)];
+        if ~isKey(ids, key)
+            ids(key) = char(r.id);
         end
     end
     if ids.Count == before
@@ -140,104 +122,4 @@ end
 
 function tf = names(c)
 tf = cellfun(@(x) ischar(x) && startsWith(x, '@doc:'), c);
-end
-
-function p = readyRows(p)
-% part P with only its main rows that name no unnamed document, on their
-% main row or on a list sheet, and the list rows of those; [] when none is
-% left. A list inside a list entry numbers its @row by the outer sheet's
-% rows: those are renumbered with the outer sheet
-main = p.rows;
-lab = find(strcmp(main.columns, '@row'), 1);
-keep = ~any(names(main.cells), 2);
-sheets = [];
-if isfield(p, 'sheets') && ~isempty(p.sheets)
-    sheets = p.sheets;
-end
-if ~isempty(lab)
-    labels = main.cells(:, lab);
-    for s = 1:numel(sheets)
-        sh = sheets(s);
-        at = find(strcmp(sh.columns, '@row'), 1);
-        if isempty(at)
-            continue;
-        end
-        bad = any(names(sh.cells), 2);
-        for i = find(bad)'
-            x = sh.cells{i, at};
-            if ischar(x)
-                keep(strcmp(labels, x)) = false;
-            end
-        end
-    end
-    % a nested sheet's unnamed cell: its outer entry's main row
-    keep = nestedUnnamed(keep, labels, sheets);
-end
-if ~any(keep)
-    p = [];
-    return;
-end
-main.cells = main.cells(keep, :);
-p.rows = main;
-if isempty(sheets)
-    return;
-end
-kept = containers.Map();      % sheet name -> logical of its kept rows
-newRow = containers.Map();    % sheet name -> the new number of each kept row
-for s = 1:numel(sheets)
-    sh = sheets(s);
-    at = find(strcmp(sh.columns, '@row'), 1);
-    m = true(size(sh.cells, 1), 1);
-    outer = outerSheet(sh.name, {sheets.name});
-    for i = 1:size(sh.cells, 1) * ~isempty(at)
-        x = sh.cells{i, at};
-        if ischar(x) && ~isempty(lab)
-            m(i) = any(strcmp(main.cells(:, lab), x));
-        elseif isnumeric(x) && ~isempty(outer) && isKey(kept, outer)
-            ok = kept(outer);
-            nr = newRow(outer);
-            m(i) = x <= numel(ok) && ok(x);
-            if m(i)
-                sh.cells{i, at} = nr(x);
-            end
-        end
-    end
-    sh.cells = sh.cells(m, :);
-    kept(sh.name) = m;
-    newRow(sh.name) = cumsum(m);
-    sheets(s) = sh;
-end
-p.sheets = sheets;
-end
-
-function keep = nestedUnnamed(keep, labels, sheets)
-% a main row whose entry on a list sheet holds a nested list row naming an
-% unnamed document is not kept
-for s = 1:numel(sheets)
-    sh = sheets(s);
-    outer = outerSheet(sh.name, {sheets.name});
-    if isempty(outer)
-        continue;
-    end
-    o = sheets(strcmp({sheets.name}, outer));
-    at = find(strcmp(sh.columns, '@row'), 1);
-    oat = find(strcmp(o.columns, '@row'), 1);
-    bad = any(names(sh.cells), 2);
-    for i = find(bad)'
-        x = sh.cells{i, at};
-        if isnumeric(x) && x <= size(o.cells, 1) && ischar(o.cells{x, oat})
-            keep(strcmp(labels, o.cells{x, oat})) = false;
-        end
-    end
-end
-end
-
-function p = outerSheet(name, names)
-p = '';
-for k = 1:numel(names)
-    x = names{k};
-    if ~strcmp(x, 'main') && ~strcmp(x, name) && startsWith(name, [x '.']) && numel(x) > numel(p)
-        p = x;
-    end
-end
 end

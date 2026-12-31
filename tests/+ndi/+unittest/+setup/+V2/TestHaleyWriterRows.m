@@ -692,11 +692,16 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             ids = cell(1, 2);
             for k = 1:2
                 db = testCase.newDb('haley.sqlite');
-                named = ndi.setup.conv.haley.nameDocuments(db, ndi.setup.conv.haley.nameTimes(db, ...
+                [named, naming] = ndi.setup.conv.haley.nameDocuments(db, ndi.setup.conv.haley.nameTimes(db, ...
                     ndi.setup.conv.haley.nameEpochs(db, rows)));
                 left = docCells(named);
-                testCase.verifyEmpty(left, sprintf('every document named has its id:\n%s', ...
-                    strjoin(left, newline)));
+                % the naming preview's refusals say why a row got no id
+                why = '';
+                if ~isempty(left) && ~isempty(naming)
+                    why = sprintf('\nthe last naming preview refused:\n%s', refusalText(naming));
+                end
+                testCase.verifyEmpty(left, sprintf('every document named has its id:\n%s%s', ...
+                    strjoin(left, newline), why));
                 r = ndi.v2.batch(db, named, 'By', 'test');
                 testCase.assertEmpty(r.refusals, refusalText(r));
                 testCase.assertTrue(r.committed);
