@@ -247,16 +247,19 @@ for k = 1:numel(plans)
     pl = plans(k);
     oldIds = cellfun(@(b) char(ndi.document.idOf(b)), pl.methods, 'UniformOutput', false);
     if pl.standalone
+        spec = itemSpec;
         [row, dropped] = bodyRow(pl.manip, itemSpec);
         R.columns_not_written = [R.columns_not_written, droppedColumns(dropped, 'item', ...
             epochs(strcmp({epochs.id}, pl.epoch)), pl.index)];
     else
+        spec = manipSpec;
         [row, dropped] = bodyRow(pl.manip, manipSpec);
         R.columns_not_written = [R.columns_not_written, droppedColumns(dropped, 'manipulation', ...
             epochs(strcmp({epochs.id}, pl.epoch)), pl.index)];
-        row = timed(row, pl.time, pl.epoch);
+        row = timed(row, pl.time, pl.epoch, manipSpec);
     end
-    row.item_id = remap(ndi.v2.edgeIds(pl.manip, 'item_id'), oldIds, methodIds(pl.methodRow));
+    row.item_id = edgeEntries(spec, ...
+        remap(ndi.v2.edgeIds(pl.manip, 'item_id'), oldIds, methodIds(pl.methodRow)), 'item_id');
     if pl.standalone
         itemRows{end+1} = row; %#ok<AGROW>
         itemAt(end+1) = k; %#ok<AGROW>
@@ -498,7 +501,7 @@ for k = 1:numel(edges)
         continue;
     end
     if edges(k).multiple
-        row.(edges(k).path) = ids;
+        row.(edges(k).path) = edgeEntries(spec, ids, edges(k).path);
     else
         row.(edges(k).path) = ids{1};
     end
@@ -508,14 +511,29 @@ dropped = [dropped, more];
 end
 
 function [row, dropped] = pruned(row, spec)
-% the row without the fields its template declares no column for
+% the row without the fields its template declares no column for. A
+% field with a value is DROPPED (reported); a field that is blank where it
+% stands (a parameter entry's `unit`, `source_unit` or `term` when the
+% entry has none: did2.build.parameter keeps every field of the entry
+% shape on every entry) is no loss, and is removed from the entries where
+% it is blank only, so an entry that holds it keeps it. The writer refuses
+% a column its template does not declare, blank or not ('unknown column',
+% ndi.v2.writer.plan parsePart and its list sheets), and the struct form
+% writes a blank non-struct field as a column of its own name
+% (ndi.v2.writer.structToSheets), not as the template's `unit.node` and
+% `unit.name`.
 dropped = {};
+blank = {};
 sh = ndi.v2.writer.readInput(row, [], spec);
 cols = sh(1).columns;
 known = [{spec.main.path}, {'id'}];
 for c = 1:numel(cols)
-    if ~any(strcmp(known, cols{c})) && hasValue(sh(1).cells{1, c})
-        dropped{end+1} = cols{c}; %#ok<AGROW>
+    if ~any(strcmp(known, cols{c}))
+        if hasValue(sh(1).cells{1, c})
+            dropped{end+1} = cols{c}; %#ok<AGROW>
+        else
+            blank{end+1} = cols{c}; %#ok<AGROW>
+        end
     end
 end
 lists = {spec.lists.name};
@@ -524,19 +542,30 @@ for s = 2:numel(sh)
     if isempty(at)
         if any(cellfun(@hasValue, sh(s).cells(:)))
             dropped{end+1} = sh(s).name; %#ok<AGROW>
+        else
+            blank{end+1} = sh(s).name; %#ok<AGROW>
         end
         continue;
     end
     lk = [{'@row', '@index'}, {spec.lists(at).columns.path}];
     for c = 1:numel(sh(s).columns)
-        if ~any(strcmp(lk, sh(s).columns{c})) && any(cellfun(@hasValue, sh(s).cells(:, c)))
+        if any(strcmp(lk, sh(s).columns{c}))
+            continue;
+        end
+        if any(cellfun(@hasValue, sh(s).cells(:, c)))
             dropped{end+1} = [sh(s).name '.' sh(s).columns{c}]; %#ok<AGROW>
+        else
+            blank{end+1} = [sh(s).name '.' sh(s).columns{c}]; %#ok<AGROW>
         end
     end
 end
 dropped = unique(dropped, 'stable');
 for k = 1:numel(dropped)
     row = removePath(row, strsplit(dropped{k}, '.'));
+end
+blank = unique(blank, 'stable');
+for k = 1:numel(blank)
+    row = removeBlank(row, strsplit(blank{k}, '.'));
 end
 % what the writer sets itself is not a loss: the fields the template fixes
 % (the variable) and the derived ones (kindSpec: data_type,
@@ -575,6 +604,46 @@ for k = 1:numel(s)
 end
 end
 
+function s = removeBlank(s, path)
+% remove field PATH from struct (array) S, at any depth, from each element
+% where it is blank (hasValue false) and from no other; a list whose
+% entries then differ in their fields becomes a cell of entries (the
+% struct form takes a list as a struct array or a cell:
+% ndi.v2.writer.structToSheets)
+if isempty(path)
+    return;
+end
+if iscell(s)
+    for k = 1:numel(s)
+        s{k} = removeBlank(s{k}, path);
+    end
+    return;
+end
+if ~isstruct(s) || ~isfield(s, path{1})
+    return;
+end
+if ~isscalar(s)
+    c = cell(size(s));
+    for k = 1:numel(s)
+        c{k} = removeBlank(s(k), path);
+    end
+    f = cellfun(@(e) strjoin(sort(fieldnames(e))', ','), c, 'UniformOutput', false);
+    if all(strcmp(f, f{1}))
+        s = reshape([c{:}], size(s));
+    else
+        s = c;
+    end
+    return;
+end
+if numel(path) == 1
+    if ~hasValue(s.(path{1}))
+        s = rmfield(s, path{1});
+    end
+    return;
+end
+s.(path{1}) = removeBlank(s.(path{1}), path(2:end));
+end
+
 function tf = hasValue(v)
 if ischar(v) || isstring(v)
     tf = ~isempty(strtrim(char(v)));
@@ -585,10 +654,10 @@ else
 end
 end
 
-function row = timed(row, t, epochId)
+function row = timed(row, t, epochId, spec)
 % the manipulation's one time: framed by its epoch, the trials' times as
 % offsets from its start ([many onsets are data])
-row.frame_id = epochId;
+row.frame_id = edgeEntries(spec, {epochId}, 'frame_id');
 tr = struct('origin_relation', struct('node', 'RO:0002092', 'name', 'happens during'));
 if ~isempty(t.start)
     tr.value = struct('start', struct('seconds', t.start), 'end', struct('seconds', t.stop));
@@ -604,18 +673,43 @@ if ~isfield(row, 'covariates') || isempty(row.covariates)
     return;
 end
 c = row.covariates;
+asCell = iscell(c);   % a cell when pruned left its entries with different fields
+if ~asCell
+    c = num2cell(c);
+end
 for k = 1:numel(c)
-    v = c(k).variable;
+    e = c{k};
+    v = e.variable;
     if ~isstruct(v) || ~isfield(v, 'node') || ~any(strcmp(char(v.node), timeNodes))
         continue;
     end
     for f = {'numeric', 'source_numeric'}
-        if isfield(c, f{1}) && isnumeric(c(k).(f{1})) && ~isempty(c(k).(f{1}))
-            c(k).(f{1}) = c(k).(f{1}) - s0;
+        if isfield(e, f{1}) && isnumeric(e.(f{1})) && ~isempty(e.(f{1}))
+            e.(f{1}) = e.(f{1}) - s0;
         end
     end
+    c{k} = e;
 end
-row.covariates = c;
+if asCell
+    row.covariates = c;
+else
+    row.covariates = reshape([c{:}], size(row.covariates));
+end
+end
+
+function e = edgeEntries(spec, ids, edge)
+% a repeatable edge's targets in the struct form: the entries of its list
+% sheet, one {EDGE: id} per target (a cellstr when SPEC has no list sheet
+% of that name). The template names the edge's main
+% column and its list sheet alike (`item_id`, `frame_id`), and the struct
+% form reads a field named as a list sheet as that list
+% (ndi.v2.writer.structToSheets), so a cellstr there would be read as
+% entries of no column ('value', refused as an unknown column) and a char
+% id as one entry per character
+e = reshape(cellstr(ids), 1, []);
+if any(strcmp({spec.lists.name}, edge))
+    e = struct(edge, e);
+end
 end
 
 function ids = remap(old, oldIds, newIds)
