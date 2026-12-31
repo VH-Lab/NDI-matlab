@@ -158,6 +158,12 @@ function [report, writes] = plan(parts, ctx, opts)
 %                             conditionBindingProblems); optional, but a
 %                             body with conditions (a pyramid level) is
 %                             refused without it
+%     standaloneHolders(LOCAL)  the current entities whose local_identifier
+%                             is LOCAL in a session, other than the call's
+%                             scope, that stands alone (no dataset): a
+%                             struct array id, session, local_identifier
+%                             (optional: without it held_elsewhere is not
+%                             measured; ndi.v2.writer.context)
 %     now                     the timestamp new documents get
 %     by                      the default author
 %
@@ -195,6 +201,20 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 reason, levels (pass them back as the row's `pyramid` to
 %                 accept, or give your own list, or 'none'), accepted (true
 %                 for 'suggested': the levels are written)
+%     held_elsewhere  the entity rows whose local_identifier another session
+%                 standing alone already holds ([a session may stand
+%                 alone], Jess Haley, 2026-12-27; VH-Lab/NDI-matlab#1505),
+%                 the denominator first: measured (false when CTX has no
+%                 standaloneHolders), inspected (the entity rows the call
+%                 creates or gives a new version, with a local_identifier),
+%                 count, rows (part, row, label, local_identifier, id,
+%                 holders: CTX.standaloneHolders' id, session,
+%                 local_identifier; sentence). A warning, never a refusal:
+%                 ndi.v2.writer.run raises ndi:v2:writer:heldElsewhere for
+%                 each. The writer never creates a dataset; sessions that
+%                 share an entity are written into one dataset, and sessions
+%                 written apart are linked by sameAs (T18), which changes no
+%                 id.
 %     stored_not_in_input  the stored documents of the call's scope that
 %                 no row of the call matches ([rows that left the folder
 %                 are listed], Jess Haley, 2026-12-27;
@@ -281,8 +301,12 @@ st = checkDependents(st);
 % stored documents of the scope that no row names ([rows that left the
 % folder are listed]); listed, never retracted
 st = leftStored(st);
+% a local_identifier another session standing alone already holds ([a
+% session may stand alone]); warned, never refused
+st = heldElsewhere(st);
 [report, writes] = finish(st);
 report.stored_not_in_input = st.left;
+report.held_elsewhere = st.heldElsewhere;
 end
 
 % ======================================================================
@@ -377,7 +401,53 @@ r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
     'changed', struct('path', {}, 'old', {}, 'new', {}), ...
-    'dependents', {{}}, 'extra', {{}}, 'fields', [], 'unit', '', 'unitLocal', '', 'placedBy', '');
+    'dependents', {{}}, 'extra', {{}}, 'fields', [], 'unit', '', 'unitLocal', '', 'placedBy', '', ...
+    'fillValue', '');
+end
+
+function st = heldElsewhere(st)
+% the entity rows the call creates or gives a new version whose
+% local_identifier an entity of another session that stands alone already
+% holds ([a session may stand alone], Jess Haley, 2026-12-27: "the writer
+% warns when a local identifier it writes already exists in another
+% dataset-less session"); the denominator first
+rows = struct('part', {}, 'row', {}, 'label', {}, 'local_identifier', {}, 'id', {}, ...
+    'holders', {}, 'sentence', {});
+H = struct('measured', false, 'inspected', 0, 'count', 0, 'rows', rows);
+if ~isfield(st.ctx, 'standaloneHolders') || isempty(st.ctx.standaloneHolders)
+    st.heldElsewhere = H;
+    return;
+end
+H.measured = true;
+for i = 1:numel(st.R)
+    r = st.R(i);
+    if r.refused || ~isEntity(st, i) || isempty(r.local) ...
+            || ~any(strcmp(r.outcome, {'create', 'new version'}))
+        continue;
+    end
+    H.inspected = H.inspected + 1;
+    h = st.ctx.standaloneHolders(r.local);
+    if isempty(h), continue; end
+    h = h(~strcmp({h.id}, r.id));
+    if isempty(h), continue; end
+    names = arrayfun(@(x) sessionName(x), h, 'UniformOutput', false);
+    sentence = sprintf(['The local identifier "%s" is already held in %d other session(s) ' ...
+        'that belong to no dataset (%s). If it is the same thing, sessions that share it ' ...
+        'belong in one dataset; sessions already written apart are linked by sameAs, ' ...
+        'which changes no id.'], r.local, numel(unique({h.session})), strjoin(unique(names, 'stable'), '; '));
+    H.rows(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', r.label, ...
+        'local_identifier', r.local, 'id', r.id, 'holders', h, 'sentence', sentence);
+end
+H.count = numel(H.rows);
+st.heldElsewhere = H;
+end
+
+function n = sessionName(h)
+% a holder's session, by its local_identifier when known, else its id
+n = char(h.session);
+if isfield(h, 'local_identifier') && ~isempty(h.local_identifier)
+    n = sprintf('%s (%s)', char(h.local_identifier), char(h.session));
+end
 end
 
 function st = planInDependencyOrder(st, rows)
@@ -589,6 +659,7 @@ for r = 1:n
     st.R(i).basedOn = 0;
     st.R(i).outcome = '';
     st.R(i).edges = cell(0, 3);
+    st.R(i).fillValue = '';
     for c = 1:numel(main.columns)
         col = colRecord(spec.main, main.columns{c});
         if isempty(col)
@@ -631,6 +702,10 @@ for r = 1:n
                 st.R(i).format = v;
             case '@data'
                 st.R(i).data = v;
+            case '@fill_value'
+                % the @data body's fill value (ndi.v2.writer.kindSpec),
+                % checked against the array's type in dataValue
+                st.R(i).fillValue = v;
             case 'id'
                 st.R(i).givenId = v;
             otherwise
@@ -981,6 +1056,14 @@ if ~isempty(st.R(i).data)
     if st.R(i).refused
         return;
     end
+elseif ~isempty(st.R(i).fillValue)
+    % a fill value is what a missing chunk of the @data array's
+    % sampled_body holds (did-schema sampled_body.json `fill_value`): a row
+    % with no array has no such body
+    st = refuse(st, i, 'main', '@fill_value', st.R(i).fillValue, 'fill value without data', ...
+        ['@fill_value is the fill value of the sampled_body an @data array writes, and this ' ...
+         'row gives no @data: give the array as @data, or leave @fill_value blank.']);
+    return;
 end
 st.R(i).fields = fields;
 if strcmp(spec.kind, 'statement')
@@ -3112,6 +3195,16 @@ if ~isempty(why)
     st = refuse(st, i, 'main', '@data', '', 'bad data', why);
     return;
 end
+if ~isempty(st.R(i).fillValue)
+    % one value of the array's type, as sampled_body.json declares
+    % `fill_value`: "a literal read according to the owner's `data_type`"
+    [lit, why] = ndi.v2.writer.fillLiteral(st.R(i).fillValue, d.data_type);
+    if ~isempty(why)
+        st = refuse(st, i, 'main', '@fill_value', st.R(i).fillValue, 'bad fill value', why);
+        return;
+    end
+    st.R(i).fillValue = lit;
+end
 if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fields.(spec.valueCell))
     st = refuse(st, i, 'main', spec.valueCell, fields.(spec.valueCell), 'value and data', sprintf( ...
         ['This row gives its value inline (%s) and as an array (@data). A value in a data ' ...
@@ -3613,8 +3706,15 @@ for k = 1:numel(plans)
     if nd > 1
         datumOrder = 'F';   % MATLAB's column-major layout, as written
     end
+    % Builder's choice: the fill value is written on the full-resolution
+    % body only; a pyramid level is computed from the full array, and a
+    % reduction of the fill value is not the fill value
+    fillValue = '';
+    if ~pl.redundant
+        fillValue = st.R(i).fillValue;
+    end
     opt = struct('class', 'sampled_body', 'owner', body.id, 'file', file, ...
-        'uid', st.ctx.fileUid(file), 'format', binaryFormat(), ...
+        'uid', st.ctx.fileUid(file), 'format', binaryFormat(), 'fillValue', fillValue, ...
         'dimensions', {pl.dimensions}, 'covariates', {pl.covariates}, ...
         'conditions', {pl.conditions}, 'redundant', pl.redundant, 'notes', pl.notes, ...
         'datumOrder', datumOrder, 'byteOrder', byteOrder, 'envelopeAxis', [], ...
