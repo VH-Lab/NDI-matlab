@@ -34,8 +34,8 @@ function varargout = folderLayout(action, varargin)
 %       file one table of that kind with a free STEM: times/
 %       (time_reference), methods/, coordinate_systems/,
 %       clock_alignments/.
-%     * A statement table whose header has `@data` is read with the
-%       `@data` column (kindSpec 'Data', true).
+%     * A statement table whose header has `@data` (or `@fill_value`) is
+%       read with the `@data` column (kindSpec 'Data', true).
 %   LABEL (for 'file') is the stem of a further kind's table (default: the
 %   kind's name). A name that holds '.', '/', '\', ':', '*', '?', '"', '<',
 %   '>', '|' or '__' (but between a statement's parts) cannot be a stem and
@@ -150,7 +150,7 @@ switch kind
                 '<direction>__<value kind>[__<variable>].'], stem);
         end
         p(end+1:3) = {''};
-        data = any(strcmp(columns, '@data'));
+        data = any(ismember({'@data', '@fill_value'}, columns));
         spec = ndi.v2.writer.kindSpec('statement', p{1}, p{2}, 'Variable', p{3}, 'Data', data);
     case 'relation'
         if strcmp(stem, 'relation')
