@@ -1194,6 +1194,9 @@ classdef TestHaleyWrite < matlab.unittest.TestCase
             % [Haley terms general]: PATO:0001334 diameter (EMPTY:0000122 obsolete)
             testCase.verifyEqual(mp{1}.variable.name, 'diameter');
             testCase.verifyEqual(mp{1}.variable.node, 'PATO:0001334');
+            % source_numeric in the source's own type ([numeric shape details]
+            % (1)): the arena diameter column is a number
+            testCase.verifyTrue(isnumeric(mp{1}.source_numeric), 'the source''s number, not text');
             k = axisEntries(a);
             testCase.verifyEqual(cellfun(@(x) x.variable.node, k, 'UniformOutput', false), ...
                 {'NCIT:C44478', 'NCIT:C44477'}, '[Y-coordinate, X-coordinate]: [row, column]');
