@@ -56,13 +56,19 @@ function result = writerImport(dataParentDir, options)
 %                        skips it
 %     'ReadVideos'       as import_V2 (default true): the lawn clips' length,
 %                        the end of a patch's or cohort's stay
+%     'Metadata'         default true: add stage 2 (the dataset-level
+%                        documents, from the spec) and stage 3's studies and
+%                        the sessions' included_in them (writerRows
+%                        'Metadata'); the spec's strains are then rows, and
+%                        the subjects' instance of names them
 %     'Epochs'           default true: with 'Relations', add stage 5 (writerRows
 %                        'Epochs'): the rig, the recording epochs, their times
 %                        and the recordings, each file recorded where it is
 %                        (@location); ndi.setup.conv.haley.nameEpochs gives
-%                        each epoch-clock time its epoch's id. Stage 2 is not
-%                        on the writer yet, so each system is a rig device of
-%                        its session (no 'InstrumentIds')
+%                        each epoch-clock time its epoch's id. Stage 2's
+%                        dataset-level instruments are not rows yet (they
+%                        wait: writerRows OUT.waiting), so each system is a
+%                        rig device of its session (no 'InstrumentIds')
 %     'Checksums'        as import_V2 (default true): stage 5 reads each
 %                        recording's MD5, as the current path does
 %     'Reason', 'By'     of any new version (ndi.v2.batch)
@@ -88,6 +94,7 @@ arguments
     options.Relations (1,1) logical = true
     options.Manipulations (1,1) logical = true
     options.ReadVideos (1,1) logical = true
+    options.Metadata (1,1) logical = true
     options.Epochs (1,1) logical = true
     options.Checksums (1,1) logical = true
     options.Reason (1,:) char = ''
@@ -138,6 +145,9 @@ if options.Relations
         more = [more, {'Epochs', struct('DataParentDir', dataParentDir, ...
             'Checksums', options.Checksums, 'ReadVideos', options.ReadVideos)}];
     end
+end
+if options.Metadata
+    more = [more, {'Metadata', spec}];
 end
 [rows, built] = ndi.setup.conv.haley.writerRows(listed.sessions, listed.subjects, ...
     'Strains', strains, 'StrainIds', options.StrainIds, 'IncludeSessions', options.IncludeSessions, ...
