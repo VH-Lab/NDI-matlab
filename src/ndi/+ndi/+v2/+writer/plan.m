@@ -2576,6 +2576,17 @@ switch spec.kind
             links.(spec.identifyingEdges{k}) = edgeTargets(body, spec.identifyingEdges{k});
         end
         key.links = links;
+        % [ingest observation per probe]: an epoch's recording observations
+        % are one per probe, and two probes on one subject record the same
+        % variable at the same time, so the instrument tells them apart, as
+        % migration keys them (DID-matlab resolveEpochProbemap: the
+        % subject_id, instrument_id, class triple). Keyed only when given,
+        % so the key (and the id minted from it) of a statement with no
+        % instrument is what it was.
+        inst = edgeTargets(body, 'instrument_id');
+        if ~isempty(inst)
+            key.instrument = sort(inst);
+        end
         % [a value carries its statistics] (Jess Haley, 2026-12-27): the
         % value's `aggregate` (mean, median, maximum, ...) is part of the
         % key, so the mean and the median of one thing are two statements;
@@ -3197,6 +3208,17 @@ if ~isempty(st.R(i).file) && (any(~isFiles) || ~strcmp(st.R(i).fileColumn, '@loc
     st = refuse(st, i, 'main', '@data', '', 'file and data', ...
         sprintf('This row gives both %s and @data; a statement''s value is one or the other.', ...
         st.R(i).fileColumn));
+    return;
+end
+if all(isFiles) && ~isempty(st.R(i).fillValue)
+    % @fill_value is the fill value of the sampled_body a values-form @data
+    % array writes; a body given as files takes none (ndi.v2.writer.
+    % sampledData 'Files' has no fill value), so the cell is refused, never
+    % dropped
+    st = refuse(st, i, 'main', '@fill_value', st.R(i).fillValue, 'fill value with files', ...
+        ['@fill_value is the fill value of the sampled_body an @data array of values writes, ' ...
+         'and this row''s @data gives only bodies as files (ndi.v2.writer.sampledData ''Files''), ' ...
+         'which take no fill value: leave @fill_value blank.']);
     return;
 end
 if strcmp(st.opts.Mode, 'retract')
@@ -4247,7 +4269,10 @@ function st = sharedBodies(st)
 % did2.build.opaqueBody takes several owners). Its id is minted from the
 % file's path (attachFileBody), so every row's copy is the same document;
 % each copy is rebuilt here with every owner, and the commit writes it once
-% (finish). A refused row is no owner.
+% (finish). A refused row is no owner. A shared files-form @data body
+% (ndi.v2.writer.sampledData 'Share') is one body the same way; the body of
+% the value it keys to is owned by that value, not by the rows, so its
+% owner is the one value however many rows key to it.
 owners = containers.Map('KeyType', 'char', 'ValueType', 'any');
 order = {};
 for i = 1:numel(st.R)
@@ -4263,9 +4288,16 @@ for i = 1:numel(st.R)
             owners(x.id) = {};
             order{end+1} = x.id; %#ok<AGROW>
         end
+        % the body's own owner: the row's document, or, for the body of
+        % the standalone value a files-form @data keys to (attachKeyValue),
+        % that value, which every row keying to it shares
+        own = st.R(i).id;
+        if isfield(x, 'opt') && isfield(x.opt, 'owner') && ischar(x.opt.owner) && ~isempty(x.opt.owner)
+            own = x.opt.owner;
+        end
         o = owners(x.id);
-        if ~any(strcmp(o, st.R(i).id))
-            o{end+1} = st.R(i).id; %#ok<AGROW>
+        if ~any(strcmp(o, own))
+            o{end+1} = own; %#ok<AGROW>
         end
         owners(x.id) = o;
     end

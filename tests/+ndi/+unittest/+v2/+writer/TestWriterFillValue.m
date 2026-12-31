@@ -148,6 +148,28 @@ classdef TestWriterFillValue < matlab.unittest.TestCase
             testCase.verifyTrue(any(strcmp({p.spec.main.path}, '@fill_value')));
         end
 
+        function testAFillValueWithFilesFormDataIsRefused(testCase)
+            % a body given as files (ndi.v2.writer.sampledData 'Files') takes
+            % no fill value: the cell is refused, never dropped
+            d = tempname;
+            mkdir(d);
+            testCase.addTeardown(@() rmdir(d, 's'));
+            f = fullfile(d, 'member0');
+            fid = fopen(f, 'w');
+            fwrite(fid, uint8([1 255 2]), 'uint8');
+            fclose(fid);
+            body = ndi.v2.writer.sampledData([], {timeDimension(3)}, 'Files', {f}, ...
+                'Covariates', {timeCovariate()}, 'DataType', 'uint8');
+            rows = sheet('main', {'entity', 'variable.name', '@data', '@fill_value'}, ...
+                {'mouse_0001', 'species', body, '255'});
+            [r, w] = ndi.v2.writer.plan(part('statements', dataSpec(), rows), testCase.Ctx, struct());
+            testCase.verifyNumElements(r.refusals, 1);
+            testCase.verifyEqual(r.refusals(1).code, 'fill value with files');
+            testCase.verifyEqual(r.refusals(1).column, '@fill_value');
+            testCase.verifyEmpty(w.adds, 'nothing is written');
+            testCase.verifyTrue(isfile(f), 'the file is left where it is');
+        end
+
         function testTheStructFormGivesTheFillValue(testCase)
             d = ndi.v2.writer.sampledData(uint8([1 255 2])', {timeDimension(3)}, ...
                 'Covariates', {timeCovariate()}, 'Pyramid', 'none');

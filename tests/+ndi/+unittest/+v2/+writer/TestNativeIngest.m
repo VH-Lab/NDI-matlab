@@ -190,7 +190,11 @@ classdef TestNativeIngest < matlab.unittest.TestCase
                 dev = S.daqsystem_load('name', 'intan1');
                 if iscell(dev); dev = dev{1}; end
                 et = P.theProbe(S).epochtable();
-                assert(~isempty(et), 'the v2 probe has no epochs after the .rhd was removed');
+                if isempty(et)
+                    % the diagnostic is read only on a failure
+                    assert(false, 'the v2 probe has no epochs after the .rhd was removed (%s)', ...
+                        ndi.unittest.v2.writer.TestNativeIngest.whatTheRigsHold(S));
+                end
                 R.isIngested = ndi.file.navigator.isingested( ...
                     getepochfiles(dev.filenavigator, et(1).epoch_id));
                 R.dev = P.readDevice(S, et(1).epoch_id);
@@ -198,6 +202,55 @@ classdef TestNativeIngest < matlab.unittest.TestCase
             catch ME
                 R.setupError = P.errorText(ME);
             end
+        end
+
+        function t = whatTheRigsHold(S)
+            % a failure's diagnostic: what each rig's epoch table, the walk
+            % of the epochs the database holds (ndi.vintage.heldEpochs) and
+            % the database hold, so a run that fails says where the epoch
+            % was lost (it changes no answer)
+            parts = {};
+            try
+                D = S.daqsystem_load('name', '(.*)');
+                if ~iscell(D), D = {D}; end
+                parts{end+1} = sprintf('%d rig(s)', numel(D));
+                for d = 1:numel(D)
+                    dev = D{d};
+                    nav = dev.filenavigator;
+                    devId = '';
+                    try
+                        devId = char(nav.acquisitionSystemId());
+                    catch
+                    end
+                    et = dev.epochtable();
+                    parts{end+1} = sprintf('rig %s (%s, navigator %s, device ''%s''): %d epoch(s)', ...
+                        char(dev.name), class(dev), class(nav), devId, numel(et)); %#ok<AGROW>
+                    for e = 1:numel(et)
+                        f = et(e).underlying_epochs(1).underlying;
+                        if iscell(f) && ~isempty(f), f = f{1}; end
+                        pm = et(e).epochprobemap;
+                        rows = arrayfun(@(m) sprintf('%s|%d|%s|%s|%s', char(m.name), m.reference, ...
+                            char(m.type), char(m.devicestring), char(m.subjectstring)), pm, ...
+                            'UniformOutput', false);
+                        parts{end+1} = sprintf('  epoch %s, first file %s, probe map [%s]', ...
+                            char(et(e).epoch_id), char(f), strjoin(rows, '; ')); %#ok<AGROW>
+                    end
+                    if ~isempty(devId)
+                        H = ndi.vintage.heldEpochs(S, devId, nav.epochprobemap_class, 'UseIndex', false);
+                        parts{end+1} = sprintf('  held (walked, no index): %d; ingested %s; probe map rows %s', ...
+                            numel(H), mat2str([H.ingested]), ...
+                            mat2str(arrayfun(@(h) numel(h.probemap), H))); %#ok<AGROW>
+                        st = S.database_search(ndi.v2.isaQuery('statement') & ...
+                            ndi.query('', 'depends_on', 'acquisition_system_id', devId));
+                        parts{end+1} = sprintf('  statements naming the rig: %d', numel(st)); %#ok<AGROW>
+                    end
+                end
+                parts{end+1} = sprintf('sampled bodies: %d', ...
+                    numel(S.database_search(ndi.v2.isaQuery('sampled_body')))); %#ok<AGROW>
+            catch ME
+                parts{end+1} = ['the diagnostic itself raised: ' ME.message];
+            end
+            t = strjoin(parts, ' / ');
         end
     end
 end
