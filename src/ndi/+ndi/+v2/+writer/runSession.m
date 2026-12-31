@@ -54,6 +54,22 @@ function report = runSession(where, source, varargin)
 %                         epochs; not called in a preview
 %     'Steps'             a part's step, where the rule does not see it
 %                         (ndi.v2.writer.sessionSteps)
+%     'RigMatching'       rig matching (VH-Lab/NDI-matlab#1538): a function
+%                         handle P = F(WHERE, SESSION) that PROPOSES the
+%                         session's clock_alignment rows and returns a
+%                         struct with `parts` (and `report`), as
+%                         ndi.v2.writer.rigMatching does. Its parts are
+%                         PREVIEWED, never committed ([matched clock
+%                         alignments are previewed], Jess Haley,
+%                         2026-12-31: rig matching "proposes rows for
+%                         preview and never commits on its own"): after the
+%                         step's own clock_alignment parts (the rows a
+%                         person gives, committed as before), they are
+%                         planned with 'Preview' true, and REPORT
+%                         .rig_matching holds the proposal and its preview.
+%                         A person commits them by giving the rows on a
+%                         later run. Not called in a preview, or when an
+%                         earlier step was refused
 %     'Wiring'            the wiring sheet, for parts given in memory (a
 %                         sheet or table with the columns probe, channels,
 %                         subject, epoch, session; ndi.v2.writer.wiringRows).
@@ -78,7 +94,8 @@ function report = runSession(where, source, varargin)
 %                rows, the denominator), status, commit_id, report (run's
 %                report, or the hook's)
 %                status: 'committed'; 'refused'; 'previewed'; 'nothing to
-%                do' (no parts, no hook); 'not run' (an earlier step was
+%                do' (no parts, no hook); 'proposed' (rig matching: no
+%                rows given, its proposal previewed, nothing written); 'not run' (an earlier step was
 %                refused); 'not previewed'; 'not run in a preview' (a hook);
 %                'epochs already held' (a sync not called); 'not measured'
 %                (the database cannot say whether the session holds
@@ -86,6 +103,10 @@ function report = runSession(where, source, varargin)
 %     committed  true when no step was refused and the import was not a preview
 %     partial    true when a step was refused after an earlier one committed
 %     stopped_at the refused step's name ('' when none)
+%     rig_matching  [] when no 'RigMatching' was called; else a struct:
+%                proposal (what the handle returned), preview (run's
+%                report of planning its parts, Preview true; [] when it
+%                proposed nothing), committed (false, always)
 %     wiring     ndi.v2.writer.wiringRows's REPORT for the wiring rows ([]
 %                when the import has none, or the step was not reached):
 %                its rows (the denominator), the groups, members and
@@ -105,6 +126,7 @@ p.addParameter('EpochSync', []);
 p.addParameter('StimulusDecoding', []);
 p.addParameter('Steps', {});
 p.addParameter('Wiring', []);
+p.addParameter('RigMatching', []);
 p.addParameter('Preview', false);
 p.addParameter('Inputs', []);
 p.addParameter('Mode', 'update');
@@ -146,15 +168,16 @@ if ~isempty(o.EpochSync) && ~isempty(steps(2).parts)
         strjoin(steps(2).labels, ', '));
 end
 hooks = {[], o.EpochSync, [], o.StimulusDecoding, []};
-if any(~cellfun(@isempty, hooks)) && isempty(session)
-    error('ndi:v2:writer:noSession', 'An EpochSync or StimulusDecoding is called for a session: give ''Session''.');
+if (any(~cellfun(@isempty, hooks)) || ~isempty(o.RigMatching)) && isempty(session)
+    error('ndi:v2:writer:noSession', ['An EpochSync, StimulusDecoding or RigMatching is called for a ' ...
+        'session: give ''Session''.']);
 end
 runArgs = {'Mode', o.Mode, 'Reason', o.Reason, 'By', o.By, 'StagedTerms', o.StagedTerms, ...
     'StagedBindings', o.StagedBindings, 'KeepDependents', o.KeepDependents, 'Reimport', o.Reimport};
 report = struct('session', session, 'folder', info, ...
     'steps', struct('name', {steps.name}, 'labels', {steps.labels}, 'rows', {steps.rows}, ...
     'status', 'not run', 'commit_id', '', 'report', []), ...
-    'committed', false, 'partial', false, 'stopped_at', '', 'wiring', []);
+    'committed', false, 'partial', false, 'stopped_at', '', 'wiring', [], 'rig_matching', []);
 anyCommitted = false;
 previewed = false;
 for s = 1:numel(steps)
@@ -214,6 +237,9 @@ for s = 1:numel(steps)
     end
     if isempty(st.parts)
         report.steps(s).status = 'nothing to do';
+        if s == 5
+            report = proposeRigMatching(report, where, session, o, runArgs);
+        end
         continue;
     end
     args = [runArgs, {'Preview', logical(o.Preview), 'Call', ['ndi.v2.writer.runSession: ' st.name]}];
@@ -235,8 +261,29 @@ for s = 1:numel(steps)
     report.steps(s).status = 'committed';
     report.steps(s).commit_id = r.commit_id;
     anyCommitted = true;
+    if s == 5
+        report = proposeRigMatching(report, where, session, o, runArgs);
+    end
 end
 report.committed = ~logical(o.Preview);
+end
+
+function report = proposeRigMatching(report, where, session, o, runArgs)
+% rig matching's proposal, previewed and never committed ([matched clock
+% alignments are previewed])
+if isempty(o.RigMatching) || logical(o.Preview)
+    return;
+end
+proposal = o.RigMatching(where, session);
+rm = struct('proposal', proposal, 'preview', [], 'committed', false);
+if isstruct(proposal) && isfield(proposal, 'parts') && ~isempty(proposal.parts)
+    rm.preview = ndi.v2.writer.run(where, proposal.parts, runArgs{:}, 'Preview', true, ...
+        'Call', 'ndi.v2.writer.runSession: rig matching (proposed)');
+end
+report.rig_matching = rm;
+if strcmp(report.steps(5).status, 'nothing to do')
+    report.steps(5).status = 'proposed';
+end
 end
 
 function report = stop(report, s, anyCommitted)
