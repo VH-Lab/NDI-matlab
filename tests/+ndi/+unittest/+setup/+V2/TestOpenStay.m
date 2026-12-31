@@ -117,19 +117,35 @@ classdef TestOpenStay < matlab.unittest.TestCase
                 'ndi:entity:context:undecided');
             testCase.verifyEmpty(m, 'an untimed stay passes nothing');
         end
+
+        function testAStayKnownOnlyAsABoundStaysUndecided(testCase)
+            % known only as "before the 10:00 time" (no number): undecided,
+            % as before, and never open; it passes nothing
+            [S, id] = testCase.session('bound', NaT, true, true);
+            T = ndi.v2.stays(S, {id.worm}, 'child');
+            testCase.verifyNumElements(T, 1, 'the denominator: one stay read');
+            testCase.verifyFalse(T.decided, 'a bound cannot be compared');
+            testCase.verifyFalse(T.open, 'a bound is not an open stay');
+            w = ndi.entity.fromDocument(S, id.worm);
+            m = testCase.verifyWarning(@() w.manipulations('context', true), ...
+                'ndi:entity:context:undecided');
+            testCase.verifyEmpty(m, 'a stay known only as a bound passes nothing');
+        end
     end
 
     methods
-        function [S, id, worm10] = session(testCase, name, stayEnd, timed)
+        function [S, id, worm10] = session(testCase, name, stayEnd, timed, bound)
             % a session: worm contained_in plate from 09:30 (to STAYEND, or
-            % open when NaT; no time at all when TIMED is false) and the
-            % plate held at 20 C at 10:00. WORM10 is a statement about the
-            % worm at 10:00, built and not written
+            % open when NaT; no time at all when TIMED is false; known only
+            % as before the 10:00 time, with no number, when BOUND is true)
+            % and the plate held at 20 C at 10:00. WORM10 is a statement
+            % about the worm at 10:00, built and not written
             arguments
                 testCase
                 name {mustBeText}
                 stayEnd (1,1) datetime
                 timed (1,1) logical = true
+                bound (1,1) logical = false
             end
             T = @(node) ndi.setup.V2.registeredTerm(node);
             sid = ndi.ido.unique_id();
@@ -142,8 +158,17 @@ classdef TestOpenStay < matlab.unittest.TestCase
                 'type', did2.build.term('', 'device')), struct(), c{:});
             id.plate = ndi.document.idOf(plate{1});
             docs = [worm, plate];
+            when = ndi.setup.V2.utcReference(wall(at(10, 0)), 'UTC', sid);
             stayArgs = {};
-            if timed
+            if timed && bound
+                % before the 10:00 time, framed by the plate (an origin is
+                % not a frame), with no number
+                stayRef = did2.build.timeReference('Frame', {id.plate}, ...
+                    'Origin', ndi.document.idOf(when), ...
+                    'OriginRelation', did2.convert.originRelation('before'), 'SessionId', sid);
+                docs{end+1} = stayRef;
+                stayArgs = {'TimeReferenceIds', {ndi.document.idOf(stayRef)}};
+            elseif timed
                 if isnat(stayEnd)
                     stayRef = ndi.setup.V2.utcReference(wall(at(9, 30)), 'UTC', sid);
                 else
@@ -154,7 +179,6 @@ classdef TestOpenStay < matlab.unittest.TestCase
             end
             docs{end+1} = did2.build.directedRelation(id.worm, id.plate, ...
                 ndi.v2.vocabTerm('relation', 'contained_in'), stayArgs{:}, c{:});
-            when = ndi.setup.V2.utcReference(wall(at(10, 0)), 'UTC', sid);
             docs{end+1} = when;
             whenArgs = {'TimeReferenceIds', {ndi.document.idOf(when)}};
             second = T('om:second-Time');

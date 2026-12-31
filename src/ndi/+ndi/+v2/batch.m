@@ -35,7 +35,9 @@ function report = batch(where, rows, varargin)
 %   provenance), as ndi.v2.writer.run.
 %
 %   REPORT (data; its look is mockups to Jess Haley): denominators first,
-%   then outcomes, per_row, refusals, staged_terms, documents, committed.
+%   then outcomes, per_row, refusals, staged_terms, documents, committed,
+%   and warnings (one entry per warning, which refuses nothing: did-schema
+%   docs/plans/did_v2_writer_spec.md section 7.2; ndi.v2.writer.plan).
 %
 %   Example (spec section 13):
 %     T = ndi.entity.template('organism');

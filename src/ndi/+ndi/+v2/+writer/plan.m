@@ -219,6 +219,23 @@ function [report, writes] = plan(parts, ctx, opts)
 %                 share an entity are written into one dataset, and sessions
 %                 written apart are linked by sameAs (T18), which changes no
 %                 id.
+%     warnings    one entry per warning (did-schema
+%                 docs/plans/did_v2_writer_spec.md, section 7.2): part,
+%                 row, sheet, code, sentence, names. A warning refuses
+%                 nothing and does not stop the commit. Its code today:
+%                   'local identifier in another dataset-less session'
+%                   (writer spec section 4, [a session may stand alone]):
+%                   one entry per other session standing alone that holds
+%                   a held_elsewhere row's local_identifier, matched
+%                   exactly. NAMES: local_identifier; id (the row's
+%                   entity); session and session_local_identifier (the
+%                   row's scope: the session its `session` column names,
+%                   else the call's, CTX.scopeId, with '' for its
+%                   local_identifier); other_session and
+%                   other_session_local_identifier; other_ids (the
+%                   entities there that hold it, a cellstr).
+%                 The entries' denominator is held_elsewhere's (measured,
+%                 inspected).
 %     stored_not_in_input  the stored documents of the call's scope that
 %                 no row of the call matches ([rows that left the folder
 %                 are listed], Jess Haley, 2026-12-27;
@@ -328,6 +345,9 @@ st = heldElsewhere(st);
 [report, writes] = finish(st);
 report.stored_not_in_input = st.left;
 report.held_elsewhere = st.heldElsewhere;
+% the report's warnings (writer spec 7.2): one entry per warning, never a
+% refusal
+report.warnings = st.warnings;
 % an entity of a kind-defined type with no kind statement: a warning, never
 % a refusal ([kind-defining statements])
 report.kind_statements = kindStatements(st);
@@ -437,6 +457,7 @@ function st = heldElsewhere(st)
 rows = struct('part', {}, 'row', {}, 'label', {}, 'local_identifier', {}, 'id', {}, ...
     'holders', {}, 'sentence', {});
 H = struct('measured', false, 'inspected', 0, 'count', 0, 'rows', rows);
+st.warnings = emptyWarnings();
 if ~isfield(st.ctx, 'standaloneHolders') || isempty(st.ctx.standaloneHolders)
     st.heldElsewhere = H;
     return;
@@ -460,9 +481,66 @@ for i = 1:numel(st.R)
         'which changes no id.'], r.local, numel(unique({h.session})), strjoin(unique(names, 'stable'), '; '));
     H.rows(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'label', r.label, ...
         'local_identifier', r.local, 'id', r.id, 'holders', h, 'sentence', sentence);
+    st.warnings = [st.warnings, standaloneWarnings(st, i, h)];
 end
 H.count = numel(H.rows);
 st.heldElsewhere = H;
+end
+
+function w = emptyWarnings()
+% REPORT.warnings with no entry, every field present (writer spec 7.2)
+w = struct('part', {}, 'row', {}, 'sheet', {}, 'code', {}, 'sentence', {}, 'names', {});
+end
+
+function w = standaloneWarnings(st, i, h)
+% the report's `warnings` entries for row I, whose local_identifier the
+% holders H (CTX.standaloneHolders, the row's own entity left out) hold: one
+% per other session standing alone (writer spec section 4: "for each one
+% found, adds an entry to the report's `warnings` (section 7.2) naming the
+% identifier and both sessions"). A warning refuses nothing.
+w = emptyWarnings();
+r = st.R(i);
+[sid, slocal] = rowSession(st, i);
+here = sid;
+if ~isempty(slocal)
+    here = sprintf('%s (%s)', slocal, sid);
+end
+others = unique({h.session}, 'stable');
+for k = 1:numel(others)
+    at = strcmp({h.session}, others{k});
+    hk = h(at);
+    olocal = '';
+    if isfield(hk, 'local_identifier') && ~isempty(hk(1).local_identifier)
+        olocal = char(hk(1).local_identifier);
+    end
+    there = sessionName(hk(1));
+    sentence = sprintf(['The local identifier "%s" written in %s is already held in session %s, ' ...
+        'which belongs to no dataset. The row is written all the same, and the two stay two ' ...
+        'entities. If they are one thing, sessions that share it belong in one dataset; ' ...
+        'sessions already written apart are joined by sameAs, which changes no id.'], ...
+        r.local, here, there);
+    names = struct('local_identifier', r.local, 'id', r.id, ...
+        'session', sid, 'session_local_identifier', slocal, ...
+        'other_session', char(others{k}), 'other_session_local_identifier', olocal, ...
+        'other_ids', {reshape(cellfun(@char, {hk.id}, 'UniformOutput', false), 1, [])});
+    w(end+1) = struct('part', st.parts(r.part).label, 'row', r.row, 'sheet', 'main', ...
+        'code', 'local identifier in another dataset-less session', ...
+        'sentence', sentence, 'names', names); %#ok<AGROW>
+end
+end
+
+function [sid, local] = rowSession(st, i)
+% the session row I writes into, and its local_identifier: the one its
+% `session` column names (a session-keyed entity), else the call's scope
+% (CTX.scopeId), whose local_identifier is not looked up ('')
+sid = char(st.R(i).scope);
+local = '';
+if needsSession(st, i) && isKey(st.R(i).vals, 'session')
+    v = st.R(i).vals('session');
+    if ischar(v) || (isstring(v) && isscalar(v))
+        local = strtrim(char(v));
+    end
+end
 end
 
 function n = sessionName(h)

@@ -80,9 +80,6 @@ classdef TestFileSessions < matlab.unittest.TestCase
             testCase.verifyEqual(sort(idsOfLocal(db, 'plate_1')), plates);
             testCase.verifyEqual(numel(db.search(did2.query('', 'isa', 'entity'))), nEntities);
             % day_1 no longer stands alone: plate_1 in day_3 is not warned
-            % plate_1 has no material type here: #1573's noKindStatement
-            % warning is off for this call only (withoutKindWarning)
-            quiet = withoutKindWarning(); %#ok<NASGU>
             w = testCase.verifyWarningFree(@() ndi.v2.batch(db, plateRows('day_3', 'plate_1')));
             testCase.verifyEqual(w.held_elsewhere.count, 0);
         end
@@ -174,12 +171,21 @@ classdef TestFileSessions < matlab.unittest.TestCase
 end
 
 function rows = plateRows(session, plate)
-% a session and one plate in it (a session-keyed entity)
+% a session and one plate in it (a session-keyed entity), with the plate's
+% kind statement: material entity is a kind-defined type (did-schema main's
+% binding registry: material type, EMPTY:0000354, kind_of material), so a
+% plate with no material type is warned (ndi:v2:writer:noKindStatement,
+% VH-Lab/NDI-matlab#1501). The assertion names the plate as the Haley rows
+% do (entity + entity_session) with a value from the binding's closed list.
 rows = struct();
 rows.entities = {struct('rows', struct('local_identifier', session), ...
                         'spec', ndi.v2.writer.kindSpec('entity', 'Session')), ...
                  struct('rows', struct('local_identifier', plate, 'session', session), ...
                         'spec', ndi.v2.writer.kindSpec('entity', 'material entity'))};
+rows.statements = struct('rows', struct('entity', plate, 'entity_session', session, ...
+    'variable', struct('node', 'EMPTY:0000354', 'name', 'material type'), ...
+    'term', struct('node', 'EMPTY:0000321', 'name', 'assay plate')), ...
+    'spec', ndi.v2.writer.kindSpec('statement', 'assertion', 'term'));
 end
 
 function ids = idsOfLocal(db, local)
@@ -212,12 +218,4 @@ for k = 1:numel(all)
         docs{end+1} = all{k}; %#ok<AGROW>
     end
 end
-end
-
-function c = withoutKindWarning()
-% turn off only ndi:v2:writer:noKindStatement (VH-Lab/NDI-matlab#1573) for
-% the caller's scope: the plate rows here carry no material type, and this
-% check is about held_elsewhere; every other warning still fails it
-s = warning('off', 'ndi:v2:writer:noKindStatement');
-c = onCleanup(@() warning(s));
 end
