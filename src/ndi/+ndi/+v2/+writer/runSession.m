@@ -13,7 +13,18 @@ function report = runSession(where, source, varargin)
 %
 %   SOURCE is a template folder (ndi.v2.writer.readFolder: [the template
 %   folder on disk]) or the parts of a write call (ndi.v2.writer.part).
-%   Its parts are put in the steps by ndi.v2.writer.sessionSteps. Each
+%   Its parts are put in the steps by ndi.v2.writer.sessionSteps.
+%
+%   WIRING ROWS (VH-Lab/NDI-matlab#1536): the folder's wiring.csv (or the
+%   'Wiring' sheet) is made into its rig setup groups, their `member of`
+%   rows and the `connected to` wirings (ndi.v2.writer.wiringParts; [one
+%   epoch group per rig setup], [a rig setup's group starts with its first
+%   epoch], Jess Haley, 2026-12-27 and 2026-12-31), planned in the step
+%   'rows naming epochs', after the epochs are committed: a wiring names
+%   its epochs, and a group is placed by them. A wiring row's 'all' is
+%   every epoch of its session the epoch tables name or the database holds
+%   when the step runs. A wiring row that is refused stops the import at
+%   that step, as any refused row does (REPORT.wiring). Each
 %   step with parts is one ndi.v2.writer.run, so one commit, all or
 %   nothing; the steps run in order and the first step that is refused
 %   stops the import: the steps before it stay committed, the steps after
@@ -43,6 +54,11 @@ function report = runSession(where, source, varargin)
 %                         epochs; not called in a preview
 %     'Steps'             a part's step, where the rule does not see it
 %                         (ndi.v2.writer.sessionSteps)
+%     'Wiring'            the wiring sheet, for parts given in memory (a
+%                         sheet or table with the columns probe, channels,
+%                         subject, epoch, session; ndi.v2.writer.wiringRows).
+%                         From a folder, its wiring.csv; giving both is an
+%                         error (ndi:v2:writer:twoWirings)
 %     'Preview'           true: plan the first step that has parts and
 %                         write nothing; the steps after it are 'not
 %                         previewed', since they plan against what it
@@ -70,6 +86,11 @@ function report = runSession(where, source, varargin)
 %     committed  true when no step was refused and the import was not a preview
 %     partial    true when a step was refused after an earlier one committed
 %     stopped_at the refused step's name ('' when none)
+%     wiring     ndi.v2.writer.wiringRows's REPORT for the wiring rows ([]
+%                when the import has none, or the step was not reached):
+%                its rows (the denominator), the groups, members and
+%                wirings it wrote, the rig setups, the subject column
+%                (listed, not written: wiringRows), and its refusals
 %
 %   Example:
 %     r = ndi.v2.writer.runSession(dataset, '/data/import_2026_12/session_1', ...
@@ -83,6 +104,7 @@ p.addParameter('Session', '');
 p.addParameter('EpochSync', []);
 p.addParameter('StimulusDecoding', []);
 p.addParameter('Steps', {});
+p.addParameter('Wiring', []);
 p.addParameter('Preview', false);
 p.addParameter('Inputs', []);
 p.addParameter('Mode', 'update');
@@ -100,6 +122,17 @@ if ischar(source) || (isstring(source) && isscalar(source))
     [parts, info] = ndi.v2.writer.readFolder(char(source));
 else
     parts = source;
+end
+wiring = [];
+if ~isempty(o.Wiring)
+    if ~isempty(info) && ~isempty(info.wiring) && ~isempty(info.wiring.cells)
+        error('ndi:v2:writer:twoWirings', ['The folder has a wiring.csv with rows and a ''Wiring'' ' ...
+            'sheet is given too: give one.']);
+    end
+    wiring = ndi.v2.writer.readInput(o.Wiring);
+    wiring = wiring(1);
+elseif ~isempty(info) && ~isempty(info.wiring) && ~isempty(info.wiring.cells)
+    wiring = info.wiring;
 end
 ctx = ndi.v2.writer.context(where);
 epochType = 'EMPTY:0000383';
@@ -121,7 +154,7 @@ runArgs = {'Mode', o.Mode, 'Reason', o.Reason, 'By', o.By, 'StagedTerms', o.Stag
 report = struct('session', session, 'folder', info, ...
     'steps', struct('name', {steps.name}, 'labels', {steps.labels}, 'rows', {steps.rows}, ...
     'status', 'not run', 'commit_id', '', 'report', []), ...
-    'committed', false, 'partial', false, 'stopped_at', '');
+    'committed', false, 'partial', false, 'stopped_at', '', 'wiring', []);
 anyCommitted = false;
 previewed = false;
 for s = 1:numel(steps)
@@ -163,6 +196,21 @@ for s = 1:numel(steps)
         end
         report = stop(report, s, anyCommitted);
         return;
+    end
+    if s == 3 && ~isempty(wiring)
+        % the wiring rows, made now: their 'all' reads the epochs the
+        % epochs step committed
+        [wp, wr] = ndi.v2.writer.wiringParts(wiring, 'Epochs', sessionEpochs(ctx, epochType, wiring, steps(2)));
+        report.wiring = wr;
+        report.steps(s).rows = report.steps(s).rows + wr.rows;
+        if ~isempty(wr.refusals)
+            report.steps(s).report = struct('refusals', wr.refusals);
+            report = stop(report, s, anyCommitted);
+            return;
+        end
+        st.parts = [reshape(st.parts, 1, []), wp];
+        st.labels = [reshape(st.labels, 1, []), {wp.label}];
+        report.steps(s).labels = st.labels;
     end
     if isempty(st.parts)
         report.steps(s).status = 'nothing to do';
@@ -218,6 +266,61 @@ end
 inputs = {};
 for k = 1:numel(labels)
     at = find(strcmp({info.tables.part}, labels{k}), 1);
+    if isempty(at)
+        if startsWith(labels{k}, 'wiring/')
+            % the wiring rows' parts are made from wiring.csv
+            w = info.inputs(endsWith(lower(info.inputs), [filesep 'wiring.csv']) | ...
+                endsWith(lower(info.inputs), '/wiring.csv'));
+            inputs = [inputs, setdiff(w, inputs, 'stable')]; %#ok<AGROW>
+        end
+        continue;
+    end
     inputs = [inputs, info.tables(at).files]; %#ok<AGROW>
+end
+end
+
+function m = sessionEpochs(ctx, epochType, wiring, epochStep)
+% session local identifier -> the local identifiers of its epochs: the
+% epoch tables' rows and, where the database can say, its stored epochs
+% (what a wiring row's 'all' expands to)
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+c = find(strcmp(wiring.columns, 'session'), 1);
+if isempty(c)
+    return;
+end
+sessions = unique(cellfun(@(v) strtrim(char(v)), wiring.cells(:, c), 'UniformOutput', false));
+sessions = sessions(~cellfun(@isempty, sessions));
+for k = 1:numel(sessions)
+    m(sessions{k}) = {};
+end
+for p = 1:numel(epochStep.parts)
+    sh = ndi.v2.writer.readInput(epochStep.parts(p).rows, [], epochStep.parts(p).spec);
+    sh = sh(1);
+    li = find(strcmp(sh.columns, 'local_identifier'), 1);
+    se = find(strcmp(sh.columns, 'session'), 1);
+    if isempty(li) || isempty(se)
+        continue;
+    end
+    for r = 1:size(sh.cells, 1)
+        sk = strtrim(char(sh.cells{r, se}));
+        if isKey(m, sk)
+            m(sk) = [m(sk), {strtrim(char(sh.cells{r, li}))}];
+        end
+    end
+end
+if ~isfield(ctx, 'findLocal') || ~isfield(ctx, 'entitiesOf')
+    return;
+end
+for k = 1:numel(sessions)
+    found = ctx.findLocal(sessions{k}, '');
+    for f = 1:numel(found)
+        stored = ctx.entitiesOf(epochType, found(f).id);
+        for e = 1:numel(stored)
+            if isfield(stored{e}, 'local_identifier') && ~isempty(stored{e}.local_identifier)
+                m(sessions{k}) = [m(sessions{k}), {char(stored{e}.local_identifier)}];
+            end
+        end
+    end
+    m(sessions{k}) = unique(m(sessions{k}), 'stable');
 end
 end
