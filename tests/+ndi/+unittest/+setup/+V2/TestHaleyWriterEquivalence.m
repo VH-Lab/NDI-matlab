@@ -555,11 +555,14 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             % Compared as the other stages are (class chain, fields, every
             % edge by its target's form; a stored target by its id).
             % Set aside BY NAME, counted, and checked against densityRows'
-            % counts.waiting_density: a calculation whose value cell holds
-            % more than one number or a NaN (an estimate along its
-            % encounters, [encounter axis]: a writer row's value column
-            % takes one finite number), every document that names one, and
-            % a time only those name. Copies of a time with one key are set
+            % counts.waiting_density: a fit whose value cell holds more
+            % than one number in a leaf, or a NaN (a model_fit's numbers
+            % are not series columns), every document that names one, and
+            % a time only those name. An estimate along its encounters
+            % ([encounter axis]) and its relative density are COMPARED: the
+            % writer takes an inline series (VH-Lab/NDI-matlab#1561:
+            % intensity and concentration are series columns, NaN in
+            % place), and the test fails if none is compared. Copies of a time with one key are set
             % aside as in the other stages; so is the current path's own
             % copy of a time stages 6 and 8 hold (the pick: the writer's
             % stage 12 time row finds the stored one, as a stage 8 time
@@ -592,6 +595,7 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             % not survive JSON), then both sets are compared as stored
             c12 = densityCounts(current);
             [current, aside] = densityWaiting(current);
+            seriesCompared = sum(cellfun(@isSeriesValue, current));
             current = cellfun(@stored, current, 'UniformOutput', false);
             % the times stages 6 and 8 hold: edges to them are compared by
             % their form, and the current path's copy of one is set aside
@@ -606,12 +610,16 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
                 'with one key (%d of them copies of a time stages 6 and 8 hold, of %d such ' ...
                 'time(s)). Set aside by name: %d calculation(s) whose value holds a series ' ...
                 'or a NaN, %d document(s) that name one, %d time(s) only those name. %d writer ' ...
-                'document(s) compared; %d stage 12 time row(s) found stored'], numel(a), c12.total, ...
+                'document(s) compared; %d stage 12 time row(s) found stored; %d current-path ' ...
+                'calculation(s) compared whose value is a series'], numel(a), c12.total, ...
                 c12.groups, c12.members, c12.fits, c12.estimates, c12.relative, c12.times, sameTime, ...
-                heldCopies, numel(held), aside.value, aside.naming, aside.times, numel(b), foundStored);
+                heldCopies, numel(held), aside.value, aside.naming, aside.times, numel(b), foundStored, ...
+                seriesCompared);
             testCase.log(1, denominator);
             testCase.assertGreaterThan(numel(a), 0, ['nothing was compared. ' denominator]);
             testCase.assertGreaterThan(c12.fits, 0, ['the fixture has fits. ' denominator]);
+            testCase.assertGreaterThan(seriesCompared, 0, ['an estimate along its encounters ' ...
+                'is compared. ' denominator]);
             [onlyCurrent, onlyWriter] = multisetDiff(a, b);
             testCase.verifyEmpty(onlyCurrent, sprintf('%s\nIn the current path only:\n%s', ...
                 denominator, strjoin(onlyCurrent, newline)));
@@ -659,12 +667,20 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
             %STAGETWELVESOURCES Stage 12's sources in one dataset, stages 6 and 8 by the writer.
             %   F = stageTwelveSources(TESTCASE, SIXANDEIGHT): TestHaleyRecordings'
             %   fixture (ecoli_0001, concentration_0001). The stages that
-            %   are not writer rows yet on V2 (9, 10 and 11:
-            %   VH-Lab/NDI-matlab#1558 and #1562 are open), and those
-            %   their documents name by id (2's run environment and
-            %   formulations, 4's subjects, 5's recordings), are imported
-            %   by import_V2 ('Write' true, the 'dataset' stage: one
-            %   dataset holding both sessions). With SIXANDEIGHT true,
+            %   are not writer rows yet on V2 (10 and 11:
+            %   VH-Lab/NDI-matlab#1562 is open), and those their documents
+            %   name by id (2's run environment and formulations, 4's
+            %   subjects, 5's recordings), are imported by import_V2
+            %   ('Write' true, the 'dataset' stage: one dataset holding
+            %   both sessions). Stage 9 is a writer row since
+            %   VH-Lab/NDI-matlab#1558, but writerRows builds it only
+            %   after stage 5 ('Observations' needs 'Epochs': a plate
+            %   filmed once is timed by its video's time row), and stage 5
+            %   stays with import_V2 here because stages 10 and 11 name
+            %   its recordings by id; and stage 11's encounter lists and
+            %   stage 12's estimates name stage 9's plate windows by the
+            %   ids import_V2 gives them (encounterDocuments
+            %   'PlateWindows'). So stage 9 is imported by import_V2 too. With SIXANDEIGHT true,
             %   stages 6 and 8 are then written by the WRITER
             %   (ndi.setup.conv.haley.writerRows 'Recordings' and
             %   'Manipulations', with the options import_V2 gives
@@ -889,14 +905,15 @@ end
 
 function [kept, aside] = densityWaiting(docs)
 % the stage 12 documents densityRows lists as waiting, found here by its
-% rules (see the test's help): a calculation whose value cell holds more
-% than one number or a NaN; every document that names one; a time only
-% those name
+% rules (see the test's help): a fit whose value cell holds more than one
+% number in a leaf or a NaN (intensity and concentration, the estimates
+% and relative densities, are series columns: VH-Lab/NDI-matlab#1561);
+% every document that names one; a time only those name
 ids = cellfun(@(p) ndi.document.idOf(p), docs, 'UniformOutput', false);
 waits = false(1, numel(docs));
 for k = 1:numel(docs)
     kind = densityKind(docs{k});
-    if any(strcmp(kind, {'model_fit', 'intensity', 'concentration'}))
+    if strcmp(kind, 'model_fit')
         [many, hasNaN] = numbersIn(ndi.v2.valueCell(docs{k}, kind));
         waits(k) = many > 1 || hasNaN;
     end
@@ -925,6 +942,15 @@ for k = find(isTime)
     end
 end
 kept = docs(~waits);
+end
+
+function tf = isSeriesValue(p)
+% an estimate or relative density whose value holds more than one number
+kind = densityKind(p);
+tf = false;
+if any(strcmp(kind, {'intensity', 'concentration'}))
+    tf = numbersIn(ndi.v2.valueCell(p, kind)) > 1;
+end
 end
 
 function id = edgeTarget(e)

@@ -148,9 +148,10 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  estimate names is '@row:<label>' until
 %                  ndi.setup.conv.haley.nameCalculations gives it the id
 %                  (pass ROWS through nameTimes, then nameCalculations). An
-%                  estimate along its encounters (a series value) or of NaN,
-%                  a group with members in several sessions, and what names
-%                  them, wait (OUT.waiting; counts.waiting_density). With
+%                  estimate along its encounters (a series value) and one of
+%                  NaN are rows (inline series, VH-Lab/NDI-matlab#1561). A
+%                  fit whose numbers are not one per leaf, a group with
+%                  members in several sessions, and what names them, wait (OUT.waiting; counts.waiting_density). With
 %                  stages 6 and 8 in the same call, one key is one time: a
 %                  stage 12 time with the same cells as a stage 6 or 8 time
 %                  row is not made again, and the stage 12 rows name that
@@ -182,8 +183,8 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  without it and that edge is listed in OUT.waiting
 %                  (counts.waiting_observations)
 %
-%   Not yet (VH-Lab/NDI-matlab#1463): calculations, encounters and density
-%   (stages 10-13).
+%   Not yet (VH-Lab/NDI-matlab#1463): calculations and encounters (stages
+%   10 and 11) and the dataset stage (13).
 %
 %   Options:
 %     'Strains'          the spec's `strains` entries (as assertionDocuments)

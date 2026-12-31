@@ -75,16 +75,18 @@ function [P, out] = densityRows(dataParentDir, sessions, S, built, options)
 %   What the writer cannot take yet is listed in OUT.waiting, with the
 %   reason, and counted in counts.waiting_density (one per document not
 %   transcribed):
-%     - a calculation whose value cell holds more than one number (an
-%       estimate along the `encounter` dimension, one value per encounter,
-%       [encounter axis]) or a NaN (no fit matched): a writer row's value
-%       column takes one finite number (ndi.v2.writer.parseCell), and its
-%       `@data` column writes a sampled_body, not the inline value the
-%       current path writes;
+%     - a calculation whose value cell holds more than one number, or a
+%       NaN, in a leaf that is not a series column (a model_fit's numbers):
+%       such a column takes one finite number (ndi.v2.writer.parseCell).
+%       A series leaf (did-schema `series: true`: intensity, concentration)
+%       is written inline (VH-Lab/NDI-matlab#1561): an estimate along the
+%       `encounter` dimension ([encounter axis]) is its numbers as a row,
+%       NaN in place, and a lone NaN (no fit matched) the text NaN, since a
+%       lone numeric NaN is a blank cell;
 %     - a group whose member patches are in more than one session (the
 %       writer keys a group by one session);
-%     - every document that names one that waits (its relative density, its
-%       memberships, its fit), and a time only those name.
+%     - every document that names one that waits (an estimate naming a
+%       fit that waits, its memberships), and a time only those name.
 %   OUT.waitingIds lists the current-path ids of those documents, and
 %   OUT.waitingReasons the reason for each, in the same order.
 %
@@ -218,6 +220,7 @@ end
 
 % ---- each group's session: the one session of its members -------------------
 waits = containers.Map();      % current-path id -> why it waits
+seriesOf = containers.Map();   % class|value kind -> the writer's series column paths
 groupSession = containers.Map();
 for g = find(strcmp(cls, 'entity'))
     members = {};
@@ -258,14 +261,20 @@ for d = statementAt
             cls{d});
     end
     vkOf{d} = valueKindOf(cls{d}, chain);
-    [many, hasNaN] = valueShape(props{d}, cls{d}, vkOf{d});
-    if many > 1
-        waits(ids{d}) = sprintf(['%s holds %d numbers in its value cell (a series): a writer ' ...
-            'row''s value column takes one number, and @data writes a sampled_body, not the ' ...
-            'inline value the current path writes'], describe(d), many);
-    elseif hasNaN
-        waits(ids{d}) = sprintf(['%s holds NaN in its value cell: a writer row''s value column ' ...
-            'takes a finite number'], describe(d));
+    % a leaf with several numbers or a NaN is written when its column is a
+    % series column (VH-Lab/NDI-matlab#1561: one number or one per
+    % position, NaN in place); any other such leaf waits
+    [leafPaths, leafMany, leafNaN] = valueShape(props{d}, cls{d}, vkOf{d});
+    odd = find(leafMany > 1 | leafNaN);
+    notSeries = odd(~ismember(leafPaths(odd), seriesColumns(cls{d}, vkOf{d})));
+    if any(leafMany(notSeries) > 1)
+        waits(ids{d}) = sprintf(['%s holds %d numbers in %s, which is not a series column: ' ...
+            'a writer row''s column there takes one number'], describe(d), ...
+            max(leafMany(notSeries)), strjoin(leafPaths(notSeries), ', '));
+    elseif ~isempty(notSeries)
+        waits(ids{d}) = sprintf(['%s holds NaN in %s, which is not a series column: a writer ' ...
+            'row''s column there takes a finite number'], describe(d), ...
+            strjoin(leafPaths(notSeries), ', '));
     end
 end
 % a document that names one that waits waits too; a membership whose group
@@ -512,6 +521,28 @@ P.time_references = collect(timeParts, order.times);
         % and the fields the writer derives (data_type, source_data_type,
         % external: ndi.v2.writer.kindSpec)
         r = fieldsOf(q, r, {'data_type', 'source_data_type', 'external', 'datum_type', 'data_body'});
+        % a series column's cell: the numbers as a row, NaN in place; a
+        % lone NaN as the text NaN (a lone numeric NaN is a blank cell,
+        % ndi.v2.writer.parseCell)
+        for sc = seriesColumns(c, vk)
+            parts = strsplit(sc{1}, '.');
+            if ~isfield(r, parts{1})
+                continue;
+            end
+            try
+                x = getfield(r, parts{:}); %#ok<GFLD>
+            catch
+                continue;
+            end
+            if isnumeric(x) && ~isempty(x)
+                if isscalar(x) && isnan(x)
+                    x = 'NaN';
+                else
+                    x = reshape(double(x), 1, []);
+                end
+                r = setfield(r, parts{:}, x); %#ok<SFLD>
+            end
+        end
         % the edges: entities by local_identifier, a time this stage made by
         % its row, a statement this stage made by its row, any other by its id
         dep = {};
@@ -674,6 +705,19 @@ P.time_references = collect(timeParts, order.times);
         end
     end
 
+    function cols = seriesColumns(c, vk)
+        % the paths of the writer's series columns for a C statement of
+        % value kind VK (the value cell's leaves did-schema declares
+        % `series: true`, ndi.v2.writer.columns)
+        key = [c '|' vk];
+        if ~isKey(seriesOf, key)
+            sp = ndi.v2.writer.kindSpec('statement', c, vk);
+            isSeries = arrayfun(@(m) ischar(m.type) && endsWith(m.type, ' series'), sp.main);
+            seriesOf(key) = reshape({sp.main(isSeries).path}, 1, []);
+        end
+        cols = seriesOf(key);
+    end
+
     function tf = datasetKeyedType(t)
         node = char(t.node);
         if ~isKey(keyedByDataset, node)
@@ -789,32 +833,35 @@ for k = 1:numel(dep)
 end
 end
 
-function [many, hasNaN] = valueShape(q, cls, vk)
-% the most numbers any numeric leaf of Q's value cell holds, and whether
-% any is NaN
-many = 0;
-hasNaN = false;
+function [paths, many, hasNaN] = valueShape(q, cls, vk)
+% each numeric leaf of Q's value cell: its column path (PATHS; a leaf in a
+% list entry is under the list's path), how many numbers it holds (MANY)
+% and whether any is NaN (HASNAN)
+paths = {};
+many = [];
+hasNaN = false(1, 0);
 c = did2.schema.cache.shared();
 name = char(c.valueCellField(cls, vk));
 if isempty(name) || ~isfield(q, name)
     return;
 end
-walk(q.(name));
-    function walk(v)
+walk(q.(name), name);
+    function walk(v, path)
         if isstruct(v)
             for i = 1:numel(v)
                 f = fieldnames(v(i));
                 for j = 1:numel(f)
-                    walk(v(i).(f{j}));
+                    walk(v(i).(f{j}), [path '.' f{j}]);
                 end
             end
         elseif iscell(v)
             for i = 1:numel(v)
-                walk(v{i});
+                walk(v{i}, path);
             end
         elseif isnumeric(v)
-            many = max(many, numel(v));
-            hasNaN = hasNaN || any(isnan(v(:)));
+            paths{end+1} = path;
+            many(end+1) = numel(v);
+            hasNaN(end+1) = any(isnan(v(:)));
         end
     end
 end

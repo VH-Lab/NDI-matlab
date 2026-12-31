@@ -686,6 +686,12 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifyGreaterThan(c.density_fits, 0, 'the fits are rows');
             testCase.verifyGreaterThan(c.density_times, 0, 'the fits'' times are rows');
             testCase.verifyEqual(numel(out.waiting), c.waiting_density);
+            % an estimate along its encounters is a row (an inline series,
+            % VH-Lab/NDI-matlab#1561), and nothing waits for being a series
+            testCase.verifyGreaterThan(seriesCells(mine.rows), 0, ...
+                'a stage 12 row holds a series value (an estimate along its encounters)');
+            testCase.verifyFalse(any(contains(out.waiting, 'numbers in intensity')) || ...
+                any(contains(out.waiting, 'numbers in concentration')), strjoin(out.waiting, newline));
             % every calculation row gives its time ([a calculation's time is
             % its data's extent]: a row that gives its time keeps it, and no
             % row reaches `no data extent`)
@@ -858,6 +864,19 @@ for k = 1:numel(rows.statements)
     end
 end
 c = c(cellfun(@ischar, c));
+end
+
+function n = seriesCells(rows)
+% how many main-sheet cells of the statement parts of ROWS hold more than
+% one number (a series value in the struct form)
+n = 0;
+if ~isfield(rows, 'statements')
+    return;
+end
+for k = 1:numel(rows.statements)
+    c = rows.statements{k}.rows.cells;
+    n = n + sum(cellfun(@(x) isnumeric(x) && numel(x) > 1, c(:)));
+end
 end
 
 function tf = anyCell(parts, column, values)
