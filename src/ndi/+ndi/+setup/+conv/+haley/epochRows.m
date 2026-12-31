@@ -59,11 +59,16 @@ function [P, out] = epochRows(dataParentDir, sessions, S, R, options)
 %                      file recorded where it is, never copied: [a file row
 %                      can leave the file in place], Jess Haley, 2026-12-27)
 %                      and `@format` (the format node of the builder's
-%                      opaque_body); the writer writes the opaque_body. The
-%                      plate is its entity, the rig device its
-%                      acquisition_system, the epoch's own clock time its
-%                      time, the imaging method its method, the axes its
-%                      dimensions and covariates
+%                      opaque_body); the writer writes the opaque_body, with
+%                      the builder's body fields in the '@<field>' columns
+%                      (@file_name, @size_bytes, @file_modification_timestamp,
+%                      @notes, and with 'Checksums' @content_hash and
+%                      @hash_algorithm, the hash as the builder wrote it:
+%                      ndi.v2.writer.bodyFieldNames). The plate is its
+%                      entity, the rig device its acquisition_system, the
+%                      epoch's own clock time its time, the imaging method
+%                      its method, the axes its dimensions and covariates,
+%                      the pixel type its `data_type`
 %   A document of any other shape is an error here, never dropped.
 %
 %   Not a row: the rig setup's epoch group ([one epoch group per rig setup]):
@@ -72,8 +77,9 @@ function [P, out] = epochRows(dataParentDir, sessions, S, R, options)
 %
 %   Options:
 %     'Checksums'      as sessionDocuments (default true): the current
-%                      path's MD5 of each recording (read, then set aside:
-%                      the writer's @location body records no hash)
+%                      path's MD5 of each recording, written on the row as
+%                      @content_hash with @hash_algorithm MD5 (the writer
+%                      checks it against the file)
 %     'ReadVideos'     as sessionDocuments (default true)
 %     'InstrumentIds'  as sessionDocuments: containers.Map, spec key ->
 %                      stage 2's instrument id (default none: each system
@@ -337,10 +343,12 @@ P.time_references = collect(timeParts, order.times);
         r = struct('at_row', label);
         % the fields: every one the builder wrote but the root's bookkeeping,
         % the variable (the part fixes it) and the fields the writer derives
-        % (data_type, source_data_type, external: ndi.v2.writer.kindSpec)
+        % (source_data_type, external: ndi.v2.writer.kindSpec). A
+        % recording's data_type (its pixel type) is the file template's
+        % `data_type` column, transcribed as the builder wrote it
         skip = {'id', 'document_creation_timestamp', 'version', 'version_reason', 'version_by', ...
             'retracted', 'document_class', 'depends_on', 'files', 'variable', ...
-            'data_type', 'source_data_type', 'external', 'datum_type', 'data_body'};
+            'source_data_type', 'external', 'data_body'};
         f = fieldnames(q);
         for j = 1:numel(f)
             if any(strcmp(skip, f{j}))
@@ -388,6 +396,22 @@ P.time_references = collect(timeParts, order.times);
             loc = b.files.file_info(1).locations(1).location;
             r.at_location = char(loc);
             r.at_format = char(fmt);
+            % the body's descriptive fields (file name, size, timestamps,
+            % notes, the hash as written with its algorithm), each as the
+            % template's '@<field>' column (ndi.v2.writer.bodyFieldNames);
+            % a field with no column is an error (checkColumns), never dropped
+            bodySkip = {'id', 'document_creation_timestamp', 'version', 'version_reason', ...
+                'version_by', 'retracted', 'document_class', 'depends_on', 'files', 'format'};
+            bf = fieldnames(b);
+            for j = 1:numel(bf)
+                if any(strcmp(bodySkip, bf{j}))
+                    continue;
+                end
+                v = prune(b.(bf{j}), bf{j});
+                if ~isempty(v)
+                    r.(['at_' bf{j}]) = v;
+                end
+            end
             out.counts.recordings = out.counts.recordings + 1;
         elseif strcmp(variable.node, 'EMPTY:0000548')
             out.counts.rig_file_formats = out.counts.rig_file_formats + 1;
