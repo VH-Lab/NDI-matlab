@@ -48,9 +48,11 @@ if isempty(spec)
             end
             data = o.Data;
             if isempty(data)
-                % rows that give @data (at_data) get the @data column
-                data = (isstruct(rows) && isfield(rows, 'at_data')) || ...
-                    (isa(rows, 'table') && any(strcmp(rows.Properties.VariableNames, '@data')));
+                % rows that give @data (at_data) get the @data column, as
+                % do rows that give its body's @fill_value (at_fill_value),
+                % so a fill value with no array is refused by name
+                data = (isstruct(rows) && (isfield(rows, 'at_data') || isfield(rows, 'at_fill_value'))) || ...
+                    (isa(rows, 'table') && any(ismember({'@data', '@fill_value'}, rows.Properties.VariableNames)));
             end
             spec = ndi.v2.writer.kindSpec('statement', o.Direction, o.ValueKind, 'Variable', o.Variable, ...
                 'Data', logical(data));
