@@ -1,4 +1,4 @@
-function sheets = structToSheets(S, listNames, edgeLists)
+function sheets = structToSheets(S, listNames, edgeLists, valueLists)
 %STRUCTTOSHEETS The struct form of a write call's rows, as sheets.
 %
 %   SHEETS = ndi.v2.writer.structToSheets(S, LISTNAMES, EDGELISTS): S is a
@@ -15,6 +15,10 @@ function sheets = structToSheets(S, listNames, edgeLists)
 %   EDGELISTS (struct array `column`, `sheet`) names the edge columns of a
 %   repeatable edge: a cellstr there gives one target per entry, the first
 %   in the main sheet and the rest on the edge's sheet.
+%   VALUELISTS (cellstr, default {}) names the value list sheets
+%   (ndi.v2.writer.columns): a value given as one struct stays in the main
+%   sheet's columns, as before; a struct array or a cell of entries goes
+%   to the sheet, one row per entry.
 %
 %   Builder's choice: in the struct form a control column is a field named
 %   `at_<name>` (at_row, at_reason, at_file, at_format, at_data, at_index): a
@@ -29,6 +33,9 @@ end
 if nargin < 3
     edgeLists = struct('column', {}, 'sheet', {});
 end
+if nargin < 4
+    valueLists = {};
+end
 main = struct('name', 'main', 'columns', {{}}, 'cells', {cell(numel(S), 0)});
 extra = struct('name', {}, 'columns', {}, 'cells', {});
 for r = 1:numel(S)
@@ -36,7 +43,7 @@ for r = 1:numel(S)
     if isfield(S, 'at_row') && ~isempty(S(r).at_row)
         lab = S(r).at_row;
     end
-    [pairs, lists] = flatten(S(r), '', listNames);
+    [pairs, lists] = flatten(S(r), '', listNames, valueLists);
     for p = 1:size(pairs, 1)
         col = pairs{p, 1};
         val = pairs{p, 2};
@@ -92,7 +99,10 @@ for k = 1:numel(entries)
 end
 end
 
-function [pairs, lists] = flatten(s, prefix, listNames)
+function [pairs, lists] = flatten(s, prefix, listNames, valueLists)
+if nargin < 4
+    valueLists = {};
+end
 pairs = cell(0, 2);
 lists = struct('name', {}, 'value', {});
 names = fieldnames(s);
@@ -107,7 +117,7 @@ for k = 1:numel(names)
     if ~isempty(prefix)
         path = [prefix '.' col];
     end
-    if any(strcmp(path, listNames))
+    if any(strcmp(path, listNames)) && ~(any(strcmp(path, valueLists)) && isstruct(v) && isscalar(v))
         lists(end+1) = struct('name', path, 'value', {v}); %#ok<AGROW>
     elseif col(1) == '@'
         % a control column's cell is its value as given (@data holds a

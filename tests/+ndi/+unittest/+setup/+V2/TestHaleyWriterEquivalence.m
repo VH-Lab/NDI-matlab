@@ -61,6 +61,37 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
 %       are compared, each edge by its target's form.
 %   Anything else that differs fails the test, listed.
 %
+%   STAGE 5 (the rig, the recording epochs, their times and the recordings;
+%   ndi.setup.conv.haley.epochRows) is compared on the same day with two
+%   recordings of its acclimation plate: a behaviour video on camera1 (a
+%   placeholder file, 'ReadVideos' false) and a fluorescence image on the
+%   microscope (a real 16-bit TIFF). The current path is sessionDocuments as
+%   import_V2 runs it; the writer path is writerRows 'Epochs', then
+%   nameEpochs and nameTimes. Each epoch's times are separate time_reference
+%   rows framed by frame + frame_session, as the current path's times read
+%   (whether an epoch row also writes the epoch's own "during the epoch"
+%   time is an open question, not decided). Three differences are expected
+%   and are set aside BY NAME, counted:
+%     - a rig device: the current path writes it with no local_identifier
+%       (its `name` the system's), and the writer requires one on every
+%       entity row ([every entity row has a local identifier]), which the
+%       rows give as that name: the current path's device is compared with
+%       local_identifier = its name;
+%     - a recording's opaque_body: the writer's @location body ([a file row
+%       can leave the file in place]) records the file, its format and the
+%       statement it belongs to, and none of the current path's descriptive
+%       fields (filename, size_bytes, file_modified, notes, content_hash,
+%       hash_algorithm): those are dropped from the current path's bodies;
+%     - a recording's data_type: the writer derives none for a value in an
+%       opaque body (ndi.v2.writer.kindSpec: data_type is derived; did-schema
+%       value.json rule data_type_when_bytes: an opaque body's format is its
+%       encoding), and the current path writes the pixel type: dropped from
+%       the current path's recordings.
+%   The current path writes no rig-setup epoch group ([one epoch group per
+%   rig setup] is not built in the current path, and when the group is
+%   minted is a separate open question): the test counts the groups of
+%   epochs it writes, and expects none.
+%
 %   Filtered when mksqlite, did2.build, the commit log or a v2 schema with
 %   `entity` is missing.
 
@@ -196,7 +227,104 @@ classdef TestHaleyWriterEquivalence < matlab.unittest.TestCase
         end
     end
 
+    methods (Test)
+        function testStageFiveGivesTheCurrentPathsDocuments(testCase)
+            % stage 5 (VH-Lab/NDI-matlab#1463): the rig, the recording
+            % epochs, their times and the recordings, document by document
+            [sessions, S, strains] = fixtureTables();
+            root = testCase.newRoot();
+            R = stageFiveRecordings(root);
+            current = currentPath(testCase, sessions, S, R, strains, root);
+            [rows, out] = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, ...
+                'Recordings', R, 'Manipulations', stageEight(), 'Epochs', stageFive(root));
+            db = testCase.newDb('haley.sqlite');
+            rows = ndi.setup.conv.haley.nameEpochs(db, rows);
+            rows = ndi.setup.conv.haley.nameTimes(db, rows);
+            r = ndi.v2.batch(db, rows, 'By', 'test');
+            testCase.assertEmpty(r.refusals, refusalText(r));
+            testCase.assertTrue(r.committed);
+            written = cellfun(@(i) stored(db.get(i)), db.allIds(), 'UniformOutput', false);
+            written = reshape(written, 1, []);
+
+            c5 = stageFiveCounts(current);
+            % set aside what is expected to differ, by name
+            [current, aside] = stageFiveSetAside(current);
+            [written, placements] = withoutWriterPlacements(written, current);
+            [a, sameTime] = comparable(current);
+            b = comparable(written);
+            denominator = sprintf(['DENOMINATOR: %d current-path document(s) compared, of them ' ...
+                'stage 5: %d rig device(s), %d rig file format(s), %d recording epoch(s), %d ' ...
+                'isPartOf, %d recording(s), %d opaque bod(ies), %d time_reference(s) framed by an ' ...
+                'epoch, %d session extent(s); %d rig-setup epoch group(s); %d more set aside: ' ...
+                'copies of a time with one key. Set aside by name: %d rig device(s) compared with ' ...
+                'local_identifier = name; %d body field(s) the writer''s @location body does not ' ...
+                'write (%s), on %d bod(ies); %d recording data_type(s). %d writer document(s) ' ...
+                'compared (%d more set aside: the writer''s participates in for %s)'], ...
+                numel(a), c5.rigs, c5.rig_file_formats, c5.epochs, c5.is_part_of, c5.recordings, ...
+                c5.bodies, c5.epoch_times, c5.session_extents, c5.epoch_groups, sameTime, ...
+                aside.rigs, aside.body_fields, strjoin(aside.body_field_names, ', '), aside.bodies, ...
+                aside.data_types, numel(b), numel(placements), ...
+                strjoin(cellfun(@(p) placementChild(p, written), placements, 'UniformOutput', false), ', '));
+            testCase.log(1, denominator);
+            testCase.assertGreaterThan(numel(a), 0, ['nothing was compared. ' denominator]);
+            testCase.assertGreaterThan(c5.epochs, 0, ['the fixture has epochs. ' denominator]);
+            [onlyCurrent, onlyWriter] = multisetDiff(a, b);
+            testCase.verifyEmpty(onlyCurrent, sprintf('%s\nIn the current path only:\n%s', ...
+                denominator, strjoin(onlyCurrent, newline)));
+            testCase.verifyEmpty(onlyWriter, sprintf('%s\nIn the writer path only:\n%s', ...
+                denominator, strjoin(onlyWriter, newline)));
+            testCase.verifyEqual(numel(a), numel(b), denominator);
+
+            % every stage 5 document of the current path is a writer row
+            testCase.verifyEqual(out.counts.epochs, c5.epochs, denominator);
+            testCase.verifyEqual(out.counts.rigs, c5.rigs, denominator);
+            testCase.verifyEqual(out.counts.rig_file_formats, c5.rig_file_formats, denominator);
+            testCase.verifyEqual(out.counts.recordings, c5.recordings, denominator);
+            testCase.verifyEqual(c5.bodies, c5.recordings, 'one body per recording');
+            testCase.verifyEqual(c5.is_part_of, c5.epochs, 'each epoch isPartOf its session');
+            testCase.verifyEqual(c5.epochs, 2, 'the video and the image');
+            testCase.verifyEqual(c5.epoch_groups, 0, 'the current path writes no rig-setup group');
+            testCase.verifyEmpty(out.waiting);
+        end
+
+        function testStageFiveRowsAreStableAcrossReRuns(testCase)
+            % [documents are versioned] (vii), "importers mint stable ids":
+            % stage 5 written again finds every key (an epoch by session +
+            % local_identifier, a time by its key, a recording by its
+            % statement key, its body by its owner); another database mints
+            % the same ids
+            [sessions, S, strains] = fixtureTables();
+            root = testCase.newRoot();
+            R = stageFiveRecordings(root);
+            rows = ndi.setup.conv.haley.writerRows(sessions, S, 'Strains', strains, ...
+                'Recordings', R, 'Manipulations', stageEight(), 'Epochs', stageFive(root));
+            db = testCase.newDb('haley.sqlite');
+            named = ndi.setup.conv.haley.nameTimes(db, ndi.setup.conv.haley.nameEpochs(db, rows));
+            r1 = ndi.v2.batch(db, named, 'By', 'test');
+            testCase.assertEmpty(r1.refusals, refusalText(r1));
+            testCase.assertTrue(r1.committed);
+            n = db.count();
+            again = ndi.setup.conv.haley.nameTimes(db, ndi.setup.conv.haley.nameEpochs(db, rows));
+            r2 = ndi.v2.batch(db, again, 'By', 'test');
+            testCase.verifyEmpty(r2.refusals, refusalText(r2));
+            testCase.verifyEqual(r2.outcomes.unchanged, numel(r2.per_row), 'a re-run writes nothing');
+            testCase.verifyEqual(db.count(), n, 'no duplicates');
+            testCase.verifyEqual({r2.per_row.id}, {r1.per_row.id}, 'the same ids');
+            db3 = testCase.newDb('haley.sqlite');
+            r3 = ndi.v2.batch(db3, ndi.setup.conv.haley.nameTimes(db3, ...
+                ndi.setup.conv.haley.nameEpochs(db3, rows)), 'By', 'test');
+            testCase.assertTrue(r3.committed, refusalText(r3));
+            testCase.verifyEqual({r3.per_row.id}, {r1.per_row.id}, 'another database, the same ids');
+        end
+    end
+
     methods
+        function root = newRoot(testCase)
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+        end
+
         function db = newDb(testCase, name)
             d = tempname;
             mkdir(d);
@@ -209,12 +337,15 @@ end
 
 % ---------------------------------------------------------------------------
 
-function docs = currentPath(testCase, sessions, S, R, strains)
+function docs = currentPath(testCase, sessions, S, R, strains, root)
 % the current import's documents for SESSIONS, built as import_V2 builds them
-% (stages 3, 4, 6, 7, and createSession's participation), with random ids
-root = tempname;
-mkdir(root);
-testCase.addTeardown(@() rmdir(root, 's'));
+% (stages 3, 4, 6, 7, and createSession's participation), with random ids;
+% with R's recordings, stage 5 too (their files under ROOT/haley)
+if nargin < 6
+    root = tempname;
+    mkdir(root);
+    testCase.addTeardown(@() rmdir(root, 's'));
+end
 docs = {};
 for k = 1:height(sessions)
     sid = did.ido.unique_id();
@@ -606,4 +737,144 @@ function v = column(p, name)
 at = find(strcmp(p.rows.columns, name), 1);
 assert(~isempty(at), 'no column %s', name);
 v = p.rows.cells(:, at);
+end
+
+function o = stageFive(root)
+% writerRows' 'Epochs' for the fixture: as the current path is built here
+o = struct('DataParentDir', root, 'Checksums', false, 'ReadVideos', false);
+end
+
+function R = stageFiveRecordings(root)
+% the recording table (recordingList's columns) of the fixture's day: the
+% acclimation plate filmed on camera1 (a placeholder video, read with
+% 'ReadVideos' false) and imaged on the microscope (a real 16-bit TIFF,
+% whose header sessionDocuments reads); the files under ROOT/haley
+c = 'concentration_0001';
+acc = 'concentration_acclimationPlate0011';
+vdir = fullfile('celegans', 'foragingConcentration', 'videos', '23-05-02');
+idir = fullfile('celegans', 'foragingConcentration', 'images', '23-05-02');
+mkdir(fullfile(root, 'haley', vdir));
+mkdir(fullfile(root, 'haley', idir));
+video = fullfile(vdir, '2023-05-02_10-00-00_1.mp4');
+fid = fopen(fullfile(root, 'haley', video), 'w');
+fwrite(fid, uint8(1:100));
+fclose(fid);
+image = fullfile(idir, '0001.tiff');
+imwrite(uint16(magic(4)), fullfile(root, 'haley', image));
+t = [datetime(2023, 5, 2, 10, 0, 0); datetime(2023, 5, 2, 11, 0, 0)];
+t.Format = 'dd-MMM-yyyy HH:mm:ss';
+R = table({c; c}, {'behaviour'; 'image'}, {[c '_2023-05-02_10-00-00_1']; 'concentration_image0001'}, ...
+    {'camera1'; 'microscope'}, {acc; acc}, {video; image}, {'2023-05-02_10-00-00_1.avi'; 'a.tif'}, ...
+    [100; NaN], t, [180; 1], [3; NaN], [60; NaN], {''; ''}, [NaN; NaN], [NaN; NaN], {[]; []}, ...
+    {''; 'fluorescence'}, ...
+    'VariableNames', {'session', 'kind', 'epoch', 'system', 'plate', 'file', 'source_name', ...
+    'size_bytes', 'local_start', 'n_frames', 'frame_rate', 'duration', 'note', 'temp', 'humidity', ...
+    'frame_times', 'contrast'});
+end
+
+function c = stageFiveCounts(docs)
+% the current path's stage 5 documents in DOCS, by kind
+epochNode = 'EMPTY:0000383';
+device = ndi.v2.vocabTerm('entity_type', 'device');
+c = struct('rigs', 0, 'rig_file_formats', 0, 'epochs', 0, 'is_part_of', 0, 'recordings', 0, ...
+    'bodies', 0, 'epoch_times', 0, 'session_extents', 0, 'epoch_groups', 0);
+epochs = {};
+sessionIds = {};
+for k = 1:numel(docs)
+    p = docs{k};
+    if strcmp(className(p), 'entity')
+        t = termNode(entityType(p));
+        if strcmp(t, epochNode)
+            c.epochs = c.epochs + 1;
+            epochs{end+1} = ndi.document.idOf(p); %#ok<AGROW>
+        elseif strcmp(t, char(device.node))
+            c.rigs = c.rigs + 1;
+        elseif strcmp(t, 'NCIT:C67447')
+            sessionIds{end+1} = ndi.document.idOf(p); %#ok<AGROW>
+        end
+    end
+end
+for k = 1:numel(docs)
+    p = docs{k};
+    switch className(p)
+        case 'assertion'
+            v = ndi.v2.blockOf(p, 'statement', 'variable', struct('node', ''));
+            if strcmp(termNode(v), 'EMPTY:0000548')
+                c.rig_file_formats = c.rig_file_formats + 1;
+            end
+        case 'observation'
+            if isExternal(p)
+                c.recordings = c.recordings + 1;
+            end
+        case 'opaque_body'
+            c.bodies = c.bodies + 1;
+        case 'time_reference'
+            f = ndi.v2.edgeIds(p, 'frame_id');
+            if any(ismember(f, epochs))
+                c.epoch_times = c.epoch_times + 1;
+            elseif any(ismember(f, sessionIds))
+                c.session_extents = c.session_extents + 1;
+            end
+        case 'directed_relation'
+            rel = ndi.v2.blockOf(p, 'directed_relation', 'relation', struct('node', ''));
+            child = ndi.v2.edgeIds(p, 'child_id');
+            if any(ismember(child, epochs))
+                if strcmp(termNode(rel), 'schema:isPartOf')
+                    c.is_part_of = c.is_part_of + 1;
+                elseif strcmp(termNode(rel), 'RO:0002350')
+                    c.epoch_groups = c.epoch_groups + 1;   % an epoch member of a group
+                end
+            end
+    end
+end
+end
+
+function [docs, aside] = stageFiveSetAside(docs)
+% the three stage 5 differences set aside by name (see the class help):
+% a rig device's local_identifier taken as its name; the current path's
+% body fields the writer's @location body does not write; a recording's
+% data_type
+device = ndi.v2.vocabTerm('entity_type', 'device');
+device = char(device.node);
+bodyFields = {ndi.v2.fieldName('filename'), 'size_bytes', ndi.v2.fieldName('file_modified'), ...
+    'notes', 'content_hash', 'hash_algorithm'};
+aside = struct('rigs', 0, 'bodies', 0, 'body_fields', 0, 'body_field_names', {{}}, 'data_types', 0);
+for k = 1:numel(docs)
+    p = docs{k};
+    switch className(p)
+        case 'entity'
+            if strcmp(termNode(entityType(p)), device) && ...
+                    isempty(char(ndi.v2.blockOf(p, 'entity', 'local_identifier', '')))
+                p.local_identifier = char(ndi.v2.blockOf(p, 'entity', 'name', ''));
+                aside.rigs = aside.rigs + 1;
+            end
+        case 'opaque_body'
+            gone = intersect(fieldnames(p), bodyFields);
+            if ~isempty(gone)
+                p = rmfield(p, gone);
+                aside.bodies = aside.bodies + 1;
+                aside.body_fields = aside.body_fields + numel(gone);
+                aside.body_field_names = union(aside.body_field_names, gone);
+            end
+        case 'observation'
+            if isExternal(p) && isfield(p, 'data_type') && ~isEmptyValue(p.data_type)
+                p = rmfield(p, 'data_type');
+                aside.data_types = aside.data_types + 1;
+            end
+    end
+    docs{k} = p;
+end
+aside.body_field_names = reshape(aside.body_field_names, 1, []);
+end
+
+function tf = isExternal(p)
+% the statement's value is in a data body
+tf = isfield(p, 'external') && ~isempty(p.external) && logical(p.external(1));
+end
+
+function t = entityType(p)
+t = ndi.v2.blockOf(p, 'entity', 'entity_type', struct('node', '', 'name', ''));
+if ~isstruct(t)
+    t = ndi.v2.blockOf(p, 'entity', 'type', struct('node', '', 'name', ''));
+end
 end

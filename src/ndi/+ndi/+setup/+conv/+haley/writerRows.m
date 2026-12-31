@@ -1,5 +1,5 @@
 function [rows, out] = writerRows(sessions, S, options)
-%WRITERROWS Stages 3, 4, 6, 7 and 8 (Haley) as rows of the v2 writer.
+%WRITERROWS Stages 3-8 (Haley) as rows of the v2 writer.
 %
 %   [ROWS, OUT] = ndi.setup.conv.haley.writerRows(SESSIONS, S) turns the
 %   session table SESSIONS (ndi.setup.conv.haley.sessionList) and the
@@ -105,9 +105,17 @@ function [rows, out] = writerRows(sessions, S, options)
 %                  formulation has no id yet, a move with no time) is in
 %                  OUT.skipped, with its reason, as the builder gives it.
 %
+%     stage 5      with 'Recordings' and 'Epochs', the rig, the recording
+%                  epochs, their times and the recordings, as
+%                  sessionDocuments builds them (ndi.setup.conv.haley.epochRows:
+%                  run with placeholder ids, every stage 5 document
+%                  transcribed; its help lists the rows). Before ROWS go to
+%                  ndi.v2.batch, pass them through
+%                  ndi.setup.conv.haley.nameEpochs, then nameTimes.
+%
 %   Not yet (VH-Lab/NDI-matlab#1463): the studies and the sessions'
-%   included_in, the acquisition, observations, calculations, encounters,
-%   density and the dataset metadata (stages 2, 5, 9-13).
+%   included_in, observations, calculations, encounters, density and the
+%   dataset metadata (stages 2, 9-13).
 %
 %   Options:
 %     'Strains'          the spec's `strains` entries (as assertionDocuments)
@@ -130,11 +138,19 @@ function [rows, out] = writerRows(sessions, S, options)
 %                        (ndi.setup.conv.haley.doseNames), `Suspensions`,
 %                        `HandTolerance`. Default struct(): no stage 8.
 %                        Its 'Relations' is relationDocuments' output here.
+%     'Epochs'           with 'Recordings': builds stage 5. A struct of
+%                        epochRows' options: `DataParentDir` (the folder
+%                        import_V2 reads, required: sessionDocuments reads the
+%                        recordings' files), and any of `Checksums`,
+%                        `ReadVideos`, `InstrumentIds`. Default struct(): no
+%                        stage 5.
 %
 %   OUT: counts (rows per kind; `manipulations` and `observations` are
-%   stage 8's statement rows), skipped (cellstr: a row not made, and why),
-%   waiting (cellstr: a row not made yet because a writer feature or a
-%   decision it needs is missing, and which),
+%   stage 8's statement rows; with 'Epochs', epochRows' `rigs`,
+%   `rig_file_formats`, `epochs`, `recordings` and `epoch_times`),
+%   skipped (cellstr: a row not made, and why), waiting (cellstr: a row
+%   not made yet because a writer feature or a decision it needs is
+%   missing, and which),
 %   parts (an N x 2 cell: each part's label in a writer report, as
 %   ndi.v2.batch names it, and what it holds; the legend of the refusal
 %   report).
@@ -151,6 +167,7 @@ arguments
     options.Recordings = []
     options.Protocol = struct()
     options.Manipulations (1,1) struct = struct()
+    options.Epochs (1,1) struct = struct()
 end
 stage8 = ~isempty(fieldnames(options.Manipulations));
 if stage8 && ~isfield(options.Manipulations, 'Preparation')
@@ -352,6 +369,11 @@ for k = 1:numel(s8)
     T = addPart(T, ['stage 8: ' e.label], rowsToPart(e.spec, e.rows));
 end
 
+% ---- stage 5: rig, recording epochs, epoch times, recordings (epochRows) ---
+if ~isempty(fieldnames(options.Epochs))
+    stage5();
+end
+
 rows = struct();
 rows.entities = finishParts(E);
 rows.relations = finishParts(R);
@@ -361,6 +383,25 @@ if ~isempty(TR)
 end
 out.parts = [partLegend('entities', E); partLegend('relations', R); partLegend('statements', T); ...
     partLegend('time_references', TR)];
+
+    function stage5()
+        % stage 5 as sessionDocuments builds it, transcribed by epochRows
+        if ~istable(options.Recordings) || ~isfield(options.Epochs, 'DataParentDir')
+            error('ndi:setup:conv:haley:noEpochSource', ['''Epochs'' needs ''Recordings'' and ' ...
+                '`DataParentDir` (the folder import_V2 reads).']);
+        end
+        a5 = namedArgs(rmfield(options.Epochs, 'DataParentDir'));
+        [p5, o5] = ndi.setup.conv.haley.epochRows(options.Epochs.DataParentDir, sessions, S, ...
+            options.Recordings, a5{:});
+        E = [E, p5.entities];
+        T = [T, p5.statements];
+        TR = [TR, p5.time_references];
+        for c5 = reshape(fieldnames(o5.counts), 1, [])
+            out.counts.(c5{1}) = o5.counts.(c5{1});
+        end
+        out.skipped = [out.skipped, o5.skipped];
+        out.waiting = [out.waiting, o5.waiting];
+    end
 
     function s = scopeOf(id)
         % the owning session, for a subject keyed by its session; '' for one
