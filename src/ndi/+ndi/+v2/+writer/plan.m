@@ -399,7 +399,8 @@ r = struct('part', 0, 'row', 0, 'label', '', 'vals', [], 'lists', [], ...
     'id', '', 'scope', '', 'local', '', 'typeNode', '', 'edges', {cell(0, 3)}, 'body', [], ...
     'keyText', '', 'stored', [], 'outcome', '', 'basedOn', 0, ...
     'changed', struct('path', {}, 'old', {}, 'new', {}), ...
-    'dependents', {{}}, 'extra', {{}}, 'fields', [], 'unit', '', 'unitLocal', '', 'placedBy', '');
+    'dependents', {{}}, 'extra', {{}}, 'fields', [], 'unit', '', 'unitLocal', '', 'placedBy', '', ...
+    'fillValue', '');
 end
 
 function st = planInDependencyOrder(st, rows)
@@ -607,6 +608,7 @@ for r = 1:n
     st.R(i).basedOn = 0;
     st.R(i).outcome = '';
     st.R(i).edges = cell(0, 3);
+    st.R(i).fillValue = '';
     for c = 1:numel(main.columns)
         col = colRecord(spec.main, main.columns{c});
         if isempty(col)
@@ -642,6 +644,10 @@ for r = 1:n
                 st.R(i).format = v;
             case '@data'
                 st.R(i).data = v;
+            case '@fill_value'
+                % the @data body's fill value (ndi.v2.writer.kindSpec),
+                % checked against the array's type in dataValue
+                st.R(i).fillValue = v;
             case 'id'
                 st.R(i).givenId = v;
             otherwise
@@ -930,6 +936,14 @@ if ~isempty(st.R(i).data)
     if st.R(i).refused
         return;
     end
+elseif ~isempty(st.R(i).fillValue)
+    % a fill value is what a missing chunk of the @data array's
+    % sampled_body holds (did-schema sampled_body.json `fill_value`): a row
+    % with no array has no such body
+    st = refuse(st, i, 'main', '@fill_value', st.R(i).fillValue, 'fill value without data', ...
+        ['@fill_value is the fill value of the sampled_body an @data array writes, and this ' ...
+         'row gives no @data: give the array as @data, or leave @fill_value blank.']);
+    return;
 end
 st.R(i).fields = fields;
 if strcmp(spec.kind, 'statement')
@@ -2376,6 +2390,12 @@ switch spec.kind
                 % a cell with a value list sheet: a quantity keeps its key
                 key.value = valueListKey(vc, spec);
             end
+            % Builder's choice: a series (a quantity whose canonical field
+            % and source_numeric hold one number per position, did-schema
+            % did_v2_numeric_shape_plan.md: "a series is ONE cell") is a
+            % value of one entry, so it is not in the key, as one number is
+            % not: a corrected reading is a new version of the same
+            % statement (ndi.v2.writer.columns, '<type> series')
         end
         if any(strcmp(bodyChain(body), 'calculation'))
             % [a calculation key includes its inputs and parameters] (Jess
@@ -2853,6 +2873,16 @@ if ~isempty(why)
     st = refuse(st, i, 'main', '@data', '', 'bad data', why);
     return;
 end
+if ~isempty(st.R(i).fillValue)
+    % one value of the array's type, as sampled_body.json declares
+    % `fill_value`: "a literal read according to the owner's `data_type`"
+    [lit, why] = ndi.v2.writer.fillLiteral(st.R(i).fillValue, d.data_type);
+    if ~isempty(why)
+        st = refuse(st, i, 'main', '@fill_value', st.R(i).fillValue, 'bad fill value', why);
+        return;
+    end
+    st.R(i).fillValue = lit;
+end
 if ~isempty(spec.valueCell) && isfield(fields, spec.valueCell) && ~blankValue(fields.(spec.valueCell))
     st = refuse(st, i, 'main', spec.valueCell, fields.(spec.valueCell), 'value and data', sprintf( ...
         ['This row gives its value inline (%s) and as an array (@data). A value in a data ' ...
@@ -3310,8 +3340,15 @@ for k = 1:numel(plans)
     if nd > 1
         datumOrder = 'F';   % MATLAB's column-major layout, as written
     end
+    % Builder's choice: the fill value is written on the full-resolution
+    % body only; a pyramid level is computed from the full array, and a
+    % reduction of the fill value is not the fill value
+    fillValue = '';
+    if ~pl.redundant
+        fillValue = st.R(i).fillValue;
+    end
     opt = struct('class', 'sampled_body', 'owner', body.id, 'file', file, ...
-        'uid', st.ctx.fileUid(file), 'format', binaryFormat(), ...
+        'uid', st.ctx.fileUid(file), 'format', binaryFormat(), 'fillValue', fillValue, ...
         'dimensions', {pl.dimensions}, 'covariates', {pl.covariates}, ...
         'conditions', {pl.conditions}, 'redundant', pl.redundant, 'notes', pl.notes, ...
         'datumOrder', datumOrder, 'byteOrder', byteOrder, 'envelopeAxis', [], ...

@@ -526,6 +526,100 @@ classdef TestHaleyWriterRows < matlab.unittest.TestCase
             testCase.verifyEqual(result.counts.epochs, out.counts.epochs);
         end
 
+        function testStageNineIsBuiltAndMintsTheSameIds(testCase)
+            % stage 9 (VH-Lab/NDI-matlab#1463; ndi.setup.conv.haley.observationRows):
+            % each filmed plate's ambient temperature and humidity, the
+            % probe's means (`aggregate` Arithmetic Mean, no method), timed
+            % by stage 5's row of a single video's time or by a window row
+            % of their own; previewed in two empty databases, every stage 9
+            % row is accepted and mints the same id. The probe is a stage 2
+            % dataset-level device, not a row yet: each row's instrument
+            % edge is listed as waiting.
+            testCase.needDatabase();
+            root = tempname;
+            mkdir(root);
+            testCase.addTeardown(@() rmdir(root, 's'));
+            ndi.unittest.setup.V2.TestHaleyRecordings.writeFixture(root);
+            specFile = fullfile(fileparts(which('ndi.setup.conv.haley.import_V2')), 'import_V2_spec.json');
+            spec = jsondecode(fileread(specFile));
+            listed = ndi.setup.conv.haley.import_V2(root, 'Stages', ["sessions", "subjects", "acquisition"], ...
+                'Sessions', "concentration_0001", 'OutputRoot', fullfile(root, 'haley_V2'), ...
+                'Spec', specFile, 'Write', false, 'ReadVideos', false);
+            [rows, out] = ndi.setup.conv.haley.writerRows(listed.sessions, listed.subjects, ...
+                'Strains', spec.strains, 'Recordings', listed.recordings, ...
+                'Protocol', spec.transfer_protocol, ...
+                'Epochs', struct('DataParentDir', root, 'Checksums', false, 'ReadVideos', false), ...
+                'Observations', struct('Environment', spec.environment));
+            R = listed.recordings(strcmp(listed.recordings.session, 'concentration_0001') & ...
+                strcmp(listed.recordings.kind, 'behaviour'), :);
+            waiting9 = out.waiting(startsWith(out.waiting, 'stage 9: '));
+            fprintf(['stage 9 DENOMINATOR: %d behaviour recording(s) listed for the session; %d ' ...
+                'temperature row(s), %d humidity row(s), %d window row(s), %d time(s) named that ' ...
+                'were made before; %d skipped by observationDocuments or earlier stages; %d ' ...
+                'instrument edge(s) waiting\n'], height(R), out.counts.ambient_temperature, ...
+                out.counts.ambient_humidity, out.counts.observation_times, ...
+                out.counts.observation_times_shared, numel(out.skipped), numel(waiting9));
+            testCase.assertGreaterThan(height(R), 0, 'the fixture lists behaviour recordings');
+            testCase.verifyGreaterThan(out.counts.ambient_temperature, 0, 'stage 9 was built');
+            testCase.verifyEqual(out.counts.ambient_humidity, out.counts.ambient_temperature, ...
+                'each plate''s probe read both');
+            testCase.verifyGreaterThan(out.counts.observation_times, 0, ...
+                'a plate filmed twice has a window of its own');
+            testCase.verifyGreaterThan(out.counts.observation_times_shared, 0, ...
+                'a plate filmed once is timed by its video''s stage 5 time row');
+            testCase.verifyEqual(numel(waiting9), out.counts.ambient_temperature + ...
+                out.counts.ambient_humidity, 'each row''s instrument edge waits');
+            obs = {};
+            for k = 1:numel(rows.statements)
+                p = rows.statements{k};
+                if any(strcmp(p.rows.columns, 'temperature.aggregate.node')) || ...
+                        any(strcmp(p.rows.columns, 'humidity.aggregate.node'))
+                    obs{end+1} = p; %#ok<AGROW>
+                end
+            end
+            testCase.assertNumElements(obs, 2, 'one part of temperatures, one of humidities');
+            for k = 1:numel(obs)
+                agg = obs{k}.rows.columns(endsWith(obs{k}.rows.columns, '.aggregate.node'));
+                testCase.verifyEqual(unique(column(obs{k}, agg{1})), {'NCIT:C53319'}, ...
+                    'the mean is the value''s aggregate');
+                testCase.verifyFalse(any(startsWith(obs{k}.rows.columns, 'method')), 'no method');
+                testCase.verifyTrue(all(startsWith(column(obs{k}, 'time_reference_id'), '@time:')), ...
+                    'each names its time row until nameTimes gives the id');
+            end
+
+            % the same rows in two empty databases: every stage 9 row is
+            % accepted, with the same id
+            nine = out.parts(startsWith(out.parts(:, 2), 'stage 9'), 1);
+            testCase.assertNotEmpty(nine);
+            ids = cell(1, 2);
+            for k = 1:2
+                db = testCase.newDb('haley.sqlite');
+                named = ndi.setup.conv.haley.nameTimes(db, ndi.setup.conv.haley.nameEpochs(db, rows));
+                r = ndi.v2.batch(db, named, 'Preview', true);
+                mine = r.refusals(ismember({r.refusals.part}, nine));
+                testCase.verifyEmpty(mine, sprintf('stage 9 refusals:\n%s', strjoin(arrayfun(@(x) ...
+                    sprintf('%s row %d %s: %s', x.part, x.row, x.column, x.sentence), mine, ...
+                    'UniformOutput', false), newline)));
+                in9 = ismember({r.per_row.part}, nine);
+                testCase.verifyEqual(sum(in9), out.counts.ambient_temperature + ...
+                    out.counts.ambient_humidity + out.counts.observation_times, ...
+                    'every stage 9 row is in the report');
+                ids{k} = {r.per_row(in9).id};
+                testCase.verifyFalse(any(cellfun(@isempty, ids{k})), 'every stage 9 row has an id');
+            end
+            testCase.verifyEqual(ids{2}, ids{1}, 'another database, the same ids');
+
+            % writerImport builds stage 9 only when asked (part of it waits)
+            args = {'Sessions', "concentration_0001", 'ReportFile', fullfile(root, 'out', 'preview.md'), ...
+                'OutputRoot', fullfile(root, 'haley_V2'), 'ReadVideos', false, 'Checksums', false, ...
+                'Manipulations', false};
+            result = ndi.setup.conv.haley.writerImport(root, args{:});
+            testCase.verifyFalse(isfield(result.counts, 'ambient_temperature'), 'off by default');
+            result = ndi.setup.conv.haley.writerImport(root, args{:}, 'Observations', true);
+            testCase.verifyEqual(result.counts.ambient_temperature, out.counts.ambient_temperature);
+            testCase.verifyEqual(sum(startsWith(result.waiting, 'stage 9: ')), numel(waiting9));
+        end
+
         function testWritingNeedsADatabase(testCase)
             root = tempname;
             mkdir(root);

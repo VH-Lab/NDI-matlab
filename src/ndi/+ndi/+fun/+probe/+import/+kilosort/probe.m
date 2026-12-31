@@ -105,6 +105,22 @@ function probe(S, probe, options)
 % If the binary cannot be found and no raw file is selected, the mean waveforms fall
 % back to the narrow Kilosort templates and a warning is issued.
 %
+% A V2 SESSION (S.writesV2() true) gets no v1 document. The same curated output,
+% epochs and mean waveforms are written through the v2 writer in one transaction
+% (ndi.fun.probe.import.kilosort.v2Import, v2Rows, v2Write; VH-Lab/NDI-matlab#1265):
+% the pipeline - a 'software' entity whose programs Kilosort, Phy and this
+% importer are 'member of' it, ordered 0, 1, 2 - the sorting run (a calculation
+% about the probe, its body spike_clusters.npy with its MD5), each unit (a cell for
+% 'good', else a group), its cluster index, quality label, quality number and mean
+% waveform (calculations with the run as input), and one spike train per epoch
+% (an observation whose body is the epoch's .vhsb). Every statement names the
+% pipeline as its one software_id. An unchanged curation (the run's MD5,
+% ndi.fun.probe.import.kilosort.v2Read) is not imported again unless 'force' is
+% 1; a changed one writes new versions of the same documents, and a unit of the
+% earlier import that is not in the new curation is warned about and left as it
+% was. 'dryRun' previews the writer's plan and writes nothing; 'ExistingNeurons'
+% is not used (the writer's natural keys find the earlier units).
+%
 % This function takes name/value pairs that modify its operation:
 % ---------------------------------------------------------------------------------
 % | Parameter (default)      | Description                                         |
@@ -126,6 +142,9 @@ function probe(S, probe, options)
 % |                          |   (app.name = 'Kilosort<ver> to phy to              |
 % |                          |   ndi.fun.probe.import.kilosort', app.version=<ver>). |
 % |                          |   Defaults to '2.5' (the assumption for MATLAB data).|
+% | phy_version ('')         | Version of Phy used for the curation, recorded on    |
+% |                          |   the Phy program of a v2 import's pipeline ('' if  |
+% |                          |   not known). Not used in a v1 session.             |
 % | waveform_source          | 'templates' (amplitude-weighted average of the      |
 % |   ('templates')          |   contributing Kilosort templates) or 'none'.       |
 % | RecalculateMeanWaveforms | If true (and waveform_source is 'templates'),       |
@@ -202,6 +221,7 @@ function probe(S, probe, options)
         options.quality_labels (1,:) string = ["good" "mua"]
         options.quality_values (1,:) double = [1 4]
         options.kilosort_version (1,:) char = '2.5'
+        options.phy_version (1,:) char = ''
         options.waveform_source (1,:) char {mustBeMember(options.waveform_source,{'templates','none'})} = 'templates'
         options.RecalculateMeanWaveforms (1,1) logical = true
         options.RecalculateMeanWaveformT0 (1,1) double = -0.005
@@ -261,6 +281,26 @@ function probe(S, probe, options)
 
     md5_value = ndi.fun.file.MD5(spike_clusters_file);
 
+    % A v2 session (ndi.session/writesV2) is written through the v2 writer
+    % (ndi.fun.probe.import.kilosort.v2Import; VH-Lab/NDI-matlab#1265) and
+    % gets no v1 document: its earlier import is the v2 sorting run of this
+    % probe (ndi.fun.probe.import.kilosort.v2Read), and the writer's natural
+    % keys find its units again, so nothing is removed first.
+    writesV2 = isa(S, 'ndi.session') && S.writesV2();
+    if writesV2,
+        prior = ndi.fun.probe.import.kilosort.v2Read(S, probe.id());
+        if ~options.force && isscalar(prior.runs) && strcmp(prior.runs(1).md5, lower(md5_value)),
+            if report,
+                disp([pfx 'Curation is unchanged since the last import; nothing to do (use ''force'',1 to re-import).']);
+            end;
+            return;
+        end;
+        if report && ~isempty(prior.runs),
+            disp([pfx 'The curation changed since the last import: its sorting run and units are ' ...
+                'written again as new versions of the same documents.']);
+        end;
+        olddocs = {};
+    else,
     q_existing = ndi.query('','isa','kilosort_clusters','') & ...
         ndi.query('','depends_on','element_id',probe.id());
     olddocs = S.database_search(q_existing);
@@ -292,6 +332,7 @@ function probe(S, probe, options)
             end;
         end;
     end;
+    end; % writesV2
 
     % Step 3: read the curated kilosort output
 
@@ -488,7 +529,7 @@ function probe(S, probe, options)
         'os', computer, 'os_version','', ...
         'interpreter','MATLAB','interpreter_version', matlab_ver.Version);
 
-    if ~dryRun,
+    if ~dryRun && ~writesV2,
         kc = ndi.document('kilosort_clusters','app',app_struct, ...
             'base.session_id', S.id(), ...
             'kilosort_clusters.kilosort_directory', [options.kilosort_dir '/' elestr], ...
@@ -505,6 +546,8 @@ function probe(S, probe, options)
     want_labels = lower(string(options.quality_labels));
 
     specs = struct('name',{},'reference',{},'type',{},'epochs',{},'extra_documents',{});
+    v2units = struct('cluster_id',{},'name',{},'reference',{},'label',{}, ...
+        'quality_number',{},'mean_waveform',{},'waveform_times',{},'spike_times',{});
     n_imported = 0;
     for ci=1:numel(cluster_ids),
         cid = cluster_ids(ci);
@@ -528,7 +571,7 @@ function probe(S, probe, options)
         % <probe name>_<probe reference>_<cluster id>
         neuron_name = [probe.name '_' int2str(probe.reference) '_' int2str(cid)];
 
-        if dryRun,
+        if dryRun && ~writesV2,
             disp([pfx '  Would import cluster ' int2str(cid) ' as neuron ' neuron_name ...
                 ' (' char(cluster_labels(ci)) ', quality ' int2str(qnum) ', ' int2str(numel(I)) ' spikes), ' ...
                 'with a neuron_extracellular document and spike trains across ' int2str(nEpochs) ' epoch(s).']);
@@ -536,7 +579,7 @@ function probe(S, probe, options)
         end;
 
         % the mean waveform
-        if strcmp(options.waveform_source,'templates'),
+        if strcmp(options.waveform_source,'templates') && ~(dryRun && writesV2),
             if use_recalc,
                 % look up this cluster's wide mean waveform from the single-pass
                 % result computed in Step 5b; the spike sample is (approximately) the
@@ -571,9 +614,11 @@ function probe(S, probe, options)
         ne.quality_label = char(cluster_labels(ci));
 
         % the neuron_extracellular document (addMultiple sets its element_id)
+        if ~writesV2,
         neuron_doc = ndi.document('neuron_extracellular','app',app_struct, ...
             'neuron_extracellular', ne, 'base.session_id', S.id());
         neuron_doc = neuron_doc.set_dependency_value('spike_clusters_id', kc.id());
+        end;
 
         % the spike trains, one epoch entry per probe epoch (empty where no spikes)
         clear epochs;
@@ -593,9 +638,17 @@ function probe(S, probe, options)
                 'datapoints', {ones(size(spike_times_local))}); %#ok<AGROW>
         end;
 
+        if writesV2,
+            % the same facts, as rows of the v2 writer (v2Import)
+            v2units(end+1) = struct('cluster_id', cid, 'name', neuron_name, ...
+                'reference', probe.reference, 'label', ne.quality_label, ...
+                'quality_number', qnum, 'mean_waveform', {meanWf}, ...
+                'waveform_times', {wst}, 'spike_times', {{epochs.timepoints}}); %#ok<AGROW>
+        else,
         specs(end+1) = struct('name', neuron_name, 'reference', probe.reference, ...
             'type', 'spikes', 'epochs', {epochs}, ...
             'extra_documents', {{neuron_doc}}); %#ok<AGROW>
+        end;
 
         if verbose,
             disp(['  Prepared cluster ' int2str(cid) ' as neuron ' neuron_name ...
@@ -603,7 +656,46 @@ function probe(S, probe, options)
         end;
     end;
 
-    if ~dryRun && ~isempty(specs),
+    if writesV2,
+        % one ndi.v2.batch call: the pipeline, the sorting run, the units and
+        % their spike trains, all of it or nothing (a dry run previews it)
+        v2epochs = struct('epoch_id', epoch_ids(:)', 't0_t1', epoch_t0t1(:)');
+        [v2report, ~, v2out] = ndi.fun.probe.import.kilosort.v2Import(S, probe, v2epochs, v2units, ...
+            'RunFile', spike_clusters_file, ...
+            'KilosortDirectory', [options.kilosort_dir '/' elestr], ...
+            'KilosortVersion', options.kilosort_version, ...
+            'PhyVersion', options.phy_version, 'Preview', dryRun);
+        if ~isempty(v2report.refusals),
+            if report,
+                for i=1:numel(v2report.refusals),
+                    rf = v2report.refusals(i);
+                    disp(sprintf('  refused: %s row %s, %s: %s (%s)', char(string(rf.part)), ...
+                        char(string(rf.row)), char(string(rf.column)), char(rf.sentence), char(rf.code))); %#ok<DSPS>
+                end;
+            end;
+            error('ndi:fun:probe:import:kilosort:probe:v2Refused', ...
+                ['The v2 writer refused %d row(s) of the import of probe %s; nothing was written. ' ...
+                'The refusals are listed above.'], numel(v2report.refusals), elestr);
+        end;
+        if report,
+            disp([pfx 'v2: ' int2str(v2out.counts.units) ' unit(s) (' int2str(v2out.counts.cells) ...
+                ' cell(s), ' int2str(v2out.counts.groups) ' group(s)), ' ...
+                int2str(v2out.counts.unit_calculations) ' unit calculation(s), ' ...
+                int2str(v2out.counts.spike_trains) ' spike train(s), under the pipeline of ' ...
+                int2str(v2out.counts.programs) ' program(s).']);
+        end;
+        if ~isempty(prior.runs),
+            gone = setdiff({prior.runs(1).units.local_identifier}, ...
+                cellfun(@(n) ndi.vintage.elementLocalIdentifier(n, probe.reference), ...
+                {v2units.name}, 'UniformOutput', false));
+            gone = gone(~cellfun(@isempty, gone));
+            if ~isempty(gone),
+                warning('ndi:fun:probe:import:kilosort:probe:unitsNotInCuration', ...
+                    ['%d unit(s) of the earlier import are not in this curation and are left as ' ...
+                    'they were: %s.'], numel(gone), strjoin(gone, ', '));
+            end;
+        end;
+    elseif ~dryRun && ~isempty(specs),
         ndi.element.timeseries.addMultiple(S, probe, specs, ...
             'element_class','ndi.neuron', ...
             'progressbar', options.progressbar, ...

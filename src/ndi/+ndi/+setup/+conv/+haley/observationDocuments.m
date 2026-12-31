@@ -22,11 +22,16 @@ function out = observationDocuments(session, R, subjectIds, options)
 %     humidity observation     variable relative humidity (om:RelativeHumidity),
 %                              percent_relative_humidity (did-schema PR #86)
 %
-%   Both: subject = the assay plate, instrument = the probe (stage 2), method
-%   NCIT:C53319 Arithmetic Mean (the value is the probe's mean over the hour:
-%   tenet T16, a summary is stated as its quantity with the statistic as its
-%   method; decision #121, superseding #59's "no method"), notes = the spec's
-%   `environment.notes`.
+%   Both: subject = the assay plate, instrument = the probe (stage 2), the
+%   value's `aggregate` NCIT:C53319 Arithmetic Mean (the value is the
+%   probe's mean over the hour) and NO method, notes = the spec's
+%   `environment.notes`. The mean is the value's aggregate, not its method:
+%   did-schema did_v2_go_forward_class_audit.md [Haley's means are
+%   aggregates] (Jess Haley, 2026-12-27, "yes" to: Haley's values that are
+%   means use `aggregate: mean` ([a value carries its statistics]); a real
+%   method term stays the method), which replaces decision #121's method
+%   Arithmetic Mean; the probe's reading has no other method, so none is
+%   written (Q2 of VH-Lab/NDI-matlab#1532, "Stage 9 has no method").
 %
 %   Options:
 %     'Environment'    the spec's `environment` section (required)
@@ -57,6 +62,9 @@ ref = char(session.local_identifier{1});
 tz = 'America/Los_Angeles';
 cfg = options.Environment;
 secondFmt = 'yyyy-MM-dd''T''HH:mm:ss';
+% the probe's mean over the hour: the value's aggregate ([Haley's means are
+% aggregates]); the statements have no method
+meanTerm = haleyTerm('mean');
 
 docs = {};
 out = struct('documents', {{}}, 'skipped', {{}}, 'counts', struct('temperature', 0, 'humidity', 0), ...
@@ -88,12 +96,13 @@ for k = 1:numel(plates)
     out.windowStarts(plate) = wallClock(P.local_start(1), tz);
     if ~isnan(temp)
         v = did2.build.composite('temperature', 'value', struct('celsius', temp, ...
-            did2.build.sourceNumericField(), temp, 'source_unit', ndi.setup.V2.sourceUnit('C')));
+            did2.build.sourceNumericField(), temp, 'source_unit', ndi.setup.V2.sourceUnit('C'), ...
+            'aggregate', meanTerm));
         statement('temperature', plate, cfg.temperature.variable, v, timeId, 'temperature');
     end
     if ~isnan(humidity)
         v = did2.build.composite('humidity', 'value', ...
-            struct('percent_relative_humidity', humidity));
+            struct('percent_relative_humidity', humidity, 'aggregate', meanTerm));
         statement('humidity', plate, cfg.humidity.variable, v, timeId, 'humidity');
     end
 end
@@ -117,7 +126,7 @@ out.documents = docs;
     end
 
     function statement(kind, plate, variable, value, timeId, counter)
-        args = {'SessionId', sid, 'TimeReferenceIds', {timeId}, 'Method', haleyTerm('mean')};
+        args = {'SessionId', sid, 'TimeReferenceIds', {timeId}};
         if ~isempty(options.InstrumentId), args = [args, {'InstrumentId', options.InstrumentId}]; end
         if isfield(cfg, 'notes') && ~isempty(cfg.notes), args = [args, {'Notes', cfg.notes}]; end
         docs{end+1} = did2.build.statement('observation', subjectIds(plate), ...

@@ -435,6 +435,9 @@ if ~isempty(body) && isfield(body, 'class') && strcmp(body.class, 'sampled_body'
         'files', struct('file_list', {{'body_data_0'}}, 'file_info', struct('name', 'body_data_0', ...
         'locations', struct('uid', body.uid, 'location', body.file, 'ingest', 1, ...
         'delete_original', double(body.deleteOriginal), 'location_type', 'file', 'parameters', ''))));
+    if isfield(body, 'fillValue') && ~isempty(body.fillValue)
+        doc.fill_value = body.fillValue;   % as did2.build.sampledBody 'FillValue'
+    end
     return;
 end
 if ~isempty(body)

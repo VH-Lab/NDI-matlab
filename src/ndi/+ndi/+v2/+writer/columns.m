@@ -54,6 +54,11 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %                  sampled_body, with pyramid levels when asked:
 %                  [pyramids are a data-body option], Jess Haley,
 %                  2026-12-21); its type is `any`, the cell taken as given
+%     fillValue    the did-schema declaration of sampled_body's
+%                  `fill_value` (with data): add the optional `@fill_value`
+%                  control column after `@data`, typed as declared, the
+%                  fill value of the @data array's sampled_body
+%                  (ndi.v2.writer.fillLiteral)
 %
 %   MAIN is a struct array, one record per column of the main sheet, in
 %   order: control columns, then the key columns, then the other fields in
@@ -113,6 +118,24 @@ function [main, lists] = columns(fieldDefs, edgeDefs, opts)
 %   gives one entry in its main columns, or several on that sheet
 %   (ndi.v2.writer.plan).
 %
+%   A SERIES leaf of the statement's own value cell (a number field its
+%   class file declares `series: true`, the canonical field and
+%   `source_numeric` of a quantity: did-schema did_v2_numeric_shape_plan.md
+%   [one shape for measured numbers], section 8 answer 4, "a series is ONE
+%   cell whose canonical field and `source_numeric` are arrays, with one
+%   `source_unit`, one `approximate` and one `tolerance`") is a main column
+%   of type '<type> series': one number, a JSON array of numbers, or a
+%   numeric vector in the struct form, NaN kept in place for a missing
+%   reading (ndi.v2.writer.parseCell), as did-schema
+%   docs/plans/did_v2_writer_spec.md section 9.2 says ("A series is one cell
+%   holding a JSON array in the canonical (or source_numeric) column, with
+%   one unit"); its `source_unit`, `approximate` and `tolerance` stay one
+%   per value. A nested reference to a value class (a time reference's
+%   `start`, a dose's `mass`) holds one number and keeps its plain type.
+%   Builder's choice: no list sheet for a series (the positions are one
+%   cell, as a statistics entry's `count` beside it is), so the struct form
+%   and the rows other code builds keep the value cell's main columns.
+%
 %   A quantity value cell's `aggregate` (a term: what the value is, mean,
 %   median, maximum, ...) is two main columns, `<cell>.aggregate.node` and
 %   `.name`, its closed list the class file's; its `statistics` (what is
@@ -136,6 +159,11 @@ if opts.file
 end
 if opts.data
     main = [main, control({'@data'})];
+    if isfield(opts, 'fillValue') && isstruct(opts.fillValue) && ~isempty(opts.fillValue)
+        main(end+1) = record('@fill_value', 'control', char(opts.fillValue.type), false, ...
+            ['The @data array''s sampled_body''s `fill_value` (with @data only): ' ...
+             textOf(opts.fillValue, 'documentation')]);
+    end
 end
 lists = emptyLists();
 keyCols = emptyRecords();
@@ -268,6 +296,13 @@ for k = 1:numel(defs)
         lists = addList(lists, full, sheet, record('value', 'field', typ, true, doc));
         continue;
     end
+    if flag(d, 'series') && isempty(listPath) ...
+            && ~isempty(opts.valueCell) && strcmp(prefix, opts.valueCell) ...
+            && any(strcmp(typ, {'integer', 'double', 'number'}))
+        % a series leaf of the statement's own value cell: one number or
+        % one per position (a nested reference keeps one number)
+        typ = [typ ' series'];
+    end
     r = record(path, 'field', typ, req, doc);
     r.minimum = minimumOf(d);
     cols(end+1) = r; %#ok<AGROW>
@@ -344,7 +379,7 @@ end
 canon = [];
 for k = 1:numel(cols)
     leaf = cols(k).path(numel(cellPrefix)+1:end);
-    if any(strcmp(cols(k).type, {'double', 'number'})) && ~any(leaf == '.') ...
+    if any(strcmp(cols(k).type, {'double', 'number', 'double series', 'number series'})) && ~any(leaf == '.') ...
             && ~any(strcmp(leaf, {'source_numeric'}))
         cols(k).derived_from = [cellPrefix 'source_numeric * ' cellPrefix 'source_unit'];
         cols(k).required = false;

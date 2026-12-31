@@ -15,8 +15,11 @@ function [parts, info] = readFolder(folder)
 %                       '<folder>/<stem>'
 %     <stem>.<list>.csv beside a table: its list sheet <list>
 %                       (conditions, method.parameters, relatum_id, ...)
-%     wiring.csv        read as a sheet into INFO.wiring, not written by
-%                       the writer (its relation rows are not built yet)
+%     wiring.csv        read as a sheet into INFO.wiring; not a part:
+%                       ndi.v2.writer.runSession makes its rows into the
+%                       rig setup groups, memberships and wirings
+%                       (ndi.v2.writer.wiringParts) in the step 'rows
+%                       naming epochs'
 %     data/             side files: an `@data` cell naming data/<file>.mat
 %                       is that file's variable `data` (the struct or array
 %                       the @data column takes); any other side file name
@@ -40,6 +43,7 @@ function [parts, info] = readFolder(folder)
 %   Example:
 %     [parts, info] = ndi.v2.writer.readFolder('/data/lab/import_2026_12');
 %     r = ndi.v2.writer.run(dataset, parts, 'Preview', true, 'Inputs', info.inputs);
+%     % (the wiring rows: ndi.v2.writer.runSession, or ndi.v2.writer.wiringParts(info.wiring))
 %
 %   See also ndi.v2.writer.writeFolder, ndi.v2.writer.folderLayout.
 
