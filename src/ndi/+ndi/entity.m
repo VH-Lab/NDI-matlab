@@ -231,6 +231,10 @@ classdef entity
             %     not about it: via() says 'contained_in' (after any
             %     member_of), and summary's stated_on names the container. A
             %     stay or statement whose times cannot be compared is left out.
+            %     A stay with a start and no end yet is open: it holds up to
+            %     the time of the read, and isOpen() is true for what it
+            %     passes ([an open stay passes context], Jess Haley,
+            %     2026-12-27); once its end is written it passes as closed.
             %   'tolerant' (default false) -- true widens each time by its
             %     tolerance (and each stay, for 'context').
             %   'synonyms' (default true) -- a 'value' that matches no term
@@ -258,7 +262,8 @@ classdef entity
             warnDisagreements(L);
             s = cell(1, numel(L.doc));
             for i = 1:numel(L.doc)
-                s{i} = ndi.statement.fromDocument(container, L.doc{i}).withContext(L.about{i}, L.via{i});
+                s{i} = ndi.statement.fromDocument(container, L.doc{i}).withContext(L.about{i}, L.via{i}, ...
+                    L.open{i});
             end
         end % statements()
 
@@ -2189,8 +2194,9 @@ classdef entity
         function L = statementLinks(container, ids, kinds, inherited, context)
             % STATEMENTLINKS - (internal) which statements hold of the subjects IDS
             %
-            % L has fields about, doc, via (cell arrays, one entry per
-            % subject-statement pair). The subjects' groups (member_of, up)
+            % L has fields about, doc, via, open (cell arrays, one entry per
+            % subject-statement pair; open is true for a context link
+            % reached through an open stay, see contextLinks). The subjects' groups (member_of, up)
             % and wholes (part_of, sample_of, aliquot_of, passage_of, up) are
             % walked together, one search per step; then one statement search
             % per kind for every 200 subjects reached. A statement on a group
@@ -2217,7 +2223,7 @@ classdef entity
             end
             described = arrayfun(@(k) isfield(k.filt, 'during_statements'), kinds);
             if any(described)
-                L = struct('about', {{}}, 'doc', {{}}, 'via', {{}});
+                L = struct('about', {{}}, 'doc', {{}}, 'via', {{}}, 'open', {{}});
                 if any(~described)
                     L = ndi.entity.statementLinks(container, ids, kinds(~described), inherited, context);
                 end
@@ -2235,13 +2241,14 @@ classdef entity
                         if any(strcmp(have, key)), continue; end
                         have{end+1} = key; %#ok<AGROW>
                         L.about{end+1} = Lk.about{i}; L.doc{end+1} = Lk.doc{i}; L.via{end+1} = Lk.via{i};
+                        L.open{end+1} = Lk.open{i};
                     end
                 end
                 return;
             end
             all_ = ndi.entity.inheritanceStates(container, ids, inherited);
             reached = unique({all_.at}, 'stable');
-            L = struct('about', {{}}, 'doc', {{}}, 'via', {{}});
+            L = struct('about', {{}}, 'doc', {{}}, 'via', {{}}, 'open', {{}});
             seen = containers.Map('KeyType', 'char', 'ValueType', 'logical');
             % for each assertion link, the record it was stated on and the
             % record that one stands in for (same_as, T18)
@@ -2284,6 +2291,7 @@ classdef entity
                         L.about{end+1} = st.start;
                         L.doc{end+1} = docs{i};
                         L.via{end+1} = via;
+                        L.open{end+1} = false;
                     end
                 end
             end
@@ -2355,7 +2363,11 @@ classdef entity
             % them (V_eta tenet T17). STATES: start (the subject asked for),
             % at (a subject it reaches), m (reached through member_of),
             % path. A stay reached through member_of must be distributive.
-            % Nested containers narrow the window to when both held.
+            % Nested containers narrow the window to when both held. A stay
+            % with a start and no end yet is open: it holds up to the time
+            % it is read, and the links it gives are marked open (L.open;
+            % ndi.statement/isOpen) ([an open stay passes context], Jess
+            % Haley, 2026-12-27; ndi.v2.stays).
 
             arguments
                 container
@@ -2385,6 +2397,7 @@ classdef entity
                         w = S(i);
                         if ~isempty(fr.win)
                             w.start = max(w.start, fr.win.start); w.end = min(w.end, fr.win.end);
+                            w.open = w.open || fr.win.open;   % open when any stay on the way is
                             if w.start > w.end, continue; end
                         end
                         p = S(i).relation;
@@ -2398,7 +2411,8 @@ classdef entity
             end
             if undecided > 0
                 warning('ndi:entity:context:undecided', ['%d stay(s) in a container had no ' ...
-                    'start or no end and were left out of the context.'], undecided);
+                    'time that could be compared (no start, an end that did not resolve, or ' ...
+                    'known only as a bound) and were left out of the context.'], undecided);
             end
             if isempty(C), return; end
             parents = unique({C.at}, 'stable');
@@ -2429,6 +2443,7 @@ classdef entity
                         L.about{end+1} = C(j).start;
                         L.doc{end+1} = docs{i};
                         L.via{end+1} = C(j).path;
+                        L.open{end+1} = C(j).win.open;
                     end
                 end
             end
@@ -2478,7 +2493,7 @@ classdef entity
                     if ndi.v2.overlaps(t, W(j), tolerant), keep(i) = true; break; end
                 end
             end
-            L.about = L.about(keep); L.doc = L.doc(keep); L.via = L.via(keep);
+            L.about = L.about(keep); L.doc = L.doc(keep); L.via = L.via(keep); L.open = L.open(keep);
         end
 
         function ids = contextIds(container, docs, tolerant)
@@ -2527,6 +2542,7 @@ classdef entity
                         w = S(i);
                         if ~isempty(fr.win)
                             w.start = max(w.start, fr.win.start); w.end = min(w.end, fr.win.end);
+                            w.open = w.open || fr.win.open;
                             if w.start > w.end, continue; end
                         end
                         if ~ndi.v2.overlaps(T{fr.doc}, w, tolerant), continue; end
