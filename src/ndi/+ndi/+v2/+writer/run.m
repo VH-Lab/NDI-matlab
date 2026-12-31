@@ -146,6 +146,13 @@ popts = struct('Mode', o.Mode, 'Reason', char(o.Reason), 'By', char(o.By), ...
     'StagedTerms', o.StagedTerms, 'KeepDependents', logical(o.KeepDependents), ...
     'StagedBindings', o.StagedBindings);
 [report, writes] = ndi.v2.writer.plan(parts, ctx, popts);
+% [a session may stand alone] (Jess Haley, 2026-12-27): a local_identifier
+% another session standing alone holds is warned, in a preview too
+for k = 1:numel(report.held_elsewhere.rows)
+    warning('ndi:v2:writer:heldElsewhere', '%s (%s row %d)', ...
+        report.held_elsewhere.rows(k).sentence, report.held_elsewhere.rows(k).part, ...
+        report.held_elsewhere.rows(k).row);
+end
 report.inputs = inputs;
 % matched and new rows per template; a re-import over a migrated dataset
 % whose entities match nothing is refused ([a re-import matches migrated
