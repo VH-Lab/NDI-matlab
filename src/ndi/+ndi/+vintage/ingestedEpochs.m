@@ -644,7 +644,7 @@ for w = 1:numel(wirings)
     end
     [subjectString, cache] = subjectStringOf(S, el.subject_id, cache);
     [devicestring, cache] = ndi.vintage.wiredDeviceString(S, [], sysId, elId, cache, ...
-        ndi.vintage.edgeTargets(rel, 'time_reference_id'));
+        ndi.vintage.relationTimes(rel));
     wiringDeps = [wiringDeps, {el.subject_id}]; %#ok<AGROW>
     if ~isempty(el.subject_id) && isKey(cache.subjectChain, el.subject_id)
         wiringDeps = [wiringDeps, reshape(cache.subjectChain(el.subject_id), 1, [])]; %#ok<AGROW>
@@ -702,8 +702,7 @@ if isempty(times)
     return;
 end
 rels = S.database_search(ndi.query('', 'isa', 'directed_relation', '') & ...
-    ndi.v2.anyOf(cellfun(@(a) ndi.query('', 'depends_on', 'time_reference_id', a), ...
-        times, 'UniformOutput', false)));
+    ndi.vintage.timedByAny(times));   % stored apart or inline (relationTimes)
 end
 
 function tf = isWiringRelation(d)
@@ -1153,8 +1152,10 @@ ontoEpochs = cache.anchorsOf.values;
 wiringAnchors = unique([{}, ed.anchors{:}, ontoEpochs{:}], 'stable');
 rels = {};
 if ~isempty(wiringAnchors)
+    % timed by a time stored apart, or by one carried inline that an
+    % anchor (an epoch group) frames (ndi.vintage.relationTimes)
     rels = wiringRelations(S, ndi.query('', 'isa', 'directed_relation', '') & ...
-        ndi.vintage.edgeIn('time_reference_id', wiringAnchors));
+        ndi.vintage.timedByAny(wiringAnchors));
 end
 % a wiring's parent is the rig's device entity (Jess Haley 2026-11-19
 % [acquisition system is a device entity], did-schema

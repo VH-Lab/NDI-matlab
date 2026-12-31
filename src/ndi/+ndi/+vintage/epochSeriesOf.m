@@ -108,7 +108,9 @@ deviceOf = containers.Map(candidates, candidates);
 rels = session.database_search(elementRelationQuery('connected_to') & ...
     ndi.vintage.edgeIn('child_id', ids) & ndi.vintage.edgeIn('parent_id', deviceOf.keys()));
 for r = 1:numel(rels)
-    anchors = ndi.vintage.edgeTargets(rels{r}, 'time_reference_id');
+    % stored apart or carried inline (ndi.vintage.relationTimes)
+    anchors = ndi.vintage.relationTimes(rels{r});
+    inline = ~isempty(ndi.vintage.edgeTargets(rels{r}, 'frame_id'));
     onto = {};
     a = propsMap(session, anchors);
     for k = a.keys
@@ -116,10 +118,11 @@ for r = 1:numel(rels)
             onto = [onto, ndi.vintage.anchorTargets(a(k{1}))]; %#ok<AGROW> referent_id, or frame_id
         end
     end
-    if ~any(strcmp(onto, entry.epoch_doc_id)) && ~isempty(onto)
+    if ~any(strcmp(onto, entry.epoch_doc_id)) && (~isempty(onto) || inline)
         % THE TIME MODEL (DID-matlab #484): a wiring recorded once for
         % several epochs is timed by a time framed by their standing group;
-        % it holds for the epoch when the epoch is a member of the group
+        % it holds for the epoch when the epoch is a member of the group;
+        % a wiring carrying its time inline names the group as its frame
         gt = ndi.vintage.sessionEpochGroupTimes(session, {entry.epoch_doc_id});
         if ~any(ismember(anchors, gt.keys)); continue; end
     elseif ~any(strcmp(onto, entry.epoch_doc_id))

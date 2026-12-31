@@ -7,7 +7,11 @@ function m = sessionEpochGroupTimes(S, epochIds)
 %   2026-12-02; DID-matlab #484). Two searches: the epochs' `member_of`
 %   relations, then the times framed by their groups. On a schema without
 %   the time model no group frames a time, so nothing is searched and M is
-%   empty: today's readers do exactly what they did.
+%   empty: today's readers do exactly what they did. M also maps each such
+%   group itself to its member epochs: the frame of a time a relation
+%   carries inline ([a relation carries its own time], Jess Haley,
+%   2026-12-27), as the v2 writer times a wiring by its rig setup's group
+%   (ndi.v2.writer.wiringRows; read with ndi.vintage.relationTimes).
 %
 %   See also ndi.vintage.epochGroupTimes.
 m = containers.Map('KeyType', 'char', 'ValueType', 'any');
@@ -47,4 +51,25 @@ else
     times = S.database_search(q);
 end
 m = ndi.vintage.epochGroupTimes([reshape(rels, 1, []), reshape(times, 1, [])], epochIds);
+% each group itself, mapped to its member epochs among EPOCHIDS: the frame
+% of a time a relation carries inline ([a relation carries its own time],
+% Jess Haley, 2026-12-27), as the v2 writer times a wiring by its rig
+% setup's group (ndi.v2.writer.wiringRows; ndi.vintage.relationTimes)
+for k = 1:numel(rels)
+    dr = ndi.v2.blockStruct(rels{k}.document_properties, 'directed_relation');
+    if isempty(dr) || ~isfield(dr, 'relation') || ~isstruct(dr.relation) ...
+            || ~isfield(dr.relation, 'node') || ~strcmpi(char(dr.relation.node), 'RO:0002350')
+        continue;
+    end
+    children = ndi.vintage.edgeTargets(rels{k}, 'child_id');
+    children = children(ismember(children, epochIds));
+    for g = reshape(ndi.vintage.edgeTargets(rels{k}, 'parent_id'), 1, [])
+        if isempty(g{1}) || isempty(children); continue; end
+        if isKey(m, g{1})
+            m(g{1}) = unique([m(g{1}), reshape(children, 1, [])], 'stable');
+        else
+            m(g{1}) = reshape(children, 1, []);
+        end
+    end
+end
 end
