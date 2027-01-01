@@ -1223,7 +1223,8 @@ end
 placeholder = '0000000000000000_0000000000000000';
 fields = asDid2BuildWrites(spec, fields);
 st.R(i).fields = fields;
-[body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], ndi.v2.writer.stagedBindings('scope', st));
+[body, code, msg] = st.ctx.build(spec, fields, st.R(i).edges, placeholder, st.ctx.now, [], ...
+    ndi.v2.writer.stagedBindings('scope', st), heldForBuild(st, i, spec));
 if ~isempty(code)
     st = refuse(st, i, 'main', '', '', 'invalid', msg);
     return;
@@ -1288,6 +1289,53 @@ st.R(i).body = body;
 st.idIndex(id) = i;
 st = attachFileBody(st, i, spec, body);
 st = attachDataBodies(st, i, spec, body);
+end
+
+function held = heldForBuild(st, i, spec)
+% THE CALL'S OWN DOCUMENTS AN INTERACTION NAMES, for did2.build's software
+% check ([two software links], Jess Haley, 2026-12-27: "the builder warns
+% when the programs differ"; VH-Lab/DID-matlab#749, #783): the shared method
+% (`method_id`) and the software that ran (`software_id`) when a row of this
+% call writes them, and the software the method names. They are not in the
+% database yet, so did2.build.document reads them from 'Documents'
+% (ndi.v2.writer.context CTX.build), and the stored ones from its database.
+% Rows are planned in dependency order, so a row an edge names is built
+% already. {} for a row that is not an interaction, or names none of them.
+held = {};
+if ~strcmp(spec.kind, 'statement') || ~any(strcmp(spec.chain, 'interaction')) || ...
+        isempty(st.R(i).edges)
+    return;
+end
+edges = st.R(i).edges;
+ids = edges(ismember(edges(:, 1), {'method_id', 'software_id'}), 2);
+ids = ids(cellfun(@ischar, ids));
+k = 1;
+while k <= numel(ids)
+    j = callRow(st, ids{k});
+    if j > 0
+        b = st.R(j).body;
+        held{end+1} = b; %#ok<AGROW>
+        if strcmp(st.parts(st.R(j).part).spec.kind, 'method')
+            % the program the method's settings are for
+            more = edgeTargets(b, 'software_id');
+            ids = [ids(:); reshape(more(~ismember(more, ids)), [], 1)];
+        end
+    end
+    k = k + 1;
+end
+end
+
+function j = callRow(st, id)
+% the planned, unrefused row of this call whose document is ID, 0 for none
+j = 0;
+if isempty(id) || ~isKey(st.idIndex, id)
+    return;
+end
+r = st.idIndex(id);
+if st.R(r).refused || ~isstruct(st.R(r).body) || isempty(st.R(r).body)
+    return;
+end
+j = r;
 end
 
 % ---- a calculation's time ----------------------------------------------
